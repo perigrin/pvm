@@ -1,0 +1,333 @@
+// ABOUTME: Lowering of places: which variable a name is, which array or hash an element is in, and the path that names
+// ABOUTME: it, so that the loop can say what it has there and not only what it ever has.
+
+package flow
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+func (l *lowerer) newCell(c cell) varID {
+	c.argsOf = none
+	l.Program.vars = append(l.Program.vars, c)
+	return varID(len(l.Program.vars) - 1)
+}
+
+// site is a place that an operation makes.
+func (l *lowerer) site(sigil byte) varID { return l.newCell(cell{sigil: sigil, body: none}) }
+
+// keyOf is the key that text is, the same for each time it is written.
+func (l *lowerer) keyOf(text string) keyID {
+	k, ok := l.keys[text]
+	if !ok {
+		k = keyID(len(l.keys) + 1)
+		l.keys[text] = k
+	}
+	return k
+}
+
+func (l *lowerer) pathOf(p path) varID {
+	v, ok := l.paths[p]
+	if !ok {
+		sigil := byte('$')
+		if p.kind == '@' {
+			sigil = '@'
+		}
+		v = l.newCell(cell{name: l.Program.vars[p.base].name + string(p.kind), sigil: sigil, body: l.Program.vars[p.base].body, path: p})
+		l.paths[p] = v
+	}
+	return v
+}
+
+// pick emits the pick of a place as Op.elem says: in the array or hash in, or where in is 0 in what base leads to, under
+// key, if there is one.
+func (l *lowerer) pick(n node, elem byte, in varID, base Operand, key *Operand, ctx Context) Operand {
+	op := Op{Kind: opPlace, Name: string(elem), Context: ctx, elem: elem, in: in, key: allKeys, index: noIndex}
+	if l.overloads || len(l.unread) > 0 {
+		op.runs = runsObject
+	}
+	from := in
+	if in == 0 {
+		op.Args = []Operand{base}
+		from = l.cellOf(base)
+	}
+	where := path{base: from, key: allKeys, kind: elem}
+	named := true
+	if elem == '[' || elem == '{' {
+		op.key, where.key, named = anyKey, anyKey, false
+		if key != nil {
+			op.Args = append(op.Args, *key)
+			switch {
+			case key.kind == variable:
+				where.by, named = key.v, true
+			case key.kind == literal && elem == '{':
+				op.key, named = l.keyOf(key.fixed.text), true
+			case key.kind == literal:
+				if i, ok := key.fixed.numeric(); ok && i > -1<<20 && i < 1<<20 {
+					if op.index = int(i); op.index >= 0 {
+						op.key, named = l.keyOf("#"+strconv.Itoa(op.index)), true
+					}
+				}
+			}
+			where.key = op.key
+		}
+	}
+	if from != 0 {
+		if elem == '[' {
+			if op.list = in; in == 0 {
+				op.list = l.pathOf(path{base: from, key: allKeys, kind: '@'})
+			}
+		}
+		switch {
+		case elem == '%' || !named:
+		case elem == '@' && in != 0:
+			op.cell = in
+		default:
+			op.cell = l.pathOf(where)
+		}
+	}
+	op.names = stands{refs: []OpID{OpID(len(l.ops))}}
+	return result(l.emit(n, op))
+}
+
+// unknownPlace is a place that is not followed: any that code out of sight can reach.
+func (l *lowerer) unknownPlace(n node, args []Operand, ctx Context) Operand {
+	return result(l.emit(n, Op{Kind: opPlace, Args: args, Context: ctx, runs: runsObject, names: stands{other: true}}))
+}
+
+var (
+	followed = regexp.MustCompile(`^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$`)
+	special  = regexp.MustCompile(`(?:^|::)(?:_|a|b|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|ISA|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
+)
+
+// global is the package variable that text, with its sigil, names here, or 0 where it is one that is not followed. ours
+// is whether an `our` declares it.
+func (l *lowerer) global(text string, ours bool) varID {
+	sigil, name := text[0], strings.TrimPrefix(text[1:], "main::")
+	name = strings.TrimPrefix(name, "::")
+	name = strings.TrimPrefix(name, "main::")
+	if short := name; (sigil == '@' || sigil == '%') && (short == "ARGV" || short == "ENV") {
+		v, ok := l.globals[text[:1]+short]
+		if !ok {
+			v = l.newCell(cell{name: text[:1] + short, sigil: sigil, body: none, global: true, input: true})
+			l.globals[text[:1]+short] = v
+		}
+		return v
+	}
+	if !followed.MatchString(name) || special.MatchString(name) {
+		return 0
+	}
+	if i := strings.LastIndex(name, "::"); i >= 0 {
+		if !l.packages[name[:i]] { // of a module, which writes it as it likes
+			return 0
+		}
+	} else if text[1:] == name {
+		if !ours && l.exports { // a module may have put it here
+			return 0
+		}
+		if l.pkg != "main" {
+			name = l.pkg + "::" + name
+		}
+	}
+	name = text[:1] + name
+	v, ok := l.globals[name]
+	if !ok {
+		v = l.newCell(cell{name: name, sigil: sigil, body: none, global: true})
+		l.globals[name] = v
+	}
+	return v
+}
+
+// holder is the array or hash that text, with its sigil, names here, or 0 where it is not followed.
+func (l *lowerer) holder(text string) varID {
+	if text == "@_" {
+		return l.args()
+	}
+	if v, ok := l.seek(text); ok {
+		return max(v, 0)
+	}
+	return l.global(text, false)
+}
+
+// args is the @_ of the sub that is lowered, or 0 where nothing is known of it.
+func (l *lowerer) args() varID {
+	b := &l.bodies[l.body]
+	if b.code != 0 && b.args == 0 {
+		b.args = l.newCell(cell{name: "@_", sigil: '@', body: l.body})
+		l.Program.vars[b.args].argsOf = l.body
+	}
+	return b.args
+}
+
+// codeNamed is the sub that name calls here.
+func (l *lowerer) codeNamed(name string) varID {
+	name = strings.TrimPrefix(plainName("&"+strings.TrimPrefix(name, "&")), "&")
+	if v, ok := l.seek("&" + name); ok {
+		return max(v, 0)
+	}
+	name = strings.ReplaceAll(name, "'", "::")
+	if !followed.MatchString(name) {
+		return 0
+	}
+	full := strings.TrimPrefix(name, "::")
+	if !strings.Contains(full, "::") {
+		full = l.pkg + "::" + full
+	}
+	v, ok := l.globals["&"+full]
+	if !ok {
+		v = l.newCell(cell{name: full, sigil: '&', body: none})
+		l.globals["&"+full] = v
+	}
+	return v
+}
+
+// newKeys notes the constants among items, which may be keys.
+func (l *lowerer) newKeys(items []Operand) {
+	for _, o := range items {
+		if o.kind == literal {
+			l.keyOf(o.fixed.text)
+		} else if o.kind == resultOf && l.ops[o.op].Kind == opList {
+			l.newKeys(l.ops[o.op].Args)
+		}
+	}
+}
+
+// allOf is every value of an array or a hash that text names, as a place.
+func (l *lowerer) allOf(n node, text string, ctx Context) Operand {
+	if v := l.holder(text); v != 0 {
+		return l.pick(n, text[0], v, Operand{}, nil, ctx)
+	}
+	return l.unknownPlace(n, nil, ctx)
+}
+
+// lowered notes that a sub of that name has been lowered. One that is not lowered, as in a string or a gap, makes
+// nobody sure of what the name calls.
+func (l *lowerer) settleSubs() {
+	count := map[string]int{}
+	for _, name := range l.met {
+		count[name]++
+	}
+	for name, v := range l.globals {
+		x := &l.Program.vars[v]
+		if name[0] != '&' {
+			x.any = x.any || l.globs // two names may be one variable
+			continue
+		}
+		short := name[strings.LastIndex(name, ":")+1:]
+		x.unknown = l.globs || len(x.codes) == 0 || l.said[short] > count[short]
+	}
+}
+
+// --- what a sub or an eval gives back ---
+
+// tailContext is that of the last statement of a sub: its value is given back, in the context of the call.
+const tailContext Context = 9
+
+// back is where a return in an eval goes, with the value it gives there.
+type back struct {
+	ctx  Context
+	end  blockID
+	arms []Operand
+}
+
+// giveBack has the sub around it give what lower says for each context that a call may have. once is whether that is the
+// same for all.
+func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
+	code := l.bodies[l.body].code
+	emit := func(x Operand, ctx Context) {
+		if code == 0 {
+			l.emit(n, Op{Kind: opBuiltin, Name: "return", Args: []Operand{x}, loses: true})
+			return
+		}
+		l.emit(n, Op{Kind: opReturn, Args: []Operand{x}, Context: ctx, Index: int(l.body)})
+	}
+	if once || l.quiet || l.twofold >= maxArms {
+		x := lower(ListContext)
+		emit(x, VoidContext)
+		return
+	}
+	l.twofold++
+	defer func() { l.twofold-- }()
+	list, scalar, end := l.newBlock(), l.newBlock(), l.newBlock()
+	l.either(list, scalar)
+	l.start(list)
+	emit(lower(ListContext), ListContext)
+	l.jump(end)
+	l.start(scalar)
+	emit(lower(ScalarContext), ScalarContext)
+	l.jump(end)
+	l.start(end)
+}
+
+// inContext lowers args, what stands between the commas, as a list or as the last of them.
+func (l *lowerer) inContext(n node, args []node, ctx Context) Operand {
+	if ctx == ListContext {
+		return l.listOf(n, l.each2(args), ctx)
+	}
+	if len(args) == 0 {
+		return l.nothing(n, ctx)
+	}
+	for _, a := range args[:len(args)-1] {
+		l.expr(a, VoidContext)
+	}
+	return l.expr(args[len(args)-1], ctx)
+}
+
+// returns lowers `return args`.
+func (l *lowerer) returns(n node, args []node) {
+	if r := l.ret; r != nil {
+		x := l.arm(n, l.inContext(n, args, r.ctx), r.ctx, everything)
+		r.arms = append(r.arms, x)
+		l.jump(r.end)
+		l.start(l.newBlock())
+		return
+	}
+	l.giveBack(n, len(args) == 0 || len(args) == 1 && l.single(args[0]), func(ctx Context) Operand { return l.inContext(n, args, ctx) })
+	l.leave()
+}
+
+// eval lowers a block that catches a die: then it gives nothing, and what it wrote is there. after lowers what comes
+// before that, if anything.
+func (l *lowerer) eval(n, block node, ctx Context) Operand {
+	in, failed, end := l.newBlock(), l.newBlock(), l.newBlock()
+	l.either(in, failed)
+	l.start(in)
+	first := len(l.ops)
+	around := l.ret
+	r := &back{ctx: ctx, end: end}
+	l.ret = r
+	x := l.arm(n, l.block(block, ctx, true), ctx, everything)
+	l.jump(end)
+	l.ret = around
+	l.start(failed)
+	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+	y := l.arm(n, l.nothing(n, ctx), ctx, everything)
+	l.jump(end)
+	l.start(end)
+	return l.choice(n, append(r.arms, x, y), ctx)
+}
+
+// try lowers `try`, `catch` and `finally`. A return in it leaves the sub.
+func (l *lowerer) try(n node, k []node, ctx Context, value bool) {
+	in, failed, end := l.newBlock(), l.newBlock(), l.newBlock()
+	l.either(in, failed)
+	l.start(in)
+	first := len(l.ops)
+	l.block(k[1], ctx, value)
+	l.jump(end)
+	l.start(failed)
+	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+	scope := l.scope
+	if names := l.loopNames(k[4]); len(names) == 1 {
+		v := l.declare(names[0].text, names[0].at)
+		if v != none {
+			l.write(n, Operand{kind: variable, v: v}, l.made(n, one(Scalar)))
+		}
+	}
+	l.block(k[5], ctx, value)
+	l.scope = scope
+	l.jump(end)
+	l.start(end)
+}

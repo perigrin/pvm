@@ -24,6 +24,8 @@ type sample struct {
 	name, src string
 	questions []Question
 	want      []string
+	atMost    []bool // a narrower type would be true too
+	runs      []string
 	reports   int
 }
 
@@ -42,7 +44,11 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: no program", name)
 		}
-		p := sample{name: name, src: code + "\n"}
+		p := sample{name: name, src: code + "\n", runs: []string{""}}
+		if _, runs, ok := strings.Cut(rest[:len(rest)-len(code)], "\nruns: "); ok {
+			runs, _, _ = strings.Cut(runs, "\n")
+			p.runs = strings.Split(runs, "|")
+		}
 		for _, m := range typeComment.FindAllStringSubmatchIndex(p.src, -1) {
 			if p.src[m[2]] == '!' {
 				p.reports++
@@ -51,6 +57,7 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 			want := p.src[m[6]:m[7]]
 			p.questions = append(p.questions, Question{Byte: m[2], Expr: p.src[m[4]:m[5]], List: strings.HasPrefix(want, "List[")})
 			p.want = append(p.want, want)
+			p.atMost = append(p.atMost, p.src[m[2]] == '~')
 		}
 		p.reports += strings.Count(p.src, "# certain:") + strings.Count(p.src, "# possible:")
 		out = append(out, p)
@@ -94,7 +101,7 @@ func TestPrograms(t *testing.T) {
 			if got == one(Scalar).String() || got == anyList.String() {
 				widest++
 			}
-			if got != w.String() {
+			if got != w.String() && !(p.atMost[i] && within(a.Type(i), w)) {
 				right = false
 				if testing.Verbose() {
 					fmt.Printf("%s: %s is %s, want %s\n", p.name, p.questions[i].Expr, got, want)
@@ -135,7 +142,8 @@ func TestPrograms(t *testing.T) {
 	t.Errorf("got %q, recorded %q", strings.Split(got, "\n")[:3], before[:min(3, len(before))])
 }
 
-// TestNothingTooNarrow: a type that leaves out what a run may have is where a false report comes from.
+// TestNothingTooNarrow: a type that leaves out what a run may have is where a false report comes from. Where a narrower
+// one may be true, TestProgramsAgainstPerl has to say.
 func TestNothingTooNarrow(t *testing.T) {
 	for _, p := range allPrograms(t) {
 		a, err := Analyze("program.pl", []byte(p.src), cache, load.INC{}, p.questions...)
@@ -148,7 +156,7 @@ func TestNothingTooNarrow(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", p.name, err)
 			}
-			if got := a.Type(i); !within(w, got) {
+			if got := a.Type(i); !within(w, got) && !p.atMost[i] {
 				t.Errorf("%s: %s is %s, and may be %s", p.name, p.questions[i].Expr, got, want)
 			}
 		}
@@ -167,13 +175,38 @@ func TestOrderDoesNotMatter(t *testing.T) {
 		for seed := range int64(5) {
 			shuffled := newAnalysis(low, asked, p.questions, rand.New(rand.NewSource(seed+1)))
 			for op := range low.ops {
-				if a, b := plain.run.facts[op].typ, shuffled.run.facts[op].typ; !same(a, b) {
-					t.Fatalf("%s: operation %d (%s of %q) is %s, and with seed %d %s", p.name, op, low.ops[op].Name,
-						p.src[low.ops[op].Start:low.ops[op].End], a, seed+1, b)
+				if a, b := plain.run.facts[op].typ, shuffled.run.facts[op].typ; !same(plain.run.said(a), shuffled.run.said(b)) {
+					t.Fatalf("%s: operation %d (%s of %q) is %s of %x, and with seed %d %s of %x", p.name, op, low.ops[op].Name,
+						p.src[low.ops[op].Start:low.ops[op].End], a, string(a.values().all().to), seed+1, b, string(b.values().all().to))
 				}
 			}
 		}
 	}
+}
+
+// said is t with one way to say what it leads to: anywhere has each place that is out.
+func (r *run) said(t Type) Type {
+	r.shuffle = nil // what nobody asked for is worked out here
+	cut := func(v value) value {
+		if !v.anywhere() {
+			return v
+		}
+		var kept []varID
+		for i := range v.to.len() {
+			if p := v.to.at(i); p != 0 && !r.out(p) {
+				kept = append(kept, p)
+			}
+		}
+		return value{Members: v.Members, to: placeOf(append(kept, 0)...)}
+	}
+	if t.list == nil {
+		return single(cut(t.value))
+	}
+	l := list{sure: t.list.sure, rest: cut(t.list.rest), loose: t.list.loose}
+	for _, v := range t.list.at {
+		l.at = append(l.at, cut(v))
+	}
+	return l.typ()
 }
 
 // within is whether each value of a is one of b.

@@ -51,7 +51,7 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 	if err != nil {
 		return nil, nil, err
 	}
-	p, asked := lower(s.Root(), src, questions, loaded)
+	p, asked := lower(path, s.Root(), src, questions, loaded)
 	return p, asked, nil
 }
 

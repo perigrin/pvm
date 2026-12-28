@@ -5,6 +5,7 @@ package flow
 
 import (
 	"math"
+	"slices"
 
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/types"
@@ -14,19 +15,25 @@ var rules [opAsk + 1]func(*run, OpID, *Op) Type
 
 func init() { // the rules read the table through run
 	rules = [...]func(*run, OpID, *Op) Type{
-		opNotDone:       notKnown,
-		opCall:          notKnown, // shortcut: no call is followed yet, stage 2 does
+		opNotDone:       notDone,
+		opCall:          call,
 		opMade:          made,
 		opDeclare:       func(_ *run, _ OpID, op *Op) Type { return op.Type },
 		opPlace:         place,
-		opOperator:      operator,
+		opOperator:      operated,
 		opBuiltin:       builtin,
 		opList:          inOrder,
 		opTake:          take,
 		opTurn:          turn,
 		opArm:           arm,
 		opChoice:        choice,
-		opWrite:         func(r *run, id OpID, op *Op) Type { return single(r.arg(op, id, 1)) },
+		opWrite:         write,
+		opFill:          fill,
+		opMove:          move,
+		opMake:          makeElement,
+		opNew:           makeNew,
+		opReturn:        giveBack,
+		opFailed:        passes,
 		opMakeContainer: makeContainer,
 		opTest:          passes,
 		opTurns:         passes,
@@ -34,9 +41,11 @@ func init() { // the rules read the table through run
 	}
 }
 
-// made is a value the source gives by itself. What a reference leads to may have been blessed by another that leads
-// there too, or tied.
-func made(r *run, _ OpID, op *Op) Type {
+// made is a value the source gives by itself.
+func made(r *run, id OpID, op *Op) Type {
+	if op.loses {
+		r.lose(id, op)
+	}
 	if op.Type.list == nil {
 		return single(r.shared(op.Type.value))
 	}
@@ -47,20 +56,264 @@ func made(r *run, _ OpID, op *Op) Type {
 	return Type{list: &l}
 }
 
+// shared is v, a reference that was just made, as it is when others that lead to the same place have done what they do:
+// that may be blessed, or tied.
 func (r *run) shared(v value) value {
 	if r.reblesses && v.Members&Regex != 0 && v.Members&^Ref == 0 {
 		v = v.with(Blessed)
 	}
+	if v.Members&^Ref != 0 || v.Members&leading == 0 {
+		return v
+	}
+	blessed := v.anywhere()
+	for i := range v.to.len() {
+		p := v.to.at(i)
+		blessed = blessed || !r.ask(question{blessedFact, 0, p}).none() || r.out(p)
+	}
 	for _, k := range kinds {
 		switch {
-		case v.Members&^Ref != 0 || v.Members&k.plain != k.plain:
+		case v.Members&k.plain != k.plain:
 		case r.ties && k.plain&(ArrayRef|HashRef) != 0:
-			return value{Ref}
-		case r.reblesses:
-			v = v.with(k.blessed)
+			return value{Members: Ref, to: v.to}
+		case blessed:
+			v.Members |= k.blessed
 		}
 	}
 	return v
+}
+
+// makeNew is a reference to a new array, hash or sub, or, for `\`, to what its operand names.
+func makeNew(r *run, id OpID, op *Op) Type {
+	v := value{Members: op.Type.Members, to: r.vars[op.site].self}
+	if op.Type.list != nil {
+		v.Members = op.Type.list.rest.Members
+	}
+	switch op.Name {
+	case "[", "{":
+		if t := r.listOf(op.Args[0], id); t.none() {
+			return t
+		}
+		r.fill(v.to, op.Args[0], id)
+	case "\\":
+		t := r.typeOf(op.Args[0], id)
+		if t.none() {
+			return t
+		}
+		to := r.placesOf(r.operand(op.Args[0]))
+		if a := op.Args[0]; a.kind == literal || a.kind == resultOf && r.ops[a.op].Kind != opPlace { // or one to a value
+			r.put(op.site, anyKey, t.values().all())
+			v.to = v.to.and(to)
+		} else if v.to = to; to == "" { // it dies
+			return Type{}
+		}
+	case "\\&":
+		x := r.arg(op, id, 0)
+		if x.none() {
+			return Type{}
+		}
+		if v.to = x.to; x.anywhere() || x.Members&^CodeRef != 0 {
+			v.to = v.to.and(nowhere)
+		}
+	}
+	v = r.shared(v)
+	if op.Type.list != nil {
+		return anyOf(v)
+	}
+	return single(v)
+}
+
+func notDone(r *run, id OpID, op *Op) Type {
+	r.lose(id, op)
+	return notKnown(r, id, op)
+}
+
+// call is what the subs that a call may run give. Each hears of its arguments, and one that is not known gets them.
+func call(r *run, id OpID, op *Op) Type {
+	args := op.Args
+	var code value
+	switch {
+	case op.code != 0:
+		code = value{Members: CodeRef, to: r.vars[op.code].self}
+	case op.Index == 1:
+		if code = r.arg(op, id, 0); code.none() {
+			return Type{}
+		}
+		args = args[1:]
+	default:
+		code = value{Members: CodeRef}
+	}
+	given := make([]Type, len(args))
+	var to places
+	for i, a := range args {
+		if given[i] = r.typeOf(a, id); given[i].none() {
+			return Type{}
+		}
+		r.makes(r.operand(a))
+		if s := r.operand(a); len(s.vars) > 0 || len(s.refs) > 0 || len(s.taken) > 0 || s.other {
+			to = to.and(r.passed(r.placesOf(s)))
+			if s.part {
+				r.putAll(r.placesOf(s), anyKey, value{Members: Str})
+			}
+		}
+	}
+	list := inARow(given...)
+	bodies, other := r.bodiesOf(code)
+	if op.code != 0 && r.vars[op.code].proto && slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal }) { // it may be given references, or counts
+		r.leakAll(list)
+		r.leak(value{to: to})
+		list, to = anyList, to.and(nowhere)
+	}
+	var out Type
+	if other {
+		r.leakAll(list)
+		r.leak(value{to: to})
+		r.leak(code)
+		r.openUp()
+		if op.Type.none() {
+			out = notKnown(r, id, op)
+		} else {
+			out = op.Type
+		}
+	}
+	for _, b := range bodies {
+		r.give(question{argsFact, int32(b), 0}, list)
+		if to != "" {
+			r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))
+		}
+		ctx := op.Context
+		if ctx == VoidContext {
+			ctx = ScalarContext
+		}
+		out = join(out, r.ask(question{returnFact, int32(b), varID(ctx)}))
+	}
+	return out
+}
+
+// giveBack has the sub that op leaves give op's operands, for the contexts that it says.
+func giveBack(r *run, id OpID, op *Op) Type {
+	body := int32(op.Index)
+	t := r.typeOf(op.Args[0], id)
+	if t.none() {
+		return Type{}
+	}
+	if op.Context != ScalarContext {
+		r.give(question{returnFact, body, varID(ListContext)}, t.values().typ())
+	}
+	if op.Context != ListContext {
+		r.give(question{returnFact, body, varID(ScalarContext)}, single(r.scalar(t)))
+	}
+	return one(Void)
+}
+
+// write is what op writes, and puts it in each place that has no name of its own there.
+func write(r *run, id OpID, op *Op) Type {
+	return single(r.store(id, op, r.arg(op, id, 1)))
+}
+
+func (r *run) store(id OpID, op *Op, x value) value {
+	if x.none() {
+		return x
+	}
+	if op.part {
+		x = x.with(Str)
+	}
+	if op.onto.other || op.onto.glob {
+		r.leak(x)
+	}
+	for _, ref := range op.onto.taken {
+		r.putAll(r.takenFrom(ref), anyKey, x)
+	}
+	for _, ref := range op.onto.refs {
+		p := &r.ops[ref]
+		if r.typeOf(Operand{kind: resultOf, op: ref}, ref).none() {
+			continue
+		}
+		to := r.targets(p, ref)
+		r.putAll(to, p.key, x)
+		if more := r.passed(to); more != to {
+			r.putAll(more, anyKey, x)
+		}
+		if p.elem == '[' && p.index != 0 && op.Kind != opMakeContainer { // it may leave a hole
+			if t := r.listAt(p, id); !t.none() && (t.list.loose || p.index == noIndex || p.index < 0 && t.list.sure == 0 || p.index > t.list.sure) {
+				r.putAll(to, p.key, value{Members: Undef})
+			}
+		}
+	}
+	return x
+}
+
+// listAt is the list of the array that p is an element of when operation at runs.
+func (r *run) listAt(p *Op, at OpID) Type {
+	if p.list == 0 {
+		return loose
+	}
+	return r.before(r.ops[at].block, at, p.list)
+}
+
+func fill(r *run, id OpID, op *Op) Type {
+	t := r.listOf(op.Args[1], id)
+	if t.none() {
+		return t
+	}
+	if op.onto.other || op.onto.glob {
+		r.leakAll(t)
+	}
+	for _, ref := range op.onto.refs {
+		r.fill(r.targets(&r.ops[ref], ref), op.Args[1], id)
+	}
+	return t
+}
+
+// move is what a builtin that moves the elements of an array or a hash gives.
+func move(r *run, id OpID, op *Op) Type {
+	was := loose
+	if len(op.onto.refs) == 1 && op.direct {
+		if p := &r.ops[op.onto.refs[0]]; p.elem == '@' && p.cell != 0 {
+			was = r.before(op.block, id, p.cell)
+		} else if p.elem == '[' || p.elem == '{' { // delete $h{a}
+			t := r.typeOf(op.Args[0], id)
+			r.makes(op.onto)
+			if t.none() {
+				return t
+			}
+			return single(r.scalar(t).with(Undef))
+		}
+	}
+	if was.none() {
+		return was
+	}
+	t, _ := r.moves(id, op, was)
+	if t.none() {
+		return t
+	}
+	if len(op.Args) > 1 {
+		x := r.stored(id, op)
+		if op.Name == "push" || op.Name == "unshift" {
+			x = value{}
+			for _, a := range op.Args[1:] {
+				x = x.or(r.listOf(a, id).list.all())
+			}
+		}
+		if op.onto.other {
+			r.leak(x)
+		}
+		for _, ref := range op.onto.refs {
+			r.putAll(r.targets(&r.ops[ref], ref), anyKey, x)
+		}
+	} else if op.Name == "$#" || op.Name == "delete" {
+		for _, ref := range op.onto.refs {
+			r.putAll(r.targets(&r.ops[ref], ref), anyKey, value{Members: Undef})
+		}
+	}
+	if op.onto.other && op.Name != "$#" {
+		return notKnown(r, id, op)
+	}
+	return t
+}
+
+func makeElement(r *run, _ OpID, op *Op) Type {
+	r.makes(op.onto)
+	return one(Undef)
 }
 
 // kinds is each kind of plain reference, and what `bless` makes of it.
@@ -68,17 +321,22 @@ var kinds = [...]struct{ plain, blessed Members }{
 	{ArrayRef, BlessedArray}, {HashRef, BlessedHash}, {CodeRef, BlessedCode}, {GlobRef, BlessedGlob}, {ScalarRef, BlessedScalar},
 }
 
-// place is what a place that was picked has. shortcut: any value, but where perl fills it with strings; stage 2 gives
-// each place its versions.
-func place(r *run, _ OpID, op *Op) Type {
-	if op.Name == input && !r.input {
-		return op.Type
+// place is what a place that was picked has.
+func place(r *run, id OpID, op *Op) Type {
+	switch {
+	case op.elem == 0:
+		return notKnown(r, id, op)
+	case op.in == 0:
+		if x := r.arg(op, id, 0); x.none() {
+			return Type{}
+		}
 	}
-	return notKnown(r, 0, op)
+	t := r.picked(op, id, id)
+	if op.Context == ListContext && t.list == nil && !t.none() { // a slice
+		t = anyOf(t.value)
+	}
+	return t
 }
-
-// input is the name of a place in @ARGV or %ENV.
-const input = "input"
 
 // arg is what operand i of op is as one scalar.
 func (r *run) arg(op *Op, id OpID, i int) value { return r.scalar(r.typeOf(op.Args[i], id)) }
@@ -114,7 +372,21 @@ func take(r *run, id OpID, op *Op) Type {
 	if t.none() {
 		return t
 	}
-	return single(t.values().take(op.Index))
+	l := t.values()
+	switch {
+	case op.Context == ListContext: // all from there on, or some of them
+		if op.Step == 2 {
+			return anyOf(list{at: l.at[min(op.Index, len(l.at)):], rest: l.rest}.all())
+		}
+		l.at, l.sure = l.at[min(op.Index, len(l.at)):], max(0, l.sure-op.Index)
+		return l.typ()
+	case op.Step == 2: // any of those from there on
+		l.at = l.at[min(op.Index, len(l.at)):]
+		return single(l.all())
+	case op.Step == 1: // it is there
+		return single(l.position(op.Index))
+	}
+	return single(l.take(op.Index))
 }
 
 // turn is what variable op.Index of op.Step has in any turn over the list of op's operands. The variables among them are
@@ -166,13 +438,20 @@ func choice(r *run, id OpID, op *Op) Type {
 
 func makeContainer(r *run, id OpID, op *Op) Type {
 	v := r.arg(op, id, 0)
-	if v.Members&Blessed != 0 && r.overloads { // one for `@{}` is given the value itself
-		return one(Scalar)
+	if v.none() {
+		return Type{}
 	}
+	object := v.Members&Blessed != 0 && r.overloads // one for `@{}` is given the value itself
 	if v.Members&Undef != 0 {
-		v = value{v.Members &^ Undef}.or(op.Type.value)
+		if r.vars[op.site].sigil == '$' {
+			r.put(op.site, anyKey, value{Members: Undef})
+		}
+		v = v.of(v.Members &^ Undef).or(value{Members: op.Type.Members, to: r.vars[op.site].self})
 	}
-	return single(v)
+	if object {
+		v = v.with(Scalar)
+	}
+	return single(r.store(id, op, v))
 }
 
 // What each test lets through, first where it holds. An object may say anything of its truth.
@@ -409,10 +688,27 @@ func builtin(r *run, id OpID, op *Op) Type {
 		if x&(refLeaf|blessedLeaf|Regex) != 0 {
 			m |= Blessed
 		}
-		return one(m)
+		v := r.arg(op, id, 0)
+		for i := range v.to.len() {
+			r.give(question{blessedFact, 0, v.to.at(i)}, one(Void))
+		}
+		if r.anytime { // a DESTROY gets it
+			r.leak(v)
+		}
+		return single(value{Members: m, to: v.to})
 	case "keys", "values":
 		if op.Context != ListContext {
 			return one(Int)
+		}
+		if op.Name == "values" {
+			return r.within(op, id)
+		}
+	case "each":
+		if op.Context == ListContext {
+			if t := r.within(op, id); !t.none() {
+				return list{at: []value{{Members: Str}, t.list.rest}}.typ()
+			}
+			return list{}.typ()
 		}
 	case "reverse", "sort", "grep":
 		if op.Context != ListContext && op.Name == "grep" {
@@ -439,24 +735,37 @@ func builtin(r *run, id OpID, op *Op) Type {
 	return op.Type
 }
 
+// within is any number of what the array or hash that op's operand picks holds.
+func (r *run) within(op *Op, id OpID) Type {
+	var v value
+	s := r.operand(op.Args[0])
+	for _, ref := range s.refs {
+		v = v.or(r.elements(r.targets(&r.ops[ref], ref), r.ops[ref].elem, allKeys))
+	}
+	if s.other || len(s.refs) == 0 {
+		v.Members = Scalar
+	}
+	return anyOf(v)
+}
+
 // rangeOf is what `..` gives between two values that are m together.
 func rangeOf(op *Op, m Members) Type {
 	if op.Context != ListContext {
 		return one(Str | False)
 	}
 	if m&(strLeaf|DualVar|Undef|False|Ref|Glob) == 0 {
-		return anyOf(value{Int})
+		return anyOf(value{Members: Int})
 	}
-	return anyOf(value{Str})
+	return anyOf(value{Members: Str})
 }
 
 // builtinResult is what perl gives where CORE.tpm lacks it, or says without the values that no number or no success gives.
 // shortcut: it belongs in CORE.tpm; stage 2B puts it there and drops this.
 var builtinResult = map[string]Type{
 	"substr": one(Str | Undef), "vec": one(Num), "exec": one(Int), "hex": one(Num | Inf), "oct": one(Num | Inf), "undef": one(Undef),
-	"split": anyOf(value{Str | Undef}), "readline": one(Str | Undef), "print": one(Boolean | Undef),
-	"defined": one(Boolean), "values": anyList, "shift": one(Scalar), "pop": one(Scalar), "each": anyList,
-	"keys": anyOf(value{Str}),
+	"split": anyOf(value{Members: Str | Undef}), "readline": one(Str | Undef), "print": one(Boolean | Undef),
+	"defined": one(Boolean), "values": anyList, "shift": one(Scalar), "pop": one(Scalar), "each": anyList, "splice": anyList, "delete": anyList,
+	"keys": anyOf(value{Members: Str}),
 }
 
 // coreSubs is what CORE.tpm says of the builtins.

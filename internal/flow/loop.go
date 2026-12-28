@@ -3,7 +3,10 @@
 
 package flow
 
-import "math/rand"
+import (
+	"math/rand"
+	"slices"
+)
 
 type factID int32
 
@@ -13,12 +16,20 @@ type about uint8
 const (
 	resultFact  about = iota // a: the operation whose result it is
 	reachedFact              // a: the block that is entered; the type is Void then
-	entryFact                // a: the block, v: the variable, as the block finds it
-	afterFact                // a: the operation, v: the variable, as the operation leaves it
+	entryFact                // a: the block, v: the place, as the block finds it
+	afterFact                // a: the operation, v: the place, as the operation that names it leaves it
+	struckFact               // a: the operation, v: the place, as an operation that does not name it leaves it
 	othersFact               // a: the body, v: the variable; what others may write to it while a's code runs
 	wholeFact                // v: the variable; everything it ever has
 	duringFact               // a: which of the statements in twice[v], v: the variable; what it is given as that runs
 	handsFact                // a: the operation; what it writes to its operands by an overload
+	heldFact                 // a: the key, v: the place; what was put there other than by the name of a variable
+	outFact                  // v: the place; whether code out of sight can reach it
+	blessedFact              // v: the place; whether something blesses it
+	openFact                 // whether code out of sight runs at all
+	argsFact                 // a: the sub; the list of its arguments, of every call
+	givenFact                // a: the sub; a reference to each place that stands among them
+	returnFact               // a: the sub, v: the context; what it gives
 )
 
 type question struct {
@@ -94,24 +105,56 @@ func (r *run) push(f factID) {
 	}
 }
 
-// workOut joins what f's question has for an answer now with what it had, and has its readers worked out again if that
-// is more.
+// workOut joins what f's question has for an answer now with what it had.
 func (r *run) workOut(f factID) {
 	r.steps++
 	r.facts[f].begun = true
 	before := r.now
 	r.now = f
-	t := join(r.facts[f].typ, r.answer(r.facts[f].question))
+	t := r.answer(r.facts[f].question)
 	r.now = before
-	if same(t, r.facts[f].typ) {
-		return
+	r.grow(f, t)
+}
+
+// grow joins t with what f had, and has its readers worked out again if that is more.
+func (r *run) grow(f factID, t Type) bool {
+	if t = join(r.facts[f].typ, t); same(t, r.facts[f].typ) {
+		return false
 	}
-	r.facts[f].typ = t
+	r.facts[f].typ = r.few(t)
 	readers := r.facts[f].readers
 	r.facts[f].readers = nil // each asks again
 	for _, d := range readers {
 		r.push(d)
 	}
+	return true
+}
+
+// maxPlaces is how many places a value may lead to before it is said to lead anywhere.
+const maxPlaces = 60
+
+// few is t with no more than maxPlaces to a value. What it says less of may be reached by anybody then.
+func (r *run) few(t Type) Type {
+	cut := func(v value) value {
+		if v.to.len() > maxPlaces {
+			r.leak(v)
+			v.to = ""
+		}
+		return v
+	}
+	if t.list == nil {
+		t.value = cut(t.value)
+		return t
+	}
+	if !slices.ContainsFunc(append([]value{t.list.rest}, t.list.at...), func(v value) bool { return v.to.len() > maxPlaces }) {
+		return t
+	}
+	l := *t.list
+	l.at, l.rest = slices.Clone(l.at), cut(l.rest)
+	for i := range l.at {
+		l.at[i] = cut(l.at[i])
+	}
+	return Type{list: &l}
 }
 
 // read is what fact f has now. The fact that is being worked out hears when it grows.
@@ -124,14 +167,16 @@ func (r *run) read(f factID) Type {
 	return x.typ
 }
 
-func (r *run) ask(q question) Type {
+func (r *run) ask(q question) Type { return r.read(r.about(q)) }
+
+func (r *run) about(q question) factID {
 	f, ok := r.index[q]
 	if !ok {
 		f = factID(len(r.facts))
 		r.facts = append(r.facts, fact{question: q})
 		r.index[q] = f
 	}
-	return r.read(f)
+	return f
 }
 
 func (r *run) result(op OpID) Type    { return r.read(factID(op)) }
@@ -144,7 +189,9 @@ func (r *run) answer(q question) Type {
 		if !r.reached(op.block) {
 			return Type{}
 		}
-		return rules[op.Kind](r, OpID(q.a), op)
+		t := rules[op.Kind](r, OpID(q.a), op)
+		r.hides(OpID(q.a), op, t)
+		return t
 	case reachedFact:
 		b := &r.blocks[q.a]
 		if b.entry {
@@ -160,6 +207,8 @@ func (r *run) answer(q question) Type {
 		return r.entry(blockID(q.a), q.v)
 	case afterFact:
 		return r.after(OpID(q.a), q.v)
+	case struckFact:
+		return r.struck(OpID(q.a), q.v)
 	case othersFact:
 		return r.others(bodyID(q.a), q.v)
 	case duringFact:
@@ -169,8 +218,31 @@ func (r *run) answer(q question) Type {
 			return one(Scalar)
 		}
 		return Type{}
+	case wholeFact:
+		return single(r.whole(q.v))
+	case heldFact:
+		return single(r.held(keyID(q.a), q.v))
+	case outFact:
+		return r.spill(q.v)
+	case openFact:
+		return isTrue(r.Program.open)
+	case argsFact:
+		if b := &r.bodies[q.a]; b.parent == none || !r.called(bodyID(q.a)) {
+			return anyList
+		}
+	case givenFact:
+		if !r.called(bodyID(q.a)) {
+			return one(ScalarRef)
+		}
 	}
-	return r.whole(q.v)
+	return Type{} // what others put there, and nothing by itself
+}
+
+func isTrue(b bool) Type {
+	if b {
+		return one(Void)
+	}
+	return Type{}
 }
 
 // taken is whether e is ever passed: its test comes out that way for some value its operand has.
@@ -182,6 +254,9 @@ func (r *run) taken(e edge) bool {
 		return true
 	}
 	op := &r.ops[e.test]
+	if op.Kind == opCall {
+		return !r.result(e.test).none()
+	}
 	t := r.typeOf(op.Args[0], e.test)
 	if op.Kind == opTurns {
 		if t.none() {
@@ -199,7 +274,8 @@ func (r *run) taken(e edge) bool {
 	return !r.scalar(t).keep(op.Keep[e.arm]).none()
 }
 
-// typeOf is what operand o has when operation at runs.
+// typeOf is what operand o has when operation at runs. What is another name for a place is read now, and not where the
+// place was picked or its arms met: what was written in between counts.
 func (r *run) typeOf(o Operand, at OpID) Type {
 	switch o.kind {
 	case literal:
@@ -209,45 +285,136 @@ func (r *run) typeOf(o Operand, at OpID) Type {
 	}
 	t := r.result(o.op)
 	op := &r.ops[o.op]
-	if t.none() || op.Kind != opChoice {
+	if t.none() || o.op+1 >= at {
 		return t
 	}
-	// It is read now, and not where its arms met: what was written in between counts.
+	to := max(at, r.ops[at].until)
 	for _, v := range op.names.vars {
-		if r.version(v, op.block, o.op) != r.version(v, r.ops[at].block, at) {
-			t = join(t, single(r.variable(v, at)))
+		if r.changed(v, o.op, to) {
+			t = t.withAll(r.variable(v, at))
 		}
+	}
+	for _, ref := range op.names.refs {
+		p := &r.ops[ref]
+		if !r.changed(p.cell, ref, to) && !r.changed(p.list, ref, to) {
+			continue
+		}
+		if ref == o.op && p.elem != '@' && r.kept(p, ref, to) {
+			now := r.picked(p, ref, at)
+			if !p.made && t.Members&Undef != 0 { // there was none, and the undef is not a name for the one there is now
+				now = now.withAll(value{Members: Undef})
+			}
+			return now
+		}
+		t = t.withAll(r.elements(r.targets(p, ref), p.elem, p.key))
 	}
 	return t
 }
 
-// variable is what v has when operation at runs.
+// changed is whether anything between the operations from and to, which follow each other in one statement or loop, may
+// write v, a place with versions.
+func (r *run) changed(v varID, from, to OpID) bool {
+	x := &r.vars[v]
+	if v == 0 || !x.tracked {
+		return false
+	}
+	if lastIn(x.defs, from+1, to) != none {
+		return true
+	}
+	if x.shared || x.base != 0 {
+		for m := lastIn(*x.strikes, from+1, to); m != none; m = lastIn(*x.strikes, from+1, m) {
+			if t, _ := r.hit(m, v); !t.none() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// kept is whether the place that p, the operation id, picked still has the name it had when operation at runs: what the
+// name starts from is the same, and no element has moved.
+func (r *run) kept(p *Op, id, at OpID) bool {
+	for v := p.cell; v != 0 && r.vars[v].base != 0; v = r.vars[v].base {
+		x := &r.vars[v]
+		if !x.tracked || r.changed(x.by, id, at) || r.vars[x.base].sigil == '$' && r.changed(x.base, id, at) {
+			return false
+		}
+	}
+	for d := lastIn(r.vars[p.list].defs, id+1, at); p.list != 0 && d != none; d = lastIn(r.vars[p.list].defs, id+1, d) {
+		if k := r.ops[d].Kind; k != opWrite && k != opMake && k != opMakeContainer {
+			return false
+		}
+	}
+	if x := &r.vars[p.list]; p.list != 0 && x.shared {
+		for m := lastIn(*x.strikes, id+1, at); m != none; m = lastIn(*x.strikes, id+1, m) {
+			if t, _ := r.hit(m, p.list); !t.none() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// variable is what the scalar v has when operation at runs.
 func (r *run) variable(v varID, at OpID) value {
 	if i, ok := r.twiceIn(v, at); ok && r.twice[v][i].start < at { // each read sees what any of the writes left
 		s := r.twice[v][i]
 		return r.before(r.ops[s.start].block, s.start, v).or(r.ask(question{duringFact, int32(i), v}).value)
 	}
-	return r.before(r.ops[at].block, at, v)
+	return r.before(r.ops[at].block, at, v).value
 }
 
-// before is what v has in block b where the next operation is at.
-func (r *run) before(b blockID, at OpID, v varID) value {
-	if r.vars[v].any {
-		return value{Scalar}
+// loose is what an array has whose list is not known.
+var loose = Type{list: &list{loose: true}}
+
+// before is what v has in block b where the next operation is at: a value, or the list of an array.
+func (r *run) before(b blockID, at OpID, v varID) Type {
+	x := &r.vars[v]
+	switch {
+	case x.sigil == '@':
+		if x.any || x.loosely || r.weakens && r.out(v) || x.anytime || !x.tracked {
+			return loose
+		}
+	case x.any || r.weakens && len(x.lentBy) > 0 && r.out(v):
+		return one(Scalar)
+	case x.loosely:
+		return single(r.ask(question{wholeFact, 0, v}).with(Undef))
+	case !x.tracked:
+		return single(r.elements(r.leads(v, b, at), x.kind, x.key))
+	}
+	if x.meets == nil {
+		x.meets = r.meet(v)
 	}
 	for {
 		q := r.version(v, b, at)
-		if q.about == afterFact {
-			return r.ask(q).value
+		if q.about != entryFact || r.over[b] == none || x.meets[b] {
+			return r.ask(q)
 		}
-		// A block that is entered one way, over a test that does not name v, has it from the block before.
-		x := &r.blocks[b]
-		if x.entry || len(x.preds) != 1 || r.proves(x.preds[0], v) {
-			return r.ask(q).value
-		}
-		b = x.preds[0].from
+		b = r.over[b]
 		at = r.blocks[b].end
 	}
+}
+
+// meet is the blocks where versions of v meet, or a test says something of it.
+func (r *run) meet(v varID) map[blockID]bool {
+	x := &r.vars[v]
+	var from []blockID
+	add := func(ids []OpID) {
+		for _, id := range ids {
+			if b := r.ops[id].block; len(from) == 0 || from[len(from)-1] != b {
+				from = append(from, b)
+			}
+		}
+	}
+	add(x.defs)
+	if x.shared || x.base != 0 {
+		add(*x.strikes)
+	}
+	found := map[blockID]bool{}
+	for _, b := range x.proved {
+		found[b] = true
+	}
+	return r.meeting(append(from, x.proved...), found)
 }
 
 // version is what made the version of v that block b has before operation at: another operation, or the block's entry.
@@ -255,11 +422,9 @@ func (r *run) version(v varID, b blockID, at OpID) question {
 	x := &r.vars[v]
 	from := r.blocks[b].start
 	d := lastIn(x.defs, from, at)
-	if x.shared {
-		for m := lastIn(r.runs, max(from, d), at); m > d; m = lastIn(r.runs, max(from, d), m) {
-			if r.ops[m].runs != runsPlace || r.lent(v, m) {
-				d = m
-			}
+	if x.shared || x.base != 0 {
+		if m := lastIn(*x.strikes, max(from, d+1), at); m != none {
+			return question{struckFact, int32(m), v}
 		}
 	}
 	if d == none {
@@ -295,16 +460,14 @@ func (r *run) during(s span, v varID) Type {
 	x := &r.vars[v]
 	var out value
 	for _, d := range x.defs {
-		if s.start <= d && d < s.end {
+		if s.start <= d && d < s.end && r.ops[d].Kind != opFailed {
 			out = out.or(r.written(d))
 		}
 	}
-	for m := lastIn(r.runs, s.start, s.end); x.shared && m != none; m = lastIn(r.runs, s.start, m) {
-		if op := &r.ops[m]; r.reached(op.block) && r.runsCode(m, op) {
-			if r.lent(v, m) {
-				return one(Scalar)
-			}
-			out = out.or(r.ask(question{othersFact, int32(r.blocks[op.block].body), v}).value)
+	if x.shared {
+		for m := lastIn(*x.strikes, s.start, s.end); m != none; m = lastIn(*x.strikes, s.start, m) {
+			t, _ := r.hit(m, v)
+			out = out.or(t.value)
 		}
 	}
 	if x.anytime {
@@ -313,59 +476,84 @@ func (r *run) during(s span, v varID) Type {
 	return single(out)
 }
 
-// proves is whether passing e says something of v.
-func (r *run) proves(e edge, v varID) bool {
-	if e.test == none {
-		return false
-	}
-	op := &r.ops[e.test]
-	return op.Kind == opTest && op.Args[0].kind == variable && op.Args[0].v == v && !op.hands
-}
-
 func (r *run) entry(b blockID, v varID) Type {
 	x := &r.blocks[b]
-	var out value
+	var out Type
 	if x.entry {
-		out = r.outside(x.body, v)
+		out = r.outside(b, v)
 	}
 	for _, e := range x.preds {
 		if !r.taken(e) {
 			continue
 		}
 		t := r.before(e.from, r.blocks[e.from].end, v)
-		if r.proves(e, v) {
-			t = t.keep(r.ops[e.test].Keep[e.arm])
+		if e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) {
+			keep := r.ops[e.test].Keep[e.arm]
+			if t.list == nil {
+				t.value = t.keep(keep)
+			} else {
+				t = t.list.keepAt(r.ops[r.ops[e.test].Args[0].op].index, keep)
+			}
 		}
-		out = out.or(t)
+		out = join(out, t)
 	}
-	return single(out)
+	return out
 }
 
-// outside is what v has where a body is entered from outside, or where a `my` of it did not run: anything it ever has.
+// outside is what v has where block e is entered from outside, or where a `my` of it did not run: anything it ever has.
 // Undef too, unless the variable is there before the body can run, with what it was made with.
-func (r *run) outside(b bodyID, v varID) value {
+func (r *run) outside(e blockID, v varID) Type {
+	x := &r.vars[v]
+	b := r.blocks[e].body
+	if x.base != 0 {
+		if x.sigil == '@' {
+			return loose
+		}
+		return single(r.elements(r.leads(v, e, r.blocks[e].start), x.kind, x.key))
+	}
+	if x.argsOf != none && x.argsOf == b && (e == 0 || r.blocks[e-1].body != b) && len(r.blocks[e].preds) == 0 {
+		return r.ask(question{argsFact, int32(b), 0})
+	}
+	if x.sigil == '@' {
+		return loose
+	}
 	w := r.ask(question{wholeFact, 0, v}).value
-	for ; b != r.vars[v].body; b = r.bodies[b].parent {
+	if x.global {
+		if b == 0 && len(r.blocks[e].preds) == 0 && !r.gotos && !slices.ContainsFunc(r.bodies, func(b body) bool { return b.early }) {
+			return single(value{Members: Undef}.or(r.ask(question{heldFact, int32(anyKey), v}).value)) // the first of the program
+		}
+		return single(w.with(Undef))
+	}
+	for ; b != x.body; b = r.bodies[b].parent {
 		if r.bodies[b].parent == none {
-			return value{Scalar} // not reached: a variable is only seen inside its body
+			return one(Scalar) // not reached: a variable is only seen inside its body
 		}
 		if r.bodies[b].named {
-			return w.with(Undef)
+			return single(w.with(Undef))
 		}
-		if r.bodies[b].parent == r.vars[v].body {
-			return w
+		if r.bodies[b].parent == x.body {
+			return single(w)
 		}
 	}
-	return w.with(Undef)
+	return single(w.with(Undef))
 }
 
-// after is what v has once operation id has run.
+// after is what v has once operation id, which names it, has run.
 func (r *run) after(id OpID, v varID) Type {
-	if !r.reached(r.ops[id].block) {
-		return Type{}
-	}
 	op, x := &r.ops[id], &r.vars[v]
 	b := r.blocks[op.block].body
+	if !r.reached(op.block) {
+		return Type{}
+	}
+	if op.Kind == opFailed {
+		return r.failed(op, id, v)
+	}
+	switch {
+	case x.sigil == '@':
+		return r.arrayAfter(id, op, v)
+	case x.base != 0:
+		return single(r.pathAfter(id, op, v))
+	}
 	if op.Kind == opDeclare && x.state { // it keeps what an earlier call left
 		return r.ask(question{wholeFact, 0, v})
 	}
@@ -377,20 +565,14 @@ func (r *run) after(id OpID, v varID) Type {
 				return single(out)
 			}
 		}
-		return single(out.or(r.before(r.ops[s.start].block, s.start, v)))
+		return single(out.or(r.before(r.ops[s.start].block, s.start, v).value))
 	}
-	var out value
-	writes := lastIn(x.defs, id, id+1) == id
-	if writes {
-		out = r.written(id)
-	}
-	if !writes || !op.sure || op.writes[0] != v {
+	out := r.written(id)
+	if !op.sure || op.writes[0] != v {
 		out = out.or(r.variable(v, id))
-		if x.shared && r.runsCode(id, op) {
-			if r.lent(v, id) {
-				return one(Scalar)
-			}
-			out = out.or(r.ask(question{othersFact, int32(b), v}).value)
+		if x.shared {
+			t, _ := r.hit(id, v)
+			out = out.or(t.value)
 		}
 	}
 	if x.anytime {
@@ -399,10 +581,314 @@ func (r *run) after(id OpID, v varID) Type {
 	return single(out)
 }
 
+// failed is what v has where the operations of op stopped at any of them: what any of them left.
+func (r *run) failed(op *Op, id OpID, v varID) Type {
+	x := &r.vars[v]
+	out := r.before(op.block, id, v)
+	s := span{OpID(op.Index), OpID(op.Step)}
+	if x.sigil == '@' {
+		return loose
+	}
+	if x.base != 0 {
+		return single(out.or(r.elements(r.leads(v, op.block, id+1), x.kind, x.key)))
+	}
+	return single(out.or(r.during(s, v).value))
+}
+
+// arrayAfter is the list of the array v once operation id has run.
+func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
+	x := &r.vars[v]
+	if op.Kind == opDeclare {
+		if x.state {
+			return loose
+		}
+		return list{}.typ()
+	}
+	if op.Kind == opNotDone || op.Kind == opTurn || op.hands {
+		return loose
+	}
+	if !op.writesTo() {
+		return loose
+	}
+	if x.base != 0 && slices.Contains(op.writes, x.base) || x.base != 0 && op.direct && r.ops[op.Args[0].op].cell == x.base {
+		if made := op.Args[len(op.Args)-1]; op.Kind == opWrite && op.exact() && made.kind == resultOf && r.ops[made.op].Kind == opNew && r.ops[made.op].Name == "[" {
+			return r.typeOf(r.ops[made.op].Args[0], made.op)
+		}
+		return loose
+	}
+	var only *Op
+	var ref0 OpID
+	for _, ref := range op.onto.refs {
+		if t := &r.ops[ref]; t.list == v || t.elem == '@' && t.cell == v {
+			if only != nil {
+				return loose
+			}
+			only, ref0 = t, ref
+		}
+	}
+	if only == nil {
+		return loose
+	}
+	was := r.before(op.block, id, v)
+	if was.none() {
+		return was
+	}
+	exact := op.direct
+	if only.elem == '@' {
+		switch {
+		case !exact || op.Kind == opWrite:
+			if was.list.loose || op.Kind != opWrite {
+				return loose
+			}
+			return was.withAll(r.written(id)) // each of its elements may be written
+		case op.Kind == opFill:
+			return r.listOf(op.Args[1], id)
+		}
+		_, after := r.moves(id, op, was)
+		return after
+	}
+	if was.list.loose || op.Kind == opMove || only.index < 0 || only.index >= maxPositions {
+		return loose
+	}
+	x0 := r.written(id)
+	switch {
+	case !r.kept(only, ref0, id): // the element may be anywhere by now, or gone
+		return was.withAll(x0)
+	case op.Kind == opMake:
+		if x0 = was.list.position(only.index); only.index >= was.list.sure {
+			x0 = x0.with(Undef)
+		}
+	case x.argsOf != none: // another may be the same place
+		was = was.withAll(x0)
+	}
+	put := was.list.put(only.index, x0)
+	if !exact || op.Kind == opMakeContainer && !op.sure {
+		put = join(was, put)
+	}
+	return put
+}
+
+// unnamed is whether op writes a place that code out of sight can reach.
+func (op *Op) unnamed() bool { return op.onto.other || op.runs == runsPlace }
+
+// exact is whether op writes one place that it names, each time it runs.
+func (op *Op) exact() bool {
+	return op.direct || op.sure && op.Args[0].kind == variable
+}
+
+// pathAfter is what is where the path v leads once operation id has run, which writes that or what it starts from.
+func (r *run) pathAfter(id OpID, op *Op, v varID) value {
+	x := &r.vars[v]
+	for _, ref := range op.onto.refs {
+		if r.ops[ref].cell != v {
+			continue
+		}
+		out := r.written(id)
+		if op.Kind == opMove {
+			out = value{Members: Undef}
+		}
+		if !r.kept(&r.ops[ref], ref, id) { // it is the name of another place by now
+			return out.or(r.elements(r.leads(v, op.block, id+1), x.kind, x.key)).or(r.before(op.block, id, v).value)
+		}
+		if op.Kind == opMake {
+			return r.before(op.block, id, v).value
+		}
+		if !op.direct || op.Kind == opMakeContainer && !op.sure {
+			out = out.or(r.before(op.block, id, v).value)
+		}
+		return out
+	}
+	if op.Kind == opDeclare && slices.Contains(op.writes, x.base) && r.vars[x.base].sigil != '$' && !r.vars[x.base].state {
+		return value{Members: Undef}
+	}
+	return r.elements(r.leads(v, op.block, id+1), x.kind, x.key)
+}
+
+// struck is what v has once operation id has run, which may write it by another name.
+func (r *run) struck(id OpID, v varID) Type {
+	b := r.ops[id].block
+	if !r.reached(b) {
+		return Type{}
+	}
+	t, done := r.hit(id, v)
+	if t.list != nil && t.list.loose {
+		return t
+	}
+	if !done {
+		return join(t, r.before(b, id, v))
+	}
+	// Those before it wrote nothing that t lacks.
+	start := r.blocks[b].start
+	if d := lastIn(r.vars[v].defs, start, id); d != none {
+		return join(t, r.ask(question{afterFact, int32(d), v}))
+	}
+	return join(t, r.before(b, start, v))
+}
+
+// hit is what operation id may put in v without naming it. done is whether that is all that any may.
+func (r *run) hit(id OpID, v varID) (t Type, done bool) {
+	op, x := &r.ops[id], &r.vars[v]
+	if !r.reached(op.block) {
+		return Type{}, false
+	}
+	b := r.blocks[op.block].body
+	if op.Kind == opFailed {
+		return r.failed(op, id, v), false
+	}
+	if x.base != 0 {
+		return r.hitPath(id, op, v)
+	}
+	runs := r.runsCode(id, op)
+	if x.sigil == '@' {
+		if x.argsOf != none {
+			if runs || op.Kind != opTurn {
+				return loose, true
+			}
+			return Type{}, false
+		}
+		if runs && x.shared {
+			return loose, true
+		}
+		for _, ref := range op.onto.refs {
+			if meets(r.targets(&r.ops[ref], ref), x.self) {
+				return loose, true
+			}
+		}
+		if op.unnamed() && r.out(v) {
+			return loose, true
+		}
+		return Type{}, false
+	}
+	var out value
+	mine := r.standing(v)
+	if runs {
+		out = r.ask(question{othersFact, int32(b), v}).value
+		if r.lent(v, id) {
+			out = out.or(r.ask(question{heldFact, int32(anyKey), v}).value)
+		}
+		if mine != x.self {
+			out = out.or(r.elements(mine, '$', 0))
+		}
+		return single(out), true
+	}
+	if op.unnamed() && r.lent(v, id) && r.out(v) {
+		return one(Scalar), true
+	}
+	for _, ref := range op.onto.refs {
+		to := r.targets(&r.ops[ref], ref)
+		if meets(to, mine) || meets(to, placeOf(0)) && r.out(v) {
+			out = out.or(r.stored(id, op))
+		}
+	}
+	for _, ref := range op.onto.taken {
+		if meets(r.takenFrom(ref), mine) {
+			out = out.or(r.stored(id, op))
+		}
+	}
+	if mine != x.self {
+		for _, w := range op.writes {
+			if op.Kind != opTurn && op.Kind != opDeclare && w != v && mine.has(w) {
+				out = out.or(r.written(id))
+			}
+		}
+	}
+	return single(out), false
+}
+
+// stored is what op puts in an element that it writes: any value of a list.
+func (r *run) stored(id OpID, op *Op) value {
+	if op.Kind == opMake {
+		return value{Members: Undef}
+	}
+	if op.Kind == opFill || op.Kind == opMove {
+		out := value{Members: Undef}
+		for _, a := range op.Args[1:] {
+			if l := r.listOf(a, id); !l.none() {
+				out = out.or(l.values().all())
+			}
+		}
+		return out
+	}
+	return r.written(id)
+}
+
+func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
+	x := &r.vars[v]
+	all := func() (Type, bool) {
+		if x.sigil == '@' {
+			return loose, true
+		}
+		return single(r.elements(r.leads(v, op.block, id+1), x.kind, x.key)), true
+	}
+	if r.runsCode(id, op) {
+		if x.shared {
+			return all()
+		}
+		return Type{}, false
+	}
+	if base := &r.vars[x.base]; (base.shared || base.base != 0) && base.sigil == '$' {
+		if t, _ := r.hit(id, x.base); !t.none() {
+			return all()
+		}
+	}
+	mine := r.leads(v, op.block, id)
+	if op.unnamed() && x.shared || r.ofArgs(mine) {
+		return all()
+	}
+	var out value
+	for _, ref := range op.onto.refs {
+		t := &r.ops[ref]
+		if t.cell == v {
+			continue // it names it
+		}
+		switch {
+		case x.kind == '$' || t.elem == '$':
+		case (t.elem == '[' || t.elem == '@') != (x.kind == '[' || x.kind == '@'):
+			continue
+		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.ofArgs(mine):
+			continue
+		}
+		if to := r.targets(t, ref); !meets(to, mine) {
+			continue
+		}
+		if x.sigil == '@' || op.Kind == opFill || op.Kind == opMove && t.elem != '{' {
+			return all()
+		}
+		if op.Kind == opMove {
+			out = out.with(Undef)
+			continue
+		}
+		out = out.or(r.stored(id, op))
+	}
+	for _, ref := range op.onto.taken {
+		if meets(r.takenFrom(ref), mine) {
+			return all()
+		}
+	}
+	if x.kind == '$' && op.Kind != opTurn && op.Kind != opDeclare {
+		for _, w := range op.writes {
+			if mine.has(w) {
+				out = out.or(r.written(id))
+			}
+		}
+	}
+	return single(out), false
+}
+
+// ofArgs is whether to has the arguments of a sub, two of which may be one place.
+func (r *run) ofArgs(to places) bool {
+	for i := range to.len() {
+		if r.vars[to.at(i)].argsOf != none {
+			return true
+		}
+	}
+	return false
+}
+
 // runsCode is whether op runs code that is not its own.
 func (r *run) runsCode(id OpID, op *Op) bool {
 	if op.runs != runsObject {
-		return op.runs != runsNothing
+		return op.runs == runsAny
 	}
 	for _, a := range op.Args {
 		t := r.typeOf(a, id)
@@ -419,21 +905,9 @@ func (r *run) others(b bodyID, v varID) Type {
 	x := &r.vars[v]
 	var out value
 	for _, d := range x.defs {
-		if w := r.blocks[r.ops[d].block].body; w != b || b != x.body {
+		if w := r.blocks[r.ops[d].block].body; r.ops[d].Kind != opFailed && (w != b || b != x.body) {
 			out = out.or(r.written(d))
 		}
-	}
-	return single(out)
-}
-
-func (r *run) whole(v varID) Type {
-	x := &r.vars[v]
-	if len(x.lentBy) > 0 {
-		return one(Scalar)
-	}
-	var out value
-	for _, d := range x.defs {
-		out = out.or(r.written(d))
 	}
 	return single(out)
 }
@@ -444,7 +918,7 @@ func (r *run) scalar(t Type) value {
 		return t.list.last()
 	}
 	if t.Members == Void {
-		return value{Undef}
+		return value{Members: Undef}
 	}
-	return value{t.Members &^ Void}
+	return t.of(t.Members &^ Void)
 }

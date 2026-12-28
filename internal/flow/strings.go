@@ -116,7 +116,7 @@ func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 		}
 		op := Op{Kind: opBuiltin, Name: "readline", Args: []Operand{handle}, Context: ctx, Type: one(Str | Undef), runs: runsObject}
 		if ctx == ListContext {
-			op.Type = anyOf(value{Str})
+			op.Type = anyOf(value{Members: Str})
 		}
 		return result(l.emit(n, op))
 	case constantString(s):
@@ -160,7 +160,7 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 	if runs != "" {
 		op := Op{Kind: opBuiltin, Name: runs, Args: []Operand{x}, Context: ctx, Type: one(Str | Undef)}
 		if ctx == ListContext {
-			op.Type = anyOf(value{Str})
+			op.Type = anyOf(value{Members: Str})
 		}
 		return result(l.emit(n, op))
 	}
@@ -392,7 +392,7 @@ func (l *lowerer) matched(n node, args []Operand, ctx Context) Operand {
 		op.runs = runsAny
 	}
 	if ctx == ListContext {
-		op.Type = anyOf(value{Str | Undef})
+		op.Type = anyOf(value{Members: Str | Undef})
 	}
 	return result(l.emit(n, op))
 }

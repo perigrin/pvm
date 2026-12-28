@@ -43,7 +43,7 @@ sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time 
 
 // against analyses src and runs it with perl, and says at which probes the type leaves out what perl had. ran is how
 // many answers perl gave.
-func against(t *testing.T, perl, src string) (narrow []string, ran int) {
+func against(t *testing.T, perl, src string, args ...string) (narrow []string, ran int) {
 	t.Helper()
 	var questions []Question
 	for _, m := range probe.FindAllStringSubmatchIndex(src, -1) {
@@ -65,7 +65,7 @@ func against(t *testing.T, perl, src string) (narrow []string, ran int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	var out strings.Builder
-	cmd := exec.CommandContext(ctx, perl, file)
+	cmd := exec.CommandContext(ctx, perl, append([]string{"-Itestdata", file}, args...)...)
 	cmd.Stderr = &out
 	_ = cmd.Run() // a program may die: what it had until then counts
 	for _, m := range regexp.MustCompile(`(?m)^PROBE (\d+) (.*)$`).FindAllStringSubmatch(out.String(), -1) {
@@ -80,6 +80,34 @@ func against(t *testing.T, perl, src string) (narrow []string, ran int) {
 		}
 	}
 	return narrow, ran
+}
+
+// TestProgramsAgainstPerl runs the programs of programs.md, on the perls that take them.
+func TestProgramsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	ran := 0
+	for _, p := range allPrograms(t) {
+		src := typeComment.ReplaceAllStringFunc(p.src, func(s string) string {
+			m := typeComment.FindStringSubmatch(s)
+			if m[1] == "!" || strings.HasPrefix(m[3], "List[") {
+				return ""
+			}
+			return "#? " + m[2]
+		})
+		for _, perl := range strings.Split(perls, ":") {
+			for _, run := range p.runs {
+				narrow, n := against(t, perl, src, strings.Fields(run)...)
+				ran += n
+				if len(narrow) > 0 {
+					t.Errorf("%s, %s:\n%s", p.name, perl, strings.Join(narrow, "\n"))
+				}
+			}
+		}
+	}
+	t.Logf("%d answers of perl", ran)
 }
 
 // TestAgainstPerl makes PVM_FLOW_PROGRAMS random programs, 200 where it is not set, from PVM_FLOW_SEED on.
