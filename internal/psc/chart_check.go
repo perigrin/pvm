@@ -26,6 +26,8 @@ const (
 	CodeSyntax        = "syntax"         // the chart refuses the file
 	CodeMissingModule = "missing-module" // perl's compile error at a use
 	CodeUnreadImport  = "unread-import"  // the loader could not read all an import brings
+	// CodeLoopChangesArray is a change of the array a loop runs over.
+	CodeLoopChangesArray = "loop-changes-array"
 )
 
 // chartChecker analyses the files of one run. Files with the same @INC share an index, so a module both use is read
@@ -196,6 +198,7 @@ func (c *chartChecker) read(path string, source []byte, b *blanked) (*infer.Node
 		said = b.without(res)
 	}
 	diags := append(append(loaderDiagnostics(said, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
+	diags = append(diags, loopChanges(res, source)...)
 	return res, nil, byPlace(diags), nil
 }
 
