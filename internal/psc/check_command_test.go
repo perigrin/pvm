@@ -471,13 +471,13 @@ func TestCheckNoPerlMissIsGapNotRefusal(t *testing.T) {
 
 // TestCheckOnBrokenFileReportsRefusalOnly verifies psc check on a file perl rejects
 // (`my $x = ;` is a syntax error) neither panics nor reports anything but
-// that error: what the chart refuses is not analysed.
+// that error: what the refused line sets is not known.
 func TestCheckOnBrokenFileReportsRefusalOnly(t *testing.T) {
 	isolatePerl(t)
 	var out string
-	require.NotPanics(t, func() { out = runCheckOn(t, "my $x = ;\nmy $u = undef;\nmy $y = $u + 1;\n") })
+	require.NotPanics(t, func() { out = runCheckOn(t, "my $x = ;\nmy $y = $x + 1;\nmy $z = length($x, 1);\n") })
 	assert.Equal(t, 1, strings.Count(out, "t.pl:"), "one diagnostic for the file:\n%s", out)
-	assert.Contains(t, out, "t.pl:1:9: error: syntax error: `;` cannot follow `=` here; nothing else in the file was checked [syntax]")
+	assert.Contains(t, out, "t.pl:1:9: error: syntax error: `;` cannot follow `=` here; line 1 was not checked [syntax]")
 }
 
 // TestSyntaxErrorNamesTheToken: a syntax error names the token perl stops at and what stands before it, and an open

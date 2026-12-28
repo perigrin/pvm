@@ -80,6 +80,7 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 			Diagnostics: []Diagnostic{},
 		},
 	}
+	w.st.untrusted = opts.Untrusted
 	w.assigned = w.assignedNames(root)
 	w.several = map[cst.ID]int{}
 	w.ours, w.xs = map[string][]int{}, map[string]bool{}

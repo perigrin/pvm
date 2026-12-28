@@ -1,0 +1,251 @@
+// ABOUTME: Tests what psc check reports of a file past a syntax error
+// ABOUTME: Holds the blanked text's names, the limits, odd inputs and files broken at random to what recovery promises
+package psc
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/infer"
+)
+
+// recoveryChecker is a checker with the modules in lib on an @INC that is not known in full.
+func recoveryChecker(t *testing.T, lib map[string]string) *chartChecker {
+	t.Helper()
+	dir := t.TempDir()
+	for name, src := range lib {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644))
+	}
+	return &chartChecker{inc: load.INC{Include: []string{dir}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+}
+
+// reported is what check reports of src, a line each.
+func reported(t *testing.T, k *chartChecker, src string) []string {
+	t.Helper()
+	diags, err := k.check("main.pl", []byte(src))
+	require.NoError(t, err, "%q", src)
+	var out []string
+	for _, d := range diags {
+		out = append(out, strings.TrimSpace(strings.SplitN(infer.FormatDiagnostic("main.pl", []byte(src), d), "\n", 2)[0]))
+	}
+	return out
+}
+
+const undefSum = "my $u = undef;\nmy $y = $u + 1;\n"
+
+// TestCheckPastSyntaxError: what is wrong elsewhere in a file is reported beside its first syntax error, which keeps
+// its place, words and severity and says what was not checked.
+func TestCheckPastSyntaxError(t *testing.T) {
+	const wrong = `: error: left operand of "+": expected Num, got Undef [coercion-mismatch]`
+	k := recoveryChecker(t, map[string]string{
+		"Dyn.pm": "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'a' }\n1;\n",
+	})
+	for _, c := range []struct {
+		src  string
+		want []string
+	}{
+		{undefSum + "my $x = ;\n", []string{"2:9" + wrong, "3:9: error: syntax error: `;` cannot follow `=` here; line 3 was not checked [syntax]"}},
+		{"my $x = ;\n" + undefSum, []string{"1:9: error: syntax error: `;` cannot follow `=` here; line 1 was not checked [syntax]", "3:9" + wrong}},
+		// the statement after it is read whole, though perl stops there
+		{"foo(1,\n" + undefSum, []string{"2:14: error: syntax error: `;` cannot follow `undef` here, and the `(` opened on line 1 is still open; line 1 was not checked [syntax]", "3:9" + wrong}},
+		{"sub f {\n    my $x = ;\n    my $u = undef;\n    return $u + 1;\n}\n", []string{"2:13: error: syntax error: `;` cannot follow `=` here; line 2 was not checked [syntax]", "4:12" + wrong}},
+		{"sub f {\n    my ($n) = @_;\n    if ($n) {\n        print 1;\n}\n\n" + undefSum, []string{
+			"9:1: error: syntax error: the code ends after `;`, and the `{` opened on line 1 is still open; the rest was checked as if a `}` stood at the end of line 4 [syntax]", "8:9" + wrong}},
+		{"sub f {\n    1;\n}\n}\n" + undefSum, []string{"4:1: error: syntax error: `}` closes nothing: no bracket is open here; the rest was checked as if this `}` were not here [syntax]", "6:9" + wrong}},
+		{"my $x = \"abc;\n" + undefSum + "print \"a b c\";\n", []string{"4:13: error: syntax error: what starts with `\";...` here has no end; line 1 was not checked [syntax]", "3:9" + wrong}},
+		// a note stays one
+		{"use Dyn;\nmy $x = foo 1, 2;\n" + undefSum, []string{
+			"2:9: info: psc cannot tell what `foo` is; it may come from Dyn, which psc cannot read in full [unread-import]", "4:9" + wrong}},
+	} {
+		got := reported(t, k, c.src)
+		var want []string
+		for _, w := range c.want {
+			want = append(want, "main.pl:"+w)
+		}
+		assert.ElementsMatch(t, want, got, "%q", c.src)
+	}
+}
+
+// TestLaterSyntaxErrorIsNote: a second syntax error is a note, and what a repair causes is none.
+func TestLaterSyntaxErrorIsNote(t *testing.T) {
+	k := recoveryChecker(t, nil)
+	got := reported(t, k, "my $x = ;\nmy $u = undef;\nprint 1;\nmy $z = 1 1;\nmy $y = $u + 1;\n")
+	assert.Equal(t, []string{
+		"main.pl:1:9: error: syntax error: `;` cannot follow `=` here; lines 1 and 4 were not checked [syntax]",
+		"main.pl:4:11: info: this may be another syntax error: `1` cannot follow `1` here [syntax]",
+		`main.pl:5:9: error: left operand of "+": expected Num, got Undef [coercion-mismatch]`,
+	}, got)
+	for _, src := range []string{
+		"if ($x {\n    print 1;\n}\nelse {\n    print 2;\n}\nprint 3;\n",
+		"sub f {\n    if (1 {\n        print 1;\n    }\n    return 1;\n}\nprint 3;\n",
+		"sub f {\n    print {\n    return 1;\n}\n\nsub g {\n    return 2;\n}\n",
+	} {
+		got := reported(t, k, src)
+		if assert.Len(t, got, 1, "%q", src) {
+			assert.NotContains(t, got[0], "another")
+			assert.NotContains(t, got[0], uncheckedRest)
+		}
+	}
+}
+
+// TestBlankedNamesAreNotTrusted: nothing is reported of a name the blanked text holds, nor for want of what it brings.
+// Each source has an error the file would have without the broken line, and its control has the line whole.
+func TestBlankedNamesAreNotTrusted(t *testing.T) {
+	lib := map[string]string{
+		"Two.pm": "package Two;\nuse Exporter 'import';\nour @EXPORT = ('two');\nsub two { 2 }\n1;\n",
+		"Dyn.pm": "package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\nsub names { 'a' }\n1;\n",
+	}
+	const other = "my $v = 1;"
+	for _, c := range []struct{ src, broken string }{
+		{"my $u = undef;\nLINE\nmy $y = $u + 1;\n", "$u = ;"},                             // assigned
+		{"my $u = undef;\nLINE\nmy $y = $u + 1;\n", "foo(\\$u, ;"},                        // passed on
+		{"sub f :prototype($) { 1 }\nLINE\nf(1, 2);\n", "sub f { 1 1 }"},                  // a sub defined
+		{"use strict;\nuse Dyn;\nLINE\nprint $gone;\n", "our $gone = ;"},                  // declared
+		{"use strict;\nuse Dyn;\nLINE\nprint $gone;\n", "use vars ('$gone' 1);"},          // declared by an import
+		{"use strict;\nuse Dyn;\nLINE\nmy $w = two 1;\n", "use Two (;"},                   // a sub the import may bring
+		{"sub f {\n    my $u = undef;\n    LINE\n    return $u + 1;\n}\n", "return 1 1;"}, // a way out
+	} {
+		k := recoveryChecker(t, lib)
+		whole := reported(t, k, strings.Replace(c.src, "LINE", other, 1))
+		assert.NotEmpty(t, whole, "the control %q", c.src)
+		got := reported(t, k, strings.Replace(c.src, "LINE", c.broken, 1))
+		if assert.Len(t, got, 1, "%q, broken with %q", c.src, c.broken) {
+			assert.Contains(t, got[0], "[syntax]")
+			assert.NotContains(t, got[0], uncheckedRest, "%q", c.src)
+		}
+	}
+	// what else a blanked statement may have changed: @INC, a feature, the package, the warnings in force
+	k := recoveryChecker(t, lib)
+	k.inc.Known = true
+	for _, src := range []string{
+		"use lib 'x' 1;\nuse Nope;\n",
+		"use feature 'say' 1;\nsay 'a';\n",
+		"use strict 'refs' 1;\nmy $x = nosuch;\n",
+		"package Foo 1 1;\nsub new { bless {}, shift }\nmy $x = Foo->new(1);\n",
+		"BEGIN { unshift @INC, 'x' 1 }\nuse Nope;\n",
+	} {
+		got := reported(t, k, src)
+		if assert.NotEmpty(t, got, "%q", src) {
+			assert.NotContains(t, strings.Join(got[1:], "\n"), "error:", "%q", src)
+		}
+	}
+}
+
+// TestRecoveryStopsAtLimit: recovery ends when its time is over or its repairs are, and the first error alone is then
+// reported.
+func TestRecoveryStopsAtLimit(t *testing.T) {
+	const alone = "main.pl:1:9: error: syntax error: `;` cannot follow `=` here; nothing else in the file was checked [syntax]"
+	k := recoveryChecker(t, nil)
+	src := "my $x = ;\nmy $z = 1 1;\n" + undefSum
+	reads := 0
+	k.now = func() time.Time { reads++; return time.Unix(int64(reads)*int64(checkLimit/time.Second)*3/5, 0) }
+	assert.Equal(t, []string{alone}, reported(t, k, src), "the time is over after one repair")
+	assert.Equal(t, 3, reads, "the clock is read at the start and before each repair")
+	k.now = func() time.Time { return time.Unix(0, 0) }
+	assert.Len(t, reported(t, k, src), 3, "the time stands still")
+	assert.Equal(t, []string{alone}, reported(t, k, strings.Repeat("my $x = ;\nprint 1;\n", maxRepairs+1)+undefSum))
+	assert.NotContains(t, reported(t, k, strings.Repeat("my $x = ;\nprint 1;\n", maxRepairs)+undefSum)[0], uncheckedRest)
+	reads = 0
+	k.now = func() time.Time { reads++; return time.Unix(0, 0) }
+	reported(t, k, undefSum)
+	assert.Equal(t, 1, reads, "a file perl reads costs nothing more")
+}
+
+// TestRecoveryOnOddInput: no input makes check panic, whatever breaks it and wherever, and the text of a
+// here-document whose start is blanked is not read as code.
+func TestRecoveryOnOddInput(t *testing.T) {
+	k := recoveryChecker(t, nil)
+	pieces := []string{"", "\n", "}", "{", "sub f {", "my $x = ;", "my $s = \"abc;", "foo(1,", "print <<E 1;\nmy $n = undef + 1;\nE\n", "print <<~'E' 1;\n\tx y z\n\tE\n",
+		"__END__\n}\n", "=pod\n\n}\n\n=cut\n", "format STDOUT =\n@<< @>>\n$x, 1 1\n.\n", "\tif (1) {\r\n\t\tprint 1 1;\r\n\t}\r\n", "# c }", "package P {", "s{a}{", "qw(a", "\xe9 = 1;", "BEGIN {"}
+	for _, a := range pieces {
+		for _, b := range pieces {
+			for _, sep := range []string{"", "\n", "\n1;\n"} {
+				reported(t, k, a+sep+b)
+			}
+		}
+	}
+	var utf16 strings.Builder
+	utf16.WriteString("\xff\xfe")
+	for _, c := range "my $x = ;\nprint 1;\n" {
+		utf16.WriteString(string([]byte{byte(c), 0}))
+	}
+	assert.Len(t, reported(t, k, utf16.String()), 1)
+	got := reported(t, k, "foo(<<E, 1 1);\nmy $n = undef;\n$n + 1;\n}\nE\nmy $y = 1;\n")
+	assert.Equal(t, []string{"main.pl:1:12: error: syntax error: `1` cannot follow `1` here, and the `(` opened on line 1 is still open; lines 1 to 5 were not checked [syntax]"}, got)
+}
+
+// TestRecoveryOnBrokenFiles breaks unit tests this repository holds as an edit in progress does, at random places that
+// are the same in each run: at least 97 of 100 broken files can be read, and at least 97 of 100 of the subs and variables
+// declared after a break are still found there.
+func TestRecoveryOnBrokenFiles(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "perlonjava", "unit", "*.t"))
+	require.NoError(t, err)
+	k := recoveryChecker(t, nil)
+	k.now = func() time.Time { return time.Unix(0, 0) } // a slow machine changes nothing
+	rng := rand.New(rand.NewSource(1))
+	rng.Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
+	inserted := []string{"my $n = ;\n", "my $\n", "if ($x\n", "foo(1,\n", "my $s = \"abc;\n", "$h->\n", "sub zz_open {\n"}
+	var broken, readable, declared, found int
+	for _, path := range files {
+		if broken == 300 {
+			break
+		}
+		src, err := os.ReadFile(path)
+		require.NoError(t, err)
+		whole, refused, _, err := k.open(path, src)
+		if err != nil || refused != nil || whole.Loaded.File.Pos != nil {
+			continue
+		}
+		toks := whole.Loaded.File.Stream.Tokens
+		if len(toks) == 0 {
+			continue
+		}
+		tok := whole.Loaded.File.Stream.Raw[toks[rng.Intn(len(toks))].Index]
+		at, end, text := tok.Start, tok.End, "" // a token dropped
+		switch form := rng.Intn(len(inserted) + 2); {
+		case form < len(inserted): // a line put in
+			at = lineStart(src, at)
+			end, text = at, strings.Repeat(" ", column(src, at))+inserted[form]
+		case form == len(inserted): // a line cut short
+			end = nextLine(src, at) - 1
+		}
+		bad := []byte(string(src[:at]) + text + string(src[end:]))
+		_, refused, _, err = k.open(path, bad)
+		require.NoError(t, err)
+		if refused == nil {
+			continue
+		}
+		broken++
+		rec := k.recover(path, bad, refused, time.Unix(1, 0))
+		if rec == nil {
+			t.Logf("%s cannot be read past byte %d, broken by %q", path, at, text)
+			continue
+		}
+		readable++
+		got := map[string]bool{}
+		for _, s := range (&document{analysis: rec.analysis, of: bad}).symbols() {
+			got[fmt.Sprint(s.Name, " ", s.StartByte)] = true
+		}
+		for _, s := range (&document{analysis: whole, of: src}).symbols() {
+			if int(s.StartByte) >= end {
+				declared++
+				if got[fmt.Sprint(s.Name, " ", int(s.StartByte)+len(text)-(end-at))] {
+					found++
+				}
+			}
+		}
+	}
+	t.Logf("%d of %d broken files can be read; %d of %d names declared after the break are found", readable, broken, found, declared)
+	assert.Equal(t, 300, broken)
+	assert.GreaterOrEqual(t, readable*100, broken*97)
+	assert.GreaterOrEqual(t, found*100, declared*97)
+}
