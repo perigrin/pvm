@@ -99,7 +99,8 @@ func (l *lowerer) unknownPlace(n node, args []Operand, ctx Context) Operand {
 
 var (
 	followed = regexp.MustCompile(`^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$`)
-	special  = regexp.MustCompile(`(?:^|::)(?:_|a|b|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|ISA|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
+	sortName = regexp.MustCompile(`(?:^|::)[ab]$`)
+	special  = regexp.MustCompile(`(?:^|::)(?:_|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|ISA|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
 )
 
 // global is the package variable that text, with its sigil, names here, or 0 where it is one that is not followed. ours
@@ -116,7 +117,7 @@ func (l *lowerer) global(text string, ours bool) varID {
 		}
 		return v
 	}
-	if !followed.MatchString(name) || special.MatchString(name) {
+	if !followed.MatchString(name) || special.MatchString(name) || sigil == '$' && sortName.MatchString(name) {
 		return 0
 	}
 	if i := strings.LastIndex(name, "::"); i >= 0 {

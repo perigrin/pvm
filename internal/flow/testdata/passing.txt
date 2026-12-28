@@ -1,5 +1,5 @@
-types 248 of 379
-widest 143 of 577
+types 251 of 379
+widest 140 of 577
 reports 0
 
 a write replaces what its own name held
@@ -241,6 +241,9 @@ s///r gives a copy and writes nothing
 an argument far along is not lost
 a sort that only compares makes no element
 an element is made through a choice
+an index from the end names another element once the array grows
+a sub that pushes moves what an index from the end names
+a sub that reads its argument may write the array by its name
 a builtin without an operand tests the topic
 a pattern in a variable may have groups
 an empty pattern stands for the last one that matched

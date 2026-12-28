@@ -276,6 +276,9 @@ func move(r *run, id OpID, op *Op) Type {
 			if t.none() {
 				return t
 			}
+			if t.list != nil && op.Context == ListContext {
+				return t.withAll(value{Members: Undef})
+			}
 			return single(r.scalar(t).with(Undef))
 		}
 	}

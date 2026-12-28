@@ -336,6 +336,9 @@ func (r *run) changed(v varID, from, to OpID) bool {
 func (r *run) kept(p *Op, id, at OpID) bool {
 	for v := p.cell; v != 0 && r.vars[v].base != 0; v = r.vars[v].base {
 		x := &r.vars[v]
+		if !x.tracked && !r.anytime && !r.ties && x.by == 0 && r.vars[x.base].sigil != '$' {
+			break // it starts from a name, by a constant
+		}
 		if !x.tracked || r.changed(x.by, id, at) || r.vars[x.base].sigil == '$' && r.changed(x.base, id, at) {
 			return false
 		}
@@ -653,6 +656,9 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 	x0 := r.written(id)
 	switch {
 	case !r.kept(only, ref0, id): // the element may be anywhere by now, or gone
+		if only.index >= was.list.sure {
+			return loose
+		}
 		return was.withAll(x0)
 	case op.Kind == opMake:
 		if x0 = was.list.position(only.index); only.index >= was.list.sure {
@@ -771,7 +777,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		}
 		return single(out), true
 	}
-	if op.unnamed() && r.lent(v, id) && r.out(v) {
+	if op.unnamed() && r.lent(v, id) && (mine.has(0) || r.out(v)) {
 		return one(Scalar), true
 	}
 	for _, ref := range op.onto.refs {

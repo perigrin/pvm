@@ -26,7 +26,7 @@ func (r *run) put(p varID, key keyID, x value) {
 	case '$':
 		key = anyKey
 	case '%':
-		r.give(question{heldFact, int32(key), p}, single(x))
+		r.give(question{heldFact, int32(max(key, anyKey)), p}, single(x)) // written through any of its elements, it may be each
 		fallthrough
 	default:
 		key = allKeys

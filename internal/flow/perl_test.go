@@ -142,7 +142,7 @@ func TestAgainstPerl(t *testing.T) {
 	}
 }
 
-// The parts of a random program. In each, V stands for a variable, E for an expression, C for a test, J for a jump out
+// The parts of a random program. In each, V stands for a variable, P for an element, A for an array, E for an expression, C for a test, J for a jump out
 // of a loop around it, B for statements, and # for a number of its own.
 var (
 	literals = strings.Split("1|'abc'|[]|{}|undef|sub { 1 }|1.5|!!0|!!1|''|0|\\1|'10'|*STDOUT|1e20|qr/a/", "|")
@@ -161,6 +161,15 @@ var (
 		{"$main::g", "($main::g = E)", "$main::a[0]", "($main::h{k} = E)", "$main::h{k}", "shift(@main::a)", "(push @main::a, E)"},
 		{"K->new(E)", "K->new(V)->get", "K->new->set(V)", "bless([E], 'K')", "(ref V && builtin::blessed(V) && V->isa('K') ? V->get : E)",
 			"(ref V && bless(V, 'K'))"},
+		{"P", "P", "P", "(P = E)", "(P ||= E)", "(P //= E)", "exists P", "P++", "ref(P)", "\\P", "scalar(P)"},
+		{"shift(A)", "pop(A)", "scalar(A)", "(A)[0]", "(A)[1]", "(A)[-1]", "(splice A, 0, 1)[0]", "(splice A, 1)[0]", "(push A, E, E)", "(unshift A, V)", "(reverse A)[0]",
+			"(sort { 0 } A)[0]", "(grep { C } A)[0]", "(map { $_ } A)[1]", "(map { ($_, E) } A)[1]", "(E, A)[1]", "(A, E)[0]", "(A = (E, V))", "(my @t# = (E, A))[1]"},
+		{"delete $h{k}", "delete $h{l}", "delete $a[0]", "delete $a[-1]", "(%h)[1]", "(values %h)[0]", "(each %h)[1]", "(keys %h)[0]", "(@h{'k', 'l'})[1]", "(@a[1, 0])[0]",
+			"(delete @h{'k', 'l'})[1]", "(%a[0, 1])[1]", "(%h{'l'})[1]"},
+		{"\\A", "[E, E]", "[A]", "[A, E]->[0]", "[E, E]->[1]", "[E]->[-1]", "{ k => E, l => V }->{k}", "{ %h }", "{ %h, k => E }->{l}", "\\%h", "$d", "$$ref", "$ref->$*", "(\\(A))[0]", "(\\(V, A))[1]"},
+		{"$d->[0][0]", "$d->[1]{k}", "$$d[0]", "$d->[-1]", "$d->@*", "${$d}[1]", "($d->[1]{l} = E)", "($d->[2][1] = E)", "(map { ref $_ eq 'ARRAY' ? @$_ : $_ } @$d)[1]"},
+		{"$sub->(E, V)", "$sub->(P, A)", "($sub->(V, P))[1]", "(id(E, E))[0]", "two(E, V)", "(two(E, V))[0]", "(two(V, P))[1]", "(two(A))[1]", "swap(P, V)", "rec(E, 2)", "sub { shift }->(E, V)",
+			"sub { $_[1] }->(A)", "sub { my ($x, @y) = @_; $y[0] }->(E, A)", "sub { @_ = (E); $_[0] }->(V)", "sub { return E if C; V = E; return }->()", "sub ($x, $y = E) { $y }->(V)"},
 	}
 	statements = [][]string{
 		{"V = E;", "V = E;", "V = E if C;", "V = E unless C;", "(V, V) = (E, E);", "(C ? V : V) = E;", "(V ||= V) = E;", "E;", "my V = E;",
@@ -177,9 +186,28 @@ var (
 		{"my $h# = <<H#;\na @{[ V = E ]} V\nH#", "my $h# = <<'H#' . <<~\"I#\";\n@{[ V = [] ]}\nH#\n  @{[ V = {} ]}\n  I#", "eval {\nV = <<H# . 'a';\n@{[ V = [] ]}\nH#\n};",
 			"eval { my $t# = \"a@{[ <<H# ]}\"; 1 };\n@{[ V = E ]}\nH#", "my $t# = \"a@{[ <<H# ]}\";\n@{[ V = E ]}\nH#"},
 		{"format F# =\n@<< @<<\nV = E, V\n.\n$~ = 'F#';\nwrite;", "format G# =\n@*\nV\n.\n$~ = 'G#';\nwrite;"},
-		{"package P#;", "package P# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
+		{"package X#;", "package X# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
+		{"P = E;", "P = E;", "P = E if C;", "V = P;", "V = P;", "(P, V) = (V, P);", "(P, P) = (E, V);", "P ||= E;", "P .= 'x';", "P++;", "(C ? P : V) = E;", "undef P;"},
+		{"A = (E, E);", "A = (V, E, P);", "A = ();", "A = (A, E);", "A = (E) x 3;", "A = A;", "(V, A) = (E, V, E);", "(A, V) = (E, E);", "push A, E;", "push A, E, V if C;", "unshift A, E;", "V = shift A;", "V = pop A;",
+			"splice A, 1, 1, E, V;", "V = splice A, 0, 1;", "(C ? V : V) = A;", "((C ? V : P), V) = A;", "(C ? @a : @b) = (E, V);", "@a[0, 1] = (E, E);", "@a[1, 0] = @a[0, 1];", "(@a[0, 1], V, A) = (E, V, E, E);", "((V, A), V) = (E, V, E, E);", "(V, (V), (V, P)) = (E, V, E, E);", "(my ($x#, @y#), V) = (E, V, E);\nV = $x#;\nV = $y#[1];", "$#a = 0;", "$#a = 3 if C;", "undef A;", "V = A;", "V = (A)[0];", "my @t# = A;\n$t#[0] = E;\nV = $t#[1];"},
+		{"%h = (k => E, l => V);", "%h = ();", "%h = (%h, k => E);", "@h{'k', 'l'} = (E, E);", "delete $h{k};", "delete @h{'k', 'l'} if C;", "delete local $h{k};", "my (undef, V) = %h;", "$_ = E for values %h;",
+			"while (my ($k, $v) = each %h) {\nV = $v;\nexit if $main::n++ > 60;\n}", "for my ($k, $v) (%h) {\nV = $v;\n$v = E;\n}", "$h{$_} = E for 'k', 'l';", "V = $h{lc 'K'};", "{\nlocal $h{k} = E;\nB}", "{\nlocal $a[0] = E;\nB}", "V = \\%h;"},
+		{"$h{k} = E;\n$h{c() ? 'k' : 'l'} = E;\nV = $h{k};", "my $r# = \\%h;\n$h{k} = E;\n$r#->{k} = E;\nV = $h{k};", "my $r# = \\%h;\n$r#->{l} = E;\n$h{l} = E;\nV = $r#->{l};", "$h{k} = E;\n$_ = E for values %h;\nV = $h{k};",
+			"my $r# = \\$h{k};\n$h{k} = E;\n$$r# = E;\nV = $h{k};", "$h{l} = E;\nsub { $_[0] = E }->(@h{'k', 'l'});\nV = $h{l};", "my ($x#, $y#) = ({ k => E }, { k => V });\nmy $z# = C ? $x# : $y#;\n$x#->{k} = E;\n$z#->{k} = E;\nV = $x#->{k};\nV = $y#->{k};",
+			"my $x# = [E, E];\nmy $y# = $x#;\n$y#->[0] = E;\nshift @$x#;\nV = $y#->[0];\n$y# = [V];\nV = $x#->[0];", "$a[0] = E;\n$a[c() ? 0 : 1] = E;\nV = $a[0];", "if (ref $h{k}) {\nB} else {\n$ref = \\$h{k};\n$$ref = E;\nV = $h{k};\n}"},
+		{"L#: for (A) {\nB}", "L#: for my V (A, V) {\nB}", "$_ = E for A;", "for my $e# (A) { $e# = E; P = V if C; V = $e#; }", "$_ = E for P, V;", "$_ = E for map { $_ } A;", "$_ = E for grep { C } A;", "for my ($e#, $f#) (A) { V = $f#; $e# = E; }",
+			"for my $e# (P) { P = E; V = $e#; }", "for my $e# (@a[0, 1]) { $e# = E }", "for my $e# (reverse A) { V = $e#; $e# = E }", "J if C;"},
+		{"$ref = \\P;", "$ref = \\V;", "$$ref = E;", "$$ref = E if ref $ref eq 'SCALAR';", "V = $$ref;", "my $r# = \\A;\n$r#->[0] = E;\nV = $$r#[1];", "my $r# = \\A;\npush @$r#, E;", "V = \\A;", "my $r# = \\%h;\n$r#->{k} = E;\nV = $r#->{l};",
+			"my ($r#, $s#) = \\(V, P);\n$$r# = E;\n$$s# = V;", "my @r# = \\(A);\n${ $r#[0] } = E if @r#;", "my $r# = \\V;\nmy $s# = $r#;\n$$s# = E;"},
+		{"$d = [[E, E], { k => E }, E];", "$d = [V, { k => \\V }];", "$d->[0][1] = E;", "$d->[1]{k} = E;", "$d->[3]{x}[1] = E;", "V = $d->[0][0];", "V = $d->[1]{k};", "V = $d->[3];", "my $z#;\n$z#->{a}[1] = E;\nV = $z#->{a}[0];\nV = $z#->{a}[1];",
+			"my %z#;\npush @{ $z#{x} }, E, V;\nV = $z#{x}[1];\nV = $z#{x};", "my @z# = ([E, V], [V, E]);\n$_->[0] = E for @z#;\nV = $z#[1][1];\nV = $z#[0][0];", "my @z# = map { [$_, E] } A;\nV = $z#[0][0] if @z#;", "V = [@{ $d->[0] }];", "$d->[4] = $d;\nV = $d->[4][4][0];"},
+		{"my $sub# = sub {\nmy ($x, @y) = @_;\nB$_[0] = E if C;\nreturn E if C;\n(V, E)\n};\nV = $sub#->(P, V);\n(V, V) = $sub#->(V, E);", "V = two(V, P);", "(V, V) = two(E, V);", "A = two(A);", "swap(V, V);", "swap(P, V);", "V = rec(E, 3);",
+			"$sub = sub { $_[0] = E if C; $_[1] };", "$sub->(V, P);", "V = $sub->(P, V);", "my $g# = sub { push A, E; P };\n$g#->();\nV = $g#->();", "sub ($x, $y = E, @z) { V = $y; V = $z[0]; $x = E }->(V, A);", "sub e# {\nreturn if C;\nB(E, V) }\nV = e#();\nA = e#();",
+			"sub { $_ = E for @_ }->(A, V);", "sub { &id }->(E);", "sub { shift; $_[0] = E }->(V, P);", "sub { my $x = \\@_; $x->[0] = E }->(P);"},
+		{"use feature 'state';\nfor (1, 2, 3) {\nstate $k# = E;\nV = $k#;\n$k# = E if C;\n}", "for (1, 2) {\nstate @k# = (E, E);\nV = $k#[0];\n$k#[1] = V;\n}", "eval {\nP = E;\ndie E if C;\nP = E;\n};", "eval {\ndie E if C;\nB 1 } or V = E;", "V = eval { P = E; die if C; V };",
+			"try {\nP = E;\ndie V if C;\nB} catch ($e) {\nV = P;\nB}", "{\nlocal $main::a[0] = E;\nB}", "{\nlocal @main::a = (E, V);\nB}", "{\nlocal $main::h{k} = E;\nB}", "die V if C && C && C;", "A = sort { V = $a; 0 } A;"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
 	}
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)"}
@@ -205,13 +233,17 @@ func randomProgram(r *rand.Rand) string {
 		return out
 	}
 	m.exprs, m.stmts = some(expressions), some(statements)
-	src := "use v5.40; no warnings; no strict 'refs'; use feature qw(try defer);\n" +
+	src := "use v5.40; no warnings; " + m.pick([]string{"no strict 'refs'; ", ""}) + "use feature qw(try defer);\n" +
 		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
-		"sub id { $_[0] } sub poke { $_[0] = c() ? [] : 'k' if c() } my $fn = sub { 1 }; my $re = 'a'; my $ref;\n"
+		"sub id { $_[0] } sub poke { $_[0] = c() ? [] : 'k' if c() } my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n" +
+		"sub two { ($_[1], $_[0]) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
 	if m.Intn(3) == 0 {
 		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}
 	body := m.fill("B", 3) + m.fill("B", 3)
+	for range m.Intn(3) {
+		body += m.fill("B", 1+m.Intn(2))
+	}
 	if strings.Contains(body, "'O'") {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"
 	}
@@ -224,12 +256,13 @@ func randomProgram(r *rand.Rand) string {
 }
 
 func (m *maker) start() string {
-	return "my ($p, $q, $r, $s) = (" + strings.Join([]string{m.pick(literals), m.pick(literals), m.pick(literals), m.pick(literals)}, ", ") + ");\n"
+	return "my ($p, $q, $r, $s) = (" + strings.Join([]string{m.pick(literals), m.pick(literals), m.pick(literals), m.pick(literals)}, ", ") + ");\n" +
+		m.fill("my @a = (E, V, E); my @b = (V, E); my %h = (k => E, l => V); my $d = [[E, V], { k => V, l => E }, E];\n", 0)
 }
 
 func (m *maker) pick(from []string) string { return from[m.Intn(len(from))] }
 
-var part = regexp.MustCompile(`\b[VECJB]\b|#`)
+var part = regexp.MustCompile(`\b[VPAECJB]\b|\$#a|#`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
@@ -240,6 +273,12 @@ func (m *maker) fill(s string, depth int) string {
 		switch p {
 		case "V":
 			return m.pick([]string{"$p", "$q", "$r", "$s"})
+		case "$#a":
+			return p
+		case "P":
+			return m.pick([]string{"$a[0]", "$a[0]", "$a[1]", "$a[-1]", "$a[-2]", "$a[4]", "$a[c() ? 0 : 1]", "$b[0]", "$b[-1]", "$h{k}", "$h{k}", "$h{l}", "$h{c() ? 'k' : 'l'}", "$main::a[0]", "$main::h{k}"})
+		case "A":
+			return m.pick([]string{"@a", "@a", "@b", "@main::a"})
 		case "E":
 			if depth <= 0 || m.Intn(3) == 0 {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
@@ -273,7 +312,7 @@ func (m *maker) fill(s string, depth int) string {
 			} else {
 				out += m.fill("V = E;\n", 0)
 			}
-			out += "#? " + m.fill("V", 0) + "\n"
+			out += "#? " + m.fill("V", 0) + "\n#? " + m.fill("P", 0) + "\n"
 		}
 		return out
 	})

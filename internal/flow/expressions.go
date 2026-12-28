@@ -415,7 +415,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		old := l.operator(n, "old"+l.text(k[1]), x)
 		l.write(n, x, l.operator(n, l.text(k[1]), x))
 		return old
-	case "term ::= term PERLY_QUESTION_MARK term PERLY_COLON term":
+	case aChoice:
 		yes, no, end := l.newBlock(), l.newBlock(), l.newBlock()
 		l.cond(k[0], yes, no)
 		l.start(yes)
@@ -753,7 +753,7 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			l.cond(k[2], yes, no)
 			return
 		case "termbinop ::= term ASSIGNOP term":
-			if l.text(k[1]) == "=" && l.plural(k[0]) { // how many values there were
+			if l.text(k[1]) == "=" && l.takesList(k[0]) { // how many values there were
 				list, _ := l.assignList(n, k[0], k[2])
 				l.branch(l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: 1}), yes, no)
 				return
@@ -844,7 +844,7 @@ func (l *lowerer) asks(n node) (string, node, bool) {
 func (l *lowerer) whileCond(n node, yes, no blockID) {
 	n = down(n, true)
 	read := n
-	assigns := is(n, "termbinop ::= term ASSIGNOP term") && l.text(n.Child(0, 1)) == "=" && !l.plural(n.Child(0, 0))
+	assigns := is(n, "termbinop ::= term ASSIGNOP term") && l.text(n.Child(0, 1)) == "=" && !l.takesList(n.Child(0, 0))
 	if assigns {
 		read = down(n.Child(0, 2), false)
 	}
@@ -888,6 +888,23 @@ func (l *lowerer) plural(n node) bool {
 	return len(k) == 4 && (k[0].Symbol() == "sliceme" || k[0].Symbol() == "kvslice")
 }
 
+const aChoice = "term ::= term PERLY_QUESTION_MARK term PERLY_COLON term"
+
+// takesList is whether `to = ...` is a list assignment: of `( $c ? $x : $y )` it is not, for all its parentheses.
+func (l *lowerer) takesList(to node) bool { return l.plural(to) && !is(down(to, true), aChoice) }
+
+// choosesList is whether n is a `?:` that may be an array or a hash, or that perl takes one arm of as it compiles.
+func (l *lowerer) choosesList(n node) bool {
+	n = down(n, true)
+	if !is(n, aChoice) {
+		return false
+	}
+	if x, y := n.Child(0, 2), n.Child(0, 4); l.plural(x) || l.plural(y) || l.choosesList(x) || l.choosesList(y) {
+		return true
+	}
+	return !strings.ContainsAny(l.text(n.Child(0, 0)), "$@%&(")
+}
+
 func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand {
 	if is(down(to, false), "term ::= REFGEN term") || strings.HasPrefix(l.text(to), "my \\") { // another name for what is there
 		x := l.notDoneNode(n, false, ctx)
@@ -906,7 +923,10 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 	}
 	switch op {
 	case "=":
-		if l.plural(to) {
+		if slices.ContainsFunc(split(down(to, true)), l.choosesList) {
+			return l.notDoneNode(n, false, ctx)
+		}
+		if l.takesList(to) {
 			var targets []Operand
 			if d := down(to, false); d.Readings() == 1 && d.Symbol() == "myattrterm" && l.text(d.Child(0, 0)) == "state" { // only once
 				first, on := l.newBlock(), l.newBlock()
@@ -1031,8 +1051,12 @@ func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 		}
 		values = append(values, result(l.emit(n, Op{Kind: opTake, Args: []Operand{all}, Index: i})))
 	}
+	sliced := false // a slice took as many as it has keys, so what is left is not known
 	for i, t := range targets {
-		if i > single { // nothing is left for it
+		slice := l.plural(parts[i]) && (t.kind != resultOf || l.ops[t.op].Kind != opPlace || l.ops[t.op].elem != '@' && l.ops[t.op].elem != '%')
+		if sliced = sliced || slice; sliced {
+			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: listIf(!slice && l.plural(parts[i])), Args: []Operand{all}}))
+		} else if i > single { // nothing is left for it
 			if values[i] = l.made(n, one(Undef)); l.plural(parts[i]) {
 				values[i] = l.made(n, list{}.typ())
 			}
@@ -1064,8 +1088,17 @@ func (l *lowerer) targets(n node) []node {
 			}
 			return split(down(t.Child(0, 1), true))
 		}
+		return []node{n}
 	}
-	return split(n)
+	parts := split(n)
+	if len(parts) == 1 && down(parts[0], true) == n {
+		return parts
+	}
+	var out []node
+	for _, p := range parts {
+		out = append(out, l.targets(p)...)
+	}
+	return out
 }
 
 // my lowers a declaration. Where it is assigned to at once nothing is written here.
@@ -1502,7 +1535,11 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		if len(args) == 1 {
 			undefined := l.made(n, one(Undef))
 			if !strings.HasPrefix(l.text(args[0]), "&") {
-				l.write(n, l.expr(args[0], VoidContext), undefined)
+				var x Operand
+				if x = undefined; l.plural(args[0]) {
+					x = l.made(n, list{}.typ())
+				}
+				l.write(n, l.expr(args[0], VoidContext), x)
 			}
 			if l.anytime {
 				l.emit(n, Op{Kind: opNotDone, runs: runsPlace}) // what it had may have been the last of an object
