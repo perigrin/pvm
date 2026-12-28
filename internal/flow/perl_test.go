@@ -41,14 +41,19 @@ package Unread; our $VERSION = 2; $INC{'Unread.pm'} = 1; my $calls = 0;
 sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time length lc) : $_ } @_) {
 *{"${to}::$name"} = sub { $calls++ & 1 ? 'u' : [] } if $name =~ /^\w/ } } } `
 
+// asksOf is the question at each probe of src.
+func asksOf(src string) (questions []Question) {
+	for _, m := range probe.FindAllStringSubmatchIndex(src, -1) {
+		questions = append(questions, Question{Byte: m[0], Expr: src[m[2]:m[3]]})
+	}
+	return questions
+}
+
 // against analyses src and runs it with perl, and says at which probes the type leaves out what perl had. ran is how
 // many answers perl gave.
 func against(t *testing.T, perl, src string) (narrow []string, ran int) {
 	t.Helper()
-	var questions []Question
-	for _, m := range probe.FindAllStringSubmatchIndex(src, -1) {
-		questions = append(questions, Question{Byte: m[0], Expr: src[m[2]:m[3]]})
-	}
+	questions := asksOf(src)
 	a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
 	if err != nil {
 		return nil, 0 // the chart refuses some that perl takes; its own tests are about those
@@ -82,17 +87,47 @@ func against(t *testing.T, perl, src string) (narrow []string, ran int) {
 	return narrow, ran
 }
 
+func setting(name string, otherwise int64) int64 {
+	if n, err := strconv.ParseInt(os.Getenv(name), 10, 64); err == nil {
+		return n
+	}
+	return otherwise
+}
+
+// TestAskingChangesNothing: in a random program each question has the same answer asked alone as with all the others, and
+// in whatever order the loop works.
+func TestAskingChangesNothing(t *testing.T) {
+	seed := setting("PVM_FLOW_SEED", 1)
+	for i := range setting("PVM_FLOW_PROGRAMS", 200) {
+		src := randomProgram(rand.New(rand.NewSource(seed + i)))
+		questions := asksOf(src)
+		p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+		if err != nil {
+			continue // as in against
+		}
+		all := newAnalysis(p, asked, questions, nil)
+		shuffled := newAnalysis(p, asked, questions, rand.New(rand.NewSource(seed+i)))
+		for q := range questions {
+			if a, b := all.Type(q), shuffled.Type(q); !same(a, b) {
+				t.Fatalf("seed %d: question %d is %s, and in another order %s\n%s", seed+i, q, a, b, src)
+			}
+		}
+		one := int(seed+i) % len(questions)
+		alone, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions[one])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, b := all.Type(one), alone.Type(0); !same(a, b) {
+			t.Fatalf("seed %d: question %d is %s, and asked alone %s\n%s", seed+i, one, a, b, src)
+		}
+	}
+}
+
 // TestAgainstPerl makes PVM_FLOW_PROGRAMS random programs, 200 where it is not set, from PVM_FLOW_SEED on.
 func TestAgainstPerl(t *testing.T) {
 	perls := os.Getenv("PVM_FLOW_PERL")
 	if perls == "" {
 		t.Skip("PVM_FLOW_PERL names no perl")
-	}
-	setting := func(name string, otherwise int64) int64 {
-		if n, err := strconv.ParseInt(os.Getenv(name), 10, 64); err == nil {
-			return n
-		}
-		return otherwise
 	}
 	seed, ran, silent := setting("PVM_FLOW_SEED", 1), 0, 0
 	for i := range setting("PVM_FLOW_PROGRAMS", 200) {
@@ -256,7 +291,55 @@ func TestCallsAgainstPerl(t *testing.T) {
 	}
 }
 
-// The parts of a random program. In each, V stands for a variable, E for an expression, C for a test, J for a jump out
+// TestOperatorsAgainstPerl holds each operator to what perls give for each two of literals, in variables and as constants.
+func TestOperatorsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	start := "use v5.40; no warnings; no strict; my ($x, $y, $z);\n"
+	for _, how := range []string{"", "use integer;\n", "use v5.26;\n"} {
+		for _, name := range strings.Fields("+ - * ** / % <=> cmp == != < > <= >= eq ne lt gt le ge . & | ^ << >> xor isa ! - ~ abs ++ --") {
+			unary := slices.Contains([]string{"!", "~", "abs", "++", "--"}, name)
+			src := start + how
+			for _, a := range literals {
+				for _, b := range literals {
+					asked := fmt.Sprintf("($x, $y) = (%s, %s);\n$z = $x %s $y;\n#? $z\n$z = (%[1]s) %[3]s (%[2]s);\n#? $z\n$x %[3]s= $y;\n#? $x\n", a, b, name)
+					switch {
+					case unary && b != literals[0], name == "isa" && b != "'abc'":
+						continue
+					case unary:
+						asked = fmt.Sprintf("$x = %s;\n$z = %s $x;\n#? $z\n#? $x\n$x = %[1]s;\n$z = -$x;\n#? $z\n", a, name)
+						if name == "++" || name == "--" {
+							asked += fmt.Sprintf("$z = $x%s;\n#? $z\n", name)
+						}
+					case name == "isa":
+						asked = fmt.Sprintf("$x = %s;\n$z = $x isa C;\n#? $z\n", a)
+					case !slices.Contains([]string{"+", "-", "*", "**", "/", "%", ".", "&", "|", "^", "<<", ">>"}, name):
+						asked = asked[:strings.LastIndex(asked, "$x ")]
+					case name == "/" || name == "%": // either may die
+						for _, one := range strings.SplitAfter(asked, "#? $z\n") {
+							held(t, perls, start+how+fmt.Sprintf("($x, $y) = (%s, %s);\n", a, b)+one)
+						}
+						continue
+					}
+					src += asked
+				}
+			}
+			held(t, perls, src)
+		}
+	}
+}
+
+func held(t *testing.T, perls, src string) {
+	for _, perl := range strings.Split(perls, ":") {
+		if narrow, _ := against(t, perl, src); len(narrow) > 0 {
+			t.Errorf("%s: %s", perl, strings.Join(narrow, "\n"))
+		}
+	}
+}
+
+// The parts of a random program. In each, V stands for a variable, W for the one last put for a V, E for an expression, C for a test, J for a jump out
 // of a loop around it, B for statements, and # for a number of its own.
 var (
 	literals = strings.Split("1|'abc'|[]|{}|undef|sub { 1 }|1.5|!!0|!!1|''|0|\\1|'10'|*STDOUT|1e20|qr/a/|'a9'|'3abc'|9**9**9|-sin(9**9**9)", "|")
@@ -301,7 +384,12 @@ var (
 			"if (N0) {\nB} elsif (C) {\nB}", "B\nV = N3 / 2;", "V = (N3 << 2) / 4;", "V = (N3 <=> E);", "V = NS;", "L#: while (N1) {\nB}", "until (N1) {\nB}", "my V = E if N0;", "V = E unless NE;",
 			"sub C# :prototype() { N3 % 2 }\nV = E if C#;\nV = C#();", "V = do { E if N0 };", "V = do { if (N1) { E } };", "V = NN <=> 1;", "V = -N3;", "V = E if NS eq 'k';", "V = N3 | 4;", "V = NS | '4';"},
 		{"V = do { E if V };", "V = do { E unless V };", "V = do { E if !V };", "V = do { E if defined V };", "V = do { E unless defined V };", "V = do { if (V) { E } elsif (V) { E } };",
-			"V = bless {}, 'K' if C;\nif (V isa K) {\nB} else {\nB}", "V = bless [], 'K' if C;\nif (ref V eq 'K') {\nB} else {\nB}", "if (builtin::reftype(\\V) eq 'GLOB') {\nB} else {\nB}", "if (builtin::reftype(V) ne 'ARRAY') {\nB} else {\nB}"},
+			"V = bless {}, 'K' if c();\nif (W isa K) {\n#? W\nB} else {\n#? W\nB}", "V = bless [], 'K' if c();\nif (ref W eq 'K') {\n#? W\nB} else {\n#? W\nB}",
+			"if (builtin::reftype(\\V) eq 'GLOB') {\n#? W\nB} else {\n#? W\nB}", "if (builtin::reftype(V) ne 'ARRAY') {\n#? W\nB} else {\n#? W\nB}", "if (ref V ne 'HASH') {\n#? W\n} else {\n#? W\n}",
+			"if (ref V eq 'CODE') {\n#? W\n} else {\n#? W\n}", "if (defined V) {\n#? W\n} else {\n#? W\n}", "unless (V) {\n#? W\n} else {\n#? W\n}", "if (!ref V) {\n#? W\n} else {\n#? W\n}",
+			"if (builtin::blessed(V)) {\n#? W\n} else {\n#? W\n}", "if (defined builtin::blessed(V)) {\n#? W\n} else {\n#? W\n}", "if (builtin::is_bool(V)) {\n#? W\n} else {\n#? W\n}", "if (builtin::reftype(V)) {\n#? W\n} else {\n#? W\n}",
+			"if (defined V && !ref W) {\n#? W\n} else {\n#? W\n}", "if (!defined V || ref W eq 'ARRAY' || C) {\n#? W\n} else {\n#? W\n}", "if (not(V and C)) {\n#? W\n} else {\n#? W\n}", "V = ref V ? W : E;\n#? W",
+			"if (ref V and W = E) {\n#? W\n} else {\n#? W\n}"},
 		{"package P#;", "package P# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
@@ -361,17 +449,20 @@ func (m *maker) start() string {
 
 func (m *maker) pick(from []string) string { return from[m.Intn(len(from))] }
 
-var part = regexp.MustCompile(`\b[VECJB]\b|#`)
+var part = regexp.MustCompile(`\b[VWECJB]\b|#`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
 	m.fresh++
 	own := strconv.Itoa(m.fresh)
-	loop := strings.HasPrefix(s, "L#:")
+	loop, last := strings.HasPrefix(s, "L#:"), "$p"
 	return part.ReplaceAllStringFunc(s, func(p string) string {
 		switch p {
 		case "V":
-			return m.pick([]string{"$p", "$q", "$r", "$s"})
+			last = m.pick([]string{"$p", "$q", "$r", "$s"})
+			return last
+		case "W":
+			return last
 		case "E":
 			if depth <= 0 || m.Intn(3) == 0 {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
