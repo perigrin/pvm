@@ -376,6 +376,14 @@ func TestEveryWay(t *testing.T) {
 		"the last index by another name":                    "my @a = (1, 2, []);\n$_ = 0 for $#a;\n#: $a[2]  Scalar\nmy @b = (1, []);\nmy $r = \\$#b;\n$$r = 0;\n#: $b[1]  Scalar",
 		"a glob for $_":                                     "my $x = 1;\n{\nlocal *_ = \\$x;\n$_ = [];\n}\n#: $x  Scalar",
 		"a missing element as an argument":                  "sub f { 1 }\nmy @a = (7, 8, 9);\n$a[4] = 5;\nf($a[-2]);\n#: $a[2]  Undef | Int",
+		"sort without a block":                              "my @l = ([], 1);\nmy @s = sort @l;\n#: $s[0]  Undef | Int | ArrayRef\n$_ = {} for sort @l;\n#: $l[0]  ArrayRef | HashRef",
+		"a sort sub writes $a":                              "sub by { $a = []; 0 }\nmy @l = (1, 2);\nmy @s = sort by @l;\n#: $l[0]  Scalar",
+		"chop of every element":                             "my @l = (1, 'ab');\nchop(@l);\n#: $l[1]  Str\nmy %h = (a => 1);\nchop(%h);\n#: $h{a}  Undef | Str",
+		"a reference to a part of a string":                 "my $x = 1;\nmy $r = \\vec($x, 0, 8);\n$$r = 65;\n#: $x  Str",
+		"a glob as a value":                                 "our ($x, $y, @z) = (1, 1);\n${*x} = [];\n#: $x  Scalar\nmy $g = *z;\npush @$g, [];\n#: $z[0]  Scalar\n#: $y  Int",
+		"the names of a package":                            "our $x = 1;\n$main::{x} = \\[];\n#: $x  Scalar",
+		"%ENV holds strings":                                "$ENV{A} = [];\nmy $x = $ENV{A};\n#: $x  Undef | Str | ArrayRef",
+		"what an overload dereferences to":                  "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Scalar",
 	})
 }
 

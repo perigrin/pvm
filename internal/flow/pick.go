@@ -82,6 +82,7 @@ func (l *lowerer) pick(n node, elem byte, in varID, base Operand, key *Operand, 
 		}
 		switch {
 		case elem == '%' || !named:
+		case l.Program.vars[from].name == "%ENV": // it makes a string of what is written there
 		case elem == '@' && in != 0:
 			op.cell = in
 		default:
@@ -117,6 +118,7 @@ func (l *lowerer) global(text string, ours bool) varID {
 		}
 		return v
 	}
+	l.globs = l.globs || strings.HasSuffix(text, "::") && !l.quiet // the names of a package, each with its glob
 	if !followed.MatchString(name) || special.MatchString(name) || sigil == '$' && sortName.MatchString(name) {
 		return 0
 	}
@@ -213,7 +215,8 @@ func (l *lowerer) settleSubs() {
 	for name, v := range l.globals {
 		x := &l.Program.vars[v]
 		if name[0] != '&' {
-			x.any, x.aliased = x.any || l.globs, x.aliased || l.globs // two names may be one variable
+			many := l.globs || l.globbed[strings.TrimLeft(name[strings.LastIndex(name, ":")+1:], "$@%")]
+			x.any, x.aliased = x.any || many, x.aliased || many // two names may be one variable
 			continue
 		}
 		short := name[strings.LastIndex(name, ":")+1:]

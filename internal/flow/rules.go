@@ -233,7 +233,7 @@ func (r *run) store(id OpID, op *Op, x value) value {
 	if x.none() {
 		return x
 	}
-	if op.part {
+	if r.inPart(op) {
 		x = x.with(Str)
 	}
 	if op.onto.other || op.onto.glob {

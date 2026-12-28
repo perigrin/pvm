@@ -234,6 +234,11 @@ var (
 		{"tie $$ref, 'T' if ref $ref eq 'SCALAR';", "tie $_, 'T' for V;\nV = E;", "sub { tie $_[0], 'T' }->(V);\nV = E;", "tie $h{k}, 'T';", "my $r# = \\@a;\ntie $r#->[0], 'T';", "tie V, 'T';"},
 		{"my ($x#) = \\(my @y#);\nV = $x#;", "my $x#;\nV = qq'$x#->[0][1]';\nV = $x#;", "sub z# { 1 }\nundef &z#;\nV = z#(V);", "$_ = C ? 0 : 2 for $#a;", "my $r# = \\$#a;\n$$r# = 0;\nV = $a[1];", "sub { $_[0] = 0 }->($#a);", "V = (sort { $a = E; 0 } A)[0];",
 			"use feature 'refaliasing';\n\\my $x# = \\V;\n$x# = E;", "use feature 'refaliasing';\nfor \\my $x# (\\(V, V)) { $x# = E }", "open my $o#, '>', \\V;\nprint $o# 'x';\nclose $o#;", "open my $o#, '<', \\'ab';\nwhile (<$o#>) { V = $_; }"},
+		{"$_ = E for sort A;", "A = sort A;", "V = (sort map { E } A)[0];", "sub { $_[0] = E }->(sort(A));", "sub a# { $a = E if C; 1 }\nmy @s# = sort a# A;\nV = $s#[0];", "sub a# :prototype($$) { $_[1] = E; 1 }\nmy @s# = sort a# A;",
+			"chop(A);", "chomp(%h);", "chop(my @s# = (E, E));\nV = $s#[1];"},
+		{"my $r# = \\vec(V, 0, 8);\nB\n$$r# = 65;", "my $r# = \\substr(P, 0, 1);\n$$r# = E;", "sub { ${$_[0]} = 66 }->(\\vec(P, 0, 8));", "$ENV{A} = E;\nV = $ENV{A};", "($ENV{A}, $ENV{B}) = (E, E);\nV = $ENV{B};"},
+		{"our $w# = E;\n${*w#} = E;\nV = $w#;", "our $w# = E;\nmy $m# = *w#;\n$$m# = E;\nV = $w#;", "our @w# = E;\npush @{*w#}, E;\nV = $w#[-1];", "our $w# = E;\n$main::{w#} = \\V;\n$w# = E;", "our $w# = E;\n${$main::{w#}} = E;\nV = $w#;"},
+		{"$p = bless [], 'D';\n$p->{k} = E;\n$h{l} = E;", "$q = bless sub { 1 }, 'D';\n$q->[0] = E;\n$q->[1] = E;", "my $o# = bless {}, 'D';\npush @$o#, E;\n$$o# = E;\nV = $o#->(V, E);"},
 	}
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)"}
 )
@@ -278,10 +283,14 @@ func randomProgram(r *rand.Rand) string {
 	if strings.Contains(body, "'O'") {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"
 	}
+	start := m.start()
+	if strings.Contains(body, "'D'") {
+		start += "package D { use overload '@{}' => sub { \\@a }, '%{}' => sub { \\%h }, '${}' => sub { \\$r }, '&{}' => sub { sub { $_[0] = $_[1] } } }\n"
+	}
 	if strings.Contains(body, "'K'") || strings.Contains(body, "K->") {
-		src += "package K { sub new { bless { v => $_[1] }, $_[0] } sub get { ref $_[0] && builtin::reftype($_[0]) eq 'HASH' ? $_[0]{v} : 1 } sub set { $_[0]{v} = $_[1]; $_[1] = [] if ::c(); 1 } }\n" + m.start() + body
+		src += "package K { sub new { bless { v => $_[1] }, $_[0] } sub get { ref $_[0] && builtin::reftype($_[0]) eq 'HASH' ? $_[0]{v} : 1 } sub set { $_[0]{v} = $_[1]; $_[1] = [] if ::c(); 1 } }\n" + start + body
 	} else {
-		src += m.start() + body
+		src += start + body
 	}
 	return src
 }

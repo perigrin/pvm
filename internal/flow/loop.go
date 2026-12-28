@@ -513,10 +513,26 @@ func (r *run) written(id OpID) value {
 		return r.ask(question{handsFact, int32(id), 0}).value
 	}
 	x := r.scalar(r.result(id))
-	if r.ops[id].part {
+	if r.inPart(&r.ops[id]) {
 		x = x.with(Str)
 	}
 	return x
+}
+
+// inPart is whether op may write a part of a string, which it or a reference names.
+func (r *run) inPart(op *Op) bool {
+	if op.part {
+		return true
+	}
+	for _, ref := range op.onto.refs {
+		to := r.targets(&r.ops[ref], ref)
+		for i := range to.len() {
+			if r.vars[to.at(i)].part {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // during is what v is given while s runs, by its operations and by the code that they run.

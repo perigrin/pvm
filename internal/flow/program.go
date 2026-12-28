@@ -210,6 +210,7 @@ type cell struct {
 	unknown bool     // and whether something else may
 	proto   bool     // whether a prototype changes what it is given
 	argsOf  bodyID   // whose @_ it is, or none
+	part    bool     // whether what is written there is put in a part of a string
 
 	standsFor stands  // a loop variable: what it may be another name for
 	aliased   bool    // a package variable whose name may stand for another place, in a loop or by a glob

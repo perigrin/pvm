@@ -492,7 +492,12 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 	case "star ::= PERLY_STAR indirob", "gelem ::= star", "gelem ::= term ARROW PERLY_STAR":
 		if b := down(k[len(k)-1], false); b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD") && b.Readings() == 1 {
 			l.expr(b, ScalarContext)
+			return result(l.emit(n, Op{Kind: opMade, Type: one(Glob), names: stands{glob: true}, loses: !l.strict}))
 		}
+		name := strings.Trim(l.text(k[len(k)-1]), "*{} ")
+		name = name[strings.LastIndex(name, ":")+1:]
+		l.globbed[name] = true
+		l.topics, l.globs = l.topics || name == "_", l.globs || name == "_"
 		return result(l.emit(n, Op{Kind: opMade, Type: one(Glob), names: stands{glob: true}}))
 	case "block ::= PERLY_BRACE_OPEN remember stmtseq PERLY_BRACE_CLOSE": // @{...}
 		return l.block(n, ctx, true)
@@ -1284,7 +1289,9 @@ func (l *lowerer) referenceTo(n, x node, each Members, ctx Context) Operand {
 	y := l.expr(x, in)
 	l.makes(n, y)
 	l.lendsEnd(n, []Operand{y})
-	op := Op{Kind: opNew, Name: "\\", Args: []Operand{y}, Type: one(kind), site: l.site('$'), lends: l.lendsOf(l.operand(y))}
+	s := l.operand(y)
+	op := Op{Kind: opNew, Name: "\\", Args: []Operand{y}, Type: one(kind), site: l.site('$'), lends: l.lendsOf(s)}
+	l.Program.vars[op.site].part = s.part
 	if list && ctx == ListContext {
 		op.Type = anyOf(value{Members: kind})
 	}
@@ -1490,7 +1497,7 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 			l.ret = ret
 			return result(l.emit(n, op))
 		}
-		op.runs, op.lends = runsAny, l.lendsOf(over)
+		op.runs, op.lends, op.loses = runsAny, l.lendsOf(over), true // to code that has them as $a and $b
 		switch {
 		case isBlock:
 			l.notDoneNode(b, true, VoidContext)
@@ -1633,9 +1640,7 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		if len(args) == 0 {
 			targets = []Operand{l.topic(n)}
 		}
-		for _, a := range args {
-			targets = append(targets, l.targetsOf(a)...)
-		}
+		targets = append(targets, l.each2(args)...)
 		for _, t := range targets {
 			l.writeText(n, t, false)
 		}
@@ -1727,17 +1732,12 @@ func (l *lowerer) each2(args []node) []Operand {
 	return out
 }
 
-func (l *lowerer) targetsOf(n node) []Operand {
-	n = down(n, false)
-	if l.plural(n) && is(down(n, false), "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE") {
-		return l.exprs(n)
-	}
-	return []Operand{l.expr(n, listIf(l.plural(n)))}
-}
-
 // writeText writes a string to t, or to be sure only where surely says so.
 func (l *lowerer) writeText(n node, t Operand, surely bool) {
 	l.makes(n, t)
+	if t.kind == resultOf && (l.ops[t.op].elem == '@' || l.ops[t.op].elem == '%') { // each that it has, and no more
+		t = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Args: []Operand{t}, names: l.operand(t)}))
+	}
 	l.write(n, t, l.made(n, one(Str)))
 	if last := &l.ops[len(l.ops)-1]; last.Kind == opWrite && !surely {
 		last.sure = false
@@ -1779,6 +1779,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	sigs := core.Signatures[name]
 	var sig types.Signature
 	for _, s := range sigs {
+		if len(s.Params) > 0 && s.Params[0].Sigil == '&' { // with a block, which is done elsewhere
+			continue
+		}
 		if sig.Params == nil || len(s.Params) >= len(args) && len(sig.Params) < len(args) {
 			sig = s
 		}

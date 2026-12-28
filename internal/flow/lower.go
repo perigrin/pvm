@@ -57,6 +57,7 @@ type lowerer struct {
 	packages map[string]bool  // those of the file
 	globals  map[string]varID // the package variables and the subs, by sigil and full name
 	exports  bool             // a module may have put variables here
+	globbed  map[string]bool  // the names of the globs that are used as values
 	globs    bool             // something is assigned to a glob, so a name may be another's
 	met      []string         // the names of the subs that were lowered, and how often the text has each
 	said     map[string]int
@@ -97,7 +98,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{},
-		asked: make([][]OpID, len(questions)), names: map[string]*name{}, subs: subs, unread: unread, wanted: map[string]bool{}}
+		asked: make([][]OpID, len(questions)), names: map[string]*name{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
 	})
@@ -1280,6 +1281,8 @@ func (l *lowerer) sub(n node, named bool) varID {
 			if module := l.text(n.Child(0, 2)); l.packages[module] { // one of the file's own has its import here
 				how := map[bool]string{true: "::unimport", false: "::import"}[strings.HasPrefix(l.text(n), "no")]
 				l.call(n, append([]Operand{l.made(n, one(Str))}, args...), VoidContext, module+how)
+			} else if module != "constant" { // which keeps it and may call it, as overload does
+				l.emit(n, Op{Kind: opBuiltin, Name: "use", Args: args, lends: l.lendsOf(l.union(args)), loses: true})
 			}
 		case l.bodies[l.body].code != 0:
 			l.statements(b, b.Span().Start, b.Span().End, tailContext, true)

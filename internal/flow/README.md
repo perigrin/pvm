@@ -120,11 +120,15 @@ today: `eval` with a string, `given`, aliases made by `\my $x = ...`, `class` fi
 These are lowered, and have a wide type:
 
 - methods, objects, overloads and tied variables: any value;
-- a sub with a prototype that takes references, counts or `$_` takes any value, and so does one that outside code may call. In a file whose name does not
-  end in `.pl` or `.t`, or that loads a module that cannot be read, all package variables and named subs are such;
+- a sub with a prototype that takes references, counts or `$_` takes any value, and so does one that outside code may
+  call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
+  variables and named subs are such;
 - after a jump out of a block with a `defer`, or a `try` with a `finally`, what these write has any value;
 - `goto` to an expression is a call of it, and may reach any label too;
-- where the file assigns to a glob, a package variable has any value, and a named sub may be any code;
+- where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
+  sub may be any code. Where it only uses `*x` as a value, that is so for the variables called `x`;
+- what is sorted by a sub with a name has any value from then on, as that has it as `$a` and `$b`;
+- what an overload gives to look into, and what `use` gives to a module, is out;
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
@@ -155,8 +159,9 @@ For the stages that follow:
 
 ## Work and time
 
-`maxSteps` limits the work on one file, that of lowering too where it grows faster than the file. Past it `Analysis.GaveUp` says so, and every answer is any value. The most that a
-file of perl's library takes is about a sixteenth of it, and `TestCorpus` fails when one reaches it.
+`maxSteps` limits the work on one file, that of lowering too where it grows faster than the file. Past it
+`Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is about a
+sixteenth of it, and `TestCorpus` fails when one reaches it.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
 5.42.0's library that parse (28 December 2026, commit 529c89ab8, 4 CPUs of which 2 were used, nothing else running,
