@@ -60,6 +60,17 @@ func openKept(t *testing.T, text string) *kept {
 	return openIn(t, h, out, text)
 }
 
+// eachWay runs test in an editor that reads past a syntax error, and in one where that fails.
+func eachWay(t *testing.T, test func(t *testing.T, open func(*testing.T, string) *kept, recovers bool)) {
+	t.Run("recovery fails", func(t *testing.T) { test(t, openKept, false) })
+	t.Run("recovers", func(t *testing.T) {
+		test(t, func(t *testing.T, text string) *kept {
+			h, out := eagerHandler(t)
+			return openIn(t, h, out, text)
+		}, true)
+	})
+}
+
 func openIn(t *testing.T, h *handler, out *bytes.Buffer, text string) *kept {
 	k := &kept{t: t, h: h, out: out, text: text, version: 1}
 	h.server.open(keptURI, 1, []byte(text))
@@ -136,7 +147,9 @@ func (k *kept) outline() map[string]string {
 }
 
 // TestKeptMessageNamesNoLine: the lines a message names are those of the text analysed, so one kept past it names none.
-func TestKeptMessageNamesNoLine(t *testing.T) {
+func TestKeptMessageNamesNoLine(t *testing.T) { eachWay(t, keptMessageNamesNoLine) }
+
+func keptMessageNamesNoLine(t *testing.T, open func(*testing.T, string) *kept, _ bool) {
 	for _, c := range []struct{ name, src, whole, kept string }{
 		{"a BEGIN block", "my $y = 1;\nBEGIN { *{'main::' . $y} = 1 }\nuse strict;\nprint foo(1);\n", "the BEGIN block at line 4, which", "it may come from the BEGIN block, which psc cannot follow"},
 		{"a BEGIN block that brings three", "my $y = 1;\nBEGIN { require Nope::X; Nope::X->import; require Nope::Y; Nope::Y->import; require Nope::Z; Nope::Z->import }\nprint foo(1);\n", "the BEGIN block that ends on line 4, which", "the BEGIN block, which psc cannot follow"},
@@ -144,8 +157,8 @@ func TestKeptMessageNamesNoLine(t *testing.T) {
 		{"an undef on one path", "my $y = 1;\nmy $p = 'x';\n$p = undef if @ARGV;\nprint $p . 'a';\n", "line 5 gives the undef", "expected Str, got Undef"},
 		{"an undef on one path, past an import", "my $y = 1;\nuse Nope::X;\nmy $p = undef;\n$p = {} if @ARGV;\nbless($p, 'F');\n", "line 5 gives the undef", "unless Nope::X, which is not found, changes that"},
 	} {
-		k := openKept(t, c.src)
-		diags := k.replace("my $y", "# one\n<<broken>>;\nmy $y")
+		k := open(t, c.src)
+		diags := k.replace("my $y", "\n<<broken>>;\nmy $y")
 		require.Len(t, diags, 2, "%s: the refusal and the note", c.name)
 		assert.Contains(t, diags[1].Message, c.kept, c.name)
 		assert.NotRegexp(t, `\blines? [0-9]`, diags[1].Message, c.name)
@@ -202,19 +215,20 @@ func TestOldParseStopsPartway(t *testing.T) {
 
 const keptSource = "my $foo = 1;\nsub greet {\n    my $in = 'a';\n    return $in;\n}\nmy $bad = 'abc' + 1;\nprint $foo;\ngreet(2);\n"
 
-func TestEditorKeepsLastParsedAnalysis(t *testing.T) {
-	k := openKept(t, keptSource)
+func TestEditorKeepsLastParsedAnalysis(t *testing.T) { eachWay(t, editorKeepsLastParsedAnalysis) }
+
+func editorKeepsLastParsedAnalysis(t *testing.T, open func(*testing.T, string) *kept, _ bool) {
+	k := open(t, keptSource)
 	foo, in, declared := k.hover("$foo;"), k.hover("$in;"), k.definition("$foo;")
 	require.NotEmpty(t, foo)
 	require.NotEmpty(t, in)
 	require.Contains(t, declared, "$foo")
 	whole := k.outline()
 
-	diags := k.replace("my $foo", "# new\n\n<<broken>>;\nmy $foo")
+	diags := k.replace("my $foo", "\n\n<<broken>>;\nmy $foo")
 	require.Len(t, diags, 2, "the refusal, and the error the last version that parsed has")
 	assert.Contains(t, diags[0].Message, "syntax error: ")
-	assert.Contains(t, diags[0].Message, "; other results are from the last version psc could read")
-	assert.NotContains(t, diags[0].Message, "nothing else")
+	assert.Contains(t, diags[0].Message, " results are from the last version psc could read")
 	assert.Equal(t, "'abc'", k.in(diags[1].Range), "it is where its text is now")
 	assert.Equal(t, foo, k.hover("$foo;"))
 	assert.Equal(t, in, k.hover("$in;"))
@@ -224,22 +238,32 @@ func TestEditorKeepsLastParsedAnalysis(t *testing.T) {
 }
 
 func TestEditorKeepsLastParsedAcrossBrokenEdits(t *testing.T) {
-	k := openKept(t, keptSource)
+	eachWay(t, editorKeepsLastParsedAcrossBrokenEdits)
+}
+
+func editorKeepsLastParsedAcrossBrokenEdits(t *testing.T, open func(*testing.T, string) *kept, recovers bool) {
+	k := open(t, keptSource)
 	in, declared := k.hover("$in;"), k.definition("$in;")
 	k.replace("my $foo", "<<broken>>;\nmy $foo")
 	k.replace("    return", "    # more\n    return")
 	k.replace("print $foo;\n", "")
 	diags := k.replace("<<broken>>;\n", "<<broken>>;\n\n")
 
-	require.Len(t, diags, 2)
-	assert.Equal(t, "'abc'", k.in(diags[1].Range))
+	if recovers {
+		require.Len(t, diags, 1, "what changed elsewhere may have settled the other")
+	} else {
+		require.Len(t, diags, 2)
+		assert.Equal(t, "'abc'", k.in(diags[1].Range))
+	}
 	assert.Equal(t, in, k.hover("$in;"))
 	assert.Equal(t, declared, k.definition("$in;"))
 	assert.Equal(t, "sub greet {\n    my $in = 'a';\n    # more\n    return $in;\n}", k.outline()["greet"], "a sub grows with its body")
 }
 
-func TestEditorRecoversAfterFix(t *testing.T) {
-	k := openKept(t, keptSource)
+func TestEditorRecoversAfterFix(t *testing.T) { eachWay(t, editorRecoversAfterFix) }
+
+func editorRecoversAfterFix(t *testing.T, open func(*testing.T, string) *kept, _ bool) {
+	k := open(t, keptSource)
 	k.replace("my $foo", "<<broken>>;\nmy $foo")
 	diags := k.replace("<<broken>>;", "my @more = (1);")
 
@@ -277,8 +301,10 @@ func TestTouchedTextHasNoAnswer(t *testing.T) {
 	}
 }
 
-func TestEditedDeclarationIsNotListed(t *testing.T) {
-	k := openKept(t, keptSource)
+func TestEditedDeclarationIsNotListed(t *testing.T) { eachWay(t, editedDeclarationIsNotListed) }
+
+func editedDeclarationIsNotListed(t *testing.T, open func(*testing.T, string) *kept, _ bool) {
+	k := open(t, keptSource)
 	k.replace("greet(2)", "greet(<<broken>>")
 	assert.NotEmpty(t, k.definition("greet(<"), "its arguments are not its name")
 
@@ -518,8 +544,10 @@ func TestImportErrorShownOnce(t *testing.T) {
 }
 
 // TestRenamedArrayIsNotListed: `@a1` renamed is gone though `$a1` beside it is not.
-func TestRenamedArrayIsNotListed(t *testing.T) {
-	k := openKept(t, "my ($a1, @a1) = (1, 2);\nprint @a1;\nprint $a1;\n")
+func TestRenamedArrayIsNotListed(t *testing.T) { eachWay(t, renamedArrayIsNotListed) }
+
+func renamedArrayIsNotListed(t *testing.T, open func(*testing.T, string) *kept, _ bool) {
+	k := open(t, "my ($a1, @a1) = (1, 2);\nprint @a1;\nprint $a1;\n")
 	k.replace("(1, 2);\n", "(1, 2);\n<<broken>>\n")
 	k.replace("$a1, @a1", "$a1, @b1")
 	assert.NotContains(t, k.outline(), "@a1")
@@ -575,7 +603,9 @@ func TestWholeLinesTouchNoOther(t *testing.T) {
 
 // TestDeclarationStartsAtItsOwnWord: a line typed key by key above a declaration that begins as it does leaves the
 // declaration on its own line at every key, though the keyword typed first is the same as its own.
-func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
+func TestDeclarationStartsAtItsOwnWord(t *testing.T) { eachWay(t, declarationStartsAtItsOwnWord) }
+
+func declarationStartsAtItsOwnWord(t *testing.T, open func(*testing.T, string) *kept, recovers bool) {
 	for _, c := range []struct{ typed, declaration, use string }{
 		{"my $n = 1;\n", "my @names = (1);", "@names;"},
 		{"our $n = 1;\n", "our @names = (1);", "@names;"},
@@ -587,12 +617,15 @@ func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
 		{"my (\n  $a) = 1;\n", "my (\n  $c,\n  $d) = 1;", "$d;"},
 		{"sub\n  new { 2 }\n", "sub\n  foo { 1 }", "foo;"},
 	} {
-		k := openKept(t, "print 0;\n"+c.declaration+"\n"+c.use+"\n# end\n")
+		k := open(t, "print 0;\n"+c.declaration+"\n"+c.use+"\n# end\n")
 		k.replace("# end", "<<broken>>")
 		whole, answers := k.outline(), 0
 		for i := range c.typed {
 			k.replace(c.typed[:i]+c.declaration, c.typed[:i+1]+c.declaration)
 			for name, is := range k.outline() {
+				if _, old := whole[name]; recovers && !old {
+					continue // it is what is typed
+				}
 				require.Equal(t, whole[name], is, "%q typed: %s in the outline", c.typed[:i+1], name)
 				answers++
 			}
@@ -602,6 +635,10 @@ func TestDeclarationStartsAtItsOwnWord(t *testing.T) {
 					require.Equal(t, whole[strings.TrimSuffix(c.use, ";")], def, "%q typed", c.typed[:i+1])
 				}
 			}
+		}
+		if recovers { // each key is read as what it makes of the two
+			assert.NotZero(t, answers, c.declaration)
+			continue
 		}
 		assert.Greater(t, answers, len(c.typed)/2, "%q: it is listed at most keys", c.declaration)
 	}

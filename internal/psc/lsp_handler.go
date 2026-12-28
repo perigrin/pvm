@@ -153,13 +153,12 @@ func (h *handler) published(doc *document, err error) {
 		last := len(refused.diags) - 1
 		first := refused.diags[last]
 		switch {
-		case refused.rest != nil: // being read, and what it says of the rest is published next
-		case doc.analysis == nil:
-			first.Message += uncheckedRest
-		default:
+		case doc.analysis != nil:
 			first.Message += "; other results are from the last version psc could read"
+		case refused.rest == nil: // otherwise what is read of the rest is published next
+			first.Message += uncheckedRest
 		}
-		diags := byPlace(append(merged(refused.diags[:last], doc.diagnostics()), first))
+		diags := byPlace(append([]infer.Diagnostic{first}, merged(refused.diags[:last], doc.diagnostics())...))
 		h.publishDiagnostics(doc, lspDiagnostics(doc, diags))
 		return
 	case err != nil:
@@ -174,7 +173,7 @@ func (h *handler) published(doc *document, err error) {
 	h.logINCNote(doc)
 	diags := doc.diagnostics()
 	if doc.rec != nil {
-		diags = byPlace(append(diags, doc.rec.first))
+		diags = byPlace(append([]infer.Diagnostic{doc.rec.first}, diags...))
 	}
 	h.publishDiagnostics(doc, lspDiagnostics(doc, diags))
 }

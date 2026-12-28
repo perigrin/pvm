@@ -23,6 +23,14 @@ const (
 // (§6.7.4): half the CPUs, at least two, so the editor keeps the rest.
 var parseSlots = make(chan struct{}, max(2, runtime.NumCPU()/2))
 
+// recoverySlot lets one document at a time be read past a syntax error,
+// outside parseSlots, so that no parse waits for one.
+var recoverySlot = make(chan struct{}, 1)
+
+// recoveryWait is how long a request waits for a text to be read past its
+// syntax error, before it is answered from what there is.
+const recoveryWait = 500 * time.Millisecond
+
 // clock makes the owner's timers, so a test can drive them by hand.
 type clock interface {
 	NewTimer(d time.Duration) timer
@@ -55,8 +63,9 @@ func stopTimer(t timer) {
 }
 
 // parseResult is what one parse of generation gen produced: doc carries
-// the text it parsed and, when err is nil, its analysis. With more, err is
-// a syntax error past which the text is still being read.
+// the text it parsed and, when err is nil, its analysis. With more, the
+// text is still being read past a syntax error: err is that error, or doc
+// the part before it.
 type parseResult struct {
 	gen  uint64
 	doc  *document
@@ -88,7 +97,8 @@ type owner struct {
 	last                   parseResult // the last result of the current parse or one before
 	snap                   *document   // the last tree that landed; nil before one does
 	waiters                []chan *document
-	parseT, diagT          timer
+	waiting, waited        bool // recoveryWait has begun for the waiters, and is over
+	parseT, diagT, waitT   timer
 }
 
 // newOwner starts the owner of uri holding text at version, and begins
@@ -111,9 +121,11 @@ func newOwner(s *LSPServer, uri string, version int, text []byte) *owner {
 		diagDue:    true,
 		parseT:     s.clock.NewTimer(time.Hour),
 		diagT:      s.clock.NewTimer(time.Hour),
+		waitT:      s.clock.NewTimer(time.Hour),
 	}
 	stopTimer(o.parseT)
 	stopTimer(o.diagT)
+	stopTimer(o.waitT)
 	o.startParse()
 	go o.run()
 	return o
@@ -139,16 +151,34 @@ func (o *owner) run() {
 			case o.started != o.gen:
 				o.startParse()
 			}
+		case <-o.waitT.C():
+			// An edit since may have begun another parse; the keys of
+			// a fast typist would put the answer off again and again.
+			if o.waited = true; !o.nothingRead() || o.recovering() {
+				o.answerEarly()
+			}
 		case r := <-o.results:
 			// The generation check: a parse that finished just before an
 			// edit cancelled it still never lands (§6.7.3).
-			if r.gen != o.gen {
+			if r.gen != o.gen || r.more && o.finished == o.gen {
+				break
+			}
+			if r.more && (r.err == nil || o.recovering()) { // the part
+				if o.snap = nil; r.err == nil {
+					o.snap = r.doc
+				}
+				o.serve()
 				break
 			}
 			o.last = r
 			if r.more {
 				if o.diagDue {
 					o.show()
+				}
+				if o.waited {
+					o.answerEarly()
+				} else if len(o.waiters) > 0 {
+					o.limitWait()
 				}
 				break
 			}
@@ -176,7 +206,7 @@ func (o *owner) show() {
 		return
 	}
 	doc := o.last.doc
-	if o.last.err != nil && o.snap != nil {
+	if o.last.err != nil && !o.nothingRead() {
 		doc = o.view()
 		doc.version = o.last.doc.version
 	}
@@ -190,10 +220,48 @@ func (o *owner) land() {
 		o.show()
 	}
 	o.diagDue = false
+	o.serve()
+}
+
+// serve answers every request that waits.
+func (o *owner) serve() {
 	for _, w := range o.waiters {
 		w <- o.view()
 	}
-	o.waiters = nil
+	o.waiters, o.waiting, o.waited = nil, false, false
+	stopTimer(o.waitT)
+}
+
+// limitWait begins recoveryWait, unless it has begun: an edit does not
+// begin it again.
+func (o *owner) limitWait() {
+	if !o.waiting {
+		o.waiting = true
+		o.waitT.Reset(recoveryWait)
+	}
+}
+
+// recovering is whether the text is being read past its syntax error.
+func (o *owner) recovering() bool { return o.last.gen == o.gen && o.finished != o.gen }
+
+// answerEarly answers the requests that waited recoveryWait: from the last
+// version read further than its syntax error, or else, once that is read,
+// from the part of this one before it.
+func (o *owner) answerEarly() {
+	if !o.nothingRead() {
+		o.serve()
+		return
+	}
+	var refused *refusedError
+	errors.As(o.last.err, &refused)
+	r := parseResult{gen: o.gen, more: true}
+	doc := o.last.doc
+	go func() {
+		parseSlots <- struct{}{}
+		defer func() { <-parseSlots }()
+		r.doc, r.err = o.guard(doc, refused.part)
+		o.send(r)
+	}()
 }
 
 // view is the last tree that landed, with the text as it is now and the
@@ -230,57 +298,69 @@ func (o *owner) startParse() {
 	o.cancel = cancel
 	o.started = o.gen
 	gen, version, text := o.gen, o.version, o.text
-	part := o.nothingRead()
 	var old *document // the last version read without a syntax error
 	if o.snap != nil {
 		if old = o.view(); old.rec != nil {
 			old = old.old
 		}
 	}
-	send := func(r parseResult) {
-		select {
-		case o.results <- r:
-		case <-o.done:
-		}
-	}
+	part := o.nothingRead()
 	go func() {
-		doc, err := o.parse(ctx, version, text, old, part, func(doc *document, err error) { send(parseResult{gen, doc, err, true}) })
-		send(parseResult{gen, doc, err, false})
+		doc := &document{uri: o.uri, version: version, text: text}
+		src := text.Text[:len(text.Text):len(text.Text)] // an append copies, never writing the text
+		got, err := o.inSlot(ctx, parseSlots, doc, func() (*document, error) { return o.compute(ctx, o.uri, src) })
+		var refused *refusedError
+		if errors.As(err, &refused) && refused.rest != nil {
+			o.send(parseResult{gen, doc, err, true})
+			got, err = o.inSlot(ctx, recoverySlot, doc, func() (*document, error) {
+				got, err := refused.rest(old)
+				if part && errors.As(err, new(*refusedError)) {
+					return refused.part()
+				}
+				return got, err
+			})
+		}
+		o.send(parseResult{gen, got, err, false})
 	}()
 }
 
-// parse runs compute in a parse slot. A text the chart refuses goes to
-// early with that error at once, and is then read past it, with old and
-// part as refusedError says. A panic in it is this version's error,
-// so the owner keeps serving and the next edit parses afresh.
-func (o *owner) parse(ctx context.Context, version int, text *Document, old *document, part bool, early func(*document, error)) (doc *document, err error) {
-	doc = &document{uri: o.uri, version: version, text: text}
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("psc: internal error analysing version %d: %v", version, p)
-		}
-	}()
+// send hands r to the owner's goroutine, unless that has stopped.
+func (o *owner) send(r parseResult) {
 	select {
-	case parseSlots <- struct{}{}:
+	case o.results <- r:
+	case <-o.done:
+	}
+}
+
+// inSlot is guard of f in one of slots, or ctx's error if that ends first.
+func (o *owner) inSlot(ctx context.Context, slots chan struct{}, doc *document, f func() (*document, error)) (*document, error) {
+	select {
+	case slots <- struct{}{}:
 	case <-ctx.Done():
 		return doc, ctx.Err()
 	}
-	defer func() { <-parseSlots }()
+	defer func() { <-slots }()
 	if err := ctx.Err(); err != nil { // a slot may free as an edit comes
 		return doc, err
 	}
-	src := text.Text[:len(text.Text):len(text.Text)] // an append copies, never writing the text
-	got, err := o.compute(ctx, o.uri, src)
-	var refused *refusedError
-	if errors.As(err, &refused) && refused.rest != nil {
-		early(doc, err)
-		got, err = refused.rest(old, part)
-	}
-	if got == nil {
+	return o.guard(doc, f)
+}
+
+// guard is the document f gives, as one of doc's text, or doc with f's
+// error. A panic in f is this version's error, so the owner keeps serving
+// and the next edit parses afresh.
+func (o *owner) guard(doc *document, f func() (*document, error)) (got *document, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			got, err = doc, fmt.Errorf("psc: internal error analysing version %d: %v", doc.version, p)
+		}
+	}()
+	if got, err = f(); got == nil {
 		return doc, err
 	}
-	got.uri, got.version, got.text, got.of = doc.uri, doc.version, doc.text, doc.text.Text
-	return got, err
+	d := *got // f may give the same one twice
+	d.uri, d.version, d.text, d.of = doc.uri, doc.version, doc.text, doc.text.Text
+	return &d, err
 }
 
 // call runs f on the owner's goroutine and returns once it has, or
@@ -345,7 +425,9 @@ func (o *owner) current() *document {
 			reply <- o.view()
 			return
 		}
-		o.waiters = append(o.waiters, reply)
+		if o.waiters = append(o.waiters, reply); o.recovering() {
+			o.limitWait()
+		}
 	})
 	if !ok {
 		return nil

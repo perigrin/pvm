@@ -61,6 +61,7 @@ func (f repair) end() int   { return f.blanked[0].end }
 type recovered struct {
 	analysis *infer.NodeFileAnalysis
 	diags    []infer.Diagnostic
+	all      []infer.Diagnostic // what was reported before any of it was withheld
 	repairs  []repair
 	out      *blanked
 	first    infer.Diagnostic // the first syntax error, which says what was not read
@@ -71,6 +72,17 @@ type recovered struct {
 func (rec *recovered) in(at int) bool {
 	return slices.ContainsFunc(rec.repairs, func(f repair) bool {
 		return slices.ContainsFunc(f.blanked, func(s byteSpan) bool { return s.start <= at && at < s.end })
+	})
+}
+
+// only is whether all that e, which gave source, wrote lies in one text that was blanked, or at its edge where that is
+// nothing but spaces.
+func (rec *recovered) only(source []byte, e textEdit) bool {
+	text, end := source[e.start:e.start+e.newLen], e.start+e.newLen
+	start := end - len(bytes.TrimLeft(text, " \t\r\n"))
+	end = e.start + len(bytes.TrimRight(text, " \t\r\n"))
+	return slices.ContainsFunc(rec.repairs, func(f repair) bool {
+		return slices.ContainsFunc(f.blanked, func(s byteSpan) bool { return s.start <= start && end <= s.end })
 	})
 }
 
@@ -129,7 +141,7 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 				return nil, err
 			}
 			if refused == nil {
-				return &recovered{analysis: res, diags: b.trusted(source, slices.Concat(diags, later, note(b, fix))), repairs: repairs, out: b}, nil
+				return &recovered{analysis: res, diags: b.trusted(source, slices.Concat(diags, later, note(b, fix))), all: diags, repairs: repairs, out: b}, nil
 			}
 			again = refused
 		}

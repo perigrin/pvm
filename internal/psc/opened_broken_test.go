@@ -7,7 +7,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -211,11 +214,12 @@ func TestBlankedTextKeepsAnswers(t *testing.T) {
 	require.Len(t, diags, 3)
 	assert.Equal(t, "$none", k.in(diags[0].Range))
 	assert.Equal(t, CodeSyntax, diags[1].Code)
-	assert.Contains(t, diags[1].Message, "; lines 3 to 7 were not checked")
+	assert.Contains(t, diags[1].Message, "; lines 3 to 7 were not checked, and some results are from the last version psc could read")
 	assert.Equal(t, "$none", k.in(diags[2].Range), "past the statement, which names it")
 
 	k.replace("my $num", "# more\n\nmy $num")
 	assert.Equal(t, outline, k.outline(), "%all is still listed")
+	assert.True(t, slices.IsSortedFunc(k.h.server.Outline(keptURI), func(a, b infer.Symbol) int { return int(a.StartByte) - int(b.StartByte) }), "in its place")
 	assert.Equal(t, "Int", k.hover("$num,"))
 	assert.Equal(t, "$num", k.definition("$num,"))
 	assert.Equal(t, "Str", k.hover("$str;"), "control: past the statement the version that is broken answers")
@@ -240,9 +244,9 @@ func TestFirstErrorIsNotHeldBack(t *testing.T) {
 		var refused *refusedError
 		if errors.As(err, &refused) {
 			rest := refused.rest
-			refused.rest = func(old *document, part bool) (*document, error) {
+			refused.rest = func(old *document) (*document, error) {
 				await(t, shown, "the first error is published")
-				return rest(old, part)
+				return rest(old)
 			}
 		}
 		return doc, err
@@ -277,13 +281,116 @@ func TestFirstErrorIsNotHeldBack(t *testing.T) {
 	}
 }
 
+// TestKeptErrorGoesWithItsCause: an error that only the last version without a syntax error has stays while nothing but
+// the broken statement has changed. A change elsewhere may have settled it, and so it goes unless it is found again.
+func TestKeptErrorGoesWithItsCause(t *testing.T) {
+	const undef = "my $x = undef;\nmy $y = 2;\nprint $x + 1;\nprint $x . 'a';\n"
+	const above = "my $x = undef;\nprint $x . 'a';\nmy $y = 2;\nprint $x + 1;\nprint $y;\n"
+	const proto = "sub f($) { 1 }\nmy $y = 2;\nf(1, 2);\nprint f(3) . 'a';\n"
+	for _, c := range []struct {
+		name, src, old, text string
+		is                   string // what the error is on
+	}{
+		{"its value changes", undef, "my $x = undef;", "my $x = 5;", "$x"},
+		{"it is assigned above", undef, "my $y = 2;", "my $y = 2; $x = 5;", "$x"},
+		{"the prototype changes", proto, "sub f($)", "sub f($$)", "f(1, 2)"},
+		{"it is assigned in a block that is being typed", undef, "my $y = 2;\n", "{\n    $x = 5;\n    my $y = ;\n", "$x"},
+		{"the sub is deleted", proto, "sub f($) { 1 }\n", "", "f(1, 2)"},
+		{"it is now pod", above, "my $y = 2;\n", "\n=pod\n\n", "$x"},
+		{"it is past the end now", above, "my $y = 2;\n", "__END__\n", "$x"},
+		{"it is a here-document now", above, "my $y = 2;\n", "print <<EOT;\n", "$x"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k, _ := openBroken(t, c.src)
+			count := func(diags []lspDiagnostic) (n int) {
+				for _, d := range diags {
+					if d.Code != CodeSyntax && strings.HasPrefix(k.in(d.Range), c.is) {
+						n++
+					}
+				}
+				return n
+			}
+			broken := k.replace(". 'a'", ". ")
+			require.NotZero(t, count(broken), "control: %v", broken)
+			assert.Zero(t, count(k.replace(c.old, c.text)))
+		})
+	}
+
+	// Past a quote that lost its end nothing is reported, but what is found there again is no less true than it was.
+	k, diags := openBroken(t, "my $y = 2;\nmy $s = 'a';\nprint undef() + 1;\nprint 'b';\n")
+	require.Len(t, diags, 1)
+	k.replace("'a';", "'a;")
+	diags = k.replace("my $y = 2;", "my $y = 3;")
+	require.Len(t, diags, 2)
+	assert.Equal(t, "undef()", k.in(diags[0].Range))
+	assert.Contains(t, diags[1].Message, "syntax error")
+}
+
+// TestNoteOnImportKeepsItsWords: the note on an import does not list each name that is typed, and goes with the import.
+func TestNoteOnImportKeepsItsWords(t *testing.T) {
+	k, diags := openBroken(t, "use Nope;\none 'a', 1;\n# here\n")
+	notes := func(diags []lspDiagnostic) (out []string) {
+		for _, d := range diags {
+			if d.Code == CodeUnreadImport {
+				out = append(out, d.Message)
+			}
+		}
+		return out
+	}
+	was := notes(diags)
+	require.Len(t, was, 1)
+	assert.Equal(t, was, notes(k.replace("# here", "{\n    two 'a', 2;\n}\nmy $z = ;")))
+	assert.Empty(t, notes(k.replace("use Nope;", "")))
+}
+
+// TestBrokenImportErrorShownOnce: an error on an import before the syntax error is one, in each thing published.
+func TestBrokenImportErrorShownOnce(t *testing.T) {
+	h, out := eagerHandler(t)
+	const use = "BEGIN { @INC = grep { $_ ne '.' } @INC, $ENV{X} }\nuse Nope::X;\n"
+	k := openIn(t, h, out, use+"my $x = 1;\n")
+	k.text = use + "my $x = ;\n"
+	for version, all := range [][]lspPublishDiagnosticsParams{publications(t, out, keptURI), nil} {
+		if all == nil {
+			change(t, h, keptURI, version+1, k.text)
+			settle(h, keptURI)
+			all = publications(t, out, keptURI)
+			require.Len(t, all, 2)
+		}
+		for _, p := range all {
+			n := 0
+			for _, d := range p.Diagnostics {
+				if d.Code != CodeSyntax {
+					n++
+				}
+			}
+			assert.Equal(t, 1, n, "%v", p.Diagnostics)
+		}
+	}
+}
+
+// TestBlankedTextLeadsToWhereItIsNow: what the last version says of the blanked text is placed in the text of now, also
+// where no version since could be read.
+func TestBlankedTextLeadsToWhereItIsNow(t *testing.T) {
+	const f = "sub f { 1 }"
+	h, out := eagerHandler(t)
+	k := openIn(t, h, out, "my $y = 1;\n"+f+"\nprint f(2), 'a';\n")
+	k.replace(", 'a'", ", ")
+	require.Equal(t, f, k.definition("f(2)"))
+	h.server.recoverLimit = -1
+	k.replace("my $y = 1;", "my $y = 1;\nmy $longer = 'than before, by more than the whole of what it was';")
+	assert.Equal(t, f, k.definition("f(2)"))
+}
+
 // slowRest is a rig whose texts that start with `!` have a syntax error, read past by what rest does.
 func slowRest(t *testing.T, rest func(ctx context.Context) (*document, error)) *rig {
 	r := newRig(t, nil)
 	whole := r.s.compute
 	r.s.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
 		if text[0] == '!' {
-			return nil, &refusedError{[]infer.Diagnostic{{Message: "broken"}}, func(*document, bool) (*document, error) { return rest(ctx) }}
+			return nil, &refusedError{[]infer.Diagnostic{{Message: "broken"}}, func(*document) (*document, error) { return rest(ctx) },
+				func() (*document, error) {
+					return &document{analysis: &infer.NodeFileAnalysis{}, rec: &recovered{part: true}}, nil
+				}}
 		}
 		return whole(ctx, uri, text)
 	}
@@ -292,8 +399,9 @@ func slowRest(t *testing.T, rest func(ctx context.Context) (*document, error)) *
 
 // TestEditCancelsRecovery: an edit ends the reading past a syntax error, and nothing of that is shown or kept.
 func TestEditCancelsRecovery(t *testing.T) {
-	cancelled := make(chan struct{})
+	reading, cancelled := make(chan struct{}), make(chan struct{})
 	r := slowRest(t, func(ctx context.Context) (*document, error) {
+		close(reading)
 		<-ctx.Done()
 		close(cancelled)
 		return nil, ctx.Err()
@@ -301,6 +409,7 @@ func TestEditCancelsRecovery(t *testing.T) {
 	r.s.parseDelay, r.s.diagDelay = 0, 0
 	r.s.open(ownedURI, 1, []byte("!1"))
 	assert.ErrorContains(t, r.next(t).err, "broken")
+	await(t, reading, "the rest is read")
 	r.s.change(ownedURI, 2, []byte("v2"))
 	await(t, cancelled, "the edit cancels it")
 	assert.Equal(t, publication{version: 2}, r.next(t))
@@ -315,7 +424,7 @@ func TestEditCancelsRecovery(t *testing.T) {
 		var refused *refusedError
 		require.ErrorAs(t, err, &refused)
 		cancel()
-		doc, err := refused.rest(nil, true)
+		doc, err := refused.rest(nil)
 		assert.Nil(t, doc)
 		assert.ErrorIs(t, err, context.Canceled)
 	}
@@ -343,4 +452,136 @@ func TestFirstErrorWaitsForThePause(t *testing.T) {
 	close(proceed)
 	assert.Equal(t, publication{version: 2}, r.next(t))
 	r.quiet(t, ownedURI)
+}
+
+// asked has o serve a request, and gives what it is served once that is.
+func asked(t *testing.T, r *rig, uri string) <-chan *document {
+	t.Helper()
+	o, got := r.s.owner(uri), make(chan *document, 1)
+	go func() { got <- o.current() }()
+	for n := 0; n == 0; {
+		o.call(func() { n = len(o.waiters) })
+	}
+	return got
+}
+
+// TestRequestWaitsForRecoveryNoLongerThanItsLimit: a request then is answered from the last version that was read, or,
+// where there is none, from the part before the error, and no edit begins its wait again.
+func TestRequestWaitsForRecoveryNoLongerThanItsLimit(t *testing.T) {
+	reading := make(chan struct{}, 10)
+	r := slowRest(t, func(ctx context.Context) (*document, error) {
+		reading <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	r.s.parseDelay, r.s.diagDelay = 0, 0
+	answer := func(got <-chan *document) *document {
+		t.Helper()
+		select {
+		case d := <-got:
+			return d
+		case <-time.After(10 * time.Second):
+			t.Fatal("no answer")
+			return nil
+		}
+	}
+
+	r.s.open(ownedURI, 1, []byte("!1"))
+	<-reading
+	got := asked(t, r, ownedURI)
+	o := r.s.owner(ownedURI)
+	until := func(is func() bool) {
+		for done := false; !done; time.Sleep(time.Millisecond) {
+			o.call(func() { done = is() })
+		}
+	}
+	until(func() bool { return o.waiting })
+	r.clk.Advance(recoveryWait - time.Millisecond)
+	o.call(func() { o.parseDelay = time.Hour })
+	assert.Empty(t, got)
+	r.s.change(ownedURI, 2, []byte("!2"))
+	until(func() bool { return o.version == 2 })
+	r.clk.Advance(time.Millisecond)
+	until(func() bool { return o.waited })
+	assert.Empty(t, got, "nothing is read, and the new text is not parsed yet")
+	r.clk.Advance(time.Hour)
+	assert.True(t, answer(got).rec.part)
+	<-reading
+
+	o.call(func() { o.parseDelay = 0 })
+	r.s.change(ownedURI, 3, []byte("v3"))
+	require.Nil(t, r.s.snapshot(ownedURI).rec)
+	r.s.change(ownedURI, 4, []byte("!4"))
+	<-reading
+	got = asked(t, r, ownedURI)
+	until(func() bool { return o.waiting })
+	r.clk.Advance(recoveryWait * 3 / 5)
+	o.call(func() { o.parseDelay = time.Hour })
+	r.s.change(ownedURI, 5, []byte("!5"))
+	until(func() bool { return o.version == 5 })
+	r.clk.Advance(recoveryWait * 2 / 5)
+	d := answer(got)
+	assert.Nil(t, d.rec)
+	assert.Equal(t, "!5", string(d.text.Text))
+	assert.Len(t, d.edits, 2)
+}
+
+// TestPartServedStays: where the recovery fails after a request was answered from the part before the error, that part
+// stays the answer, and what was served is not written again.
+func TestPartServedStays(t *testing.T) {
+	h, out := eagerHandler(t)
+	s, clk, fail := h.server, &fakeClock{}, make(chan struct{})
+	s.clock = clk
+	analyze := s.compute
+	s.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
+		doc, err := analyze(ctx, uri, text)
+		var refused *refusedError
+		if errors.As(err, &refused) {
+			refused.rest = func(*document) (*document, error) { <-fail; return nil, &refusedError{diags: refused.diags} }
+		}
+		return doc, err
+	}
+	r := &rig{s: s, clk: clk}
+	s.open(keptURI, 1, []byte(beforeError+"my $n = ;\n"))
+	got := asked(t, r, keptURI)
+	o := s.owner(keptURI)
+	for begun := false; !begun; {
+		o.call(func() { begun = o.waiting })
+	}
+	clk.Advance(recoveryWait)
+	d := <-got
+	require.True(t, d.rec.part)
+	o.call(func() {
+		close(fail)
+		assert.Equal(t, 1, o.snap.version) // a write of it now is a race
+	})
+	settle(h, keptURI)
+	assert.True(t, s.snapshot(keptURI).rec.part)
+	all := publications(t, out, keptURI)
+	assert.Contains(t, all[len(all)-1].Diagnostics[0].Message, "those of the part before it")
+}
+
+// TestOneRecoveryAtATime: of many broken files one is read past its error at a time, and no parse waits for that.
+func TestOneRecoveryAtATime(t *testing.T) {
+	var running atomic.Int32
+	proceed, reading := make(chan struct{}), make(chan struct{}, 10)
+	r := slowRest(t, func(context.Context) (*document, error) {
+		assert.EqualValues(t, 1, running.Add(1))
+		reading <- struct{}{}
+		<-proceed
+		running.Add(-1)
+		return &document{analysis: &infer.NodeFileAnalysis{}}, nil
+	})
+	n := cap(parseSlots) + 2
+	for i := range n {
+		r.s.open(fmt.Sprintf("file:///%d.pl", i), 1, []byte("!"))
+		assert.ErrorContains(t, r.next(t).err, "broken", "each first error is shown")
+	}
+	<-reading
+	r.s.open(ownedURI, 7, []byte("v7"))
+	assert.Equal(t, publication{version: 7}, r.next(t))
+	close(proceed)
+	for range n {
+		assert.NoError(t, r.next(t).err)
+	}
 }

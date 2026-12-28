@@ -238,31 +238,43 @@ func (d *document) symbols() []infer.Symbol {
 	return syms
 }
 
-// keep adds to d, source read past a syntax error, what old says of it that this leaves out: what old declares in the
-// blanked text, and what it reports there or of what is not to be trusted now. An error that is still true then does not
-// come and go with each statement that is typed. Nor do the words of a note on an import, which lists names: old's stays.
+// keep adds to d, source read past a syntax error, what old says of it that this leaves out, and has the message say so.
+// What old declares in the blanked text stays. Of the errors old reports there and of what is not to be trusted now, all
+// stay while nothing but the blanked text has changed since, so that they do not come and go with each statement that is
+// typed. After a change elsewhere, which may have settled any of them, only one that was found again, before it was
+// withheld, does. A note on an import, which may list names, keeps old's words while there is one.
 func (d *document) keep(old *document, source []byte) {
 	if d.old = old; old == nil {
 		return
 	}
+	d.rec.first.Message += ", and some results are from the last version psc could read"
 	for _, s := range old.symbols() {
 		if d.rec.in(int(s.StartByte)) {
 			d.kept = append(d.kept, s)
 		}
 	}
-	was := old.diagnostics()
-	noted := func(g infer.Diagnostic) bool {
-		return g.Code == CodeUnreadImport && slices.ContainsFunc(was, func(o infer.Diagnostic) bool { return o.Code == g.Code && o.Unread.Module == g.Unread.Module })
+	note := func(g infer.Diagnostic) bool { return g.Code == CodeUnreadImport }
+	is := func(g infer.Diagnostic) func(infer.Diagnostic) bool {
+		return func(o infer.Diagnostic) bool {
+			if note(g) { // it stands at the first name it lists
+				return note(o) && o.Unread.Module == g.Unread.Module
+			}
+			return o.StartByte == g.StartByte && o.Code == g.Code && cmp.Or(o.Kept, o.Message) == cmp.Or(g.Kept, g.Message)
+		}
 	}
-	still := slices.DeleteFunc(slices.Clone(was), func(g infer.Diagnostic) bool {
-		return !noted(g) && !d.rec.in(int(g.StartByte)) && len(d.rec.out.trusted(source, []infer.Diagnostic{g})) > 0
+	e, _ := newTextEdit(old.of, source)
+	same := d.rec.only(source, e)
+	still := slices.DeleteFunc(old.diagnostics(), func(g infer.Diagnostic) bool {
+		withheld := note(g) || d.rec.in(int(g.StartByte)) || len(d.rec.out.trusted(source, []infer.Diagnostic{g})) == 0
+		return !(same && withheld) && !slices.ContainsFunc(d.rec.all, is(g))
 	})
-	d.diags = merged(still, slices.DeleteFunc(slices.Clone(d.diags), noted))
+	d.diags = merged(still, slices.DeleteFunc(slices.Clone(d.diags), func(g infer.Diagnostic) bool {
+		return note(g) && slices.ContainsFunc(still, is(g))
+	}))
 }
 
 // place is sym where its declaration is in d.text, false if an edit deleted the declaration or touched its name.
 func (d *document) place(sym infer.Symbol) (*infer.Symbol, bool) {
-	sym.EndByte = min(sym.EndByte, uint32(len(d.of))) // a repair may close a block past the end
 	if len(d.edits) == 0 {
 		return &sym, true
 	}

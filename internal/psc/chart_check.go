@@ -121,7 +121,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 		case rec == nil:
 			diags[len(diags)-1].Message += uncheckedRest
 		default:
-			diags = byPlace(append(rec.diags, rec.first))
+			diags = byPlace(append([]infer.Diagnostic{rec.first}, rec.diags...))
 		}
 	}
 	if c.verbose {

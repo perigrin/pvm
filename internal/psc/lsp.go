@@ -4,6 +4,7 @@
 package psc
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"path/filepath"
@@ -144,42 +145,50 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 		doc.dir = filepath.Dir(path)
 	}
 	c.cache, c.stop = s.modules, ctx.Err
-	deadline := c.time().Add(s.recoverLimit)
+	began := c.time()
 	res, refused, diags, err := c.open(path, source)
 	if err != nil {
 		return nil, err
 	}
 	if refused != nil {
-		return nil, &refusedError{diags, func(old *document, part bool) (*document, error) {
-			rec, err := c.rest(path, source, refused, diags, deadline)
-			if rec == nil && err == nil && part {
-				if rec, err = c.part(path, source, refused); rec != nil {
+		left := s.recoverLimit - c.time().Sub(began)
+		alone := *c // part may run beside rest
+		alone.indexes = map[string]*infer.NodeProjectIndex{}
+		read := func(rec *recovered, err error) (*document, error) {
+			if rec == nil {
+				return nil, cmp.Or(err, error(&refusedError{diags: diags}))
+			}
+			return &document{analysis: rec.analysis, diags: rec.diags, rec: rec, dir: doc.dir, why: doc.why}, nil
+		}
+		return nil, &refusedError{diags,
+			func(old *document) (*document, error) {
+				got, err := read(c.rest(path, source, refused, diags, c.time().Add(left)))
+				if got != nil {
+					got.keep(old, source)
+				}
+				return got, err
+			},
+			sync.OnceValues(func() (*document, error) {
+				rec, err := alone.part(path, source, refused)
+				if rec != nil {
 					rec.first = diags[len(diags)-1]
 					rec.first.Message += uncheckedRest + ", and the outline and the types shown are those of the part before it"
 					rec.diags = diags[:len(diags)-1]
 				}
-			}
-			switch {
-			case err != nil:
-				return nil, err
-			case rec == nil:
-				return nil, &refusedError{diags: diags}
-			}
-			doc.analysis, doc.diags, doc.rec = rec.analysis, rec.diags, rec
-			doc.keep(old, source)
-			return doc, nil
-		}}
+				return read(rec, err)
+			})}
 	}
 	doc.analysis, doc.diags = res, diags
 	return doc, nil
 }
 
 // refusedError is that the chart refuses a text, and the diagnostics that say so. rest, nil once it has failed, reads
-// the text past the refusal, or with part only what stands before it where that fails; old is the last version read
-// without one, with the text as it is now, nil for none.
+// the text past the refusal; old is the last version read without one, with the text as it is now, nil for none. part
+// reads only what stands before the refusal, once however often it is asked, and beside rest.
 type refusedError struct {
 	diags []infer.Diagnostic
-	rest  func(old *document, part bool) (*document, error)
+	rest  func(old *document) (*document, error)
+	part  func() (*document, error)
 }
 
 func (e *refusedError) Error() string { return e.diags[len(e.diags)-1].Message }
