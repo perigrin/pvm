@@ -55,13 +55,16 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 	return p, asked, nil
 }
 
+// GaveUp is whether the file took more work than maxSteps. Every answer is any value then.
+func (a *Analysis) GaveUp() bool { return a.run.gaveUp() }
+
 // Type is what question i is answered. Where the code around it is not lowered yet it is any value.
 func (a *Analysis) Type(i int) Type {
 	widest := one(Scalar)
 	if a.list[i] {
 		widest = anyList
 	}
-	if len(a.asked[i]) == 0 {
+	if len(a.asked[i]) == 0 || a.GaveUp() {
 		return widest
 	}
 	var t Type

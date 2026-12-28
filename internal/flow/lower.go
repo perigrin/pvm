@@ -96,16 +96,21 @@ func lower(name string, root node, src []byte, questions []Question, loaded *loa
 	l.ties = has("tie") && tiesOld.Match(src)
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
-	l.exports = usesModule.Match(src)
+	uses := after(src, "use", -1)
+	follows := func(ids []int, what *regexp.Regexp) bool {
+		return slices.ContainsFunc(ids, func(at int) bool { return what.Match(src[at:]) })
+	}
+	nos := after(src, "no", -1)
+	l.exports = follows(uses, aModule)
 	l.open = !strings.HasSuffix(name, ".pl") && !strings.HasSuffix(name, ".t") || len(unread) > 0 || l.anytime
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
-	l.patterns = l.evalled || codeInPattern.Match(src)
+	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
 	l.utf8 = has("utf8")
 	l.redirects = has("select") || has("open") && opensOut.Match(src)
-	for _, at := range after(src, "use", -1) {
+	for _, at := range uses {
 		if m := perlVersion.FindSubmatch(src[at:]); m != nil {
-			l.bitwise = len(m[1]) >= 2 && string(m[1]) >= "28" && !noFeature.Match(src)
+			l.bitwise = len(m[1]) >= 2 && string(m[1]) >= "28" && !follows(nos, noFeature)
 			break
 		}
 	}
@@ -121,8 +126,9 @@ func lower(name string, root node, src []byte, questions []Question, loaded *loa
 			l.packages[string(m[1])] = true
 		}
 	}
-	l.strict = isStrict(src)
+	l.strict = isStrict(src, uses) && !follows(nos, noStrict)
 	l.newCell(cell{body: none, any: true})
+	l.newCell(cell{body: none, any: true}) // manyPlaces
 	l.bodies = append(l.bodies, body{parent: none})
 	l.start(l.entry(0))
 	l.statements(root, 0, len(src), VoidContext, false)
@@ -139,27 +145,35 @@ func lower(name string, root node, src []byte, questions []Question, loaded *loa
 }
 
 // isStrict is whether a string is no reference anywhere in src: strict comes before anything that may look into one.
-func isStrict(src []byte) bool {
-	at := asksStrict.FindIndex(src)
-	if at == nil || noStrict.Match(src) || looksInto.Match(src[:at[0]]) {
-		return false
+func isStrict(src []byte, uses []int) bool {
+	for _, at := range uses {
+		if !asksStrict.Match(src[at:]) {
+			continue
+		}
+		before := src[:at-len("use")]
+		line := before[bytes.LastIndexByte(before, '\n')+1:]
+		if !beforeStrict.Match(line) {
+			continue // in a text or behind a test
+		}
+		pods := aPod.FindAll(before, -1)
+		return !looksInto.Match(before) && (len(pods) == 0 || string(pods[len(pods)-1]) == "=cut")
 	}
-	pods := aPod.FindAll(src[:at[0]], -1)
-	return len(pods) == 0 || string(pods[len(pods)-1]) == "=cut"
+	return false
 }
 
 var (
-	usesModule    = regexp.MustCompile(`\buse\s+[A-Z]`)
+	aModule       = regexp.MustCompile(`^\s+[A-Z]`)
 	returnsFirst  = regexp.MustCompile(`^return\b\s*(?:[^=\s]|=[^>]|$)`)
 	prototype     = regexp.MustCompile(`\(\s*[^\s\w);@%][^\w)]*\)`)
-	asksStrict    = regexp.MustCompile(`(?m)^(?:package [\w:]+;)?[ \t]*use\s+(?:strict\s*;|v5\.(?:1[2-9]|[2-9]\d)|5\.0(?:1[2-9]|[2-9]\d))`)
+	asksStrict    = regexp.MustCompile(`^\s+(?:strict\s*;|v5\.(?:1[2-9]|[2-9]\d)|5\.0(?:1[2-9]|[2-9]\d))`)
+	beforeStrict  = regexp.MustCompile(`^(?:package [\w:]+;)?[ \t]*$`)
 	looksInto     = regexp.MustCompile(`[{]|->|<<|[$@%&*]\$`)
 	aPod          = regexp.MustCompile(`(?m)^=[a-z]+`)
-	noStrict      = regexp.MustCompile(`\bno\s+strict\b`)
+	noStrict      = regexp.MustCompile(`^\s+strict\b`)
 	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
 	evalsPatterns = regexp.MustCompile(`\buse\s+re\b[^;]*\beval\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
-	noFeature     = regexp.MustCompile(`\bno\s+feature\b`)
+	noFeature     = regexp.MustCompile(`^\s+feature\b`)
 	subName       = regexp.MustCompile(`^\s+([\w:]+)`)
 	tiesOld       = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )

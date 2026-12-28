@@ -111,6 +111,9 @@ const leading = Ref &^ Regex
 
 var nowhere = placeOf(0)
 
+// manyPlaces stands beside place 0 for the places that a value led to when they were too many to say. It is no other.
+const manyPlaces varID = 1
+
 // anywhere is whether v may lead to a place that is not known.
 func (v value) anywhere() bool {
 	return v.Members&leading != 0 && (v.to == "" || v.to.at(0) == 0)
@@ -181,6 +184,27 @@ func (p places) and(q places) places {
 	case p == "":
 		return q
 	}
+	if len(q) > len(p) {
+		p, q = q, p
+	}
+	i, j := 0, 0
+	for i < len(p) && j < len(q) { // mostly nothing is new
+		switch a, c := p[i:i+4], q[j:j+4]; {
+		case a == c:
+			i, j = i+4, j+4
+		case a < c:
+			i += 4
+		default:
+			return p.merged(q)
+		}
+	}
+	if j == len(q) {
+		return p
+	}
+	return p.merged(q)
+}
+
+func (p places) merged(q places) places {
 	b := make([]byte, 0, len(p)+len(q))
 	i, j := 0, 0
 	for i < len(p) && j < len(q) {
@@ -196,11 +220,7 @@ func (p places) and(q places) places {
 			j += 4
 		}
 	}
-	b = append(append(b, p[i:]...), q[j:]...)
-	if len(b) == len(p) { // so that one that has not grown is not kept twice
-		return p
-	}
-	return places(b)
+	return places(append(append(b, p[i:]...), q[j:]...))
 }
 
 func (v value) none() bool { return v.Members == 0 }

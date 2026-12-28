@@ -193,7 +193,7 @@ func (r *run) said(t Type) Type {
 		}
 		var kept []varID
 		for i := range v.to.len() {
-			if p := v.to.at(i); p != 0 && !r.out(p) {
+			if p := v.to.at(i); p > manyPlaces && !r.out(p) {
 				kept = append(kept, p)
 			}
 		}

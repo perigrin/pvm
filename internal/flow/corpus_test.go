@@ -91,6 +91,9 @@ func runFile(path string, inc load.INC) (took time.Duration, ok bool, err error)
 	p, _ := lower(path, root, src, nil, loaded)
 	a := solve(p, nil)
 	took = time.Since(start)
+	if a.gaveUp() {
+		return took, true, fmt.Errorf("gave up after %d steps", a.steps)
+	}
 	if len(p.ops) > 2000 {
 		return took, true, nil
 	}

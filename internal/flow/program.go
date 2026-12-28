@@ -214,15 +214,17 @@ type cell struct {
 	namedBy   []varID // the loop variables that may be another name for it
 
 	// What finish works out.
-	defs    []OpID           // the operations that write it by one of its names, in order
-	lentBy  []OpID           // in order
-	early   bool             // lent, or written, where it may be before any of its own body's operations
-	shared  bool             // other names or other code may write it
-	anytime bool             // and such code may run between any two operations
-	tracked bool             // it has versions; of a path or a list, else only all that its place has is known
-	strikes *[]OpID          // the operations that may write it without its name
-	proved  []blockID        // the blocks that a test of it leads to
-	meets   map[blockID]bool // where versions of it meet, worked out when it is first read
+	defs    []OpID    // the operations that write it by one of its names, in order
+	lentBy  []OpID    // in order
+	early   bool      // lent, or written, where it may be before any of its own body's operations
+	shared  bool      // other names or other code may write it
+	foreign bool      // it is written in a body that is not its own
+	anytime bool      // and such code may run between any two operations
+	tracked bool      // it has versions; of a path or a list, else only all that its place has is known
+	strikes *[]OpID   // the operations that may write it without its name
+	proved  []blockID // the blocks that a test of it leads to
+	meets   []blockID // where versions of it meet that its own operations make
+	marks   *marks    // those, and where these operations are; worked out when it is first read
 }
 
 // path is how the program names a place: from base, the place that has it or leads to it, by a key, which is a constant
@@ -241,7 +243,7 @@ type Program struct {
 	ops    []Op
 	blocks []block
 	bodies []body
-	vars   []cell // the first stands for what is not known
+	vars   []cell // the first two stand for what is not known
 	paths  map[path]varID
 	keys   map[string]keyID
 
@@ -250,6 +252,12 @@ type Program struct {
 	// strikes are the operations that may write a place without naming it: one value, an element of an array, one of a
 	// hash, or any of them.
 	strikes [4][]OpID
+	// struckAt is where versions meet that the operations of each make, and struckBy those blocks and where they are, or nil
+	// until that is worked out.
+	struckAt [4][]blockID
+	struckBy [4]*marks
+	// work is how much finish did, in the steps that maxSteps limits.
+	work int
 	*graph
 
 	// What the file's text says of the whole of it.
@@ -394,7 +402,7 @@ func (p *Program) finish() {
 			p.defines(id, v)
 			x := &p.vars[v]
 			if b != x.body {
-				x.shared = true
+				x.shared, x.foreign = true, true
 				x.anytime = x.anytime || p.bodies[b].early || calledEarly && p.bodies[b].named
 				x.early = x.early || x.body != none && p.namedIn(b, x.body)
 			}
@@ -508,7 +516,7 @@ func (p *Program) strike(id OpID, op *Op) {
 // defines notes that operation id writes v, and with it what every path from v leads to.
 func (p *Program) defines(id OpID, v varID) {
 	x := &p.vars[v]
-	if n := len(x.defs); n > 0 && x.defs[n-1] == id {
+	if p.work++; p.work > maxSteps || len(x.defs) > 0 && x.defs[len(x.defs)-1] == id {
 		return
 	}
 	x.defs = append(x.defs, id)
@@ -587,6 +595,14 @@ func (p *Program) lent(v varID, at OpID) bool {
 	}
 	i := sort.Search(len(p.loops), func(i int) bool { return p.loops[i].end > at })
 	return i < len(p.loops) && p.loops[i].start <= at && first < p.loops[i].end
+}
+
+// reaches is whether operation id, or any before it in its block, may write v without naming it. It costs less than to ask
+// what they write there, and no fact.
+func (p *Program) reaches(id OpID, v varID) bool {
+	x := &p.vars[v]
+	id = min(id, OpID(len(p.ops)-1))
+	return x.foreign || x.state || x.base != 0 || x.body == none || x.argsOf != none || x.strikes == &p.strikes[atAny] || p.lent(v, id)
 }
 
 // lastIn is the last of ids that is at least from and before at, or none.

@@ -56,12 +56,23 @@ type run struct {
 	now   factID
 	// shuffle, where it is set, picks what to work out next, so that a test can show that the order does not matter.
 	shuffle *rand.Rand
-	steps   int
+	// steps is the work done, and limit that after which it is given up. depth is how many facts are being worked out.
+	steps, limit, depth int
 }
+
+const (
+	// maxSteps is how much work a file may take. The most that a file of perl's library takes is a twentieth of it.
+	maxSteps = 5_000_000
+	// maxWaiting is how many facts wait for one another before one is left for later, or the stack would grow without end.
+	maxWaiting = 2000
+)
+
+// gaveUp is whether the work was too much. What the facts say is then too narrow, and nobody may read them.
+func (r *run) gaveUp() bool { return r.steps > r.limit }
 
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, index: map[question]factID{}, now: none, shuffle: shuffle}
+	r := &run{Program: p, index: map[question]factID{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
 	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
@@ -69,10 +80,15 @@ func solve(p *Program, shuffle *rand.Rand) *run {
 	for i := range p.blocks {
 		r.facts[len(p.ops)+i].question = question{about: reachedFact, a: int32(i)}
 	}
-	for i := range p.ops {
+	r.loop()
+	return r
+}
+
+func (r *run) loop() {
+	for i := range r.ops {
 		r.start(factID(i))
 	}
-	for len(r.queue) > 0 {
+	for len(r.queue) > 0 && !r.gaveUp() {
 		i := 0
 		if r.shuffle != nil {
 			i = r.shuffle.Intn(len(r.queue))
@@ -83,7 +99,6 @@ func solve(p *Program, shuffle *rand.Rand) *run {
 		r.facts[f].queued = false
 		r.workOut(f)
 	}
-	return r
 }
 
 // start works f out if nobody has, or leaves it for later where the order is shuffled.
@@ -91,7 +106,7 @@ func (r *run) start(f factID) {
 	if r.facts[f].begun {
 		return
 	}
-	if r.shuffle != nil {
+	if r.shuffle != nil || r.depth > maxWaiting {
 		r.push(f)
 		return
 	}
@@ -107,7 +122,11 @@ func (r *run) push(f factID) {
 
 // workOut joins what f's question has for an answer now with what it had.
 func (r *run) workOut(f factID) {
-	r.steps++
+	if r.steps++; r.gaveUp() {
+		return
+	}
+	r.depth++
+	defer func() { r.depth-- }()
 	r.facts[f].begun = true
 	before := r.now
 	r.now = f
@@ -118,10 +137,10 @@ func (r *run) workOut(f factID) {
 
 // grow joins t with what f had, and has its readers worked out again if that is more.
 func (r *run) grow(f factID, t Type) bool {
-	if t = join(r.facts[f].typ, t); same(t, r.facts[f].typ) {
+	if t = r.few(join(r.facts[f].typ, t)); same(t, r.facts[f].typ) {
 		return false
 	}
-	r.facts[f].typ = r.few(t)
+	r.facts[f].typ = t
 	readers := r.facts[f].readers
 	r.facts[f].readers = nil // each asks again
 	for _, d := range readers {
@@ -131,14 +150,16 @@ func (r *run) grow(f factID, t Type) bool {
 }
 
 // maxPlaces is how many places a value may lead to before it is said to lead anywhere.
-const maxPlaces = 60
+const maxPlaces = 30
 
-// few is t with no more than maxPlaces to a value. What it says less of may be reached by anybody then.
+// few is t with no more than maxPlaces to a value. What it says less of may be reached by anybody then, and a value says
+// that it did so, by manyPlaces: what is joined with it does so too, and the end is the same in any order.
 func (r *run) few(t Type) Type {
+	many := func(v value) bool { return v.to.len() > maxPlaces || v.to.len() > 2 && v.to.at(1) == manyPlaces }
 	cut := func(v value) value {
-		if v.to.len() > maxPlaces {
+		if many(v) {
 			r.leak(v)
-			v.to = ""
+			v.to = placeOf(0, manyPlaces)
 		}
 		return v
 	}
@@ -146,7 +167,7 @@ func (r *run) few(t Type) Type {
 		t.value = cut(t.value)
 		return t
 	}
-	if !slices.ContainsFunc(append([]value{t.list.rest}, t.list.at...), func(v value) bool { return v.to.len() > maxPlaces }) {
+	if !many(t.list.rest) && !slices.ContainsFunc(t.list.at, many) {
 		return t
 	}
 	l := *t.list
@@ -385,39 +406,72 @@ func (r *run) before(b blockID, at OpID, v varID) Type {
 	case !x.tracked:
 		return single(r.elements(r.leads(v, b, at), x.kind, x.key))
 	}
-	if x.meets == nil {
-		x.meets = r.meet(v)
-	}
+	r.marked(v)
 	for {
+		if r.steps++; r.gaveUp() {
+			return Type{}
+		}
 		q := r.version(v, b, at)
-		if q.about != entryFact || r.over[b] == none || x.meets[b] {
+		if q.about != entryFact || r.over[b] == none || r.meet(v, b) {
 			return r.ask(q)
 		}
-		b = r.over[b]
+		b = r.next(v, b)
 		at = r.blocks[b].end
 	}
 }
 
-// meet is the blocks where versions of v meet, or a test says something of it.
-func (r *run) meet(v varID) map[blockID]bool {
+// meet is whether versions of v meet at block b, or a test says something of it there.
+func (r *run) meet(v varID, b blockID) bool {
 	x := &r.vars[v]
-	var from []blockID
-	add := func(ids []OpID) {
+	if _, ok := slices.BinarySearch(x.meets, b); ok || !x.shared && x.base == 0 {
+		return ok
+	}
+	_, ok := slices.BinarySearch(r.struckAt[r.kindOf(x)], b)
+	return ok
+}
+
+// kindOf is which of the lists in Program.strikes x has.
+func (r *run) kindOf(x *cell) int {
+	for k := range r.strikes {
+		if x.strikes == &r.strikes[k] {
+			return k
+		}
+	}
+	return atAny
+}
+
+// marked has v's marks worked out.
+func (r *run) marked(v varID) {
+	x := &r.vars[v]
+	where := func(ids []OpID, proved []blockID) ([]blockID, *marks) {
+		var from []blockID
 		for _, id := range ids {
 			if b := r.ops[id].block; len(from) == 0 || from[len(from)-1] != b {
 				from = append(from, b)
 			}
 		}
+		meets := r.meeting(slices.Clone(from), proved)
+		return meets, r.mark(append(from, meets...))
 	}
-	add(x.defs)
+	if x.marks == nil {
+		x.meets, x.marks = where(x.defs, x.proved)
+	}
+	if k := r.kindOf(x); (x.shared || x.base != 0) && r.struckBy[k] == nil {
+		r.struckAt[k], r.struckBy[k] = where(r.strikes[k], nil)
+	}
+}
+
+// next is the first block over b, of those that every way to b leads through, in which v may have got a version, or the
+// first of them all.
+func (r *run) next(v varID, b blockID) blockID {
+	x := &r.vars[v]
+	to := r.above(x.marks, b)
 	if x.shared || x.base != 0 {
-		add(*x.strikes)
+		if by := r.above(r.struckBy[r.kindOf(x)], b); r.first[by] > r.first[to] && r.reaches(r.blocks[by].end, v) {
+			return by
+		}
 	}
-	found := map[blockID]bool{}
-	for _, b := range x.proved {
-		found[b] = true
-	}
-	return r.meeting(append(from, x.proved...), found)
+	return to
 }
 
 // version is what made the version of v that block b has before operation at: another operation, or the block's entry.
@@ -426,7 +480,7 @@ func (r *run) version(v varID, b blockID, at OpID) question {
 	from := r.blocks[b].start
 	d := lastIn(x.defs, from, at)
 	if x.shared || x.base != 0 {
-		if m := lastIn(*x.strikes, max(from, d+1), at); m != none {
+		if m := lastIn(*x.strikes, max(from, d+1), at); m != none && r.reaches(m, v) {
 			return question{struckFact, int32(m), v}
 		}
 	}

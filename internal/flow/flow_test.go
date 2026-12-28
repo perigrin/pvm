@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -373,5 +374,34 @@ func TestAskAtStatement(t *testing.T) {
 		if got := a.Type(0).String(); got != "Int" {
 			t.Errorf("before %q: $x is %s, want Int", after, got)
 		}
+	}
+}
+
+// TestMuchWork has files with thousands of variables and blocks. One is worked out all the same, and the other is given
+// up, and says any value and that it was.
+func TestMuchWork(t *testing.T) {
+	each := func(n int, format string) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, format, i)
+		}
+		return b.String()
+	}
+	for _, c := range []struct {
+		name, src, want string
+		gaveUp          bool
+	}{
+		{"variables times blocks", each(4000, "my $v%d = 1;\n") + each(4000, "if (@ARGV) { $v%[1]d = undef }\n") + each(4000, "print $v%d;\n"), "Undef | Int", false},
+		{"names times blocks", each(4000, "my $v%[1]d = 1; my $r%[1]d = \\$v%[1]d;\n") + each(4000, "if (@ARGV) { ${$r%[1]d} = 'a' }\n") + each(4000, "print $v%d;\n"), "Scalar", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, err := Analyze("program.pl", []byte(c.src), cache, load.INC{}, Question{Byte: len(c.src), Expr: "$v7"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := a.Type(0).String(); got != c.want || a.GaveUp() != c.gaveUp {
+				t.Errorf("$v7 is %s, gave up %v; want %s, %v", got, a.GaveUp(), c.want, c.gaveUp)
+			}
+		})
 	}
 }
