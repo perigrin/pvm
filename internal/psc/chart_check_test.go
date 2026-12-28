@@ -168,7 +168,7 @@ func TestCheckReadsModulesNotTheirSource(t *testing.T) {
 
 // TestCheckRefusedAfterUnreadImport: a file refused after an import that is missing or not read in full gives a note
 // where a word between the two may have its meaning from the import, or the import installs a source filter, and else an
-// error. With the whole @INC known, perl's error at a missing module comes first; one after the refusal is not reported.
+// error. With the whole @INC known, perl's error at a missing module is reported too, before the refusal or after.
 func TestCheckRefusedAfterUnreadImport(t *testing.T) {
 	lib := t.TempDir()
 	for name, src := range map[string]string{
@@ -187,11 +187,11 @@ func TestCheckRefusedAfterUnreadImport(t *testing.T) {
 		{"use Nope::X;\nfun f($x) { 1 }\n", "missing-module error, syntax info", true},
 		{"use Nope::X;\nsub f { 1 }\nf(1);\nmy %h = (a => $h{b});\nmy $x = Foo->new(;\n", "missing-module error, syntax error", true},
 		{"use Nope::X;\nfoo \"a\", 1;\n", "missing-module error", true}, // no second note at foo
-		{"my $x = ;\nuse Nope::X;\n", "syntax error", true},
+		{"my $x = ;\nuse Nope::X;\n", "syntax error, missing-module error", true},
 		{"use Nope::X;\nmy $x = ;\n", "syntax error", false},
-		{"use Nope::X;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax info", false},
+		{"use Nope::X;\nfoo \"a\", 1;\nmy $x = ;\n", "unread-import info, syntax info", false},
 		{"use Dyn;\nmy $x = ;\n", "syntax error", false},
-		{"use Dyn;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax info", false},
+		{"use Dyn;\nfoo \"a\", 1;\nmy $x = ;\n", "unread-import info, syntax info", false},
 		{"use Test::More;\nfoo \"a\", 1;\nmy $x = ;\n", "syntax error", false}, // it may only set hints
 		{"use Filt;\nmy $x = ;\n", "syntax info", false},
 		{"use Dyn;\nsub f {\nfoo a => hash { field a => hash { field b => 1; etc }; etc };\n}\n", "syntax info", false},
@@ -358,22 +358,22 @@ func TestOpenBracketIsAnError(t *testing.T) {
 		src, want string
 		runs      bool
 	}{
-		{"use Dyn;\nif (1) {\n  foo(1);\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; nothing else in the file was checked", false},
-		{"use Dyn;\nfoo 'a', 1;\nmy @x = (1, 2\n", "syntax error: the code ends after `2`, and the `(` opened on line 3 is still open; nothing else in the file was checked", false},
-		{"use Dyn;\nfoo 'a', 1;\nsub f { 1 }\nif (1) {\n__END__\n}\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; nothing else in the file was checked", false},
-		{"use Dyn;\nfoo 'a', 1;\nmy $x =\n", "psc cannot read the file past this point: the code ends after `=`, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", false},
-		{"use Fil;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which psc cannot read in full, allows it; nothing else in the file was checked", true},
-		{"use Inherits;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Inherits, which psc cannot read in full, allows it; nothing else in the file was checked", true},
-		{"use Ev;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev, which psc cannot read in full, allows it; nothing else in the file was checked", true},
-		{"use Ev2;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev2, which psc cannot read in full, allows it; nothing else in the file was checked", true},
-		{"use if $] > 5, 'Fil';\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which is loaded only on a condition psc cannot work out, allows it; nothing else in the file was checked", true},
-		{"BEGIN { my $m = 'Fil'; eval \"require $m\"; $m->import }\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless the BEGIN block at line 1, which psc cannot follow, allows it; nothing else in the file was checked", true},
-		{"use Str;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; nothing else in the file was checked", false},
-		{"use Getopt::Long;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; nothing else in the file was checked", false},
-		{"use Pod::Usage;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; nothing else in the file was checked", false},
-		{"use Dyn;\nfoo <<EOT;\nif (x) {\nEOT\nprint 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 3 is still open, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", true},
-		{"use Dyn;\nfoo /{/ # /\n", "psc cannot read the file past this point: the code ends after `/ # /`, and the `{` opened on line 2 is still open, unless Dyn, which psc cannot read in full, allows it; nothing else in the file was checked", true},
-		{"use Dyn;\nsub n () { 8 }\nmy $x = n / 2 + time / 2 + Dyn->can('x') / 2 + Dyn->n / 2;\nif (1) {\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; nothing else in the file was checked", false},
+		{"use Dyn;\nif (1) {\n  foo(1);\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; the rest was checked as if a `}` stood at the end of line 3", false},
+		{"use Dyn;\nfoo 'a', 1;\nmy @x = (1, 2\n", "syntax error: the code ends after `2`, and the `(` opened on line 3 is still open; line 3 was not checked", false},
+		{"use Dyn;\nfoo 'a', 1;\nsub f { 1 }\nif (1) {\n__END__\n}\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; line 4 was not checked", false},
+		{"use Dyn;\nfoo 'a', 1;\nmy $x =\n", "psc cannot read the file past this point: the code ends after `=`, unless Dyn, which psc cannot read in full, allows it; line 3 was not checked", false},
+		{"use Fil;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which psc cannot read in full, allows it; the rest was checked as if a `}` stood at the end of line 3", true},
+		{"use Inherits;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Inherits, which psc cannot read in full, allows it; the rest was checked as if a `}` stood at the end of line 3", true},
+		{"use Ev;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev, which psc cannot read in full, allows it; the rest was checked as if a `}` stood at the end of line 3", true},
+		{"use Ev2;\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Ev2, which psc cannot read in full, allows it; the rest was checked as if a `}` stood at the end of line 3", true},
+		{"use if $] > 5, 'Fil';\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless Fil, which is loaded only on a condition psc cannot work out, allows it; the rest was checked as if a `}` stood at the end of line 3", true},
+		{"BEGIN { my $m = 'Fil'; eval \"require $m\"; $m->import }\nif (1) {\n  print 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 2 is still open, unless the BEGIN block at line 1, which psc cannot follow, allows it; the rest was checked as if a `}` stood at the end of line 3", true},
+		{"use Str;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; the rest was checked as if a `}` stood at the end of line 2", false},
+		{"use Getopt::Long;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; the rest was checked as if a `}` stood at the end of line 2", false},
+		{"use Pod::Usage;\nsub f { 1;\n", "syntax error: the code ends after `;`, and the `{` opened on line 2 is still open; the rest was checked as if a `}` stood at the end of line 2", false},
+		{"use Dyn;\nfoo <<EOT;\nif (x) {\nEOT\nprint 1;\n", "psc cannot read the file past this point: the code ends after `;`, and the `{` opened on line 3 is still open, unless Dyn, which psc cannot read in full, allows it; the rest was checked as if a `}` stood at the end of line 3", true},
+		{"use Dyn;\nfoo /{/ # /\n", "psc cannot read the file past this point: the code ends after `/ # /`, and the `{` opened on line 2 is still open, unless Dyn, which psc cannot read in full, allows it; line 2 was not checked", true},
+		{"use Dyn;\nsub n () { 8 }\nmy $x = n / 2 + time / 2 + Dyn->can('x') / 2 + Dyn->n / 2;\nif (1) {\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; the rest was checked as if a `}` stood at the end of line 4", false},
 	} {
 		k := &chartChecker{inc: load.INC{Include: []string{lib}, Default: []string{p.Privlib, p.Archlib}, Known: true}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
 		diags, err := k.check("main.pl", []byte(c.src))
@@ -384,6 +384,7 @@ func TestOpenBracketIsAnError(t *testing.T) {
 		if !strings.HasPrefix(c.want, "syntax error") {
 			severity = infer.Info
 		}
+		diags = slices.DeleteFunc(diags, func(d infer.Diagnostic) bool { return d.Code == CodeUnreadImport })
 		if len(diags) != 1 || diags[0].Message != c.want || diags[0].Severity != severity {
 			t.Errorf("%q: %+v, want %q", c.src, diags, c.want)
 		}
