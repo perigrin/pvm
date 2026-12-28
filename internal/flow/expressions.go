@@ -1834,7 +1834,8 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 					x = l.made(n, list{}.typ())
 				}
 				target := l.expr(args[0], VoidContext)
-				if l.write(n, target, x); x == undefined { // which it gives back itself
+				l.write(n, target, x)
+				if at := l.operand(target); x == undefined && len(at.vars)+len(at.refs) > 0 { // a scalar it gives back itself
 					undefined = target
 				}
 			}
