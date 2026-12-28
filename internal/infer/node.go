@@ -47,6 +47,10 @@ type NodeAnalysis struct {
 	Parens map[cst.ID]bool
 	// Diagnostics is what the walk reports, each once however many readings reach the node it is about.
 	Diagnostics []Diagnostic
+	// NoReturn marks each call of a builtin or a sub that is declared to return nothing, as die, exit and croak are.
+	NoReturn map[cst.ID]bool
+	// LoopVarWritten marks each foreach loop, by its node, whose body may write its variable.
+	LoopVarWritten map[cst.ID]bool
 	// Symbols is the symbol table the walk filled.
 	Symbols *SymbolTable
 	// names is what TypeAt and DefinitionAt know a node by.
@@ -77,7 +81,9 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 		said:      map[Diagnostic]bool{},
 		product:   1,
 		res: &NodeAnalysis{
-			Diagnostics: []Diagnostic{},
+			Diagnostics:    []Diagnostic{},
+			NoReturn:       map[cst.ID]bool{},
+			LoopVarWritten: map[cst.ID]bool{},
 		},
 	}
 	w.st.untrusted = opts.Untrusted

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"unicode"
 	"unicode/utf8"
@@ -151,20 +150,15 @@ func (h *handler) published(doc *document, err error) {
 	var refused *refusedError
 	switch {
 	case errors.As(err, &refused):
-		diags := slices.Clone(refused.diags)
+		last := len(refused.diags) - 1
+		first := refused.diags[last]
 		switch {
-		case doc.analysis == nil:
-			diags[len(diags)-1].Message += uncheckedRest
-		case doc.rest != nil:
-			diags[len(diags)-1].Message += uncheckedRest + ", and the outline and the types shown are those of the part before it"
-		default:
-			diags[len(diags)-1].Message += "; other results are from the last version psc could read"
+		case doc.analysis != nil:
+			first.Message += "; other results are from the last version psc could read"
+		case refused.rest == nil: // otherwise what is read of the rest is published next
+			first.Message += uncheckedRest
 		}
-		for _, d := range doc.diagnostics() {
-			if !slices.Contains(diags, d) { // an import's error is in both
-				diags = append(diags, d)
-			}
-		}
+		diags := byPlace(append([]infer.Diagnostic{first}, merged(refused.diags[:last], doc.diagnostics())...))
 		h.publishDiagnostics(doc, lspDiagnostics(doc, diags))
 		return
 	case err != nil:
@@ -177,7 +171,11 @@ func (h *handler) published(doc *document, err error) {
 		return
 	}
 	h.logINCNote(doc)
-	h.publishDiagnostics(doc, lspDiagnostics(doc, doc.diagnostics()))
+	diags := doc.diagnostics()
+	if doc.rec != nil {
+		diags = byPlace(append([]infer.Diagnostic{doc.rec.first}, diags...))
+	}
+	h.publishDiagnostics(doc, lspDiagnostics(doc, diags))
 }
 
 // logINCNote sends incRoots' note on the directory of doc, the one psc

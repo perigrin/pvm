@@ -1,5 +1,5 @@
 // ABOUTME: Tests of the syntax errors an editor is sent: didOpen and didChange in, publishDiagnostics out.
-// ABOUTME: Those that need more than one error of a broken file are skipped until recovery, listed in testdata/recovery-skips.txt.
+// ABOUTME: One break is one error, and the type errors elsewhere in the file are reported with it.
 
 package psc
 
@@ -7,12 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
-	"strconv"
+	"io"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -22,53 +17,6 @@ import (
 
 	"tamarou.com/pvm/internal/infer"
 )
-
-// recoveryReason is why a test of what the chart says past a syntax error is skipped (design §5.3).
-const recoveryReason = "error recovery, milestone B"
-
-// TestRecoverySkipsCarryReason: the tests that skip for recoveryReason are those testdata/recovery-skips.txt lists.
-func TestRecoverySkipsCarryReason(t *testing.T) {
-	files, err := filepath.Glob("*_test.go")
-	require.NoError(t, err)
-	var skipped []string
-	for _, f := range files {
-		tree, err := parser.ParseFile(token.NewFileSet(), f, nil, 0)
-		require.NoError(t, err)
-		for _, d := range tree.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok {
-				continue
-			}
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(sel.Sel.Name, "Skip") && sel.Sel.Name != "Skipped" {
-					assert.True(t, len(call.Args) > 0, "%s skips without a reason", fn.Name.Name)
-					if len(call.Args) == 1 && isRecoveryReason(call.Args[0]) {
-						skipped = append(skipped, fn.Name.Name)
-					}
-				}
-				return true
-			})
-		}
-	}
-	listed, err := os.ReadFile(filepath.Join("testdata", "recovery-skips.txt"))
-	require.NoError(t, err)
-	assert.ElementsMatch(t, strings.Fields(string(listed)), skipped)
-	assert.NotEmpty(t, skipped)
-}
-
-func isRecoveryReason(e ast.Expr) bool {
-	switch e := e.(type) {
-	case *ast.Ident:
-		return e.Name == "recoveryReason"
-	case *ast.BasicLit:
-		return e.Value == strconv.Quote(recoveryReason)
-	}
-	return false
-}
 
 const untitledURI = "untitled:Untitled-1"
 
@@ -92,24 +40,34 @@ func (s *lspSession) notify(method string, params any) {
 	require.NoError(s.t, s.h.handle(&jsonRPCMessage{JSONRPC: "2.0", Method: method, Params: raw}))
 }
 
-// published is the publishDiagnostics notification for uri sent since the
+// published is the last publishDiagnostics notification for uri sent since the
 // last call, once its parse has landed.
 func (s *lspSession) published(uri string) lspPublishDiagnosticsParams {
 	s.t.Helper()
 	settle(s.h, uri)
-	for s.out.Len() > 0 {
-		msg := readResponse(s.t, s.out)
+	all := publications(s.t, s.out, uri)
+	require.NotEmpty(s.t, all, "no publishDiagnostics for %s", uri)
+	return all[len(all)-1]
+}
+
+// publications are the publishDiagnostics notifications for uri in out, which it empties.
+func publications(t *testing.T, out *bytes.Buffer, uri string) (all []lspPublishDiagnosticsParams) {
+	t.Helper()
+	tr := newTransport(out, io.Discard) // which reads ahead, so one reads all
+	for {
+		msg, err := tr.readMessage()
+		if err != nil {
+			return all
+		}
 		if msg.Method != "textDocument/publishDiagnostics" {
 			continue
 		}
 		var p lspPublishDiagnosticsParams
-		require.NoError(s.t, json.Unmarshal(msg.Params, &p))
+		require.NoError(t, json.Unmarshal(msg.Params, &p))
 		if p.URI == uri {
-			return p
+			all = append(all, p)
 		}
 	}
-	s.t.Fatalf("no publishDiagnostics for %s", uri)
-	return lspPublishDiagnosticsParams{}
 }
 
 func (s *lspSession) open(uri, text string) []lspDiagnostic {
@@ -142,7 +100,6 @@ func tenSubs(indent string) string {
 }
 
 func TestParseDiagnosticsMissingBraceOneTotal(t *testing.T) {
-	t.Skip(recoveryReason)
 	for _, src := range []string{
 		"sub a {\n  my $x = 1;\n",
 		"my $x;\nif ($x) { print \"a\";\n",
@@ -150,7 +107,7 @@ func TestParseDiagnosticsMissingBraceOneTotal(t *testing.T) {
 	} {
 		got := publishedFor(t, src)
 		if assert.Len(t, got, 1, "%q: %v", src, codes(got)) {
-			assert.Contains(t, []string{"unclosed_brace", "unclosed_opener", "missing_token"}, got[0].Code, src)
+			assert.Equal(t, CodeSyntax, got[0].Code, src)
 		}
 	}
 }
@@ -169,16 +126,18 @@ func TestParseDiagnosticsClearedWhenFixed(t *testing.T) {
 }
 
 func TestTypeDiagnosticsGatedOnParseErrors(t *testing.T) {
-	t.Skip(recoveryReason)
 	const undef = "my $u = undef;\n"
 	const typeErr = "my $w = $u + 1;\n"
 	for _, c := range []struct {
 		name, src string
 		want      []string
 	}{
-		{"operand missing after a mistyped operand", undef + "my $y = $u + 1 + ;\n", []string{"missing_operand"}},
-		{"elsewhere is still checked", undef + typeErr + "my $y = $u + 1 + ;\n", []string{infer.CodeCoercionMismatch, "missing_operand"}},
-		{"inside a sub with an unclosed brace", "package P {\n  sub a {\n" + undef + typeErr + "\n" + tenSubs("  ") + "}\n", []string{"unclosed_opener"}},
+		{"operand missing after a mistyped operand", undef + "my $y = $u + 1 + ;\n", []string{CodeSyntax}},
+		{"elsewhere is still checked", undef + typeErr + "my $y = 1 + ;\n", []string{infer.CodeCoercionMismatch, CodeSyntax}},
+		{"what the broken statement names is not", undef + typeErr + "my $y = $u + 1 + ;\n", []string{CodeSyntax}},
+		// The indentation says that the sub ends on its first line, so the two statements are outside it.
+		{"after a sub with an unclosed brace", "package P {\n  sub a {\n" + undef + typeErr + "\n" + tenSubs("  ") + "}\n", []string{infer.CodeCoercionMismatch, CodeSyntax}},
+		{"inside a sub with an unclosed brace", "package P {\n  sub a {\n    " + undef + "    " + typeErr + "\n" + tenSubs("  ") + "}\n", []string{CodeSyntax}},
 		{"control: no parse error", undef + typeErr, []string{infer.CodeCoercionMismatch}},
 	} {
 		assert.Equal(t, c.want, codes(publishedFor(t, c.src)), c.name)
@@ -186,30 +145,32 @@ func TestTypeDiagnosticsGatedOnParseErrors(t *testing.T) {
 }
 
 func TestTypeDiagnosticsGatedAtSpanEdges(t *testing.T) {
-	t.Skip(recoveryReason)
 	// Through the LSP: the type error ends at the `;` before the broken
 	// statement, which starts right after it, and is kept.
 	got := publishedFor(t, "my $u = undef; my $w = $u + 1;my $y = ;\n")
-	assert.Equal(t, []string{infer.CodeCoercionMismatch, "missing_operand"}, codes(got))
+	assert.Equal(t, []string{infer.CodeCoercionMismatch, CodeSyntax}, codes(got))
 }
 
+// TestParseDiagnosticsMissingOperandOneDiagnostic: a missing operand is one error, at the place psc check prints, which is
+// where perl stops. Where that is the end of the file, an editor is given the character before it, to have one to mark.
 func TestParseDiagnosticsMissingOperandOneDiagnostic(t *testing.T) {
-	t.Skip(recoveryReason)
-	for _, src := range []string{
-		"my $x = ;\n",
-		"sub f { 2 * }\n",
-		"my $x = 2 *",
-		"f(1 +",
+	for src, place := range map[string]struct{ at, column int }{
+		"my $x = ;\n":     {8, 9},
+		"sub f { 2 * }\n": {12, 13},
+		"my $x = 2 *":     {10, 12},
+		"f(1 +":           {4, 6},
 	} {
 		got := publishedFor(t, src)
-		if assert.Len(t, got, 1, "%q: %v", src, codes(got)) && src != "f(1 +" {
-			assert.Equal(t, "missing_operand", got[0].Code, src)
-			assert.Equal(t, got[0].Range.Start, got[0].Range.End, "%q: zero-width", src)
-		}
-	}
-	// `f(1 +` is one unclosed_opener holding the operand's Missing node.
-	assert.Equal(t, []string{"unclosed_opener"}, codes(publishedFor(t, "f(1 +")))
+		require.Len(t, got, 1, "%q: %v", src, codes(got))
+		assert.Equal(t, CodeSyntax, got[0].Code, src)
+		assert.Equal(t, lspRange{Start: lspPosition{Character: place.at}, End: lspPosition{Character: place.at + 1}}, got[0].Range, src)
 
+		c, _ := newChartChecker("x.pl", nil, infer.Options{})
+		checked, err := c.check("x.pl", []byte(src))
+		require.NoError(t, err)
+		require.Len(t, checked, 1, src)
+		assert.Contains(t, infer.FormatDiagnostic("x.pl", []byte(src), checked[0]), fmt.Sprintf("x.pl:1:%d: ", place.column), src)
+	}
 }
 
 func TestParseDiagnosticMissingAtEOFRange(t *testing.T) {
