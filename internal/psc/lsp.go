@@ -18,7 +18,7 @@ import (
 
 // document is one parse of an open Perl source file and its analysis: the
 // text and version it parsed, and what psc check reports of it, less a
-// refusal. It is never changed once its owner lands it. What a request is served (owner.view) is a copy whose text may be later
+// refusal. What a request is served (owner.view) is a copy whose text may be later
 // than the parse, of a version that does not parse; edits then leads from
 // one to the other, and a position in text goes through moved.go's methods.
 type document struct {
@@ -28,13 +28,14 @@ type document struct {
 	analysis *infer.NodeFileAnalysis // nil until a version has parsed
 	diags    []infer.Diagnostic
 	// of is the text analysis was made of, and edits each change since, in
-	// order. A document as it lands has neither.
+	// order.
 	of    []byte
 	edits []textEdit
-	// rest is what of the text the analysis did not read, from byte cut on, nil where it read all: it is then the part
-	// before a syntax error (partBefore), in which a loop still open starts at loop, and diags is empty.
-	rest      []byte
-	cut, loop int
+	// rec is how the text was read past a syntax error, nil where it has none. old is then the last version without one,
+	// which answers for the blanked text, nil for none, and kept is what that declares there, placed in of.
+	rec  *recovered
+	old  *document
+	kept []infer.Symbol
 
 	// dir is the directory of a file: uri's path, and why is incRoots'
 	// note on it: why a perl its project names was not resolved.
@@ -60,6 +61,7 @@ type LSPServer struct {
 
 	// What each owner is made with; tests replace them before an open.
 	parseDelay, diagDelay time.Duration
+	recoverLimit          time.Duration // from the start of a parse to the end of its recovery
 	clock                 clock
 	// compute parses and analyses one text; see analyze.
 	compute func(ctx context.Context, uri string, text []byte) (*document, error)
@@ -75,6 +77,8 @@ func NewLSPServer() *LSPServer {
 		diagDelay:  diagnosticsDebounce,
 		clock:      realClock{},
 		modules:    load.NewModuleCache(),
+
+		recoverLimit: editorLimit,
 	}
 	s.compute = s.analyze
 	return s
@@ -124,7 +128,7 @@ func (s *LSPServer) snapshot(uri string) *document {
 }
 
 // analyze is source, the editor's buffer and not the file on disk, analysed
-// whole as the document at uri. A file: uri is analysed as psc check analyses
+// as the document at uri. A file: uri is analysed as psc check analyses
 // the file at its path (chartChecker). Any other uri has no directory, and its
 // `use` finds nothing. A text the chart refuses is a *refusedError. The
 // parse asks ctx all through it and ends with its error, so an edit that
@@ -140,22 +144,42 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 		doc.dir = filepath.Dir(path)
 	}
 	c.cache, c.stop = s.modules, ctx.Err
+	deadline := c.time().Add(s.recoverLimit)
 	res, refused, diags, err := c.open(path, source)
 	if err != nil {
 		return nil, err
 	}
 	if refused != nil {
-		return nil, &refusedError{diags, func() *document { return c.part(path, source, refused) }}
+		return nil, &refusedError{diags, func(old *document, part bool) (*document, error) {
+			rec, err := c.rest(path, source, refused, diags, deadline)
+			if rec == nil && err == nil && part {
+				if rec, err = c.part(path, source, refused); rec != nil {
+					rec.first = diags[len(diags)-1]
+					rec.first.Message += uncheckedRest + ", and the outline and the types shown are those of the part before it"
+					rec.diags = diags[:len(diags)-1]
+				}
+			}
+			switch {
+			case err != nil:
+				return nil, err
+			case rec == nil:
+				return nil, &refusedError{diags: diags}
+			}
+			doc.analysis, doc.diags, doc.rec = rec.analysis, rec.diags, rec
+			doc.keep(old, source)
+			return doc, nil
+		}}
 	}
 	doc.analysis, doc.diags = res, diags
 	return doc, nil
 }
 
-// refusedError is that the chart refuses a text, and the diagnostics that say so. part, where it is set, analyses the
-// part before the refusal, and is nil's where none can be read.
+// refusedError is that the chart refuses a text, and the diagnostics that say so. rest, nil once it has failed, reads
+// the text past the refusal, or with part only what stands before it where that fails; old is the last version read
+// without one, with the text as it is now, nil for none.
 type refusedError struct {
 	diags []infer.Diagnostic
-	part  func() *document
+	rest  func(old *document, part bool) (*document, error)
 }
 
 func (e *refusedError) Error() string { return e.diags[len(e.diags)-1].Message }

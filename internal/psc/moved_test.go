@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -44,8 +45,22 @@ type kept struct {
 	version int
 }
 
+// openKept opens text in an editor that never reads past a syntax error, as where recovery fails.
 func openKept(t *testing.T, text string) *kept {
 	h, out := eagerHandler(t)
+	analyze := h.server.compute
+	h.server.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
+		doc, err := analyze(ctx, uri, text)
+		var refused *refusedError
+		if errors.As(err, &refused) {
+			refused.rest = nil
+		}
+		return doc, err
+	}
+	return openIn(t, h, out, text)
+}
+
+func openIn(t *testing.T, h *handler, out *bytes.Buffer, text string) *kept {
 	k := &kept{t: t, h: h, out: out, text: text, version: 1}
 	h.server.open(keptURI, 1, []byte(text))
 	settle(h, keptURI)
@@ -61,9 +76,8 @@ func (k *kept) replace(old, text string) []lspDiagnostic {
 	k.out.Reset()
 	change(k.t, k.h, keptURI, k.version, k.text)
 	settle(k.h, keptURI)
-	var params lspPublishDiagnosticsParams
-	require.NoError(k.t, json.Unmarshal(readResponse(k.t, k.out).Params, &params))
-	return params.Diagnostics
+	all := publications(k.t, k.out, keptURI)
+	return all[len(all)-1].Diagnostics
 }
 
 // at is the byte offset of mark's only place in the text.
@@ -471,7 +485,7 @@ func TestEditGivesWhatOpeningGives(t *testing.T) {
 		text = strings.Replace(text, e[0], e[1], 1)
 		h.server.change(uri, i+2, []byte(text))
 		if i == 7 {
-			require.NotEmpty(t, h.server.snapshot(uri).edits, "the edit breaks the file")
+			require.NotNil(t, h.server.snapshot(uri).rec, "the edit breaks the file")
 			continue
 		}
 		fresh := NewLSPServer()

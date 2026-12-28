@@ -1,24 +1,43 @@
 // ABOUTME: Tests of what the editor answers for a file that has a syntax error when it is opened.
-// ABOUTME: It is the part before the error, with only the syntax error shown, until a version can be read whole.
+// ABOUTME: It is the file read past the error, or where that fails the part before it, until a version can be read whole.
 
 package psc
 
 import (
-	"encoding/json"
+	"bytes"
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"tamarou.com/pvm/internal/infer"
 )
 
-// openBroken opens text and is what is published for it.
+// openBroken opens text and is what is published for it, last.
 func openBroken(t *testing.T, text string) (*kept, []lspDiagnostic) {
 	t.Helper()
-	k := openKept(t, text)
-	var params lspPublishDiagnosticsParams
-	require.NoError(t, json.Unmarshal(readResponse(t, k.out).Params, &params))
-	return k, params.Diagnostics
+	h, out := eagerHandler(t)
+	return openedWith(t, h, out, text)
+}
+
+// openPart is openBroken in an editor with no time to read past a syntax error.
+func openPart(t *testing.T, text string) (*kept, []lspDiagnostic) {
+	t.Helper()
+	h, out := eagerHandler(t)
+	h.server.recoverLimit = -1
+	return openedWith(t, h, out, text)
+}
+
+func openedWith(t *testing.T, h *handler, out *bytes.Buffer, text string) (*kept, []lspDiagnostic) {
+	t.Helper()
+	k := openIn(t, h, out, text)
+	all := publications(t, out, keptURI)
+	require.NotEmpty(t, all)
+	return k, all[len(all)-1].Diagnostics
 }
 
 const beforeError = "my $count = 5;\nsub first {\n    my $one = 'a';\n    return $one;\n}\nprint $count;\nfirst(3);\n"
@@ -38,7 +57,7 @@ func TestOpenedBroken(t *testing.T) {
 		{"inside a sub", beforeError + "sub second {\n    my $two = 2;\n    print $two + 1;\n    my $n = ;\n    my $late = 1;\n}\n",
 			[]string{"$two", "second"}, map[string]string{"$two +": "Int"}},
 		{"inside a nested block", beforeError + "sub second {\n    my $two = 2;\n    if ($two) {\n        my $three = 'b';\n        print $three . 'c';\n        $two->\n    }\n}\nmy $late = 1;\n",
-			[]string{"$two", "$three", "second"}, map[string]string{"$three .": "Str", "$two) {": "Int"}},
+			[]string{"$two", "$three", "second"}, map[string]string{"$three .": "Str"}},
 		{"inside a sub given to a call", beforeError + "foo(1, sub {\n    my $two = 2;\n    print $two + 1;\n    my $n = ;\n});\nmy $late = 1;\n",
 			[]string{"$two"}, map[string]string{"$two +": "Int"}},
 		{"a block not closed", beforeError + "if ($count) {\n    my $two = 2;\n    print $two + 1;\n",
@@ -54,7 +73,7 @@ func TestOpenedBroken(t *testing.T) {
 		{"in a for's parentheses", beforeError + "for (my $i = 0; $i < ; $i++) {\n}\nmy $late = 1;\n", nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			k, diags := openBroken(t, c.src)
+			k, diags := openPart(t, c.src)
 			require.Len(t, diags, 1, "only the syntax error")
 			assert.Contains(t, diags[0].Message, "syntax error: ")
 			assert.Contains(t, diags[0].Message, "the outline and the types shown are those of the part before it")
@@ -79,9 +98,9 @@ func TestOpenedBroken(t *testing.T) {
 // TestOpenedBrokenReportsNothingElse: what the part before the error does wrong waits for the rest of the file.
 func TestOpenedBrokenReportsNothingElse(t *testing.T) {
 	const wrong = "my $r = [];\nmy $bad = 'abc' + 1;\n"
-	_, diags := openBroken(t, wrong)
+	_, diags := openPart(t, wrong)
 	require.NotEmpty(t, diags, "control: psc reports it of a file it can read")
-	k, diags := openBroken(t, wrong+"my $n = ;\n")
+	k, diags := openPart(t, wrong+"my $n = ;\n")
 	require.Len(t, diags, 1, "only the syntax error")
 	assert.Contains(t, diags[0].Message, "syntax error: ")
 
@@ -93,13 +112,13 @@ func TestOpenedBrokenReportsNothingElse(t *testing.T) {
 	assert.Contains(t, k.outline(), "$n")
 
 	diags = k.replace("print $n;", "print $n\n<<broken>>;")
-	assert.Contains(t, diags[0].Message, "; other results are from the last version psc could read")
+	assert.Contains(t, diags[len(diags)-1].Message, "; other results are from the last version psc could read")
 	assert.Contains(t, k.outline(), "$n", "no part replaces a version that was read whole")
 }
 
 // TestOpenedBrokenThenEdited: each version that cannot be read has a part of its own.
 func TestOpenedBrokenThenEdited(t *testing.T) {
-	k, _ := openBroken(t, "my $one = 1;\nmy $n = ;\nmy $two = 2;\nprint $two;\nmy $m = ;\n")
+	k, _ := openPart(t, "my $one = 1;\nmy $n = ;\nmy $two = 2;\nprint $two;\nmy $m = ;\n")
 	assert.NotContains(t, k.outline(), "$two")
 	k.replace("my $n = ;", "my $n = 3;")
 	assert.Contains(t, k.outline(), "$two")
@@ -125,23 +144,203 @@ func TestOpenedBrokenKeepsBackWhatTheRestMayChange(t *testing.T) {
 		{"a loop with a continue", "my $x = 1;\nwhile (<STDIN>) {\n    print $x . 'a';\n} continue {\n    my $n = ;\nREST}\n", "$x .", "    $x = 'b';\n"},
 		{"a do with a while", "my $x = 1;\ndo {\n    print $x . 'a';\n    my $n = ;\nREST} while (<STDIN>);\n", "$x .", "    $x = 'b';\n"},
 	} {
-		k, _ := openBroken(t, strings.Replace(c.src, "REST", "", 1))
+		k, _ := openPart(t, strings.Replace(c.src, "REST", "", 1))
 		assert.NotEmpty(t, k.hover(c.mark), "control: %s: nothing changes it", c.name)
-		k, _ = openBroken(t, strings.Replace(c.src, "REST", c.rest, 1))
+		k, _ = openPart(t, strings.Replace(c.src, "REST", c.rest, 1))
 		assert.Empty(t, k.hover(c.mark), c.name)
 	}
-	k, _ := openBroken(t, "sub f { return 1 }\nmy $c = \\&f;\nmy $n = ;\nsub f { return 'a' }\n")
+	k, _ := openPart(t, "sub f { return 1 }\nmy $c = \\&f;\nmy $n = ;\nsub f { return 'a' }\n")
 	assert.Empty(t, k.definition("&f;"))
-	k, _ = openBroken(t, "sub f {\n    my ($p) = @_;\n    print $p;\n    my $n = ;\n    $p = 1;\n}\n")
-	assert.Equal(t, "Scalar", k.hover("$p;"), "any scalar at all stays that")
 }
 
 // TestOpenedBrokenWithNoPart: where nothing before the error can be read, only the error is shown.
 func TestOpenedBrokenWithNoPart(t *testing.T) {
 	for _, src := range []string{"my $n = ;\n", "}\n", "print <<A; my $n = ;\nbody\nA\n"} {
-		k, diags := openBroken(t, src)
+		k, diags := openPart(t, src)
 		require.Len(t, diags, 1, src)
 		assert.True(t, strings.HasSuffix(diags[0].Message, uncheckedRest), diags[0].Message)
 		assert.Empty(t, k.outline(), src)
 	}
+}
+
+// TestOpenedBrokenPastTheError: a file opened with a syntax error has its outline, types, definitions and type errors on
+// both sides of the statement that is broken, and nothing of what that names.
+func TestOpenedBrokenPastTheError(t *testing.T) {
+	const after = "my $late = 'a';\nsub second {\n    my $two = 2;\n    return $two;\n}\nprint $late, 1;\nsecond(4);\nmy $bad = undef() + 1;\nprint $maybe . 'x';\n"
+	for _, c := range []struct{ name, broken, said string }{
+		{"no value", "my $n = $maybe + ;\n", "; line 9 was not checked"},
+		{"half a call", "$h->$maybe->\n", "; line 9 was not checked"},
+		{"an open parenthesis", "foo($maybe, 1, ;\n", "; line 9 was not checked"},
+		{"a sub without its `}`", "sub third {\n    print $maybe;\n", "; the rest was checked as if a `}` stood at the end of line 10"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k, diags := openBroken(t, beforeError+"my $maybe = 1;\n"+c.broken+after)
+			require.Len(t, diags, 2, "the syntax error and the type error after it")
+			if diags[0].Code != CodeSyntax { // the lost `}` is missed at the end of the file
+				diags[0], diags[1] = diags[1], diags[0]
+			}
+			assert.Contains(t, diags[0].Message, "syntax error: ")
+			assert.True(t, strings.HasSuffix(diags[0].Message, c.said), diags[0].Message)
+			assert.Equal(t, "undef()", k.in(diags[1].Range))
+			for _, name := range []string{"$count", "first", "$one", "$late", "second", "$two", "$bad"} {
+				assert.Contains(t, k.outline(), name)
+			}
+			assert.Equal(t, "Int", k.hover("$count;\nfirst"))
+			assert.Equal(t, "Str", k.hover("$late,"))
+			assert.Equal(t, "Int", k.hover("$two;"))
+			assert.Equal(t, "$late", k.definition("$late,"))
+			assert.Contains(t, k.definition("second(4)"), "sub second {")
+			assert.Empty(t, k.hover("$maybe ."), "the broken statement may have set it")
+			assert.Equal(t, "$maybe", k.definition("$maybe ."), "but does not declare it")
+		})
+	}
+	k, _ := openBroken(t, "my $x = 1;\nmy $x = 'a' . ;\nprint $x;\nmy $y = 1;\n")
+	assert.Empty(t, k.definition("$x;"), "the broken statement declares it")
+	assert.Empty(t, k.hover("$x = 'a'"), "no version of the statement was read")
+	assert.Empty(t, k.definition("$x = 'a'"))
+}
+
+// TestBlankedTextKeepsAnswers: in the statement that is broken the last version that could be read answers, and what that
+// reported stays where the broken statement keeps psc from telling, so nothing comes and goes while it is typed.
+func TestBlankedTextKeepsAnswers(t *testing.T) {
+	k, diags := openBroken(t, "my $none = undef;\nmy $num = 1;\nmy %all = (\n    one => $num,\n    two => $none + 2,\n    three => 3,\n);\nprint $none . 'a';\nmy $str = 'b';\nprint $str;\n")
+	require.Len(t, diags, 2)
+	outline := k.outline()
+
+	diags = k.replace("three => 3,", "three => 3 + ,")
+	require.Len(t, diags, 3)
+	assert.Equal(t, "$none", k.in(diags[0].Range))
+	assert.Equal(t, CodeSyntax, diags[1].Code)
+	assert.Contains(t, diags[1].Message, "; lines 3 to 7 were not checked")
+	assert.Equal(t, "$none", k.in(diags[2].Range), "past the statement, which names it")
+
+	k.replace("my $num", "# more\n\nmy $num")
+	assert.Equal(t, outline, k.outline(), "%all is still listed")
+	assert.Equal(t, "Int", k.hover("$num,"))
+	assert.Equal(t, "$num", k.definition("$num,"))
+	assert.Equal(t, "Str", k.hover("$str;"), "control: past the statement the version that is broken answers")
+	assert.Empty(t, k.hover("$none ."), "but not on what the statement names")
+	assert.Empty(t, k.hover("3 +"), "nor does what an edit touched have an answer")
+
+	diags = k.replace("3 + ,", "3 + 1,")
+	assert.Len(t, diags, 2)
+	assert.Nil(t, k.h.server.snapshot(keptURI).rec)
+	assert.Nil(t, k.h.server.snapshot(keptURI).old)
+}
+
+// TestFirstErrorIsNotHeldBack: the first syntax error is published while the rest is still read, with what the last
+// version said, and an error that is still true is in both that and what follows.
+func TestFirstErrorIsNotHeldBack(t *testing.T) {
+	h, out := eagerHandler(t)
+	analyze, publish := h.server.compute, h.server.publish
+	shown := make(chan struct{}, 10)
+	h.server.publish = func(doc *document, err error) { publish(doc, err); shown <- struct{}{} }
+	h.server.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
+		doc, err := analyze(ctx, uri, text)
+		var refused *refusedError
+		if errors.As(err, &refused) {
+			rest := refused.rest
+			refused.rest = func(old *document, part bool) (*document, error) {
+				await(t, shown, "the first error is published")
+				return rest(old, part)
+			}
+		}
+		return doc, err
+	}
+	open := func(text string) [][]lspDiagnostic {
+		h.server.open(keptURI, 1, []byte(text))
+		settle(h, keptURI)
+		var all [][]lspDiagnostic
+		for _, p := range publications(t, out, keptURI) {
+			all = append(all, p.Diagnostics)
+		}
+		return all
+	}
+	const wrong = "print undef() + 1;\n"
+	all := open("my $x = ;\n" + wrong)
+	require.Len(t, all, 2)
+	require.Len(t, all[0], 1)
+	assert.NotContains(t, all[0][0].Message, "checked", "nothing is said of the rest yet")
+	require.Len(t, all[1], 2)
+	assert.Equal(t, all[0][0].Range, all[1][0].Range)
+	<-shown
+
+	require.Len(t, open("my $x = 1;\n"+wrong), 1)
+	<-shown
+	h.server.change(keptURI, 2, []byte("my $x = ;\n"+wrong))
+	settle(h, keptURI)
+	edited := publications(t, out, keptURI)
+	require.Len(t, edited, 2)
+	for _, p := range edited {
+		require.Len(t, p.Diagnostics, 2, "the type error does not go away in between")
+		assert.Equal(t, edited[0].Diagnostics[1].Range, p.Diagnostics[1].Range)
+	}
+}
+
+// slowRest is a rig whose texts that start with `!` have a syntax error, read past by what rest does.
+func slowRest(t *testing.T, rest func(ctx context.Context) (*document, error)) *rig {
+	r := newRig(t, nil)
+	whole := r.s.compute
+	r.s.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
+		if text[0] == '!' {
+			return nil, &refusedError{[]infer.Diagnostic{{Message: "broken"}}, func(*document, bool) (*document, error) { return rest(ctx) }}
+		}
+		return whole(ctx, uri, text)
+	}
+	return r
+}
+
+// TestEditCancelsRecovery: an edit ends the reading past a syntax error, and nothing of that is shown or kept.
+func TestEditCancelsRecovery(t *testing.T) {
+	cancelled := make(chan struct{})
+	r := slowRest(t, func(ctx context.Context) (*document, error) {
+		<-ctx.Done()
+		close(cancelled)
+		return nil, ctx.Err()
+	})
+	r.s.parseDelay, r.s.diagDelay = 0, 0
+	r.s.open(ownedURI, 1, []byte("!1"))
+	assert.ErrorContains(t, r.next(t).err, "broken")
+	r.s.change(ownedURI, 2, []byte("v2"))
+	await(t, cancelled, "the edit cancels it")
+	assert.Equal(t, publication{version: 2}, r.next(t))
+	r.quiet(t, ownedURI)
+
+	// The real one: it ends with the cancel's error, not as one out of time, and reads no part.
+	for _, limit := range []time.Duration{editorLimit, -1} {
+		s := NewLSPServer()
+		s.recoverLimit = limit
+		ctx, cancel := context.WithCancel(context.Background())
+		_, err := s.analyze(ctx, keptURI, []byte(beforeError+"my $x = ;\n"))
+		var refused *refusedError
+		require.ErrorAs(t, err, &refused)
+		cancel()
+		doc, err := refused.rest(nil, true)
+		assert.Nil(t, doc)
+		assert.ErrorIs(t, err, context.Canceled)
+	}
+}
+
+// TestFirstErrorWaitsForThePause: while someone types, the first error waits for the pause every diagnostic waits for,
+// and no longer than that.
+func TestFirstErrorWaitsForThePause(t *testing.T) {
+	proceed, reading := make(chan struct{}), make(chan struct{})
+	r := slowRest(t, func(context.Context) (*document, error) {
+		close(reading)
+		<-proceed
+		return &document{analysis: &infer.NodeFileAnalysis{}}, nil
+	})
+	r.s.open(ownedURI, 1, []byte("v1"))
+	assert.Equal(t, 1, r.next(t).version)
+	r.s.change(ownedURI, 2, []byte("!2"))
+	r.clk.Advance(parseDebounce)
+	await(t, reading, "the first error is found")
+	r.quiet(t, ownedURI)
+	r.clk.Advance(diagnosticsDebounce)
+	p := r.next(t)
+	assert.Equal(t, 2, p.version)
+	assert.ErrorContains(t, p.err, "broken")
+	close(proceed)
+	assert.Equal(t, publication{version: 2}, r.next(t))
+	r.quiet(t, ownedURI)
 }

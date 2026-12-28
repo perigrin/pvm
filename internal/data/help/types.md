@@ -96,6 +96,12 @@ second place perl would stop at is a note, since the first error may be
 its cause. Where `psc check` finds no way past the errors, the message
 ends with "nothing else in the file was checked".
 
+In an editor, `psc lsp` reads a broken file the same way. The syntax
+error is shown at once, and the outline, the types and the errors of the
+rest follow. In the lines that were not checked, and for errors that
+psc cannot be sure of while they are broken, the editor keeps the results
+of the last version without a syntax error.
+
 A module perl cannot find is an error with perl's own message, "Can't
 locate Foo.pm in @INC", and the rest of the file is still checked.
 Install the module, or name its directory with `-I`. If your project

@@ -19,10 +19,11 @@ import (
 	"tamarou.com/pvm/internal/lexer"
 )
 
-// The limits of one recovery: the repairs tried, and the time after which psc check ends it, in a read too.
+// The limits of one recovery: the repairs tried, and the time after which psc check and the editor end it, in a read too.
 const (
-	maxRepairs = 12
-	checkLimit = 10 * time.Second
+	maxRepairs  = 12
+	checkLimit  = 10 * time.Second
+	editorLimit = 2 * time.Second
 )
 
 // errTooLong is what a recovery past its deadline ends with.
@@ -61,7 +62,25 @@ type recovered struct {
 	analysis *infer.NodeFileAnalysis
 	diags    []infer.Diagnostic
 	repairs  []repair
-	from     int // where nothing is reported any more, math.MaxInt for nowhere
+	out      *blanked
+	first    infer.Diagnostic // the first syntax error, which says what was not read
+	part     bool             // it is only what part reads
+}
+
+// in is whether byte at of the file was blanked.
+func (rec *recovered) in(at int) bool {
+	return slices.ContainsFunc(rec.repairs, func(f repair) bool {
+		return slices.ContainsFunc(f.blanked, func(s byteSpan) bool { return s.start <= at && at < s.end })
+	})
+}
+
+// blockWords start a statement that a block ends. One that is false cannot be closed inside its block: a `try` needs a
+// `catch` too.
+var blockWords = map[string]bool{
+	"if": true, "unless": true, "elsif": true, "else": true, "while": true, "until": true, "for": true, "foreach": true,
+	"continue": true, "sub": true, "method": true, "package": true, "class": true, "given": true, "when": true,
+	"default": true, "catch": true, "finally": true, "defer": true, "BEGIN": true, "UNITCHECK": true, "CHECK": true,
+	"INIT": true, "END": true, "ADJUST": true, "try": false,
 }
 
 // recover repairs source, which the chart refuses as r says, until it can be read. It is nil where maxRepairs do not do
@@ -110,7 +129,7 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 				return nil, err
 			}
 			if refused == nil {
-				return &recovered{res, b.trusted(source, slices.Concat(diags, later, note(b, fix))), repairs, b.from}, nil
+				return &recovered{analysis: res, diags: b.trusted(source, slices.Concat(diags, later, note(b, fix))), repairs: repairs, out: b}, nil
 			}
 			again = refused
 		}
@@ -122,6 +141,39 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 		}
 		later = append(later, note(b, fix)...)
 		text, r, wide, rec.repairs = out, again, false, repairs
+	}
+	return nil, nil
+}
+
+// part is what can be read of source before the byte r refuses it at, for the editor where recover fails, nil for
+// nothing. The text from an open block's current statement on is blanked, and the blocks open there are closed: the
+// innermost one's, and where that cannot be read, as in a `try` without its `catch`, the next one's.
+func (c *chartChecker) part(path string, source []byte, r *infer.NodeRefusal) (*recovered, error) {
+	toks := codeTokens(r)
+	frames := openFrames(source, toks, tokenAt(toks, r.Byte)).frames
+	for i, f := range slices.Backward(frames) {
+		cut := r.Byte
+		if f.stmt >= 0 {
+			cut = toks[f.stmt].Start
+		}
+		if !f.block || cut == 0 {
+			continue
+		}
+		closers := ""
+		for _, g := range frames[1 : i+1] {
+			closers = map[byte]string{'(': ")", '[': "]", '{': "}"}[source[toks[g.open].Start]] + closers
+		}
+		fix := repair{blanked: []byteSpan{{cut, len(source)}}, from: cut}
+		text := blank(source, fix)
+		text = append(append(text[:cut:cut], closers+";"...), text[min(len(text), cut+len(closers)+1):]...)
+		b := blankedText(source, []repair{fix})
+		res, _, _, err := c.read(path, text, b)
+		if err != nil {
+			return nil, err
+		}
+		if res != nil {
+			return &recovered{analysis: res, repairs: []repair{fix}, out: b, part: true}, nil
+		}
 	}
 	return nil, nil
 }
@@ -655,6 +707,7 @@ func room(src []byte, r *infer.NodeRefusal, prev lexer.Token) (at int, ok bool) 
 // a block whose `}` was a guess counts as taken out too.
 type blanked struct {
 	names   map[string]bool // each variable, sub and package it names, without sigil or package
+	made    map[string]bool // those of them it may declare
 	unread  []load.Unread   // each import it makes, whose Reason is reasonBlanked
 	imports int             // where the first import or BEGIN block it holds starts, math.MaxInt for none
 	from    int             // where nothing is reported any more, likewise
@@ -679,13 +732,15 @@ var (
 	evalIn   = regexp.MustCompile(`(?:^|[^$@%&*>:\w])eval\b\s*(?:[^\s{]|$)`)
 	refIn    = regexp.MustCompile(`\\\s*(?:(?:my|our|local|state)\s*)?(?:\([^()]*\)|[$@%&]\{?\s*[\pL_][\pL\pN\pM_:]*)`)
 	signedIn = regexp.MustCompile(`\bsub\s+[\pL_][\pL\pN_:]*\s*\([^()]*[\pL_]`)
+	// madeIn is what declares a variable or a sub, or assigns to a glob.
+	madeIn = regexp.MustCompile(`(?:\b(?:my|our|state|field|sub|method)\b|\*[\pL_{])[^;={]*`)
 	// hintsOnly are the modules whose import only changes how the file is read.
 	hintsOnly = regexp.MustCompile(`^(?:v?[0-9].*|strict|warnings|feature|experimental|utf8|integer|bytes|locale|re)$`)
 )
 
 // blankedText is what repairs took out of source.
 func blankedText(source []byte, repairs []repair) *blanked {
-	b := &blanked{names: map[string]bool{}, imports: math.MaxInt, from: math.MaxInt}
+	b := &blanked{names: map[string]bool{}, made: map[string]bool{}, imports: math.MaxInt, from: math.MaxInt}
 	for _, f := range repairs {
 		b.from = min(b.from, f.from)
 		for _, s := range f.doubted {
@@ -720,6 +775,11 @@ func (b *blanked) take(source []byte, s byteSpan) {
 	text := source[s.start:s.end]
 	uses := useIn.FindAllSubmatch(text, -1)
 	b.add(text, len(uses) > 0)
+	for _, m := range madeIn.FindAll(text, -1) {
+		for _, n := range namesIn(m) {
+			b.made[string(n[2])] = true
+		}
+	}
 	for _, u := range uses {
 		if len(u[1]) > 0 {
 			b.unread = append(b.unread, load.Unread{Module: string(u[1]), Pos: s.end, Package: "main", Anywhere: true,
@@ -865,12 +925,13 @@ func (b *blanked) trusted(source []byte, diags []infer.Diagnostic) []infer.Diagn
 
 // unchecked ends the message of the first syntax error: which lines of source were not read, or how a bracket was.
 func (rec *recovered) unchecked(source []byte) string {
-	if rec.from == 0 {
+	from := rec.out.from
+	if from == 0 {
 		return uncheckedRest
 	}
 	last, after := math.MaxInt, "" // the last line of which anything is reported
-	if rec.from < len(source) && len(bytes.TrimSpace(source[nextLine(source, rec.from-1):])) > 0 {
-		last = 1 + bytes.Count(source[:rec.from-1], []byte("\n"))
+	if from < len(source) && len(bytes.TrimSpace(source[nextLine(source, from-1):])) > 0 {
+		last = 1 + bytes.Count(source[:from-1], []byte("\n"))
 		after = fmt.Sprintf("nothing else after line %d was", last)
 	}
 	var lines [][2]int

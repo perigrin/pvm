@@ -547,8 +547,8 @@ func TestRefusalIsReported(t *testing.T) {
 		assert.Contains(t, stderr.String(), "["+c.code+"]", c.source)
 
 		out := lspSession(t, c.source)
-		assert.Equal(t, 1, strings.Count(out, `"code":"`+c.code+`"`), "%q: the LSP reports the refusal once: %s", c.source, out)
-		_, published, _ := strings.Cut(out, "publishDiagnostics")
+		published := out[strings.LastIndex(out, "publishDiagnostics"):]
+		assert.Equal(t, 1, strings.Count(published, `"code":"`+c.code+`"`), "%q: the LSP reports the refusal once: %s", c.source, out)
 		assert.Contains(t, published, `"range":`+c.at, "%q: over its span", c.source)
 	}
 

@@ -126,7 +126,7 @@ func (d *document) was(off int) (int, byteSpan, bool) {
 	if d.analysis == nil {
 		return 0, byteSpan{}, false
 	}
-	if len(d.edits) == 0 && d.rest == nil {
+	if len(d.edits) == 0 && d.rec == nil {
 		return off, byteSpan{}, true
 	}
 	for i := len(d.edits) - 1; i >= 0; i-- {
@@ -137,9 +137,6 @@ func (d *document) was(off int) (int, byteSpan, bool) {
 		default:
 			return 0, byteSpan{}, false
 		}
-	}
-	if d.rest != nil && off >= d.cut {
-		return 0, byteSpan{}, false
 	}
 	w := wordAt(d.of, off)
 	if w.start == w.end {
@@ -183,7 +180,16 @@ func wordAt(text []byte, off int) byteSpan {
 // typeAt is the type of what is written over byte off of d.text, false where none is known.
 func (d *document) typeAt(off uint32) (types.Type, bool) {
 	at, w, ok := d.was(int(off))
-	if !ok {
+	switch {
+	case !ok:
+		return types.Unknown, false
+	case d.rec == nil:
+	case d.rec.in(at):
+		if d.old == nil {
+			return types.Unknown, false
+		}
+		return d.old.typeAt(off)
+	case d.rec.out.holds(string(d.of[w.start:w.end])):
 		return types.Unknown, false
 	}
 	// A variable keeps its type while the line changes around it; the value of any other word is the line's to say.
@@ -192,14 +198,22 @@ func (d *document) typeAt(off uint32) (types.Type, bool) {
 			return types.Unknown, false
 		}
 	}
-	t, ok := d.analysis.TypeAt(at)
-	return t, ok && !d.unsure(w, t)
+	return d.analysis.TypeAt(at)
 }
 
 // definitionAt is the declaration of the variable or sub named over byte off of d.text, placed in d.text.
 func (d *document) definitionAt(off uint32) (*infer.Symbol, bool) {
 	at, w, ok := d.was(int(off))
-	if !ok || d.rest != nil && w.start < w.end && d.isSub(w) && d.unsure(w, types.Unknown) {
+	switch {
+	case !ok:
+		return nil, false
+	case d.rec == nil:
+	case d.rec.in(at):
+		if d.old == nil {
+			return nil, false
+		}
+		return d.old.definitionAt(off)
+	case d.rec.out.made[bare(string(d.of[w.start:w.end]))]:
 		return nil, false
 	}
 	sym, ok := d.analysis.DefinitionAt(at)
@@ -215,21 +229,40 @@ func (d *document) symbols() []infer.Symbol {
 	if d.analysis == nil {
 		return syms
 	}
-	for _, s := range d.analysis.Outline() {
+	for _, s := range append(d.analysis.Outline(), d.kept...) {
 		if s, ok := d.place(s); ok {
 			syms = append(syms, *s)
 		}
 	}
+	slices.SortStableFunc(syms, func(a, b infer.Symbol) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return syms
+}
+
+// keep adds to d, source read past a syntax error, what old says of it that this leaves out: what old declares in the
+// blanked text, and what it reports there or of what is not to be trusted now. An error that is still true then does not
+// come and go with each statement that is typed. Nor do the words of a note on an import, which lists names: old's stays.
+func (d *document) keep(old *document, source []byte) {
+	if d.old = old; old == nil {
+		return
+	}
+	for _, s := range old.symbols() {
+		if d.rec.in(int(s.StartByte)) {
+			d.kept = append(d.kept, s)
+		}
+	}
+	was := old.diagnostics()
+	noted := func(g infer.Diagnostic) bool {
+		return g.Code == CodeUnreadImport && slices.ContainsFunc(was, func(o infer.Diagnostic) bool { return o.Code == g.Code && o.Unread.Module == g.Unread.Module })
+	}
+	still := slices.DeleteFunc(slices.Clone(was), func(g infer.Diagnostic) bool {
+		return !noted(g) && !d.rec.in(int(g.StartByte)) && len(d.rec.out.trusted(source, []infer.Diagnostic{g})) > 0
+	})
+	d.diags = merged(still, slices.DeleteFunc(slices.Clone(d.diags), noted))
 }
 
 // place is sym where its declaration is in d.text, false if an edit deleted the declaration or touched its name.
 func (d *document) place(sym infer.Symbol) (*infer.Symbol, bool) {
-	if d.rest != nil {
-		if sym.EndByte = min(sym.EndByte, uint32(d.cut)); sym.StartByte >= sym.EndByte {
-			return nil, false
-		}
-	}
+	sym.EndByte = min(sym.EndByte, uint32(len(d.of))) // a repair may close a block past the end
 	if len(d.edits) == 0 {
 		return &sym, true
 	}
@@ -274,7 +307,7 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 // messages that name no line.
 func (d *document) diagnostics() []infer.Diagnostic {
 	if len(d.edits) == 0 {
-		return d.diags
+		return slices.Clone(d.diags)
 	}
 	var diags []infer.Diagnostic
 	for _, g := range d.diags {

@@ -52,8 +52,10 @@ These are the orchestrator's calls, put to perigrin with the proposal except whe
 
 - **The first syntax error is an error,** with the words and the place it has today. A later one is a note, because perl 5.38.2, 5.42.0 and 5.44.0 stop at the first, and a later one may come of the repair.
 - **`psc check` checks the rest.** "Nothing else in the file was checked" is said only where recovery failed. Otherwise the message says which lines were not checked.
-- **What the blanked text names is not trusted.** A type error or a missing name is not reported if it involves a variable, a sub or a package that the blanked text names, as that text may assign or declare it. A blanked `use` counts as an import that was not read. The editor withholds a hover there by the same rule (`document.unsure` does it for the part before an error today).
+- **What the blanked text names is not trusted.** A type error or a missing name is not reported if it involves a variable, a sub or a package that the blanked text names, as that text may assign or declare it. A blanked `use` counts as an import that was not read. The editor withholds a hover by the same rule, and a definition only where the blanked text may declare the name.
 - **In the editor, the results of the recovered file replace the kept ones.** Inside the blanked text the answers of the last version that could be read stay, moved with the text as now. (The orchestrator's call, not put.)
+- **What the editor shows does not come and go with each statement typed.** The first syntax error is published before any repair is tried, with what the last version still says; the results of the recovered file follow. An error of the last readable version stays where the blanked text keeps psc from telling whether it is still true. So does its note on an import, whose list of names would change with every word.
+- **The part before the error is shown alone** only where recovery fails or runs out of time and no version was read further. It withholds by the same rule, so for all that the rest of the file names.
 - The exit code of `psc check` does not change: a file with a syntax error fails.
 
 ## 6. The time it may take

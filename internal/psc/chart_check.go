@@ -114,20 +114,14 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	deadline := c.time().Add(checkLimit)
 	_, refused, diags, err := c.open(path, source)
 	if refused != nil {
-		first := &diags[len(diags)-1]
-		rec, stopped := c.recover(path, source, refused, deadline)
-		if stopped != nil && !errors.Is(stopped, errTooLong) {
+		rec, stopped := c.rest(path, source, refused, diags, deadline)
+		switch {
+		case stopped != nil:
 			return nil, stopped
-		}
-		if rec == nil {
-			first.Message += uncheckedRest
-		} else {
-			first.Message += rec.unchecked(source)
-			diags = slices.DeleteFunc(diags, func(d infer.Diagnostic) bool { // the text repaired says more of an import before it
-				return d.Code != CodeSyntax && slices.ContainsFunc(rec.diags, func(r infer.Diagnostic) bool { return r.StartByte == d.StartByte })
-			})
-			diags = append(diags, rec.diags...)
-			slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+		case rec == nil:
+			diags[len(diags)-1].Message += uncheckedRest
+		default:
+			diags = byPlace(append(rec.diags, rec.first))
 		}
 	}
 	if c.verbose {
@@ -138,6 +132,37 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 		}
 	}
 	return diags, err
+}
+
+// rest is what recover reads of source, which r refuses, before deadline, with what open reported of it, diags. It is nil
+// where that cannot be read in time.
+func (c *chartChecker) rest(path string, source []byte, r *infer.NodeRefusal, diags []infer.Diagnostic, deadline time.Time) (*recovered, error) {
+	rec, err := c.recover(path, source, r, deadline)
+	if errors.Is(err, errTooLong) {
+		return nil, nil
+	}
+	if rec == nil {
+		return nil, err
+	}
+	last := len(diags) - 1
+	rec.first = diags[last]
+	rec.first.Message += rec.unchecked(source)
+	rec.diags = merged(diags[:last], rec.diags)
+	return rec, nil
+}
+
+// merged is diags with more, less each of those at a byte where diags, of the text read further, has one: that says more.
+func merged(more, diags []infer.Diagnostic) []infer.Diagnostic {
+	out := slices.DeleteFunc(slices.Clone(more), func(d infer.Diagnostic) bool {
+		return slices.ContainsFunc(diags, func(g infer.Diagnostic) bool { return g.StartByte == d.StartByte })
+	})
+	return byPlace(append(out, diags...))
+}
+
+// byPlace sorts diags by where they start.
+func byPlace(diags []infer.Diagnostic) []infer.Diagnostic {
+	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+	return diags
 }
 
 // uncheckedRest ends what a command says of a file the chart refuses.
@@ -171,8 +196,7 @@ func (c *chartChecker) read(path string, source []byte, b *blanked) (*infer.Node
 		said = b.without(res)
 	}
 	diags := append(append(loaderDiagnostics(said, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
-	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
-	return res, nil, diags, nil
+	return res, nil, byPlace(diags), nil
 }
 
 // refusal is the diagnostic for a file the chart refuses. After an import that was not read, or not in full, it is a
