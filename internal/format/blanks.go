@@ -92,7 +92,7 @@ func tight(t token) bool { return t.sym == "POWOP" || t.sym == "DOTDOT" && !t.lo
 func joined(a, b token, was int) int {
 	last, first := a.text[len(a.text)-1], b.text[0]
 	switch {
-	case strings.IndexByte("+-*.&~<", last) >= 0 && last == first, last == '!' && first == '~',
+	case strings.IndexByte("+-*.&~<", last) >= 0 && last == first, last == '!' && first == '~', last == '&' && first == '*',
 		a.sym == "PERLY_MINUS" && isWord(b.text): // `- e` is no file test
 		return min(was, 1)
 	}

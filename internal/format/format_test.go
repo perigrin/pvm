@@ -77,6 +77,7 @@ func TestLineEnds(t *testing.T) {
 		{"if ($x) { go( )\r\n} else { }\r\n", "if ($x) {\r\n    go()\r\n}\r\nelse {}\r\n"},
 		{"\xef\xbb\xbf\ngo( );\n", "\xef\xbb\xbfgo();\n"},
 		{"go( );\n\n=pod\n\ntext", "go();\n\n=pod\n\ntext"},
+		{"$x->& *;\n", "$x->& *;\n"}, // together psc reads them as something else
 		{"print( <<A );\nx\nA", "print(<<A);\nx\nA"},
 	} {
 		if got := must(t, c[0]); got != c[1] {
