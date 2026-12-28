@@ -23,8 +23,8 @@ A file goes through four steps, and `Analyze` (`analyze.go`) runs them.
 `values.go` has the types. A `Members` is a set of kinds of values, one bit each, so a union is `|` and a type that
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
 wherever it is copied; today that is its `Members`, and what a reference leads to and an object's class will join them
-there. A `Type` is a value or a list of them, with up to 8 positions of
-their own, the last of which may be absent, and a `rest`. `constants.go` works constants out.
+there. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
+a `rest`. `constants.go` works constants out.
 
 ## Operations and operands
 
@@ -37,8 +37,9 @@ source alone says of its result. It also says what it does to variables:
   operand is an object, or anything;
 - `names`, for a result that is a variable and not a copy of its value, as that of `$c ? $x : $y` is.
 
-An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable is read when the operation runs, not
-where it is written: in `$x + ($x = [])` both reads come last. An element is picked first (`opPlace`) and read later.
+An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable is read
+when the operation runs, not where it is written: in `$x + ($x = [])` both reads come last. An element is picked first
+(`opPlace`) and read later.
 
 A test ends a block. `Op.Keep` is what is left of its operand where it holds and where it fails, and each edge knows by
 which arm it leaves.
@@ -68,10 +69,9 @@ give more when it reads more. It must not ask `facts` directly, or keep anything
 
 `testdata/programs.md` has programs with the type of an expression after `#:` or `#~`. The test **asks for the state at
 that point**: the comment gives a `Question` with its byte, the lowering puts an `opAsk` there, and the expression is
-lowered as code that writes, lends and runs nothing. The other way, to turn the comment into a statement, would move
-every byte after it and would have to be kept from writing all the same. Code that is lowered once for each of several
-ways in is asked in each, and the answers are joined. A point that nothing reaches answers None, and one in code that
-is not lowered answers the widest type.
+lowered as code that writes, lends and runs nothing. Code that is lowered once for each of several ways in is asked in
+each, and the answers are joined. A point that nothing reaches answers None, and one in code that is not lowered answers
+the widest type.
 
 `testdata/passing.txt` has the counts and the names of the programs with every type right. The test fails when a program
 is right that is not there, and when one is not right that is. It also has how many answers are the widest type: those
@@ -79,8 +79,8 @@ are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` 
 
 `TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
-`PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering.
-Add what you lower to its lists of parts.
+`PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering,
+and add what you lower to its lists of parts.
 
 ## Not done yet
 
@@ -103,15 +103,14 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to.
 
-One more is an assumption. After `use Unread;`, a module that was not read and is asked for nothing by name, a builtin's
-name is taken for the builtin, as the parse does. With `use Unread qw(time)`, `time` is a call of unknown code. Stage 3
-has to make a report that rests on the first a note, as `psc` does today.
+One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
+the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code. Nothing is reported yet;
+stage 3 has to lower a report that rests on the assumption to a note, as `psc` does today.
 
 For the stages that follow:
 
 - There is no limit on the work. Its cost is variables times blocks: a file with 4,000 of each takes half a minute.
 - `version` and `lent` go by where the operations stand in the text, and not by which are reached.
-- A sub's `return` gives a value for each of three contexts; following it needs a bound on how often a sub is worked out.
-- Nothing is reported yet.
+- A sub's `return` gives a value for each of three contexts; it needs a bound on how often a sub is worked out.
 
 `grep -rn shortcut: internal/flow` lists the smaller ones.
