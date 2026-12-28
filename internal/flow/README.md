@@ -151,6 +151,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
 - a hash that code outside of the file ties may have keys that are not strings, and they are taken for strings;
 - a handle that code outside of the file ties: what is read from it is taken for text;
+- `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose `$x` from the list where the two
+  variables were declared side by side, and give one element. It is taken to have both;
 - a module that cannot be seen to do so may weaken a reference that it was given;
 - a loop over a list such as `reverse @x` that takes elements out of `@x`: the loop variable may be a freed scalar that
   perl has used again, and have any value. This is to stay so, as perl's own documentation warns against such code:

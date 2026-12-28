@@ -187,7 +187,7 @@ var (
 			"(delete @h{'k', 'l'})[1]", "(%a[0, 1])[1]", "(%h{'l'})[1]"},
 		{"(grep { $_ = E; 1 } split /,/, 'a,b')[0]", "(sort { $a = E; 0 } split /,/, 'a,b')[0]", "K->$sub(E)", "K->${\\sub { V = $_[1]; E }}(E)", "KK->(E)", "KK->(V)",
 			"(qw(a b) x 2)[3]", "('a_b' =~ s\\_\\-\\r)", "(%h{ E })[0]", "scalar(keys %{ (V = undef) || {} })", "push(@{ V || [] }, 1)", "${ qr/a/ }"},
-		{"(ref V && bless(V, 'K'))", "(undef V)", "\\(undef V)", "(sort { V = (sort { $a = E; 0 } split /,/, 'a,b')[0]; 0 } 1, 2)[0]", "(delete local $h{k})", "sub { $_[0] = E }->(undef V)"},
+		{"(ref V && bless(V, 'K'))", "(undef V)", "\\(undef $h{k})", "(sort { V = (sort { $a = E; 0 } split /,/, 'a,b')[0]; 0 } 1, 2)[0]", "(delete local $h{k})", "sub { $_[0] = E }->(undef V)"},
 		{"\\A", "[E, E]", "[A]", "[A, E]->[0]", "[E, E]->[1]", "[E]->[-1]", "{ k => E, l => V }->{k}", "{ %h }", "{ %h, k => E }->{l}", "\\%h", "$d", "$$ref", "$ref->$*", "(\\(A))[0]", "(\\(V, A))[1]"},
 		{"$d->[0][0]", "$d->[1]{k}", "$$d[0]", "$d->[-1]", "$d->@*", "${$d}[1]", "($d->[1]{l} = E)", "($d->[2][1] = E)", "(map { ref $_ eq 'ARRAY' ? @$_ : $_ } @$d)[1]"},
 		{"$sub->(E, V)", "$sub->(P, A)", "($sub->(V, P))[1]", "(id(E, E))[0]", "two(E, V)", "(two(E, V))[0]", "(two(V, P))[1]", "(two(A))[1]", "swap(P, V)", "rec(E, 2)", "sub { shift }->(E, V)",
