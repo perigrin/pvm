@@ -1,5 +1,5 @@
-types 283 of 419
-widest 155 of 650
+types 284 of 420
+widest 156 of 651
 reports 0
 
 a write replaces what its own name held
@@ -285,3 +285,4 @@ a for (;;) without a test ends only by last
 last with a label leaves the outer loop
 a pattern made at run time may run code
 a file that is run reaches package variables only
+a loop variable whose place is tied by an earlier turn

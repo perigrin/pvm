@@ -5406,3 +5406,20 @@ my $given = do './there-is-no-such-file.pl';
 #: $y  Int
 #: $given  Scalar
 ```
+
+## a loop variable whose place is tied by an earlier turn
+
+```perl
+use v5.44;
+package Tied {
+    sub TIESCALAR { return bless [], shift }
+    sub FETCH { return 'text' }
+    sub STORE { return }
+}
+my $s = 1;
+for my $p ($s, $s) {
+    $p = [];
+    #: $p  Scalar
+    tie $s, 'Tied';
+}
+```

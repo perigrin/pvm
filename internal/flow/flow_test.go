@@ -409,6 +409,9 @@ func TestEveryWay(t *testing.T) {
 		"an attribute's class":                              "package L;\nsub MODIFY_SCALAR_ATTRIBUTES { ${$_[1]} = 5; return }\nsub MODIFY_ARRAY_ATTRIBUTES { $_[1][0] = []; return }\nmy $x :Foo;\n#: $x  Scalar\nmy @l :Foo;\n#: $l[0]  Scalar\nmy $y = 1;\n#: $y  Int",
 		"another name for a my in a list":                   "use feature 'refaliasing';\nno warnings;\nmy @c = (1);\n(\\my $x) = \\my $y;\n$x = 3;\n#: $y  Scalar\n(\\my @b, \\my %h) = (\\@c, {});\n$b[0] = [];\n#: $c[0]  Scalar",
 		"a key that is a constant":                          "my %h = (a => 1);\nmy ($k) = %h{!!0};\n#: $k  Undef | Str | False",
+		"a loop variable whose place is tied later":         "package T { sub TIESCALAR { return bless [] } sub FETCH { return [] } sub STORE { return } }\nmy ($s, @a) = (1, 1, 2);\nfor my $p ($s) {\n\t$p = {};\n\t#: $p  Scalar\n\tfor my $q ($p) {\n\t\t$q = 1;\n\t\t#: $q  Scalar\n\t}\n\ttie $s, 'T';\n}\nfor my $p (@a) {\n\t$p = 1;\n\t#: $p  Scalar\n\ttie $a[1], 'T';\n}\nsub f {\n\tfor my $p ($_[0]) {\n\t\t$p = 1;\n\t\t#: $p  Scalar\n\t}\n}\nf($s);",
+		"a loop variable over what no tie reaches":          "my $s = 1;\nfor my $p ($s) {\n\t$p = {};\n\t#: $p  HashRef\n}",
+		"a reference that may be to a part":                 "my $x = 'abc';\nmy $r = $ARGV[0] ? \\substr($x, 0, 1) : $main::r;\n$$r = 1;\n#: $$r  Str",
 		"what an overload dereferences to":                  "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Scalar",
 	})
 }

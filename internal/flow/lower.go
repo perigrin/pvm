@@ -1149,7 +1149,6 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 			}
 			it := &l.Program.vars[v]
 			it.absent = i > 0 || slices.ContainsFunc(over.vars, func(v varID) bool { return l.Program.vars[v].absent })
-			it.any = it.any || over.glob || slices.ContainsFunc(over.vars, func(v varID) bool { return l.Program.vars[v].any }) // what is written to a glob is another thing the glob has
 			it.standsFor, it.topic, it.overInput = over, !x.my, overInput
 			op := Op{Kind: opTurn, Args: items, Index: i, Step: len(names), writes: []varID{v}, sure: true}
 			if over.other || len(over.refs) > 0 || !x.my { // other code reaches it, or what it stands for, by a name

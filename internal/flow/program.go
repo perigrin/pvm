@@ -359,8 +359,17 @@ func (p *Program) follow(v varID) {
 func (p *Program) finish() {
 	for v := range p.vars {
 		p.vars[v].self = placeOf(varID(v))
+		p.vars[0].part = p.vars[0].part || p.vars[v].part // what may lead anywhere may lead there
 		for _, w := range p.vars[v].standsFor.vars {
 			p.vars[w].namedBy = append(p.vars[w].namedBy, varID(v))
+		}
+	}
+	for more := true; more; { // a loop variable has what its places have, by a tie or a glob that may come later
+		more = false
+		for v := range p.vars {
+			if x := &p.vars[v]; !x.any && p.mayBeAny(x.standsFor) {
+				x.any, more = true, true
+			}
 		}
 	}
 	calledEarly := false
@@ -562,6 +571,16 @@ func (p *Program) namedIn(b, of bodyID) bool {
 		}
 	}
 	return false
+}
+
+// mayBeAny is whether one of the places s may have any value whatever is written to it.
+func (p *Program) mayBeAny(s stands) bool {
+	return s.glob || p.tied && (s.other || len(s.taken) > 0) ||
+		slices.ContainsFunc(s.vars, func(v varID) bool { return p.vars[v].any }) ||
+		slices.ContainsFunc(s.refs, func(ref OpID) bool {
+			in := p.ops[ref].in
+			return p.vars[in].any && in != 0 || p.tied && (in == 0 || p.vars[in].argsOf != none)
+		})
 }
 
 // allNames is s with what the loop variables in it stand for.
