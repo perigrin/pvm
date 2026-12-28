@@ -891,8 +891,18 @@ func (l *lowerer) plural(n node) bool {
 
 const aChoice = "term ::= term PERLY_QUESTION_MARK term PERLY_COLON term"
 
-// takesList is whether `to = ...` is a list assignment: of `( $c ? $x : $y )` it is not, for all its parentheses.
-func (l *lowerer) takesList(to node) bool { return l.plural(to) && !is(down(to, true), aChoice) }
+// takesList is whether `to = ...` is a list assignment: of `( $c ? $x : $y )` and `( $x ||= $y )` it is not, for all
+// their parentheses.
+func (l *lowerer) takesList(to node) bool {
+	x := down(to, true)
+	if is(x, "termbinop ::= term ASSIGNOP term") && slices.Contains([]string{"||=", "&&=", "//="}, l.text(x.Child(0, 1))) {
+		return false
+	}
+	return l.plural(to) && !is(x, aChoice)
+}
+
+// mayFold is what the text of a test has that perl may work out as it compiles, or that is no plain test of a variable.
+var mayFold = regexp.MustCompile(`^[^$@%&]*$|['"?]|&&|\|\||//|\b(?:and|or|xor|q|qq|not)\b`)
 
 // choosesList is whether n is a `?:` that may be an array or a hash, or that perl takes one arm of as it compiles.
 func (l *lowerer) choosesList(n node) bool {
@@ -903,7 +913,7 @@ func (l *lowerer) choosesList(n node) bool {
 	if x, y := n.Child(0, 2), n.Child(0, 4); l.plural(x) || l.plural(y) || l.choosesList(x) || l.choosesList(y) {
 		return true
 	}
-	return !strings.ContainsAny(l.text(n.Child(0, 0)), "$@%&(")
+	return mayFold.MatchString(l.text(n.Child(0, 0)))
 }
 
 func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand {
