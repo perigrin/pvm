@@ -1740,8 +1740,15 @@ func (l *lowerer) tied(args []Operand) {
 		return
 	}
 	l.Program.tied = true
-	for _, v := range l.lendsOf(l.union(args)) {
-		l.Program.vars[v].any = true
+	tied := slices.Clone(l.lendsOf(l.union(args)))
+	for i := 0; i < len(tied); i++ { // and what a loop variable stands for
+		x := &l.Program.vars[tied[i]]
+		x.any = true
+		for _, v := range l.lendsOf(x.standsFor) {
+			if !slices.Contains(tied, v) {
+				tied = append(tied, v)
+			}
+		}
 	}
 	s := l.operand(args[0])
 	by := s.other || slices.ContainsFunc(s.vars, func(v varID) bool { return l.Program.vars[v].standsFor.some() }) || // by another name than its own

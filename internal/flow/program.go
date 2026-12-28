@@ -575,7 +575,7 @@ func (p *Program) namedIn(b, of bodyID) bool {
 
 // mayBeAny is whether one of the places s may have any value whatever is written to it.
 func (p *Program) mayBeAny(s stands) bool {
-	return s.glob || p.tied && (s.other || len(s.taken) > 0) ||
+	return s.glob || (p.ties || p.tiesOne) && s.some() || p.tied && (s.other || len(s.taken) > 0) ||
 		slices.ContainsFunc(s.vars, func(v varID) bool { return p.vars[v].any }) ||
 		slices.ContainsFunc(s.refs, func(ref OpID) bool {
 			in := p.ops[ref].in
