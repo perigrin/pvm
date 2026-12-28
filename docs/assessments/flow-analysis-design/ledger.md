@@ -541,3 +541,13 @@ and four that do not block. Each was run on perl 5.44.0 before it was answered.
 | F | residual | arrays | the list of `@$r` after `state $r = [1]` | answered: not known |
 
 Six cases joined the tests, and the mark of an earlier one became exact.
+
+## pvm's last finding, and what the author found with it
+
+pvm released N1 to N4. It held one sentence to be wrong and said that it needs no further look once that is right.
+
+| id | class | where | finding | status |
+|---|---|---|---|---|
+| N9 | blocking | elements | what `\|\|`, `&&` and `//` give may be made without a constant too, if the right side is a list or a choice | answered as proposed: the three fall under "after any other construct", so it may be made or not |
+| own | | lists | nothing said that the right side of `\|\|`, `&&` and `//` may give a list, as in `my @a = $x \|\| (1, 2)` | a row added, with a case |
+| own | | older text | "Future Work" still had an unknown overload give anything, against the ruling that its contract holds | corrected. Notes that called context and lvalues untreated now say what the flow analysis treats |
