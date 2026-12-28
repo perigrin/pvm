@@ -294,7 +294,10 @@ func (l *lowerer) leaf(n node, ctx Context) Operand {
 		return l.match(n, s, l.topic(n), ctx)
 	case "FUNC", "LSTOP", "UNIOP", "FUNC0", "FUNC0OP", "FUNC1":
 		if n.Symbol() == "FUNC" && !wordly(s) {
-			return l.str(n, s, ctx)
+			if x := l.str(n, s, ctx); !l.strings {
+				return x
+			}
+			return l.unknown(n, ctx)
 		}
 		return l.function(n, s, nil, ctx)
 	case "BAREWORD":
@@ -783,7 +786,15 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 		}
 		return l.expr(arg, ScalarContext), keep, true
 	}
-	if !is(n, "eqopchain ::= term CHEQOP term") || l.text(n.Child(0, 1)) != "eq" {
+	if is(n, "termrelop ::= term NCRELOP term") { // `isa`
+		x := l.expr(n, ScalarContext)
+		return l.ops[x.op].Args[0], [2]Members{Blessed, everything}, true
+	}
+	if !is(n, "eqopchain ::= term CHEQOP term") {
+		return Operand{}, [2]Members{}, false
+	}
+	how := l.text(n.Child(0, 1))
+	if how != "eq" && how != "ne" {
 		return Operand{}, [2]Members{}, false
 	}
 	for i := 0; i < 3; i += 2 {
@@ -792,7 +803,15 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 		if !ok || name != "ref" && name != "reftype" || !constantString(l.text(other)) {
 			continue
 		}
-		if keep, ok := isKind(quoted(l.text(other)).body, name == "ref"); ok {
+		kind := quoted(l.text(other)).body
+		keep, ok := isKind(kind, name == "ref")
+		if of := down(arg, true); name == "reftype" && kind == "GLOB" && is(of, "term ::= REFGEN term") && l.single(of.Child(0, 1)) {
+			arg, keep, ok = of.Child(0, 1), [2]Members{Glob, ^Glob}, true
+		}
+		if ok {
+			if how == "ne" {
+				keep[0], keep[1] = keep[1], keep[0]
+			}
 			return l.expr(arg, ScalarContext), keep, true
 		}
 	}

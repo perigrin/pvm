@@ -263,7 +263,7 @@ var (
 	// expressions and statements are in groups, of which a program uses some.
 	expressions = [][]string{
 		{"V", "V", "(E || E)", "(E // E)", "(E && E)", "(C ? E : E)", "(V = E)", "(V ||= E)", "(V //= E)", "(V &&= E)"},
-		{"do { V = E; E }", "do { if (C) { E } else { E } }", "do { E if C }", "do { B; E }", "(E, E)[0]", "(E, E)[1]", "do { 1; { E } }"},
+		{"do { V = E; E }", "do { if (C) { E } else { E } }", "do { E if C }", "do { E unless C }", "do { if (C) { E } elsif (C) { E } }", "do { B; E }", "(E, E)[0]", "(E, E)[1]", "do { 1; { E } }"},
 		{"V++", "V--", "++V", "--V", "(V++ + (V = 2))", "-V", "(V x 2)", "(V . 'x')", "!V", "ref(E)", "(V += 1)", "length(V)", "(V == V)", "(1.5 % 2)"},
 		{"(grep { C } V, V)[0]", "(map { E } 1, 2)[1]", "scalar(map { $_ = E } V, V)", "(sort { V = E; 0 } 1, 2)[0]", "(reverse V, V)[0]", "(map { C && J; E } V)[0]"},
 		{"\"a@{[ V = E ]}\"", "\"V\"", "('aab' =~ s/a/V = E; 'z'/er)", "('ab' =~ /a(?{ V = [] })b/)", "('ab' =~ $re)", "(V =~ s/a/b/)", "chop(V)", "('ab' =~ /a(*{ V = [] })b/)", "('ab' =~ m'a(?{ V = [] })b')"},
@@ -298,13 +298,16 @@ var (
 		{"use constant N# => E;\nV = N#;", "V = E if N0;", "V = N1 && E;", "V = N0 || E;", "V = N1 || E;", "V = N0 // E;", "V = NU // E;", "V = N0 ? E : E;", "if (N1) {\nB} else {\nB}", "if (!N1 || C) {\nB}",
 			"if (N0) {\nB} elsif (C) {\nB}", "B\nV = N3 / 2;", "V = (N3 << 2) / 4;", "V = (N3 <=> E);", "V = NS;", "L#: while (N1) {\nB}", "until (N1) {\nB}", "my V = E if N0;", "V = E unless NE;",
 			"sub C# :prototype() { N3 % 2 }\nV = E if C#;\nV = C#();", "V = do { E if N0 };", "V = do { if (N1) { E } };", "V = NN <=> 1;", "V = -N3;", "V = E if NS eq 'k';", "V = N3 | 4;", "V = NS | '4';"},
+		{"V = do { E if V };", "V = do { E unless V };", "V = do { E if !V };", "V = do { E if defined V };", "V = do { E unless defined V };", "V = do { if (V) { E } elsif (V) { E } };",
+			"V = bless {}, 'K' if C;\nif (V isa K) {\nB} else {\nB}", "V = bless [], 'K' if C;\nif (ref V eq 'K') {\nB} else {\nB}", "if (builtin::reftype(\\V) eq 'GLOB') {\nB} else {\nB}", "if (builtin::reftype(V) ne 'ARRAY') {\nB} else {\nB}"},
 		{"package P#;", "package P# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
 	}
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)",
-		"builtin::reftype(V)", "builtin::reftype(V) eq 'HASH'", "builtin::blessed(V)", "defined builtin::blessed(V)", "builtin::is_bool(V)"}
+		"builtin::reftype(V)", "builtin::reftype(V) eq 'HASH'", "builtin::blessed(V)", "defined builtin::blessed(V)", "builtin::is_bool(V)",
+		"V isa K", "ref V eq 'K'", "ref V ne 'ARRAY'", "builtin::reftype(V) ne 'HASH'", "builtin::reftype(\\V) eq 'GLOB'"}
 )
 
 var constantName = regexp.MustCompile(`\bN[013SENU]\b`)

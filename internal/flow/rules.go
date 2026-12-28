@@ -6,6 +6,7 @@ package flow
 import (
 	"math"
 	"math/bits"
+	"slices"
 
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/types"
@@ -191,11 +192,17 @@ func isKind(name string, class bool) ([2]Members, bool) {
 	k, ok := map[string][2]Members{
 		"ARRAY": {ArrayRef, BlessedArray}, "HASH": {HashRef, BlessedHash}, "CODE": {CodeRef, BlessedCode},
 	}[name]
+	if class && !ok { // of an object alone, but where perl gives the name itself
+		return [2]Members{Blessed, everything}, name != "" && !slices.Contains(perlsKinds, name)
+	}
 	if class {
 		return [2]Members{k[0] | Blessed | refLeaf, ^Members(0)}, ok
 	}
 	return [2]Members{k[0] | k[1] | refLeaf | blessedLeaf, ^(k[0] | k[1])}, ok
 }
+
+// perlsKinds is what `ref` gives of references that are no objects, besides those that isKind knows.
+var perlsKinds = []string{"SCALAR", "REF", "LVALUE", "VSTRING", "GLOB", "FORMAT", "IO", "OBJECT", "Regexp"}
 
 // asNumber is what m's values are as numbers, and object is whether one may be an object with an overload.
 func asNumber(m Members) (n Members, object bool) {

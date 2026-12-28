@@ -64,6 +64,8 @@ type lowerer struct {
 	bitwise   bool            // `|` and its like work on numbers only
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
+	numbers   bool            // a number as it is written may be an object, as under `use bigint`
+	strings   bool            // so may a string
 	utf8      bool            // names may have letters beyond ASCII
 	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int             // how many nodes with several readings are open
@@ -93,6 +95,11 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result, gua
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || codeInPattern.Match(src)
+	l.strings = has("constant") && bytes.Contains(src, []byte("overload::constant"))
+	l.numbers = l.strings || has("use") && bigNumbers.Match(src)
+	if l.numbers { // they are imported with it
+		l.wanted["hex"], l.wanted["oct"] = true, true
+	}
 	l.utf8 = has("utf8")
 	l.redirects = has("select") || has("open") && opensOut.Match(src)
 	for _, at := range after(src, "use", -1) {
@@ -122,6 +129,7 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result, gua
 var (
 	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
 	evalsPatterns = regexp.MustCompile(`\buse\s+re\b[^;]*\beval\b`)
+	bigNumbers    = regexp.MustCompile(`\buse\s+big(?:int|num|rat|float)\b|:constant\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	noFeature     = regexp.MustCompile(`\bno\s+feature\b`)
 	subName       = regexp.MustCompile(`^\s+([\w:]+)`)
@@ -732,6 +740,7 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	} else {
 		l.cond(cond, yes, no)
 	}
+	test := OpID(len(l.ops) - 1)
 	var arms []Operand
 	// The arm's own edge into end is from the block that its value is in.
 	finish := func(x Operand) {
@@ -749,8 +758,11 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	l.start(no)
 	switch {
 	case rest == node{} || empty(rest):
-		// shortcut: the value of the test, as any that is no reference but an object; upgrade when a program needs it
-		finish(l.made(n, one(Scalar)))
+		var x Operand
+		if value {
+			x = l.tested(n, cond, test, not, ctx)
+		}
+		finish(x)
 	case rest.Children(0) == 2: // else BLOCK
 		finish(l.block(rest.Child(0, 1), ctx, value))
 	default: // elsif
@@ -762,6 +774,33 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 		return Operand{}
 	}
 	return l.choice(n, arms, ctx)
+}
+
+// tested is the value of the test cond, whose last operation is test, where it holds or where it fails. shortcut: that of
+// `&&` and `||`, and of what a module's sub or `ref` said, may be anything; upgrade when a program needs it.
+func (l *lowerer) tested(n, cond node, test OpID, holds bool, ctx Context) Operand {
+	left, truly := 1, False
+	if holds {
+		left, truly = 0, True
+	}
+	if c := l.lookAt(cond); c != nil {
+		return Operand{kind: literal, fixed: c}
+	}
+	switch c := down(cond, true); {
+	case is(c, "termunop ::= PERLY_EXCLAMATION_MARK term") || is(c, "term ::= NOTOP listexpr") && !l.isSub("not"):
+		return l.made(n, one(truly))
+	case is(c, "expr ::= expr ANDOP expr", "termbinop ::= term ANDAND term", "expr ::= expr OROP expr", "termbinop ::= term OROR term"):
+		return l.made(n, one(Scalar))
+	}
+	switch op := l.ops[test]; {
+	case op.Kind == opTurns:
+		return l.made(n, one(Int))
+	case op.Keep == truth:
+		return l.arm(n, op.Args[0], ctx, truth[left])
+	case op.Keep == isDefined:
+		return l.made(n, one(truly))
+	}
+	return l.made(n, one(Scalar))
 }
 
 // looping lowers what is inside a loop, whose jumps go where j says, and notes its operations as run many times.

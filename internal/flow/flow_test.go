@@ -288,6 +288,38 @@ func TestConstantSubs(t *testing.T) {
 	})
 }
 
+// TestObjectConstants: what is written as a number may be an object, and a string too.
+func TestObjectConstants(t *testing.T) {
+	holds(t, map[string]string{
+		"bigint":   "use bigint;\nmy ( $x, $y, $z ) = ( 5, 'a', hex 'ff' );\n#: $x  Scalar\n#: $y  Str\n#: $z  Scalar",
+		"by a tag": "use Math::BigFloat ':constant';\nmy $x = 1.5;\n#: $x  Scalar",
+		"strings":  "BEGIN { require overload; overload::constant( q => sub { [] } ) }\nmy ( $x, $y ) = ( 'a', \"b$ARGV[0]\" );\n#: $x  Scalar\n#: $y  Scalar",
+	})
+}
+
+// TestProofs: what a test shows of its operand where it holds and where it fails.
+func TestProofs(t *testing.T) {
+	any := "my $x = $_[0];\n"
+	holds(t, map[string]string{
+		"isa":             any + "if ( $x isa C ) {\n#: $x  Blessed[Ref]\n} else {\n#: $x  Scalar\n}",
+		"ref eq a class":  any + "if ( ref $x eq 'C' ) {\n#: $x  Blessed[Ref]\n} else {\n#: $x  Scalar\n}",
+		"ref eq a kind":   any + "if ( ref $x eq 'SCALAR' ) {\n#: $x  Scalar\n}",
+		"ref eq nothing":  any + "if ( ref $x eq '' ) {\n#: $x  Scalar\n}",
+		"ne":              "my $x = $_[0] ? [] : 1;\nif ( builtin::reftype($x) ne 'ARRAY' ) {\n#: $x  Int\n} else {\n#: $x  ArrayRef\n}",
+		"a glob":          "my $x = $_[0] ? *STDOUT : 1;\nif ( builtin::reftype( \\$x ) eq 'GLOB' ) {\n#: $x  Glob\n} else {\n#: $x  Int\n}",
+		"unless":          any + "unless ( defined $x ) {\n#: $x  Undef\n}",
+		"and, or":         any + "if ( !defined $x || $x isa C ) {\n#: $x  Undef | Blessed[Ref]\n} elsif ( defined $x and !ref $x ) {\n#: $x  Str | False | DualVar | Glob | Blessed[Ref]\n}",
+		"nothing":         any + "if ( $x == 1 and $x =~ /1/ and length $x ) {\n#: $x  Scalar\n}",
+		"value where not": "my $x = $_[0] ? [] : 0;\nmy $y = do { if ($x) { 'a' } };\n#: $y  Str",
+		"value of !":      "my $x = $_[0] ? [] : 0;\nmy $y = do { if ( !$x ) { [] } };\n#: $y  False | ArrayRef",
+		"value, unless":   "my $x = $_[0] ? [] : 0;\nmy $y = do { unless ($x) { 'a' } };\n#: $y  Str | ArrayRef",
+		"value, defined":  "my $x = $_[0] ? [] : undef;\nmy $y = do { [] if defined $x };\n#: $y  False | ArrayRef",
+		"value, a list":   "my $y = do { [] if ( my ($x) = @_ ) };\n#: $y  Int | ArrayRef",
+		"value, its own":  "my $x = $_[0] ? {} : 0;\nmy $y = do { ( $x ||= 1 ) unless ref $x };\n#: $y  Scalar",
+		"value, constant": "my $y = do { if (0) { [] } };\n#: $y  Int",
+	})
+}
+
 // TestAsks: a sub proves what its module declares, by whatever name it is imported.
 func TestAsks(t *testing.T) {
 	either := "my $x = $ARGV[0] ? 1 : [];\n"
