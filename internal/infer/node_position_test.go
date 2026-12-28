@@ -133,6 +133,11 @@ func TestOutlineRedeclared(t *testing.T) {
 	if want := []string{"$x@14", "$x@21", "$x@36", "$x@62"}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
 	}
+	for _, s := range positioned(t, "my @l =\nmy @l = (1);\n").Outline() { // as while the first is typed
+		if s.Name != "@l" {
+			t.Errorf("%q, want @l", s.Name)
+		}
+	}
 }
 
 // TestUntrustedNames: nothing is known of what has an untrusted name, though the text left gives it a type, and an

@@ -76,6 +76,19 @@ func TestCheckPastSyntaxError(t *testing.T) {
 	}
 }
 
+// TestSyntaxErrorBeforeOthersOfItsPlace: of two errors at one byte, the syntax error comes first, in the editor too.
+func TestSyntaxErrorBeforeOthersOfItsPlace(t *testing.T) {
+	const src = "my $u = undef;\nopen(my $\nprint $u + 1;\n"
+	got := reported(t, recoveryChecker(t, nil), src)
+	require.Len(t, got, 2)
+	assert.Contains(t, got[0], "[syntax]")
+	at := func(s string) string { return strings.SplitN(s, ": ", 2)[0] }
+	assert.Equal(t, at(got[0]), at(got[1]), "control: one place")
+	_, diags := openBroken(t, src)
+	require.Len(t, diags, 2)
+	assert.Equal(t, CodeSyntax, diags[0].Code)
+}
+
 // TestLaterSyntaxErrorIsNote: a second syntax error is a note, and what a repair causes is none.
 func TestLaterSyntaxErrorIsNote(t *testing.T) {
 	k := recoveryChecker(t, nil)
