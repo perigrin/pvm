@@ -525,3 +525,19 @@ from the spec once the four are put right. Each was run on perl 5.44.0 before it
 
 The demo had three faults of its own: a `defined` without an operand never ended, `$f->( $a[0] )` was read as an element, and `sort Other::by` was not seen as a call. They are fixed.
 Nine cases joined the tests.
+
+## The re-check for Chalk and B::SoN
+
+It released all 23 findings of its full read, holds the answers to N1 to N8 to be right but for the gaps C and E, and says that Chalk can build from the spec now. It raised two blocking findings
+and four that do not block. Each was run on perl 5.44.0 before it was answered.
+
+| id | class | where | finding | status |
+|---|---|---|---|---|
+| A | blocking | `wantarray` | in an `eval` block it is the context of the `eval` | answered. `do`, `try`, `map` and `sort` blocks leave it alone |
+| B | blocking | lists | a pattern in a variable, and an empty one, may have groups that the text does not show | answered: a pattern has none only if its whole text is known and shows none |
+| C | residual | elements | a constant before `\|\|` leaves the element itself | answered: it may be made. The same goes for `&&` |
+| D | residual | elements | `tied` and `lock` make the element | answered. The author ran 118 builtins one by one and found `untie` and a `select` with one argument too |
+| E | residual | fields | `exit` in an initialiser leaves later fields unset as well | answered |
+| F | residual | arrays | the list of `@$r` after `state $r = [1]` | answered: not known |
+
+Six cases joined the tests, and the mark of an earlier one became exact.
