@@ -248,6 +248,8 @@ func TestImports(t *testing.T) {
 		"for every package":  "BEGIN { no strict 'refs'; *{\"CORE::GLOBAL::time\"} = sub { [] } }\nmy $x = time;\nmy $y = sleep 0;\n#: $x  Scalar\n#: $y  Int",
 		"a worked out name":  "BEGIN { no strict 'refs'; my $n = 'time'; *{\"CORE::GLOBAL::$n\"} = sub { [] } }\nmy $x = time;\n#: $x  Scalar",
 		"from the same file": "BEGIN { package M; $INC{'M.pm'} = 1; require Exporter; our @ISA = 'Exporter'; our @EXPORT = 'time'; sub time { [] } }\nuse M;\nmy $x = time;\nmy $y = sleep 0;\n#: $x  Scalar\n#: $y  Int",
+		"import in BEGIN":    "BEGIN { require Time::gmtime; Time::gmtime->import }\nmy $x = gmtime 0;\n#: $x  Scalar",
+		"use if":             "use if $], 'Unread', 'time';\nmy $x = time;\n#: $x  Scalar",
 		"a method's name":    "sub C::time { [] }\nmy $x = time;\n#: $x  Int",
 		"ref as a test":      "use Unread ':all';\nmy $x = $ARGV[0] ? 1 : [];\nif ( ref $x ) {\n#: $x  Scalar\n}",
 		"blessed as a test":  "use Unread qw(reftype);\nuse Scalar::Util;\nmy $x = $ARGV[0] ? 1 : [];\nif ( reftype($x) eq 'ARRAY' ) {\n#: $x  Scalar\n}",

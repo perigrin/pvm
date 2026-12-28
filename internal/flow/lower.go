@@ -107,6 +107,7 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result, gua
 	l.tying = has("tie")
 	l.ties = l.tying && tiesOld.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
+	l.unnamed = l.unnamed || importCalled.Match(src)
 	l.reblesses = has("bless") && blessesOld.Match(src)
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
@@ -155,6 +156,7 @@ var (
 	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
+	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
 	subName      = regexp.MustCompile(`^\s+([\w:]+)`)
 	tiesOld      = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )

@@ -363,6 +363,11 @@ var (
 		{"$main::g", "($main::g = E)", "$main::a[0]", "($main::h{k} = E)", "$main::h{k}", "shift(@main::a)", "(push @main::a, E)"},
 		{"K->new(E)", "K->new(V)->get", "K->new->set(V)", "bless([E], 'K')", "(ref V && builtin::blessed(V) && V->isa('K') ? V->get : E)",
 			"(ref V && bless(V, 'K'))"},
+		{"(sort V, E)[0]", "(sort(V, E))[0]", "(sort { $a cmp $b } V, E)[0]", "(sort by V, E)[0]", "(sort { $b <=> $a } (E, V))[-1]", "(sort(lst(E)))[0]", "(sort(lst(E), V))[0]", "(sort +lst(E))[0]", "(sort lst E)[0]",
+			"(sort keys %main::h)[0]", "(reverse sort @main::a)[0]", "(sort map { E } 1, 2)[0]", "(sort grep { C } V, E)[0]", "(sort split /a/, V)[0]", "scalar(reverse sort V, E)", "do { my ($t) = sort(V, E); $t }"},
+		{"(V =~ s/a/b/r)", "(E =~ s/\\A/b/r)", "(V =~ tr/a/b/r)", "((V =~ s/a/E/er) // E)", "9007199254740993", "(E == 9007199254740992)", "1000000000000000", "(1e15 . '')", "(V + 9007199254740993)"},
+		{"scalar(localtime 0)", "(localtime 0)[5]", "scalar(split /a/, V)", "(split /a/, V)[0]", "scalar(stat '/')", "(stat '/')[2]", "scalar(reverse V, E)", "(reverse V, E)[0]", "scalar(keys %main::h)", "(keys @main::a)[0]",
+			"(values %main::h)[0]", "(each %main::h)[1]", "scalar(each @main::a)", "scalar(%main::h)", "delete($main::h{k})", "(delete @main::h{'k', 'l'})[0]", "scalar(splice @main::a, 0, 1)", "select()", "readline(DATA)"},
 	}
 	statements = [][]string{
 		{"V = E;", "V = E;", "V = E if C;", "V = E unless C;", "(V, V) = (E, E);", "(C ? V : V) = E;", "(V ||= V) = E;", "E;", "my V = E;",
@@ -395,6 +400,16 @@ var (
 		{"package P#;", "package P# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
+		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
+			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
+		{"sub out# :prototype() { return E }\nV = out#();", "sub out# :prototype() { return E if C; V = E }\nV = out#() if C;", "sub out# :prototype() { die 'a' }\nV = eval { out#() };", "sub out# :prototype() { exit 1 }\nexit out#() if C && C;",
+			"L#: while (C) {\nsub out# :prototype() { return 1 while c(); 2 }\nV = E if out#();\nB}", "L#: for (V) {\nsub out# :prototype() { next }\nB}", "sub out# :prototype() { if (N1) { return E } else { return } }\nV = out#;", "sub out# :prototype() { do { return 0 } }\nV = E if out#;"},
+		{"open my $f#, '<', \\\"a\\n0\\n\";\nwhile (V = <$f#>) {\n? W\n}\n? W", "open my $f#, '<', \\\"a\\n0\\n\";\nwhile (V = <$f#> // 0) {\n? W\n}\n? W", "open my $f#, '<', \\\"a\\n0\\n\";\nwhile (V = <$f#> && 0) {\n? W\n}\n? W",
+			"open my $f#, '<', \\\"a\\n0\\n\";\nL#: while (<$f#> =~ /a/) {\nB}", "open my $f#, '<', \\\"a\\n0\\n\";\nwhile (readline $f#) {\nV = $_;\n}", "open my $f#, '<', \\\"a\\n0\\n\";\n1 while V = <$f#>;\n? W",
+			"open my $f#, '<', \\\"a\\n0\\n\";\nV = $_ while <$f#>;", "open my $f#, '<', \\\"a\\n0\\n\";\nwhile ((V = readline($f#)) ne \"0\\n\") {\n? W\n}\n? W", "open my $f#, '<', \\\"a\\n0\\n\";\nuntil (V = <$f#>) {\n? W\n}\n? W",
+			"while (defined(V = shift @main::a)) {\n? W\n}", "for (; V = each %main::h;) {\n? W\n}\n? W", "while (V = (each @main::a) . 'a') {\n? W\nlast;\n}", "open my $f#, '<', \\\"a\\n0\\n\";\nmy ($t#) = <$f#>;\n? $t#\nV = <$f#>;"},
+		{"V = E if 9007199254740993 != 9007199254740992;", "V = E if 1000000000000000 . '' eq '1e+15';", "V = E unless 1e15 + 1 eq '1e+15';", "V = E if 9223372036854775807 == 9223372036854775806;"},
+		{"tie *F#, 'T';\nV = <F#>;", "tie *F#, 'T';\nV = E while V = <F#>;", "tie *F#, 'T';\nV = close(F#);", "tie *F#, 'T';\nV = (print F# E);", "tie *F#, 'T';\nV = eof(F#);", "tie my %h#, 'T';\nV = %h#;", "tie my %h#, 'T';\nV = E if %h#;"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
 	}
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)",
@@ -424,9 +439,9 @@ func randomProgram(r *rand.Rand) string {
 		return out
 	}
 	m.exprs, m.stmts = some(expressions), some(statements)
-	src := "use v5.40; no warnings; no strict 'refs'; use feature qw(try defer);\n" +
+	src := "use v5.40; no warnings; no strict 'refs'; use feature qw(try defer bareword_filehandles);\n" +
 		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
-		"sub id { $_[0] } sub poke { $_[0] = c() ? [] : 'k' if c() } my $fn = sub { 1 }; my $re = 'a'; my $ref;\n"
+		"sub id { $_[0] } sub poke { $_[0] = c() ? [] : 'k' if c() } sub by { $a cmp $b } sub lst { (c() ? {} : 'l', $_[0]) } my $fn = sub { 1 }; my $re = 'a'; my $ref;\n"
 	if m.Intn(3) == 0 {
 		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}
@@ -436,6 +451,9 @@ func randomProgram(r *rand.Rand) string {
 	}
 	if strings.Contains(body, "'O'") {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"
+	}
+	if strings.Contains(body, "'T'") {
+		src += "package T { sub TIEHANDLE { bless [] } sub TIEHASH { bless [] } sub READLINE { ::c() ? [] : undef } sub CLOSE { [] } sub PRINT { {} } sub EOF { \\1 } sub SCALAR { ::c() ? [] : 0 } }\n"
 	}
 	if strings.Contains(body, "'K'") || strings.Contains(body, "K->") {
 		src += "package K { sub new { bless { v => $_[1] }, $_[0] } sub get { ref $_[0] && builtin::reftype($_[0]) eq 'HASH' ? $_[0]{v} : 1 } sub set { $_[0]{v} = $_[1]; $_[1] = [] if ::c(); 1 } }\n" + m.start() + body

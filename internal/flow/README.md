@@ -133,9 +133,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
 tag, an option or a name that is worked out, so is every builtin whose place a sub can take. The same holds after a
-bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is. One that
-comes by `use if` or by a call of `import` is missed. Nothing is reported yet; stage 3 has to lower a report that rests on the assumption
-to a note, as `psc` does today.
+bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is, after
+`use if`, and where a `BEGIN` may call an `import`. One that a sub of another file brings by such a call is missed.
+Nothing is reported yet; stage 3 has to lower a report that rests on the assumption to a note, as `psc` does today.
 
 For the stages that follow:
 
