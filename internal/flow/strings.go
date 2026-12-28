@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
-	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/load"
 )
 
 // maxDepth is how deep strings may stand in the code of strings; one deeper is not lowered.
@@ -351,7 +351,7 @@ func (l *lowerer) piece(code string, at int, counted bool, use func(root node) O
 		defer func() { l.depth-- }()
 	}
 	if l.depth <= maxDepth {
-		if s, _, err := cst.Parse(l.src, forest.Scope{}); err == nil && s != nil {
+		if s, _, err := cst.Parse(l.src, new(load.Result).Scope()); err == nil && s != nil {
 			return use(s.Root())
 		}
 	}
