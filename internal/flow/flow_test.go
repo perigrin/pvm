@@ -147,7 +147,7 @@ func TestNotDone(t *testing.T) {
 	holds(t, map[string]string{
 		"an eval block":    "my ( $x, $y ) = ( 1, 1 );\nmy $got = eval { $x = [] };\n#: $x  Int | ArrayRef\n#: $y  Int\n#: $got  Undef | Int | ArrayRef",
 		"an eval string":   "my ( $x, $y ) = ( 1, 1 );\neval $ARGV[0];\n#: $x  Scalar\n#: $y  Scalar",
-		"a defer":          "use feature 'defer';\nmy $x = 1;\n{ defer { $x = [] } $x = 2 }\n#: $x  Scalar",
+		"a defer":          "use feature 'defer';\nmy $x = 1;\n{ defer { $x = [] } $x = 2 }\n#: $x  ArrayRef",
 		"a question in it": "eval {\n    my $x = 1;\n#: $x  Int\n};",
 		"a jump out of it": "my $x = 1;\nfor (1) { eval { last }; $x = [] }\n#: $x  Int | ArrayRef",
 	})
@@ -325,6 +325,13 @@ func TestValues(t *testing.T) {
 		"an array that is only read":          "my @l = ( 1, undef );\nf(@l);\nsub f { my ($x) = @_; $x = [] }\n#: $l[0]  Int",
 		"a reference that is looked into":     "my $r = [ 1, undef ];\nmy ( $x, $y ) = @$r;\n#: $x  Int\n#: $y  Undef",
 		"a list for an array of the package":  "my ( $x, $y ) = ( 1, 2 );\n( $x, $y, @main::l ) = ( 'a', $x, $x );\n#: $x  Str\n#: $y  Undef | Str\n#: $main::l[0]  Undef | Str",
+		"a defer":                             "use feature qw(defer try);\nno warnings;\nmy ( $x, $y ) = 1;\n{ defer { $y = $x; $x = [] } $x = 'a' }\n#: $x  ArrayRef\n#: $y  Str",
+		"a defer after a die":                 "use feature qw(defer try);\nno warnings;\nmy ( $x, $y ) = 1;\neval { defer { $y = $x } $x = []; die if $ARGV[0]; $x = {} };\n#: $y  Undef | Int | ArrayRef | HashRef",
+		"two defers":                          "use feature qw(defer try);\nno warnings;\nmy $x = 1;\n{ defer { $x = [] } defer { $x = {} } }\n#: $x  ArrayRef",
+		"a defer and a jump":                  "use feature qw(defer try);\nno warnings;\nmy $x = 1;\nfor ( 1, 2 ) { defer { $x = [] } last }\n#: $x  Scalar",
+		"a defer in a do":                     "use feature qw(defer try);\nno warnings;\nmy $x = 1;\nmy $y = do { defer { $x = [] } 'a' };\n#: $y  Str\n#: $x  ArrayRef",
+		"a defer that names what is hidden":   "use feature qw(defer try);\nno warnings;\nmy $x = 1;\n{ defer { $x = [] } my $x = {}; }\n#: $x  ArrayRef",
+		"finally":                             "use feature qw(defer try);\nno warnings;\nmy ( $x, $y ) = 1;\ntry { $x = []; die if $ARGV[0]; $x = {} } catch ($e) { $x = 'a' } finally { $y = $x; $x = 2 }\n#: $x  Int\n#: $y  Str | ArrayRef | HashRef",
 		"another handle":                      "my $x = <$ARGV[0]>;\nmy $h = $ARGV[0];\n$x = <$h>;\n#: $x  Undef | Str",
 	})
 }

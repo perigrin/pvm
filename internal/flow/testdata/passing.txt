@@ -1,5 +1,5 @@
-types 255 of 379
-widest 140 of 577
+types 256 of 379
+widest 139 of 577
 reports 0
 
 a write replaces what its own name held
@@ -9,6 +9,7 @@ a loop turn sees the turn before it
 a loop may run no turn
 last leaves with what the turn wrote
 redo goes back to the top with what the turn wrote
+defer runs on the way out
 a list assignment reads before it writes
 an eval that dies keeps what it wrote
 code after die is never reached

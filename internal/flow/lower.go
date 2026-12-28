@@ -73,6 +73,8 @@ type lowerer struct {
 	arms      int             // how many nodes with several readings are open
 	assigned  bool            // the `my` that is lowered now is assigned to at once
 	depth     int             // of strings in code in strings
+	leaps     int             // how many jumps were lowered
+	deferred  []func()        // what runs where the block that is lowered now is left
 }
 
 // lower writes down the program of root, the parse of src under loaded.
@@ -511,6 +513,7 @@ func (l *lowerer) anyJump() {
 	if l.quiet || l.loop == nil {
 		return
 	}
+	l.leaps++
 	on := l.newBlock()
 	for j := l.loop; j != nil; j = j.outer {
 		for _, b := range []blockID{j.next, j.last, j.redone} {
@@ -558,6 +561,9 @@ func (l *lowerer) statements(n node, from, to int, ctx Context, value bool) Oper
 	if value && end < 0 {
 		out = l.nothing(n, ctx)
 	}
+	around := l.deferred
+	l.deferred = nil
+	defer func() { l.deferred = around }()
 	for i, s := range all {
 		l.answer(from, s.Span().Start)
 		if last := value && i == end; last {
@@ -568,7 +574,49 @@ func (l *lowerer) statements(n node, from, to int, ctx Context, value bool) Oper
 		from = s.Span().End
 	}
 	l.answer(from, to)
+	if len(l.deferred) > 0 && value && ctx != tailContext {
+		out = l.arm(n, out, ctx, everything) // it is there before them
+	}
+	for _, run := range slices.Backward(l.deferred) {
+		run()
+	}
 	return out
+}
+
+// leaving starts code that runs what lowers where it is left, however that is. What it gives ends the code and lowers
+// that.
+func (l *lowerer) leaving(n node, what func()) func() {
+	in, failed := l.newBlock(), l.newBlock()
+	l.either(in, failed)
+	l.start(in)
+	first, leaps := len(l.ops), l.leaps
+	return func() {
+		end := l.newBlock()
+		l.jump(end)
+		l.start(failed)
+		l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+		l.jump(end)
+		l.start(end)
+		from := len(l.ops)
+		leaps = l.leaps - leaps
+		what()
+		if leaps == 0 || l.quiet {
+			return
+		}
+		l.Program.anytime = true // shortcut: where a jump leads does not say that this ran; follow the jumps when a program needs it
+		for _, op := range l.ops[from:] {
+			for _, v := range op.writes {
+				l.Program.vars[v].any = true
+			}
+			if op.writesTo() {
+				for _, ref := range l.operand(op.Args[0]).refs {
+					if v := l.ops[ref].in; v != 0 {
+						l.Program.vars[v].any = true
+					}
+				}
+			}
+		}
+	}
 }
 
 // declaresOnly is whether n does nothing as it is passed, so that the value of a sub is that of the statement before it.
@@ -704,17 +752,19 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.statements(in, in.Span().Start, in.Span().End, VoidContext, false)
 		l.scope, l.pkg = scope, pkg
 	case "bare_statement_try_catch":
-		if empty(k[6]) {
-			if ctx != tailContext {
-				value = false
-			}
-			l.try(n, k, ctx, value)
-			if ctx == tailContext {
-				return Operand{}
-			}
-			return l.made(n, anyList)
+		if ctx != tailContext {
+			value = false
 		}
-		return l.notDoneNode(n, true, ctx)
+		ends := func() {}
+		if !empty(k[6]) {
+			ends = l.leaving(n, func() { l.block(kids(down(k[6], false), 0)[1], VoidContext, false) })
+		}
+		l.try(n, k, ctx, value)
+		ends()
+		if ctx == tailContext {
+			return Operand{}
+		}
+		return l.made(n, anyList)
 	case "bare_statement_field_declaration":
 		l.notDoneNode(n, false, VoidContext)
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_phaser":
@@ -728,14 +778,16 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.leave()
 	case "bare_statement_format": // a sub that a `write` calls
 		l.inBody(true, false, func() { l.notDoneNode(n, true, VoidContext) })
-	default: // try, defer, given, when, and what a plugin adds
-		x := l.notDoneNode(n, true, ctx)
-		if strings.HasPrefix(l.text(n), "defer") && !l.quiet { // it runs where the block around it is left
-			for v := range l.Program.vars { // shortcut: of all, as it runs where each way out goes; follow the ways when a program needs it
-				l.Program.vars[v].any = l.Program.vars[v].any || slices.Contains(l.ops[x.op].writes, varID(v))
-			}
-		}
-		return x
+	case "bare_statement_defer":
+		scope, pkg := l.scope, l.pkg
+		l.deferred = append(l.deferred, l.leaving(n, func() {
+			after, now := l.scope, l.pkg
+			l.scope, l.pkg = scope, pkg
+			l.block(k[1], VoidContext, false)
+			l.scope, l.pkg = after, now
+		}))
+	default: // given, when, and what a plugin adds
+		return l.notDoneNode(n, true, ctx)
 	}
 	if value { // that of a statement before it, or whatever it left behind
 		return l.unknown(n, ctx)
@@ -1099,6 +1151,7 @@ func (l *lowerer) overInput(items []Operand) bool {
 
 // jumpOut lowers last, next, redo and goto.
 func (l *lowerer) jumpOut(n node, how, label string) {
+	l.leaps++
 	if how == "goto" || how == "dump" {
 		l.leave() // a label it may reach is entered from outside
 		return

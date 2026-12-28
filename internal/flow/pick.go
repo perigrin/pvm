@@ -281,6 +281,7 @@ func (l *lowerer) returns(n node, args []node) {
 	if r := l.ret; r != nil {
 		x := l.arm(n, l.inContext(n, args, r.ctx), r.ctx, everything)
 		r.arms = append(r.arms, x)
+		l.leaps++
 		l.jump(r.end)
 		l.start(l.newBlock())
 		return
