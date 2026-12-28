@@ -127,6 +127,8 @@ var (
 		{"\"a@{[ V = E ]}\"", "\"V\"", "('aab' =~ s/a/V = E; 'z'/er)", "('ab' =~ /a(?{ V = [] })b/)", "('ab' =~ $re)", "(V =~ s/a/b/)", "chop(V)", "('ab' =~ /a(*{ V = [] })b/)", "('ab' =~ m'a(?{ V = [] })b')"},
 		{"$fn->(V)", "id(E)", "sub { E }->()", "sub { $_[0] = E; 1 }->(V)", "\\V", "${\\V}", "(C && J)"},
 		{"\\(id(E))", "\\id(E)", "(\\(E, id(E)))[1]", "(\\(id(E), V))[1]", "\\(C ? @main::a : E)", "\\(C ? V : V)", "(\\((E, E) x 2))[1]", "(\\(sort V, V))[0]", "${\\(V)}"},
+		{"(keys(%main::h))[0]", "(keys(@main::a))[0]", "scalar(keys(@main::a))", "scalar(keys(%main::h))", "(each(%main::h))[0]", "scalar(each(@main::a))", "(split(/(x)|b/, 'abaxb'))[1]", "scalar(split(/,/, 'a,b'))",
+			"substr(V, 1, 1)", "substr('ab', 5)", "scalar(readline(STDIN))", "(readline(STDIN))[0]", "exec({'/nonexistent'} 'x')", "vec('abcdefgh', 0, 64)", "hex('f' x 20)"},
 		{"time()", "length(V)", "lc(V)", "lc(E)", "CORE::time()"},
 		{"bless([], 'O')", "bless([], 'O')", "sqrt(V)", "sin(V)", "cos(E)", "exp(V)", "log(V || 2)", "atan2(V, E)", "atan2(E, V)", "(-e V)", "(-s V)", "int(V)", "(V . E)", "(V % 1e20)"},
 		{"eval { V = E; E }", "eval { die if C; V = E }", "eval q{V = E}", "(eval { E } // E)", "eval { C && J; E }"},
@@ -154,7 +156,8 @@ var (
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
 	}
-	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)"}
+	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)",
+		"builtin::reftype(V)", "builtin::reftype(V) eq 'HASH'", "builtin::blessed(V)", "defined builtin::blessed(V)", "builtin::is_bool(V)"}
 )
 
 // maker makes one random program.

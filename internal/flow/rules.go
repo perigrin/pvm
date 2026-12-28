@@ -381,10 +381,22 @@ func builtin(r *run, id OpID, op *Op) Type {
 			x |= r.arg(op, id, 1).Members
 		}
 		return one(op.Type.Members | r.overloaded(x, 0))
-	case "readline":
-		if x&Blessed != 0 && r.overloads {
-			return notKnown(r, id, op)
+	// shortcut: psc reports by what CORE.tpm says of these three, so that a right declaration there changes what it
+	// says; drop them once it may.
+	case "substr": // past the end there is nothing, and four operands die there
+		if len(op.Args) < 4 {
+			return one(Str | Undef)
 		}
+	case "exec": // it comes back with 0
+		return one(Int)
+	case "readline":
+		switch {
+		case x&Blessed != 0 && r.overloads:
+			return notKnown(r, id, op)
+		case op.Context == ListContext:
+			return anyOf(value{Str})
+		}
+		return one(Str | Undef)
 	case "ref":
 		var m Members
 		if x&Ref != 0 {
@@ -421,10 +433,6 @@ func builtin(r *run, id OpID, op *Op) Type {
 			m |= Blessed
 		}
 		return one(m)
-	case "keys", "values":
-		if op.Context != ListContext {
-			return one(Int)
-		}
 	case "reverse", "sort", "grep":
 		if op.Context != ListContext && op.Name == "grep" {
 			return one(Int)
@@ -461,15 +469,6 @@ func rangeOf(op *Op, m Members) Type {
 	return anyOf(value{Str})
 }
 
-// builtinResult is what perl gives where CORE.tpm lacks it, or says without the values that no number or no success gives.
-// shortcut: it belongs in CORE.tpm; stage 2B puts it there and drops this.
-var builtinResult = map[string]Type{
-	"substr": one(Str | Undef), "vec": one(Num), "exec": one(Int), "hex": one(Num | Inf), "oct": one(Num | Inf), "undef": one(Undef),
-	"split": anyOf(value{Str | Undef}), "readline": one(Str | Undef), "print": one(Boolean | Undef),
-	"defined": one(Boolean), "values": anyList, "shift": one(Scalar), "pop": one(Scalar), "each": anyList,
-	"keys": anyOf(value{Str}),
-}
-
 // coreSubs is what CORE.tpm says of the builtins.
 func coreSubs() *tpm.Package {
 	core, err := tpm.CORE()
@@ -479,18 +478,20 @@ func coreSubs() *tpm.Package {
 	return core
 }
 
-// builtinDeclared is what builtinResult or else CORE.tpm says a call of builtin name gives in ctx: all of its candidates that answer ctx.
-func builtinDeclared(name string, ctx Context) Type {
-	if t, ok := builtinResult[name]; ok {
-		return t
-	}
+// builtinDeclared is what CORE.tpm says a call of builtin name with args gives in ctx, all of its candidates that may be
+// meant. An argument is types.Unknown where it is no container.
+func builtinDeclared(name string, ctx Context, args ...types.Type) Type {
 	sigs := coreSubs().Signatures[name]
 	at := types.ScalarCtx
 	if ctx == ListContext {
 		at = types.ListCtx
 	}
+	fit := types.Taking(sigs, args, "", at)
+	if len(fit) == 0 { // a list among args may stand for several
+		fit = types.Answering(sigs, at)
+	}
 	t := Type{}
-	for _, i := range types.Answering(sigs, at) {
+	for _, i := range fit {
 		t = join(t, declared(sigs[i].Returns, sigs[i].ReturnElement, ctx))
 	}
 	if t.none() {

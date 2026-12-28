@@ -4,7 +4,6 @@
 package flow
 
 import (
-	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -744,26 +743,22 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 	case "ref":
 		return l.topic(n), isRef, true
 	}
-	name, arg, ok := l.asks(n)
-	if ok {
-		if keep, ok := map[string][2]Members{"defined": isDefined, "ref": isRef, "blessed": isObject, "is_bool": isBoolean}[name]; ok {
-			if name == "defined" {
-				if inner, of, ok := l.asks(down(arg, true)); ok && inner == "blessed" {
-					return l.expr(of, ScalarContext), [2]Members{Blessed, ^Blessed}, true
-				}
-				if s := down(arg, true).Symbol(); s == "amper" || s == "ary" || s == "hsh" {
-					return Operand{}, keep, false
-				}
+	if _, keep, arg, ok := l.asks(n); ok {
+		if inner := down(arg, true); keep == isDefined {
+			if _, k, of, ok := l.asks(inner); ok && k == isObject {
+				return l.expr(of, ScalarContext), [2]Members{Blessed, ^Blessed}, true
 			}
-			return l.expr(arg, ScalarContext), keep, true
+			if s := inner.Symbol(); s == "amper" || s == "ary" || s == "hsh" {
+				return Operand{}, keep, false
+			}
 		}
-		return Operand{}, [2]Members{}, false
+		return l.expr(arg, ScalarContext), keep, true
 	}
 	if !is(n, "eqopchain ::= term CHEQOP term") || l.text(n.Child(0, 1)) != "eq" {
 		return Operand{}, [2]Members{}, false
 	}
 	for i := 0; i < 3; i += 2 {
-		name, arg, ok := l.asks(down(n.Child(0, i), true))
+		name, _, arg, ok := l.asks(down(n.Child(0, i), true))
 		other := down(n.Child(0, 2-i), true)
 		if !ok || name != "ref" && name != "reftype" || !constantString(l.text(other)) {
 			continue
@@ -775,36 +770,56 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 	return Operand{}, [2]Members{}, false
 }
 
-// asks is the name and the argument of n where it calls `defined`, `ref` or a sub of Scalar::Util or builtin that asks
-// what a value is. shortcut: it knows the modules by name; stage 2B has their .tpm say what a sub proves, and drops this.
-func (l *lowerer) asks(n node) (string, node, bool) {
+// asks is the name and the argument of n where it calls `defined`, `ref` or a sub whose module declares what a true
+// result proves of its argument, and what that lets through.
+func (l *lowerer) asks(n node) (name string, keep [2]Members, arg node, ok bool) {
 	if !is(n, "term ::= UNIOP term", "term ::= FUNC1 PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "term ::= UNIOPSUB term",
 		"term ::= amper PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "term ::= NOAMP optlistexpr") {
-		return "", node{}, false
+		return "", keep, node{}, false
 	}
 	k := kids(n, 0)
-	arg := k[1]
+	arg = k[1]
 	if len(k) == 4 {
 		arg = k[2]
 	}
 	if len(split(arg)) != 1 {
-		return "", node{}, false
+		return "", keep, node{}, false
 	}
-	name := strings.TrimPrefix(l.text(k[0]), "CORE::")
+	name = strings.TrimPrefix(l.text(k[0]), "CORE::")
 	switch name {
 	case "defined":
-		return name, arg, true
+		return name, isDefined, arg, true
 	case "ref":
-		return name, arg, !l.isSub(l.text(k[0]))
+		return name, isRef, arg, !l.isSub(l.text(k[0]))
 	}
-	short := name[strings.LastIndex(name, ":")+1:]
-	switch short {
-	case "blessed", "reftype", "is_bool":
-		known := strings.HasPrefix(name, "Scalar::Util::") || strings.HasPrefix(name, "builtin::") ||
-			name == short && !l.subs[name] && !l.wanted[name] && !l.unnamed && (bytes.Contains(l.file, []byte("Scalar::Util")) || bytes.Contains(l.file, []byte("builtin")))
-		return short, arg, known
+	keep, ok = map[string][2]Members{"object": isObject, "ref": {Ref, everything}, "bool": isBoolean}[l.guard(name)]
+	return name[strings.LastIndex(name, ":")+1:], keep, arg, ok
+}
+
+// guard is what the module that sub name comes from declares that a true result proves of its argument: "object", "ref"
+// or "bool". It is "" where the name may be another sub's.
+func (l *lowerer) guard(name string) string {
+	if at := strings.LastIndex(name, "::"); at >= 0 {
+		if l.subs[name] {
+			return ""
+		}
+		return l.guards(name[:at])[name[at+2:]]
 	}
-	return "", node{}, false
+	if l.subs[name] || l.wanted[name] || l.unnamed {
+		return ""
+	}
+	kind := ""
+	for _, d := range l.loaded.Decls {
+		if d.Name != name {
+			continue
+		}
+		if k := l.guards(d.Module)[name]; k == "" || kind != "" && k != kind {
+			return ""
+		} else {
+			kind = k
+		}
+	}
+	return kind
 }
 
 // whileCond is cond for the test of a `while`, to which perl adds a `defined` where it reads a handle.
@@ -1254,7 +1269,7 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 		if isBlock {
 			l.notDoneNode(b, true, VoidContext)
 		}
-		id := l.emit(n, Op{Kind: opBuiltin, Name: name, Context: ctx, Args: x, Type: builtinDeclared(name, ctx), runs: runsAny, names: over, lends: over.vars})
+		id := l.emit(n, Op{Kind: opBuiltin, Name: name, Context: ctx, Args: x, Type: builtinDeclared(name, ctx, types.List), runs: runsAny, names: over, lends: over.vars})
 		l.anyJump()
 		return result(id)
 	case isBlock:
@@ -1364,7 +1379,7 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		for _, t := range targets {
 			l.writeText(n, t, false)
 		}
-		return l.made(n, builtinDeclared(name, ctx))
+		return l.made(n, builtinDeclared(name, ctx, types.List))
 	}
 	x := l.declaredBuiltin(n, name, args, ctx)
 	if l.redirects && (name == "print" || name == "printf" || name == "say") {
@@ -1453,7 +1468,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		}
 		return types.Param{}, false
 	}
-	op := Op{Kind: opBuiltin, Name: name, Context: ctx, Type: builtinDeclared(name, ctx), runs: runsObject}
+	op := Op{Kind: opBuiltin, Name: name, Context: ctx, Type: builtinDeclared(name, ctx, l.containers(args)...), runs: runsObject}
 	var picked []Operand // by argument, one for each
 	for i, a := range args {
 		p, ok := param(i)
@@ -1508,8 +1523,10 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		}
 		l.writeText(n, picked[i], false)
 	}
-	if i := map[string]int{"msgrcv": 2, "shmread": 2, "msgctl": 3, "shmctl": 3, "ioctl": 3, "fcntl": 3, "semctl": 4}[name]; i > 0 && i <= len(picked) {
-		l.writeText(n, picked[i-1], false) // shortcut: CORE.tpm does not say so yet; drop this when it does
+	// shortcut: CORE.tpm says it of the others that write a buffer. Of these it would change the types that psc shows; drop
+	// this once it may.
+	if i := map[string]int{"msgrcv": 2, "shmread": 2, "msgctl": 3, "shmctl": 3, "semctl": 4}[name]; i > 0 && i <= len(picked) {
+		l.writeText(n, picked[i-1], false)
 	}
 	if name == "bless" && len(op.Args) > 0 {
 		if s := l.operand(op.Args[0]); len(s.vars) > 0 {
@@ -1517,6 +1534,21 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		}
 	}
 	return result(id)
+}
+
+// containers is, for each of args, whether it is an array or a hash, which decides between the candidates of a builtin.
+func (l *lowerer) containers(args []node) []types.Type {
+	out := make([]types.Type, len(args))
+	for i, a := range args {
+		a = down(a, false)
+		switch {
+		case a.Symbol() == "ary", is(a, "term ::= term ARROW CAST_SNAIL"):
+			out[i] = types.Array
+		case a.Symbol() == "hsh", is(a, "term ::= term ARROW CAST_PERCENT_SIGN"):
+			out[i] = types.Hash
+		}
+	}
+	return out
 }
 
 // word is whether n is a bare word.

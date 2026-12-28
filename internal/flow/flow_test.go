@@ -249,6 +249,31 @@ func TestImports(t *testing.T) {
 	})
 }
 
+// TestAsks: a sub proves what its module declares, by whatever name it is imported.
+func TestAsks(t *testing.T) {
+	either := "my $x = $ARGV[0] ? 1 : [];\n"
+	holds(t, map[string]string{
+		"by its full name":  either + "if ( builtin::reftype($x) ) {\n#: $x  ArrayRef\n}\n#: $x  Int | ArrayRef",
+		"imported":          "use Scalar::Util 'reftype';\n" + either + "if ( reftype $x ) {\n#: $x  ArrayRef\n}",
+		"lexically":         "use builtin 'reftype';\nno warnings;\n" + either + "if ( reftype $x ) {\n#: $x  ArrayRef\n}",
+		"by another module": "use Moose;\nmy $x = $ARGV[0] ? 1 : bless [];\nif ( blessed $x ) {\n#: $x  Blessed[Ref[Array]]\n}",
+		"of the file":       "sub reftype { 1 }\n" + either + "if ( reftype($x) ) {\n#: $x  Scalar\n}",
+		"no module's":       either + "if ( Other::reftype($x) ) {\n#: $x  Scalar\n}",
+	})
+}
+
+// TestDeclared: what a builtin is declared to give, by its arguments and its context.
+func TestDeclared(t *testing.T) {
+	holds(t, map[string]string{
+		"keys of a hash":    "my %h;\nmy ($x) = keys %h;\nmy $n = keys %h;\n#: $x  Undef | Str\n#: $n  Int",
+		"keys of an array":  "my @a;\nmy ($x) = keys @a;\n#: $x  Undef | Int",
+		"fields":            "my ($x) = split /,/, 'a';\nmy $n = split /,/, 'a';\n#: $x  Undef | Str\n#: $n  Int",
+		"a part of a text":  "my $x = substr 'ab', 5;\n#: $x  Undef | Str",
+		"a buffer":          "my $x = [];\nmsgrcv 1, $x, 1, 0, 0;\n#: $x  Str | ArrayRef",
+		"a line, and lines": "my $x = readline STDIN;\nmy @y = readline STDIN;\n#: $x  Undef | Str",
+	})
+}
+
 // TestReferences: how many references a `\\` gives, and to what.
 func TestReferences(t *testing.T) {
 	many := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef"

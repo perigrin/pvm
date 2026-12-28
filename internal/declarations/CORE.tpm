@@ -519,11 +519,13 @@ sub join (Str $separator, List @list) Str;
 # "Experimental keys on scalar is now forbidden", and `keys;` "Not enough
 # arguments" (measured). Its scalar-context value is a count -- with two
 # keys, `my $n = keys %h` is 2, and with three elements, `my $m = keys @a`
-# is 3, each IOK only -- which is not one of the list-context values.
+# is 3, each IOK only -- which is not one of the list-context values: a
+# hash's keys are strings, `created_as_string` of a key 1 too, and an array's
+# its indexes, as IVs (measured on 5.42.0 and 5.44.0).
 multi sub keys (Hash \%h) Int;
 multi sub keys (Array \@a) Int;
-multi sub keys :elements(keys) (Hash \%h) List;
-multi sub keys :elements(keys) (Array \@a) List;
+multi sub keys :elements(keys) (Hash \%h) List[Str];
+multi sub keys :elements(keys) (Array \@a) List[Int];
 # kill takes a LIST, the signal and then the processes, which may be
 # empty: `kill()` compiles (measured). It yields how many processes it
 # signalled, as an IV: kill(0, $$) is 1, kill(0, 999999) 0.
@@ -790,7 +792,10 @@ sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = s
 # deparses as `split(' ', $_, 0)`). The string is taken in scalar context:
 # `split /,/, @a` over two elements splits "2". A fourth argument is "Too
 # many arguments for split". In list context it yields the fields, in
-# scalar context their count: `my $n = split /,/, "a,b,c"` is 3 (measured).
+# scalar context their count: `my $n = split /,/, "a,b,c"` is 3 (measured). A
+# field is a string, and a group of the pattern that did not match gives undef
+# between two: `split /(x)|,/, "a,b"` is ("a", undef, "b") (measured on 5.42.0
+# and 5.44.0).
 #
 # `split` is a list operator, which the keyword sweep missed because perl
 # rewrites `split /$x/, $y` into a three-argument form, so it did not
@@ -799,7 +804,7 @@ sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = s
 #   perl -MO=Deparse,-p -e 'our ($a,$c); my @z = split /,/, $a < 5, 2;'
 #   (my @z = split(/,/, ($a < 5), 2));
 multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
-multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List;
+multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List[Str|Undef];
 # sprintf takes a format and then the LIST of values it interpolates.
 sub sprintf (Str $format, List @list) Str;
 # Measured as cos, above.

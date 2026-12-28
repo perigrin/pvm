@@ -52,6 +52,8 @@ type lowerer struct {
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 
+	loaded    *load.Result
+	guards    func(module string) map[string]string
 	subs      map[string]bool // the names of the file's subs and of those its imports that were read put in a builtin's place
 	unread    map[string]bool // the modules whose exports are not known
 	wanted    map[string]bool // the names they are asked for
@@ -66,8 +68,9 @@ type lowerer struct {
 	depth     int             // of strings in code in strings
 }
 
-// lower writes down the program of root, the parse of src under loaded.
-func lower(root node, src []byte, questions []Question, loaded *load.Result) (*Program, [][]OpID) {
+// lower writes down the program of root, the parse of src under loaded. guards is what the subs of a module prove, as
+// load.Facts has it.
+func lower(root node, src []byte, questions []Question, loaded *load.Result, guards func(module string) map[string]string) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -78,7 +81,7 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result) (*P
 		unread[u.Module] = true
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}}, src: src, file: src, vars: map[int]varID{}, questions: questions,
-		asked: make([][]OpID, len(questions)), subs: subs, unread: unread, wanted: map[string]bool{}}
+		asked: make([][]OpID, len(questions)), loaded: loaded, guards: guards, subs: subs, unread: unread, wanted: map[string]bool{}}
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
@@ -1082,7 +1085,7 @@ func (l *lowerer) signature(n node) {
 // imports notes what the `use` n asks a module for that could not be read: it may take the place of a builtin.
 func (l *lowerer) imports(n node) {
 	list := n.Child(0, n.Children(0)-2)
-	if module := l.text(n.Child(0, 2)); empty(list) || !l.unread[module] || module == "Scalar::Util" || module == "builtin" {
+	if module := l.text(n.Child(0, 2)); empty(list) || !l.unread[module] {
 		return
 	}
 	names, ok := l.words(list)
