@@ -1117,3 +1117,24 @@ func TestPruneSameSetSkipsSlipper(t *testing.T) {
 		t.Errorf("%q: accepted %v, ; inserted at %v; want accepted through the slipper", src, c.Accepted(), c.Inserted())
 	}
 }
+
+// TestSettledLooksAtOriginsItems: a run of undeclared words and + refuses as many completions at a node as its set has
+// items, and settled goes through the items of a refusal's own origin only, not all of them (issue a46cedca).
+func TestSettledLooksAtOriginsItems(t *testing.T) {
+	tab, err := loadEmbedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	looked := func(n int) int {
+		r := New(tab, Options{})
+		s, _ := lex.Lex([]byte(strings.Repeat("foo + ", n)+"1;"), tab.Tokens)
+		if !mustRecognize(t, r, lex.Linear(s)).Accepted() {
+			t.Fatalf("%d words: not accepted", n)
+		}
+		return r.settledItems
+	}
+	few, many := looked(20), looked(40)
+	if few == 0 || many > 5*few {
+		t.Errorf("settled looked at %d items for 20 words and %d for 40, want some and at most about 4 times as many", few, many)
+	}
+}

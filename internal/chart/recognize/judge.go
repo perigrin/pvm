@@ -285,21 +285,30 @@ func (b *builder) refuseAll(lhs, origin int, src *Set) {
 // pairs a child node with a parent, not a rule, so such a pair stands.
 func (b *builder) settled() []refusal {
 	j := b.r.judge
-	out := b.refused[:0]
-	for _, x := range b.refused {
-		origin := b.pos - int(x.dist)
-		if !slices.ContainsFunc(b.items, func(it [3]int) bool {
-			if it[1] != origin || origin == b.pos && b.r.tab.States[it[0]].Predicted {
-				return false
-			}
-			li := slices.Index(b.r.g.lhs[it[0]], int(x.sym))
-			return li >= 0 && j.completes(it[0], li, b.r.g.follow[x.sym], b.la, int(x.sym), int(x.parent))
-		}) {
-			out = append(out, x)
+	slices.SortFunc(b.refused, cmpRefusal)
+	b.refused = slices.Compact(b.refused)
+	// The items by origin: a run of undeclared words refuses as many completions as its set has items.
+	items := b.r.originBuf[:0]
+	for _, it := range b.items {
+		if it[1] != b.pos || !b.r.tab.States[it[0]].Predicted {
+			items = append(items, [2]int{it[1], it[0]})
 		}
 	}
-	slices.SortFunc(out, cmpRefusal)
-	return slices.Clone(slices.Compact(out))
+	slices.SortFunc(items, func(x, y [2]int) int { return cmp.Compare(x[0], y[0]) })
+	b.r.originBuf = items
+	return slices.Clone(slices.DeleteFunc(b.refused, func(x refusal) bool {
+		origin := b.pos - int(x.dist)
+		at, _ := slices.BinarySearchFunc(items, origin, func(it [2]int, origin int) int { return cmp.Compare(it[0], origin) })
+		for ; at < len(items) && items[at][0] == origin; at++ {
+			b.r.settledItems++
+			state := items[at][1]
+			li := slices.Index(b.r.g.lhs[state], int(x.sym))
+			if li >= 0 && j.completes(state, li, b.r.g.follow[x.sym], b.la, int(x.sym), int(x.parent)) {
+				return true
+			}
+		}
+		return false
+	}))
 }
 
 // keepRefused records recs as the refusals at node pos, built there or served with the transition.
