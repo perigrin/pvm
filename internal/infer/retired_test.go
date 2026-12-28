@@ -87,18 +87,14 @@ func TestNoTreeSitterVocabularyRemains(t *testing.T) {
 	}
 }
 
-// sourceFormatters are the functions that may take source bytes: they turn
-// a diagnostic's byte span into a line and column for display, and decide
-// nothing about what the program does. AnalyzeNode is the one walk that
+// sourceFormatters are the functions that may take source bytes. AnalyzeNode is the one walk that
 // takes them: cst.Node gives a terminal as a span in the source and not as
 // text, so its walk reads `+` or `x` from the bytes the terminal spans, the
 // one place the chart's parse carries it. AnalyzeSource is the text's way
 // into the chart's loader, for a caller that has read the file.
 var sourceFormatters = map[string]bool{
-	"FormatDiagnostic":    true,
-	"byteOffsetToLineCol": true,
-	"AnalyzeNode":         true,
-	"AnalyzeSource":       true,
+	"AnalyzeNode":   true,
+	"AnalyzeSource": true,
 }
 
 func TestNoSourceTextRederivation(t *testing.T) {

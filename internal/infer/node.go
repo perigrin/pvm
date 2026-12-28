@@ -481,10 +481,10 @@ func (w *nodeWalk[N]) report(d Diagnostic) {
 		d.Kept = d.Message + ", unless " + load.WithoutLine(u.Cause()) + ", changes that"
 		d.Message += ", unless " + u.Cause() + ", changes that"
 	}
-	if d.undefAt > 0 { // perigrin, 2026-12-26, of an undef that only one path leaves: "Give a note"
+	if d.UndefAt > 0 { // perigrin, 2026-12-26, of an undef that only one path leaves: "Give a note"
 		d.Severity = Info
 		d.Kept = cmp.Or(d.Kept, d.Message)
-		d.Message += fmt.Sprintf("; line %d gives the undef, on one path of several", 1+bytes.Count(w.src[:d.undefAt-1], []byte("\n")))
+		d.Message += fmt.Sprintf("; line %d gives the undef, on one path of several", 1+bytes.Count(w.src[:d.UndefAt-1], []byte("\n")))
 		d.Suggestion = "test the value with `defined`, or give it a default with `//`"
 	}
 	if d.Code == CodeAmbiguous && w.ambiguousAt(d) {
@@ -686,7 +686,7 @@ func (w *nodeWalk[N]) checkOperand(n N, expected types.Type, op, side string) {
 	sp := n.Span()
 	w.report(Diagnostic{
 		StartByte: uint32(sp.Start), EndByte: uint32(sp.End),
-		Severity: severity, Code: CodeCoercionMismatch, Message: message, undefAt: at,
+		Severity: severity, Code: CodeCoercionMismatch, Message: message, UndefAt: at,
 	})
 }
 
