@@ -24,39 +24,37 @@ type loopArray struct {
 type arrayChange int
 
 const (
-	arrayMoves   arrayChange = iota // elements change place: shift, unshift, splice, assignment
-	arrayShrinks                    // the end goes: pop, `@a = ()`
-	arrayGrows                      // push: perl does nothing wrong, but a pop beside it may undo it
-	arraySwaps                      // splice of as many as it takes out, which only a loop over copied pointers minds
-	arrayInserts                    // splice that takes nothing out, which only a loop over the array minds
+	arrayMoves    arrayChange = iota // elements change place: shift, unshift, splice
+	arrayShrinks                     // the end goes: pop, `$#a--`
+	arrayAssigned                    // other contents: `@a = ...`
+	arrayGrows                       // the end grows, of which no loop is told
+	arraySwaps                       // what only a loop over copied pointers minds: splice of as many as it takes out
+	arrayInserts                     // splice that takes nothing out, which only a loop over the array minds
 )
 
-// changeAt is one change of the body of a loop: the node, what it does, and the nodes from the body down to it.
+// changeAt is one change of the body of a loop.
 type changeAt struct {
 	n     cst.SPPFNode
-	op    string // "push", "pop", "shift", "unshift", "" for another
 	array loopArray
 	does  arrayChange
-	path  []pathStep
-}
-
-// pathStep is a node on the way down and which child the way takes.
-type pathStep struct {
-	n cst.SPPFNode
-	i int
+	moves int  // +1 where it only adds elements, -1 where it only removes them, else 0
+	stmt  int  // where the statement it is in starts, -1 in a `continue` block
+	once  bool // a `shift` that runs at most once in a pass of the loop
 }
 
 type loopPass struct {
 	src   []byte
 	a     *infer.NodeFileAnalysis
 	found map[cst.ID]infer.Diagnostic
+	// labels is each label met, by where what it labels starts.
+	labels map[int]string
 }
 
 // loopChanges is a diagnostic at each change of an array that a foreach loop running over it can see, in source order.
 // a is the analysis of src.
 func loopChanges(a *infer.NodeFileAnalysis, src []byte) []infer.Diagnostic {
-	p := &loopPass{src: src, a: a, found: map[cst.ID]infer.Diagnostic{}}
-	p.find(a.SPPF.Root(), "")
+	p := &loopPass{src: src, a: a, found: map[cst.ID]infer.Diagnostic{}, labels: map[int]string{}}
+	p.find(a.SPPF.Root())
 	var out []infer.Diagnostic
 	for _, d := range p.found {
 		out = append(out, d)
@@ -84,68 +82,85 @@ func (p *loopPass) kids(n cst.SPPFNode) []cst.SPPFNode {
 	return out
 }
 
-// find looks for loops in n, whose label is label.
-func (p *loopPass) find(n cst.SPPFNode, label string) {
+// find looks for loops in n.
+func (p *loopPass) find(n cst.SPPFNode) {
 	kids := p.kids(n)
 	if n.Readings() == 1 {
 		switch rule := infer.RuleText(n.Rule(0)); {
 		case rule == "labfullstmt ::= LABEL PERLY_COLON barestmt":
-			label = p.text(kids[0])
+			p.labels[kids[2].Span().Start] = p.text(kids[0])
 		case rule == "sideff ::= expr KW_FOR condition":
-			p.loop(kids[2], kids[:1], "")
+			p.loop(n, kids[2], kids[:1], cst.SPPFNode{}, "")
 		case strings.HasPrefix(rule, "bare_statement_for ::="):
-			list, body := -1, []cst.SPPFNode{}
+			list, body, own := -1, []cst.SPPFNode{}, cst.SPPFNode{}
 			for i, k := range kids {
 				switch k.Symbol() {
 				case "mexpr":
 					list = i
 				case "mblock", "cont":
 					body = append(body, k)
+				case "scalar":
+					own = k
 				}
 			}
 			if list >= 0 { // the C-style `for (;;)` has none
-				p.loop(kids[list], body, label)
+				p.loop(n, kids[list], body, own, p.labels[n.Span().Start])
 			}
 		}
 	}
-	if s := n.Symbol(); s != "labfullstmt" && s != "barestmt" && s != "fullstmt" {
-		label = ""
-	}
 	for _, k := range kids {
-		p.find(k, label)
+		p.find(k)
 	}
 }
 
-// loop reports the changes in body of an array that list, what the loop runs over, holds.
-func (p *loopPass) loop(list cst.SPPFNode, body []cst.SPPFNode, label string) {
+// loop reports the changes in body of an array that list, what the loop n runs over, holds. own is the loop's variable
+// where the loop does not declare it, else no node, and label the loop's label.
+func (p *loopPass) loop(n, list cst.SPPFNode, body []cst.SPPFNode, own cst.SPPFNode, label string) {
 	over, copied := p.runsOver(list)
 	if len(over) == 0 {
 		return
 	}
-	var changes []changeAt
-	kept := map[loopArray]bool{}   // localized: the loop keeps the array it started with
-	written := map[cst.Span]bool{} // each scalar the body writes, by where it is declared
-	for _, b := range body {
-		p.scan(b, nil, &changes, kept, written)
+	s := &loopScan{kept: map[loopArray]bool{}, written: map[cst.Span]bool{}}
+	if own != (cst.SPPFNode{}) {
+		p.write(s, own)
 	}
-	done := map[loopArray]map[string]bool{}
-	for _, c := range changes {
-		if done[c.array] == nil {
-			done[c.array] = map[string]bool{}
+	leaves := -1 // where the last of what may leave the loop ends
+	for i, b := range body {
+		leaves = max(leaves, p.lastLeave(b, jumpFrom{label: label}))
+		first := len(s.changes)
+		p.scan(b, b.Span().Start, s)
+		if i > 0 { // the `continue` block: what leaves the loop from the body passes it by
+			for j := first; j < len(s.changes); j++ {
+				s.changes[j].stmt = -1
+			}
 		}
-		done[c.array][c.op] = true
 	}
-	for _, c := range changes {
-		ops := done[c.array]
+	added, removed := map[loopArray]bool{}, map[loopArray]bool{}
+	for _, c := range s.changes {
+		added[c.array] = added[c.array] || c.moves > 0
+		removed[c.array] = removed[c.array] || c.moves < 0
+	}
+	hint := p.hint(n, list, over, copied)
+	// One `shift` in a pass, of the array the list starts with, frees only elements the loop has been to.
+	items := slices.DeleteFunc(p.flat(list), func(i cst.SPPFNode) bool {
+		in, ok := infer.Parenthesized(i)
+		return ok && len(in) == 0
+	})
+	first, ok := p.array(items[0])
+	changed := map[loopArray]int{}
+	for _, c := range s.changes {
+		changed[c.array]++
+	}
+	for _, c := range s.changes {
 		switch {
-		case !slices.Contains(over, c.array), kept[c.array], c.array.ref && written[c.array.decl],
-			// what one puts on an end and the other takes off may leave the array as it was
-			(c.op == "push" || c.op == "pop") && ops["push"] && ops["pop"],
-			(c.op == "shift" || c.op == "unshift") && ops["shift"] && ops["unshift"],
+		case !slices.Contains(over, c.array), s.kept[c.array], c.array.ref && s.written[c.array.decl],
+			added[c.array] && removed[c.array], // an element may only be moved
+			c.stmt < leaves,
 			c.does == arrayGrows,
-			copied && (c.does == arrayInserts || c.op == "unshift"),
-			!copied && c.does == arraySwaps,
-			p.leavesAfter(c, label):
+			copied && c.does == arrayInserts,
+			copied && c.once && ok && c.array == first && changed[first] == 1,
+			copied && c.does == arrayMoves && c.moves > 0, // unshift frees nothing
+			!copied && c.does == arraySwaps:
 			continue
 		}
 		does := "perl then skips elements of the loop or gives one again"
@@ -154,17 +169,32 @@ func (p *loopPass) loop(list cst.SPPFNode, body []cst.SPPFNode, label string) {
 			does = `perl may then die with "Use of freed value in iteration", or give undef or another value`
 		case c.does == arrayShrinks:
 			does = "the loop then ends before the last elements"
+		case c.does == arrayAssigned:
+			does = "the loop then goes on at the same position in what the array then holds"
 		}
 		sp := c.n.Span()
-		name := c.array.String()
-		hint := "loop over a copy, `for my $x (my @copy = " + name + ")`"
-		if !copied && len(over) == 1 {
-			hint += ", or take the elements with `while (" + name + ") { my $x = shift " + name + "; ... }`"
-		}
 		p.found[c.n.ID()] = infer.Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: infer.Warning,
 			Code: CodeLoopChangesArray, Message: "this changes `" + c.array.String() + "` while a loop runs over it: " + does,
 			Suggestion: hint}
 	}
+}
+
+// hint is the way out of the loop n over list, "" where a copy would lose what the body writes its variable.
+func (p *loopPass) hint(n, list cst.SPPFNode, over []loopArray, copied bool) string {
+	if p.a.LoopVarWritten[n.ID()] {
+		return ""
+	}
+	if !copied {
+		name := over[0].String()
+		return "loop over a copy, `for my $x (my @copy = " + name + ")`, or take the elements with `while (" + name +
+			") { my $x = shift " + name + "; ... }`"
+	}
+	sp := list.Span()
+	text := string(p.src[sp.Start:sp.End])
+	if len(text) > 60 || strings.ContainsAny(text, "\n#") {
+		text = "..." // the list as it is written
+	}
+	return "loop over a copy, `for my $x (my @copy = (" + text + "))`"
 }
 
 func (a loopArray) String() string {
@@ -177,12 +207,10 @@ func (a loopArray) String() string {
 // runsOver is the arrays whose elements a loop over list runs over. copied is that perl holds the elements themselves on
 // its stack, not the array: so with more than the one array, and with reverse, sort and grep.
 func (p *loopPass) runsOver(list cst.SPPFNode) (over []loopArray, copied bool) {
-	items := p.flat(list)
-	if len(items) == 1 && !p.holdsEmpty(list) {
-		if a, ok := p.array(items[0]); ok {
-			return []loopArray{a}, false
-		}
+	if a, ok := p.array(p.peel(list)); ok {
+		return []loopArray{a}, false
 	}
+	items := p.flat(list)
 	for _, item := range items {
 		if a, ok := p.array(item); ok {
 			over = append(over, a)
@@ -215,19 +243,23 @@ func (p *loopPass) runsOver(list cst.SPPFNode) (over []loopArray, copied bool) {
 	return over, true
 }
 
-// holdsEmpty is whether a `()` stands in the list n: perl then copies the pointers of the array beside it too.
-func (p *loopPass) holdsEmpty(n cst.SPPFNode) bool {
-	items, ok := infer.Parenthesized(n)
-	if ok && len(items) == 0 {
-		return true
-	}
-	if !ok {
-		if items = infer.Items(n); len(items) == 1 {
-			u, rule := infer.Unwrap(items[0])
-			return rule == "mexpr ::= expr" && p.holdsEmpty(u.Child(0, 0))
+// peel is n without the parentheses around it, `((@a,))` being `@a`; `((), @a)` is a list of more.
+func (p *loopPass) peel(n cst.SPPFNode) cst.SPPFNode {
+	for {
+		items, ok := infer.Parenthesized(n)
+		if !ok {
+			items = infer.Items(n)
+		}
+		u, rule := infer.Unwrap(n)
+		switch {
+		case len(items) == 1 && items[0].ID() != n.ID():
+			n = items[0]
+		case rule == "mexpr ::= expr":
+			n = u.Child(0, 0)
+		default:
+			return n
 		}
 	}
-	return slices.ContainsFunc(items, p.holdsEmpty)
 }
 
 // flat is the items of the list n, parentheses taken off.
@@ -258,7 +290,7 @@ func (p *loopPass) array(n cst.SPPFNode) (loopArray, bool) {
 	switch rule {
 	case "ary ::= PERLY_SNAIL":
 		name, decl := p.a.NameOf(u)
-		return loopArray{name: name, decl: decl}, decl != cst.Span{}
+		return loopArray{name: name, decl: decl}, decl != cst.Span{} || name == "@_" // which no file declares
 	case "ary ::= CAST_SNAIL indirob":
 		return p.referred(u.Child(0, 1))
 	case "term ::= term ARROW CAST_SNAIL":
@@ -339,67 +371,109 @@ func (p *loopPass) firstWord(n cst.SPPFNode) string {
 	return string(p.src[sp.Start:sp.End])
 }
 
-// scan notes what n, reached by path, changes, localizes and writes. A sub only declared there runs no code of it.
-func (p *loopPass) scan(n cst.SPPFNode, path []pathStep, changes *[]changeAt, kept map[loopArray]bool, written map[cst.Span]bool) {
-	kids := p.kids(n)
-	if slices.ContainsFunc(kids, func(k cst.SPPFNode) bool {
+// loopScan is what scan finds in the body of a loop: the changes, the arrays it localizes, so that the loop keeps the one
+// it started with, and each scalar it writes, by where it is declared.
+type loopScan struct {
+	changes []changeAt
+	kept    map[loopArray]bool
+	written map[cst.Span]bool
+	repeats int // how many loops, maps and greps inside the body what is scanned stands in
+}
+
+// declaresSub is whether n, with children kids, is a sub or a format declared there, whose code does not run there.
+func declaresSub(kids []cst.SPPFNode) bool {
+	return slices.ContainsFunc(kids, func(k cst.SPPFNode) bool {
 		s := k.Symbol()
 		return s == "startsub" || s == "startanonsub" || s == "startformsub"
-	}) {
+	})
+}
+
+// write notes each scalar of the list t as written.
+func (p *loopPass) write(s *loopScan, t cst.SPPFNode) {
+	for _, item := range p.flat(t) {
+		if _, decl, ok := p.scalar(item); ok {
+			s.written[decl] = true
+		}
+	}
+}
+
+// scan notes what n, in the statement at stmt, changes, localizes and writes.
+func (p *loopPass) scan(n cst.SPPFNode, stmt int, s *loopScan) {
+	kids := p.kids(n)
+	if declaresSub(kids) {
 		return
 	}
-	add := func(op string, a loopArray, does arrayChange) {
-		*changes = append(*changes, changeAt{n: n, op: op, array: a, does: does, path: slices.Clone(path)})
-	}
-	write := func(t cst.SPPFNode) {
-		for _, item := range p.flat(t) {
-			if _, decl, ok := p.scalar(item); ok {
-				written[decl] = true
-			}
-		}
+	add := func(a loopArray, does arrayChange, moves int) {
+		s.changes = append(s.changes, changeAt{n: n, array: a, does: does, moves: moves, stmt: stmt,
+			once: s.repeats == 0 && kids[0].Readings() == 0 && strings.TrimPrefix(p.text(kids[0]), "CORE::") == "shift"})
 	}
 	if n.Readings() > 0 && len(kids) > 0 {
 		rule := infer.RuleText(n.Rule(0))
-		switch s := n.Symbol(); {
-		case s == "listop" || s == "term" && len(kids) > 1 && kids[0].Readings() == 0:
-			p.scanCall(kids, add, write, kept)
-		case rule == "termbinop ::= term ASSIGNOP term":
-			op, right := p.text(kids[1]), p.flat(kids[2])
-			for _, left := range p.flat(kids[0]) {
-				if _, decl, ok := p.scalar(left); ok {
-					written[decl] = true
-				}
-				if a, ok := p.array(left); ok && op == "=" {
-					same, ok := a, false
-					if len(right) == 1 {
-						same, ok = p.array(right[0])
-					}
-					switch {
-					case len(right) == 0:
-						add("", a, arrayShrinks)
-					case !ok || same != a: // `@a = @a` puts each element where it was
-						add("", a, arrayMoves)
-					}
-				}
-				if a, ok := p.arylen(left); ok {
-					if v := p.integer(kids[2]); op == "-=" || op == "=" && (v == "0" || v == "-1") {
-						add("", a, arrayShrinks)
-					}
+		if strings.HasPrefix(rule, "bare_statement_for ::=") || strings.HasPrefix(rule, "bare_statement_while") ||
+			strings.HasPrefix(rule, "bare_statement_until") || strings.HasPrefix(rule, "sideff ::= expr KW_FOR") ||
+			strings.HasPrefix(rule, "sideff ::= expr KW_WHILE") || strings.HasPrefix(rule, "sideff ::= expr KW_UNTIL") ||
+			kids[0].Readings() == 0 && (p.text(kids[0]) == "map" || p.text(kids[0]) == "grep") {
+			s.repeats++
+			defer func() { s.repeats-- }()
+		}
+		switch sym := n.Symbol(); {
+		case sym == "listop" || sym == "term" && len(kids) > 1 && kids[0].Readings() == 0:
+			p.scanCall(kids, add, s)
+		case strings.HasPrefix(rule, "bare_statement_for ::="):
+			for _, k := range kids {
+				if k.Symbol() == "scalar" { // `for $r (...)` writes $r
+					p.write(s, k)
 				}
 			}
-		case rule == "termunop ::= term POSTDEC" || rule == "termunop ::= PREDEC term":
+		case rule == "termbinop ::= term ASSIGNOP term":
+			p.scanAssign(kids, add, s)
+		case rule == "termunop ::= term POSTDEC" || rule == "termunop ::= PREDEC term" ||
+			rule == "termunop ::= term POSTINC" || rule == "termunop ::= PREINC term":
 			t := kids[0]
-			if rule == "termunop ::= PREDEC term" {
+			if strings.HasPrefix(rule, "termunop ::= PRE") {
 				t = kids[1]
 			}
-			write(t)
-			if a, ok := p.arylen(t); ok {
-				add("", a, arrayShrinks)
+			p.write(s, t)
+			if a, ok := p.arylen(t); ok && strings.HasSuffix(rule, "DEC") || ok && strings.HasPrefix(rule, "termunop ::= PREDEC") {
+				add(a, arrayShrinks, -1)
 			}
 		}
 	}
-	for i, k := range kids {
-		p.scan(k, append(path, pathStep{n, i}), changes, kept, written)
+	if n.Symbol() == "fullstmt" {
+		stmt = n.Span().Start
+	}
+	for _, k := range kids {
+		p.scan(k, stmt, s)
+	}
+}
+
+// scanAssign is scan of an assignment, whose children are kids.
+func (p *loopPass) scanAssign(kids []cst.SPPFNode, add func(loopArray, arrayChange, int), s *loopScan) {
+	op, right := p.text(kids[1]), p.flat(kids[2])
+	for _, left := range p.flat(kids[0]) {
+		p.write(s, left)
+		if a, ok := p.array(left); ok && op == "=" {
+			at := slices.IndexFunc(right, func(n cst.SPPFNode) bool {
+				b, ok := p.array(n)
+				return ok && b == a
+			})
+			switch {
+			case at == 0 && len(right) == 1: // `@a = @a` puts each element where it was
+			case at == 0: // `@a = (@a, 1)` adds at the end, but frees what was there
+				add(a, arraySwaps, 1)
+			case at > 0: // `@a = (0, @a)` is an unshift that frees what was there
+				add(a, arrayMoves, 0)
+			case len(right) == 0:
+				add(a, arrayAssigned, -1)
+			default:
+				add(a, arrayAssigned, 0)
+			}
+		}
+		if a, ok := p.arylen(left); ok {
+			if v := p.integer(kids[2]); op == "-=" || op == "=" && (v == "0" || v == "-1") {
+				add(a, arrayShrinks, -1)
+			}
+		}
 	}
 }
 
@@ -414,7 +488,7 @@ func (p *loopPass) integer(n cst.SPPFNode) string {
 }
 
 // scanCall is scan of a builtin, `local` or a reference taken, whose children are kids, the first its word.
-func (p *loopPass) scanCall(kids []cst.SPPFNode, add func(string, loopArray, arrayChange), write func(cst.SPPFNode), kept map[loopArray]bool) {
+func (p *loopPass) scanCall(kids []cst.SPPFNode, add func(loopArray, arrayChange, int), s *loopScan) {
 	if kids[0].Readings() != 0 {
 		return
 	}
@@ -432,26 +506,26 @@ func (p *loopPass) scanCall(kids []cst.SPPFNode, add func(string, loopArray, arr
 	case "local":
 		for _, t := range args {
 			if a, ok := p.array(t); ok {
-				kept[a] = true
+				s.kept[a] = true
 			}
-			write(t)
+			p.write(s, t)
 		}
 	case `\`:
 		for _, t := range args {
-			write(t)
+			p.write(s, t)
 		}
 	case "undef":
-		write(args[0])
+		p.write(s, args[0])
 		if isArray {
-			add("", a, arrayShrinks)
+			add(a, arrayShrinks, -1)
 		}
 	case "shift":
 		if isArray {
-			add(word, a, arrayMoves)
+			add(a, arrayMoves, -1)
 		}
 	case "pop":
 		if isArray {
-			add(word, a, arrayShrinks)
+			add(a, arrayShrinks, -1)
 		}
 	case "push", "unshift":
 		if isArray && len(args) > 1 {
@@ -459,14 +533,14 @@ func (p *loopPass) scanCall(kids []cst.SPPFNode, add func(string, loopArray, arr
 			if word == "unshift" {
 				does = arrayMoves
 			}
-			add(word, a, does)
+			add(a, does, 1)
 		}
 	case "splice":
 		if !isArray {
 			return
 		}
 		if len(args) < 3 {
-			add("", a, arrayShrinks)
+			add(a, arrayShrinks, -1)
 			return
 		}
 		out, err := strconv.Atoi(p.integer(args[2]))
@@ -483,141 +557,73 @@ func (p *loopPass) scanCall(kids []cst.SPPFNode, add func(string, loopArray, arr
 		switch {
 		case known && out == 0 && len(in) == 0:
 		case len(in) == 0:
-			add("", a, arrayMoves)
+			add(a, arrayMoves, -1)
 		case known && out == 0 && single:
-			add("", a, arrayInserts)
+			add(a, arrayInserts, 1)
 		case known && single && out == len(in):
-			add("", a, arraySwaps)
+			add(a, arraySwaps, 0)
 		case known && single:
-			add("", a, arrayMoves)
+			add(a, arrayMoves, 0)
 		case known && out > 0: // how many go in is not known, but what is taken out is freed
-			add("", a, arraySwaps)
+			add(a, arraySwaps, 0)
 		}
 	}
 }
 
-// leavesAfter is whether the loop labelled label is always left once c is made: what holds c leaves it, or a statement
-// after it in a block around it does before any `next` can skip that.
-func (p *loopPass) leavesAfter(c changeAt, label string) bool {
-	in := jumpFrom{label: label}
-	// at[k] is what stands between the loop and the node path[k]
-	at := make([]jumpFrom, len(c.path))
-	for k, step := range c.path {
-		at[k] = in
-		switch s := step.n.Symbol(); {
-		case s == "bare_statement_for" || s == "bare_statement_while" || s == "bare_statement_until" || s == "bare_statement_block":
-			in.loops++
-		case s == "labfullstmt":
-			in.labels = append(slices.Clip(in.labels), p.firstWord(step.n))
-		case s == "bare_statement_try_catch":
-			in.eval = true
-		case s == "term" && p.firstWord(step.n) == "eval":
-			in.eval = true
-		}
-	}
-	for k := len(c.path) - 1; k >= 0; k-- {
-		step := c.path[k]
-		if s := step.n.Symbol(); (s == "listop" || s == "term") && p.leaver(step.n, at[k]) {
-			return true
-		}
-		if step.i == 0 && step.n.Readings() == 1 && infer.RuleText(step.n.Rule(0)) == "stmtseq ::= stmtseq fullstmt" {
-			next := p.kids(step.n)[1]
-			if p.leaves(next, at[k]) {
-				return true
-			}
-			if p.skips(next, at[k]) {
-				return false
-			}
-		}
-	}
-	return false
-}
-
-// jumpFrom is where a jump stands: how many loops and which labels are between it and the loop, whose label is label,
-// and whether an eval is.
+// jumpFrom is where a jump stands: how many loops and which labels are between it and the loop whose label is label.
 type jumpFrom struct {
 	label  string
 	loops  int
 	labels []string
-	eval   bool
 }
 
-// leaver is whether n, a jump or a call, always leaves the loop from in, its arguments run.
-func (p *loopPass) leaver(n cst.SPPFNode, in jumpFrom) bool {
-	switch word := strings.TrimPrefix(p.firstWord(n), "CORE::"); word {
-	case "return", "die", "exit", "croak", "confess":
-		return !in.eval
-	case "goto":
-		return true
-	case "last", "next":
-		kids := p.kids(n)
-		if len(kids) == 1 {
-			return word == "last" && in.loops == 0
-		}
-		if len(kids) == 2 {
-			to := p.firstWord(kids[1])
-			return !slices.Contains(in.labels, to) && (word == "last" || to != in.label)
-		}
-	}
-	return false
-}
-
-// leaves is whether the statement or term n always leaves the loop.
-func (p *loopPass) leaves(n cst.SPPFNode, in jumpFrom) bool {
-	n, _ = infer.Unwrap(n)
+// lastLeave is where the last of what may leave the loop ends in n, which stands at in, -1 for none: a call that never
+// returns, exec, goto, a last of the loop, or a jump to a label outside it. What cannot be read may be any of these.
+func (p *loopPass) lastLeave(n cst.SPPFNode, in jumpFrom) int {
 	kids := p.kids(n)
-	if len(kids) == 0 {
-		return false
+	sp := n.Span()
+	switch {
+	case n.Readings() == 0:
+		return -1
+	case kids == nil: // damaged, or settled on no reading
+		return sp.End
+	case declaresSub(kids):
+		return -1
+	case p.a.NoReturn[n.ID()]:
+		return sp.End
 	}
-	if (n.Symbol() == "term" || n.Symbol() == "listop") && p.leaver(n, in) {
-		return true
-	}
-	rule := infer.RuleText(n.Rule(0))
 	switch s := n.Symbol(); {
-	case strings.HasPrefix(rule, "sideff ::= expr KW_"):
-		return p.leaves(kids[2], in) // what runs always is the condition
-	case s == "bare_statement_if" || s == "bare_statement_unless" || s == "else":
-		var arms []cst.SPPFNode
-		other := false
-		for _, k := range kids {
-			switch k.Symbol() {
-			case "mblock":
-				arms = append(arms, k)
-			case "else":
-				if sp := k.Span(); sp.End > sp.Start {
-					arms, other = append(arms, k), true
-				}
-			case "KW_ELSE":
-				other = true
-			}
-		}
-		return other && !slices.ContainsFunc(arms, func(k cst.SPPFNode) bool { return !p.leaves(k, in) })
-	case s == "mblock" || s == "stmtseq" || s == "listexpr":
-		return slices.ContainsFunc(kids, func(k cst.SPPFNode) bool { return k.Readings() > 0 && p.leaves(k, in) })
-	case s == "fullstmt" || s == "barestmt" || s == "bare_statement_expression" || s == "sideff" || s == "expr":
-		return p.leaves(kids[0], in)
+	case s == "bare_statement_for" || s == "bare_statement_while" || s == "bare_statement_until" || s == "bare_statement_block":
+		in.loops++
+	case s == "labfullstmt":
+		in.labels = append(slices.Clip(in.labels), p.text(kids[0]))
+	case (s == "term" || s == "listop") && p.leaves(kids, in):
+		return sp.End
 	}
-	return false
+	at := -1
+	for _, k := range kids {
+		at = max(at, p.lastLeave(k, in))
+	}
+	return at
 }
 
-// skips is whether n holds a `next` or `redo` that may skip what follows it in the loop's turn.
-func (p *loopPass) skips(n cst.SPPFNode, in jumpFrom) bool {
-	switch n.Symbol() {
-	case "bare_statement_for", "bare_statement_while", "bare_statement_until", "bare_statement_block":
-		in.loops++
-	case "labfullstmt":
-		in.labels = append(slices.Clip(in.labels), p.firstWord(n))
+// leaves is whether the term whose children are kids is a jump that may leave the loop from in, or an exec.
+func (p *loopPass) leaves(kids []cst.SPPFNode, in jumpFrom) bool {
+	word := ""
+	if kids[0].Readings() == 0 && (kids[0].Symbol() == "LOOPEX" || p.text(kids[0]) == "exec") {
+		word = strings.TrimPrefix(p.text(kids[0]), "CORE::")
 	}
-	kids := p.kids(n)
-	if len(kids) == 0 {
-		sp := n.Span()
-		word := string(p.src[sp.Start:sp.End])
-		return (word == "next" || word == "redo") && in.loops == 0
+	to := ""
+	if len(kids) == 2 {
+		to = p.firstWord(kids[1])
 	}
-	if kids[0].Readings() == 0 && len(kids) == 2 {
-		if word := p.text(kids[0]); (word == "next" || word == "redo") && p.firstWord(kids[1]) == in.label {
-			return true
-		}
+	switch word {
+	case "exec", "goto": // exec returns only where it fails, so no declaration says it never does
+		return true
+	case "last":
+		return to == "" && in.loops == 0 || to != "" && !slices.Contains(in.labels, to)
+	case "next", "redo":
+		return to != "" && to != in.label && !slices.Contains(in.labels, to)
 	}
-	return slices.ContainsFunc(kids, func(k cst.SPPFNode) bool { return p.skips(k, in) })
+	return false
 }

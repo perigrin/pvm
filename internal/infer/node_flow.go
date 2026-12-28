@@ -200,6 +200,9 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	} else {
 		w.repeated(nil, walk)
 	}
+	if hasList && !cstyle {
+		w.noteLoopWrites(n, vars, body)
+	}
 	writes := hasList && !cstyle && w.writesAlias(n, cmp.Or(loopVar, "$_"), w.items(list)...)
 	left, aliased := w.st.Lookup(loopVar)
 	w.st.ExitScope()
@@ -215,6 +218,43 @@ func (w *nodeWalk[N]) forLoop(n N, r int) {
 	}
 	if writes {
 		w.openVars(w.items(list)...)
+	}
+}
+
+// noteLoopWrites marks the foreach n in LoopVarWritten where body may write one of vars, or $_ where it has none.
+func (w *nodeWalk[N]) noteLoopWrites(n N, vars, body []N) {
+	var names []string
+	for _, v := range vars {
+		w.each(v, func(c N) {
+			if sigil, name, ok := w.variable(c); ok {
+				names = append(names, sigil+name)
+			}
+		})
+	}
+	if len(vars) == 0 {
+		names = []string{"$_"}
+	}
+	for _, b := range body {
+		written := w.writtenIn(b)
+		wrote := slices.ContainsFunc(names, func(v string) bool { return written[v] })
+		w.each(b, func(c N) {
+			for r := range c.Readings() {
+				wrote = wrote || len(vars) == 0 && nodeRules[ruleText(c.Rule(r))] == rPattern && w.rewrites(c) // `s///` alone
+			}
+			// chomp writes each of its arguments, `\(@args = ($_))`, which writtenIn does not read
+			name, args, ok := w.builtinCall(c)
+			if ok && slices.ContainsFunc(w.core.builtin(name), func(s types.Signature) bool {
+				return slices.ContainsFunc(s.Params, func(p types.Param) bool { return p.AliasEach })
+			}) {
+				wrote = wrote || len(args) == 0 && len(vars) == 0 || slices.ContainsFunc(args, func(a N) bool {
+					sigil, v, ok := w.variable(a)
+					return ok && slices.Contains(names, sigil+v)
+				})
+			}
+		})
+		if wrote {
+			w.res.LoopVarWritten[n.ID()] = true
+		}
 	}
 }
 
@@ -242,6 +282,9 @@ func (w *nodeWalk[N]) declareLoopVars(n N) {
 func (w *nodeWalk[N]) modifier(n N, r int) {
 	x, kw, cond := n.Child(r, 0), n.Child(r, 1).Symbol(), n.Child(r, 2)
 	w.walk(cond)
+	if kw == "KW_FOR" {
+		w.noteLoopWrites(n, nil, []N{x})
+	}
 	positive := kw != "KW_UNLESS" && kw != "KW_UNTIL"
 	if kw != "KW_FOR" && kw != "KW_WHILE" && kw != "KW_UNTIL" {
 		w.guarded(cond, positive, x)

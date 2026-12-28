@@ -92,13 +92,20 @@ script.pl:2:5: warning: this changes `@queue` while a loop runs over it: perl th
   hint: loop over a copy, `for my $x (my @copy = @queue)`, or take the elements with `while (@queue) { my $x = shift @queue; ... }`
 ```
 
-After a `pop` the loop ends early. A `push` onto the array is not
-reported: the loop also runs over the new elements. In a loop over more than one array, or
-over `reverse`, `sort` or `grep` of one, perl may die with "Use of freed
-value in iteration", or give undef or another value. Nothing is reported
-where the loop is always left after the change, nor where `psc check`
-cannot be sure it is the same array. A change made by a sub that the
-loop calls is not looked for.
+After a `pop` the loop ends early, and after an assignment to the array
+it goes on at the same position in what the array then holds. In a loop
+over more than one array, or over `reverse`, `sort` or `grep` of one,
+perl may die with "Use of freed value in iteration", or give undef or
+another value. Where the loop writes its variable there is no hint, as
+the writes would not reach the array through a copy.
+
+To warn only where perl does harm, nothing is reported for a `push`, for
+`@a = (@a, ...)` in a loop over `@a`, or where the loop both removes and
+adds elements, which may only move one. Nor is anything reported where
+something that may leave the loop, such as `last`, `return` or `die`,
+stands in the statement of the change or anywhere after it in the loop,
+nor where `psc check` cannot be sure it is the same array. A change made
+by a sub that the loop calls is not looked for.
 
 ## Syntax Errors and Missing Modules
 
