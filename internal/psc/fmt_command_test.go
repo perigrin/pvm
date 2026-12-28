@@ -164,5 +164,13 @@ func TestFmtCommand(t *testing.T) {
 		out, _, err = run(src, "-")
 		assert.NoError(t, err)
 		assert.Equal(t, want, out)
+
+		// A module that turns out to filter the source is refused, not taken for one that brings nothing.
+		require.NoError(t, os.WriteFile(filepath.Join(lib, "Turn.pm"),
+			[]byte("package Turn; use Filter::Util::Call; sub import { filter_add(sub { 1 }) } 1;\n"), 0o644))
+		out, errs, err = run("use Turn;\ngo( );\n", "-")
+		assert.Error(t, err)
+		assert.Empty(t, out)
+		assert.Contains(t, errs, "Turn may rewrite the source")
 	})
 }

@@ -124,6 +124,12 @@ func TestLeftAlone(t *testing.T) {
 		"use Unk; $x=unk <3;\n":           "use Unk; $x = unk <3;\n",
 		"use Unk; print STDERR <<A;\nA\n": "use Unk; print STDERR <<A;\nA\n",
 		"use Unk; unk %x; unk &x; unk * x; unk{a=>1}; unk [1]; unk (1); unk(1);\n": "use Unk; unk %x; unk &x; unk * x; unk{ a => 1 }; unk [1]; unk (1); unk(1);\n",
+		// In these brackets a lone word is a variable's name or a call, and the blanks around it may say which.
+		"@{foo };\n@{ foo};\n@{ foo#c\n };\n@{ $x };\n": "@{foo };\n@{ foo};\n@{ foo#c\n };\n@{$x};\n",
+		"@{#c\nshift(1) };\n":                           "@{#c\nshift(1) };\n",
+		// After a scalar that may be print's filehandle, the blanks say what & is.
+		"print $x &go( 1 );\n":        "print $x &go(1);\n",
+		"print $x & go( 1 );\n":       "print $x & go(1);\n",
 		"sub go(); $x=go / 2; / /;\n": "sub go (); $x = go / 2; / /;\n",
 	} {
 		if got := must(t, src); got != want {
