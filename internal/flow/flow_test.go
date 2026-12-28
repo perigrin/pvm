@@ -375,6 +375,7 @@ func TestEveryWay(t *testing.T) {
 		"a sub that was undefined may be found by AUTOLOAD": "our $AUTOLOAD;\nsub z { 1 }\nsub AUTOLOAD { [] }\nundef &z;\nmy $x = z();\n#: $x  Scalar",
 		"the last index by another name":                    "my @a = (1, 2, []);\n$_ = 0 for $#a;\n#: $a[2]  Scalar\nmy @b = (1, []);\nmy $r = \\$#b;\n$$r = 0;\n#: $b[1]  Scalar",
 		"a glob for $_":                                     "my $x = 1;\n{\nlocal *_ = \\$x;\n$_ = [];\n}\n#: $x  Scalar",
+		"a missing element as an argument":                  "sub f { 1 }\nmy @a = (7, 8, 9);\n$a[4] = 5;\nf($a[-2]);\n#: $a[2]  Undef | Int",
 	})
 }
 

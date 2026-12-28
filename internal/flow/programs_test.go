@@ -165,22 +165,30 @@ func TestNothingTooNarrow(t *testing.T) {
 
 // TestOrderDoesNotMatter: the order in which the loop works does not show in the types.
 func TestOrderDoesNotMatter(t *testing.T) {
-	for _, p := range allPrograms(t) {
-		low, asked, err := program("program.pl", []byte(p.src), cache, load.INC{}, p.questions)
+	shuffle := func(name, src string, questions []Question, times int64) {
+		p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
 		if err != nil {
-			t.Errorf("%s: %v", p.name, err)
-			continue
+			return // TestPrograms says so, and of random ones some do not parse
 		}
-		plain := newAnalysis(low, asked, p.questions, nil)
-		for seed := range int64(5) {
-			shuffled := newAnalysis(low, asked, p.questions, rand.New(rand.NewSource(seed+1)))
-			for op := range low.ops {
+		plain := newAnalysis(p, asked, questions, nil)
+		for seed := range times {
+			shuffled := newAnalysis(p, asked, questions, rand.New(rand.NewSource(seed+1)))
+			for op := range p.ops {
 				if a, b := plain.run.facts[op].typ, shuffled.run.facts[op].typ; !same(plain.run.said(a), shuffled.run.said(b)) {
-					t.Fatalf("%s: operation %d (%s of %q) is %s of %x, and with seed %d %s of %x", p.name, op, low.ops[op].Name,
-						p.src[low.ops[op].Start:low.ops[op].End], a, string(a.values().all().to), seed+1, b, string(b.values().all().to))
+					t.Errorf("%s: operation %d (%s of %q) is %s of %x, and with seed %d %s of %x\n%s", name, op, p.ops[op].Name,
+						src[p.ops[op].Start:p.ops[op].End], a, string(a.values().all().to), seed+1, b, string(b.values().all().to), src)
+					return
 				}
 			}
 		}
+	}
+	for _, p := range allPrograms(t) {
+		shuffle(p.name, p.src, p.questions, 5)
+	}
+	for i := range setting("PVM_FLOW_PROGRAMS", 150) {
+		seed := setting("PVM_FLOW_SEED", 1) + i
+		src := randomProgram(rand.New(rand.NewSource(seed)))
+		shuffle(fmt.Sprintf("seed %d", seed), src, probesOf(src), 3)
 	}
 }
 
@@ -210,10 +218,12 @@ func TestAskingDoesNotMatter(t *testing.T) {
 	for _, p := range allPrograms(t) {
 		alone(p.name, p.src, p.questions, func(int) bool { return true })
 	}
-	for seed := range setting("PVM_FLOW_PROGRAMS", 150) {
+	for i := range setting("PVM_FLOW_PROGRAMS", 150) {
+		seed := setting("PVM_FLOW_SEED", 1) + i
 		r := rand.New(rand.NewSource(seed))
 		src := randomProgram(r)
-		alone(fmt.Sprintf("seed %d", seed), src, probesOf(src), func(int) bool { return r.Intn(5) == 0 })
+		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { return strings.Contains(q.Expr, "c()") }) // a sub that is only asked for is called
+		alone(fmt.Sprintf("seed %d", seed), src, questions, func(int) bool { return r.Intn(5) == 0 })
 	}
 }
 

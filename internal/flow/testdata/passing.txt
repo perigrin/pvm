@@ -1,5 +1,5 @@
-types 259 of 379
-widest 136 of 577
+types 258 of 379
+widest 137 of 577
 reports 0
 
 a write replaces what its own name held
@@ -166,7 +166,6 @@ an object as a key
 a key that a match writes
 a die handler may write
 AUTOLOAD runs where there is no DESTROY
-a read before the tie
 an assignment hands its variable on
 a method named at run time
 two copies of what a match wrote are two keys

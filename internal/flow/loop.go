@@ -406,7 +406,7 @@ func (r *run) before(b blockID, at OpID, v varID) Type {
 		if x.any || x.loosely || (r.weakens || r.ties) && r.out(v) || x.anytime || !x.tracked {
 			return loose
 		}
-	case x.any || (r.weakens && len(x.lentBy) > 0 || r.tiesOne) && r.out(v):
+	case x.any || (r.weakens && len(x.lentBy) > 0 || r.tiesOne && r.lent(v, at)) && r.out(v):
 		return one(Scalar)
 	case x.loosely:
 		return single(r.ask(question{wholeFact, 0, v}).with(Undef))
@@ -612,11 +612,17 @@ func (r *run) after(id OpID, v varID) Type {
 	if op.Kind == opFailed {
 		return r.failed(op, id, v)
 	}
-	if op.Kind == opMakeContainer && x.base != 0 { // what is there leads where it did, unless it was undef
-		if t := r.arg(op, id, 0); t.none() {
+	names := func(ref OpID) bool { return r.ops[ref].cell == v }
+	if op.Kind == opMakeContainer && x.base != 0 && !slices.ContainsFunc(op.onto.refs, names) {
+		t := r.arg(op, id, 0)
+		if t.none() {
 			return Type{}
-		} else if t.Members&Undef == 0 && (t.Members&Blessed == 0 || !r.overloads) {
-			return r.before(op.block, id, v)
+		}
+		was := r.before(op.block, id, v) // it leads where it did, unless that was undef
+		if x.sigil == '$' && (t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads) {
+			return join(was, single(r.pathAfter(id, op, v)))
+		} else if x.sigil == '$' || t.Members&Undef == 0 && (t.Members&Blessed == 0 || !r.overloads) {
+			return was
 		}
 	}
 	switch {
@@ -852,7 +858,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		return single(out), true
 	}
 	if op.unnamed() && r.lent(v, id) && (mine.has(0) || r.out(v)) {
-		return one(Scalar), true
+		return one(Scalar), r.out(v) // what the others wrote there is out too, or else it is to be told
 	}
 	for _, ref := range op.onto.refs {
 		to := r.targets(&r.ops[ref], ref)

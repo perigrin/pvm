@@ -98,23 +98,22 @@ func (r *run) spill(p varID) Type {
 // held is what a place holds without anybody of the program putting it there.
 func (r *run) held(key keyID, p varID) value {
 	x := &r.vars[p]
+	var all value
 	switch {
 	case x.any || x.input && r.input || r.out(p):
-		return value{Members: Scalar}
+		all.Members = Scalar
 	case x.input:
-		return value{Members: Str}
-	case x.argsOf != none:
-		out := r.ask(question{argsFact, int32(x.argsOf), 0})
-		var all value
-		if to := r.given(x.argsOf); to != "" {
-			all = r.elements(to, '$', 0)
-		}
-		if !out.none() {
-			all = all.or(out.values().all())
-		}
-		return all
+		all.Members = Str
 	}
-	return value{}
+	if x.argsOf != none { // what the caller gave may lead to places that are not out yet
+		if to := r.given(x.argsOf); to != "" {
+			all = all.or(r.elements(to, '$', 0))
+		}
+		if given := r.ask(question{argsFact, int32(x.argsOf), 0}); !given.none() {
+			all = all.or(given.values().all())
+		}
+	}
+	return all
 }
 
 // given is the places that stand among the arguments of sub b.
@@ -273,10 +272,13 @@ func (r *run) elements(to places, kind byte, key keyID) value {
 	}
 	for i := range to.len() {
 		p := to.at(i)
-		if p == 0 || r.ties && r.vars[p].sigil != '$' {
-			return value{Members: Scalar}.or(out)
-		}
 		x := &r.vars[p]
+		if p == 0 || r.ties && x.sigil != '$' { // and what the others have, which may lead to places that are not out
+			out = out.with(Scalar)
+			if p == 0 {
+				continue
+			}
+		}
 		array := kind == '[' || kind == '@'
 		switch {
 		case x.sigil == '&' || kind != '$' && (x.sigil == '$' || array != (x.sigil == '@')):

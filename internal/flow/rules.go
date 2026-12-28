@@ -149,6 +149,13 @@ func call(r *run, id OpID, op *Op) Type {
 			return Type{}
 		}
 		r.makes(r.operand(a))
+		for _, ref := range r.operand(a).refs { // perl takes a missing `$a[-2]` for the element before it, and drops that
+			if p := &r.ops[ref]; p.elem == '[' && p.index < 0 && p.index != noIndex && r.arg(op, id, i+len(op.Args)-len(args)).Members&Undef != 0 {
+				for to, j := r.targets(p, ref), 0; j < to.len(); j++ {
+					r.give(question{stirredFact, 0, to.at(j)}, one(Void))
+				}
+			}
+		}
 		if s := r.operand(a); len(s.vars) > 0 || len(s.refs) > 0 || len(s.taken) > 0 || s.other {
 			to = to.and(r.passed(r.placesOf(s)))
 			if s.part {

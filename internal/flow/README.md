@@ -76,10 +76,11 @@ A fact is the answer to one `question`: the result of an operation, whether a bl
 block is entered or after an operation, everything it ever has, whether it is out, and the like; `loop.go` lists them. A
 fact is worked out when it is first asked for. Whoever reads one is noted as its
 reader, and is worked out again when it has grown. Facts only grow, so the loop ends, and its order cannot show in the
-types; `TestOrderDoesNotMatter` shuffles it.
+types; `TestOrderDoesNotMatter` shuffles it, for random programs too.
 
 So a rule must be a plain function of what it reads through `r.result`, `r.typeOf`, `r.variable` and `r.reached`, and
-give more when it reads more. It must not ask `facts` directly, or keep anything.
+give more when it reads more: also the places, which any value (`Scalar`) does not stand for, as they may not be out. A
+difference in order has mostly been a value that was left out so. It must not ask `facts` directly, or keep anything.
 
 ## Adding an operation
 

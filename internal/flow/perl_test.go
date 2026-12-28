@@ -69,7 +69,8 @@ func against(t *testing.T, perl, src string, args ...string) (narrow []string, r
 	n := -1
 	instrumented := probes + probe.ReplaceAllStringFunc(src, func(s string) string {
 		n++
-		return fmt.Sprintf(" Probe::p(%d, scalar(%s));", n, questions[n].Expr)
+		// not as an argument itself: a call with `$a[-2]` where that is missing makes perl drop the element before it
+		return fmt.Sprintf(" Probe::p(%d, scalar(do { %s }));", n, questions[n].Expr)
 	})
 	file := filepath.Join(t.TempDir(), "program.pl")
 	if err := os.WriteFile(file, []byte(instrumented), 0o600); err != nil {
