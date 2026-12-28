@@ -44,6 +44,11 @@ import (
 // limit is how long one build may take over one file.
 const limit = 10 * time.Minute
 
+// mostPlaces is how many places of a file are asked of. psc walks the file for each, so all of a file of 500 KB take
+// minutes.
+// shortcut: of a longer file only every so many places are held; raise it once an answer costs no walk.
+const mostPlaces = 20000
+
 // finding is what one build says of one file.
 type finding struct {
 	Path string
@@ -325,7 +330,7 @@ func plain(src []byte) string {
 // column from 0, the column in UTF-16 units.
 type place struct{ start, end, line, col int }
 
-// placesOf is each place of text. A word is asked of once.
+// placesOf is each place of text, or mostPlaces at most, spread over all of it. A word is asked of once.
 // shortcut: a word perl reads as two tokens, the x3 of `"a"x3`, shows the type of the first only; ask of each byte if
 // that hides a difference.
 func placesOf(text string) []place {
@@ -348,6 +353,13 @@ func placesOf(text string) []place {
 		if r == '\n' {
 			line, col = line+1, 0
 		}
+	}
+	if step := (len(out) + mostPlaces - 1) / mostPlaces; step > 1 {
+		var some []place
+		for i := 0; i < len(out); i += step {
+			some = append(some, out[i])
+		}
+		return some
 	}
 	return out
 }
@@ -594,9 +606,14 @@ func compareAll(w io.Writer, files []string, found [][]finding, m *marks, perl s
 			fmt.Fprintf(w, "failed: %v\n", err)
 			return 2
 		}
+		places := placesOf(plain(src))
+		if len(old.Hover) != len(places) || len(now.Hover) != len(places) {
+			fmt.Fprintf(w, "failed: the record of %s is by another compare, which asked of other places\n", path)
+			return 2
+		}
 		here, shown := map[string]int{}, 0
 		var first []string
-		for j, p := range placesOf(plain(src)) {
+		for j, p := range places {
 			asked += p.end - p.start
 			how := way(old.Hover[j], now.Hover[j])
 			if how == "" {
@@ -620,7 +637,7 @@ func compareAll(w io.Writer, files []string, found [][]finding, m *marks, perl s
 		unmarked += n[3]
 		fmt.Fprintf(w, "%s: %d lost, %d added, %d reworded, %d without a mark that holds\n", k, n[0], n[1], n[2], n[3])
 	}
-	fmt.Fprintf(w, "hover: %s, of %d bytes\n", cmp.Or(count(bytes), "no difference"), asked)
+	fmt.Fprintf(w, "hover: %s, of %d bytes asked of\n", cmp.Or(count(bytes), "no difference"), asked)
 	stale := m.stale()
 	for _, line := range stale {
 		fmt.Fprintf(w, "a mark of what is not lost or added: %s\n", line)

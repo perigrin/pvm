@@ -161,3 +161,13 @@ func TestReworded(t *testing.T) {
 		t.Errorf("another severity: lost %q, added %q", lost, added)
 	}
 }
+
+func TestPlaces(t *testing.T) {
+	if got := placesOf("ab = 𝄞c;"); len(got) != 5 || got[0] != (place{0, 2, 0, 0}) || got[3] != (place{9, 10, 0, 7}) {
+		t.Errorf("the places are %v", got)
+	}
+	got := placesOf(strings.Repeat("a\n", 3*mostPlaces-1))
+	if len(got) != mostPlaces || got[len(got)-1].line != 3*mostPlaces-3 {
+		t.Errorf("%d places of a long text, the last at %v", len(got), got[len(got)-1])
+	}
+}
