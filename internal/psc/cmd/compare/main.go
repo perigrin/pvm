@@ -1,19 +1,25 @@
-// ABOUTME: Holds one build of psc to another: over a list of files, the reports only one gives and the bytes whose hover differs.
-// ABOUTME: Run by hand; usage: compare [-I DIR]... [-marks FILE] [-perl PERL] [-j N] OLD NEW FILE|DIR..., or -record OUT PSC FILE|DIR...
+// ABOUTME: Holds one build of psc to another over a list of files: what psc check, psc parse and the editor say of each.
+// ABOUTME: Run by hand; usage: compare [-I DIR]... [-opt OPTION]... [-marks FILE] OLD NEW FILE|DIR..., or -record OUT PSC FILE|DIR...
 
 // Command compare runs two builds of psc over the same files. OLD and NEW are each a psc, whose file must be named psc,
-// or a record that -record wrote of one. For each file it prints a line `- REPORT` for each report that only OLD gives and
-// `+ REPORT` for one that only NEW gives, sorted by kind, `~ REPORT` where NEW words OLD's report otherwise, and how many
-// bytes have a hover type that is narrower, wider or neither in NEW, or that only one has. The totals by kind follow.
+// or a record that -record wrote of one. For each file it prints
 //
-// FILE of -marks says why a report was lost or added: the line as printed, a tab, and the reason. `false` is one that was
-// wrong, and is for a lost one alone; `accepted by perigrin` is for either; `perl`, a tab, a program, a tab and a part of
-// what perl -w says of it is for an added one, and the program is run. compare exits 1 if a report lost or added has no
-// mark, or a mark does not hold; 2 for a bad invocation.
+//   - REPORT    a report of psc check that only OLD gives, and + REPORT one that only NEW gives
+//     ~ REPORT    one that NEW words otherwise, in the type found or the hint, with OLD's under it
+//     ! FILE: ... what else differs: hovers and definitions that are gone or are others, the outline, the reports as the
+//     editor is sent them, the tree of psc parse
+//
+// and how many places have a hover type that is narrower, wider or neither in NEW. The totals follow, with what was not
+// compared.
+//
+// FILE of -marks says why: a line as printed, a tab, and the reason, once for each time the line is printed. `false` is
+// for what was wrong, and not for a `+`; `accepted by perigrin` is for any; `perl`, a tab, a program, a tab and one whole
+// message of perl -w about it is for a `+`, and the program is run. compare exits 1 if psc failed on a file, or if a line
+// that starts with a sign has no mark that holds, other than a ~ whose type is the same and whose hint is not gone; and
+// 2 for a bad invocation.
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"compress/gzip"
 	"encoding/json"
@@ -24,7 +30,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,35 +40,34 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"tamarou.com/pvm/internal/types"
 )
 
-// limit is how long one build may take over one file.
-const limit = 10 * time.Minute
-
-// mostPlaces is how many places of a file are asked of. psc walks the file for each, so all of a file of 500 KB take
-// minutes.
-// shortcut: of a longer file only every so many places are held; raise it once an answer costs no walk.
-const mostPlaces = 20000
+// limit is how long one build may take over one file in one way.
+const limit = 20 * time.Minute
 
 // finding is what one build says of one file.
 type finding struct {
-	Path string
+	Path string // quoted, since a name may be no UTF-8
 	Sum  uint32 // of the text
+	// Failed is each way in which psc did not do what it does of any file: it crashed, or printed what cannot be read here.
+	Failed []string
 	// Reports is each report as psc check prints it, less the path, its hint after a newline.
 	Reports []string
-	// Hover is the type an editor shows on each of places, "" for none; nil where the file has a syntax error, past which
-	// psc reads for a limited time, so that two runs may differ.
-	Hover []string
+	Tree    uint32 // the checksum of what psc parse prints
+	shown
 }
+
+// settings is what a record was made with, and is its first line.
+type settings struct{ Include, Options, Env []string }
 
 // side is one of the two builds.
 type side struct {
 	psc    string
+	with   settings
 	record map[string]finding // in place of psc
+	first  bool               // OLD, which is asked twice of a file with a syntax error
 }
 
 func main() {
@@ -75,15 +79,19 @@ func run(w, errW io.Writer, args []string) int {
 		fmt.Fprintf(errW, "compare: %v\n", err)
 		return 2
 	}
-	var include []string
+	var with settings
+	for _, name := range []string{"PERL5LIB", "PVM_PERL_VERSION", "PVM_PERL_REGISTRY"} {
+		with.Env = append(with.Env, name+"="+os.Getenv(name))
+	}
 	flags := flag.NewFlagSet("compare", flag.ContinueOnError)
 	flags.SetOutput(errW)
-	flags.Func("I", "a directory for psc's -I; repeatable", func(d string) error { include = append(include, "-I", d); return nil })
+	flags.Func("I", "a directory for psc's -I; repeatable", func(d string) error { with.Include = append(with.Include, "-I", d); return nil })
+	flags.Func("opt", "an option for psc check and psc lsp, as --strict; repeatable", func(o string) error { with.Options = append(with.Options, o); return nil })
 	marksFile := flags.String("marks", "", "the file of reasons")
 	perl := flags.String("perl", "perl", "the perl that runs the programs of -marks")
 	jobs := flags.Int("j", runtime.GOMAXPROCS(0), "how many files at once")
 	record := flags.String("record", "", "write what the one PSC says to this file, compressed")
-	places := flags.Int("places", 5, "how many differing hovers to show of each file")
+	places := flags.Int("places", 5, "how many differing places to show of each file, of those that need a mark and of the others")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -95,18 +103,22 @@ func run(w, errW io.Writer, args []string) int {
 		return fail(errors.New("usage: compare [flags] OLD NEW FILE|DIR..., or compare -record OUT PSC FILE|DIR..."))
 	}
 	var sides []side
-	for _, name := range flags.Args()[:builds] {
-		s, err := openSide(name)
+	for i, name := range flags.Args()[:builds] {
+		s, err := openSide(name, with)
 		if err != nil {
 			return fail(err)
 		}
+		s.first = i == 0
 		sides = append(sides, s)
 	}
 	files, err := perlFiles(flags.Args()[builds:])
 	if err != nil {
 		return fail(err)
 	}
-	var m *marks
+	if len(files) == 0 {
+		return fail(errors.New("no .pl, .pm or .t file there"))
+	}
+	m := &marks{of: map[string][]mark{}}
 	if *marksFile != "" {
 		text, err := os.ReadFile(*marksFile)
 		if err != nil {
@@ -117,27 +129,27 @@ func run(w, errW io.Writer, args []string) int {
 		}
 	}
 
-	found, err := findAll(sides, include, files, max(1, *jobs))
+	found, err := findAll(sides, files, max(1, *jobs))
 	if err != nil {
 		return fail(err)
 	}
 	if *record != "" {
-		if err := writeRecord(*record, found); err != nil {
+		if err := writeRecord(*record, with, found); err != nil {
 			return fail(err)
 		}
-		return 0
+		return failures(w, files, found)
 	}
-	return compareAll(w, files, found, m, *perl, *places)
+	return compareAll(w, sides, files, found, m, *perl, *places)
 }
 
-// openSide is the build name names: a psc, or a record.
-func openSide(name string) (side, error) {
+// openSide is the build name names: a psc, or a record made with the same settings.
+func openSide(name string, with settings) (side, error) {
 	if !strings.HasSuffix(name, ".gz") {
 		path, err := filepath.Abs(name) // so that it is found without a slash too
 		if err == nil && strings.TrimSuffix(filepath.Base(path), ".exe") != "psc" {
 			err = fmt.Errorf("%s is not named psc, by which a build knows that it is one", name)
 		}
-		return side{psc: path}, err
+		return side{psc: path, with: with}, err
 	}
 	f, err := os.Open(name)
 	if err != nil {
@@ -148,8 +160,16 @@ func openSide(name string) (side, error) {
 	if err != nil {
 		return side{}, fmt.Errorf("%s: %w", name, err)
 	}
+	dec := json.NewDecoder(z)
+	var made settings
+	if err := dec.Decode(&made); err != nil {
+		return side{}, fmt.Errorf("%s: %w", name, err)
+	}
+	if fmt.Sprintf("%q", made) != fmt.Sprintf("%q", with) {
+		return side{}, fmt.Errorf("%s was made with %q, and this is %q", name, made, with)
+	}
 	s := side{record: map[string]finding{}}
-	for dec := json.NewDecoder(z); ; {
+	for {
 		var f finding
 		if err := dec.Decode(&f); err == io.EOF {
 			return s, nil
@@ -160,7 +180,7 @@ func openSide(name string) (side, error) {
 	}
 }
 
-func writeRecord(name string, found [][]finding) (err error) {
+func writeRecord(name string, with settings, found [][]finding) (err error) {
 	f, err := os.Create(name)
 	if err != nil {
 		return err
@@ -168,12 +188,11 @@ func writeRecord(name string, found [][]finding) (err error) {
 	defer func() { err = errors.Join(err, f.Close()) }()
 	z := gzip.NewWriter(f)
 	enc := json.NewEncoder(z)
+	err = enc.Encode(with)
 	for _, one := range found {
-		if err := enc.Encode(one[0]); err != nil {
-			return err
-		}
+		err = errors.Join(err, enc.Encode(one[0]))
 	}
-	return z.Close()
+	return errors.Join(err, z.Close())
 }
 
 // perlFiles is each file of args, and each .pl, .pm and .t under a directory of args.
@@ -194,7 +213,7 @@ func perlFiles(args []string) ([]string, error) {
 }
 
 // findAll is what each of sides says of each of files, jobs files at a time.
-func findAll(sides []side, include, files []string, jobs int) ([][]finding, error) {
+func findAll(sides []side, files []string, jobs int) ([][]finding, error) {
 	found := make([][]finding, len(files))
 	errs := make([]error, jobs)
 	next := make(chan int)
@@ -213,7 +232,7 @@ func findAll(sides []side, include, files []string, jobs int) ([][]finding, erro
 			}()
 			for i := range next {
 				for k, s := range sides {
-					f, err := s.find(&editors[k], include, files[i])
+					f, err := s.find(&editors[k], files[i])
 					if err != nil {
 						errs[j] = fmt.Errorf("%s: %w", files[i], err)
 						once.Do(func() { close(stop) })
@@ -238,293 +257,162 @@ feed:
 }
 
 // find is what s says of the file at path. e is the language server that s has running, nil for none yet.
-func (s side) find(e **editor, include []string, path string) (finding, error) {
+func (s side) find(e **editor, path string) (finding, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return finding{}, err
 	}
-	sum := crc32.ChecksumIEEE(src)
+	f := finding{Path: strconv.Quote(path), Sum: crc32.ChecksumIEEE(src)}
 	if s.psc == "" {
-		f, ok := s.record[path]
-		if !ok || f.Sum != sum {
+		was, ok := s.record[f.Path]
+		if !ok || was.Sum != f.Sum {
 			return finding{}, errors.New("the record is not of this file as it is now")
 		}
-		return f, nil
+		return was, nil
 	}
-	f := finding{Path: path, Sum: sum}
-	if f.Reports, err = check(s.psc, include, path); err != nil {
+	if err := f.check(s.psc, slices.Concat(s.with.Include, s.with.Options), path); err != nil {
 		return finding{}, err
 	}
-	if slices.ContainsFunc(f.Reports, func(r string) bool { return kind(r) == "failed" || strings.HasSuffix(kind(r), "[syntax]") }) {
-		return f, nil
+	refused, err := f.parse(s.psc, s.with.Include, path)
+	if err != nil {
+		return finding{}, err
 	}
-	if *e == nil {
-		if *e, err = startEditor(s.psc, include); err != nil {
-			return finding{}, err
+	text := plain(src)
+	ask := func() (shown, bool) {
+		if *e == nil {
+			*e, err = startEditor(s.psc, slices.Concat(s.with.Include, s.with.Options))
 		}
+		var got shown
+		if err == nil {
+			got, err = (*e).ask(path, text, refused)
+		}
+		if err != nil {
+			f.Failed = append(f.Failed, "psc lsp: "+err.Error())
+			(*e).close()
+			*e = nil
+			return shown{}, false
+		}
+		return got, true
 	}
-	if f.Hover, err = (*e).hover(path, plain(src)); err != nil {
-		(*e).close()
-		*e = nil
-		f.Reports = append(f.Reports, "failed: psc lsp: "+err.Error())
+	got, ok := ask()
+	f.shown = got
+	if ok && refused && s.first {
+		// Past a syntax error psc reads for a limited time, so that two runs may differ.
+		if again, ok := ask(); ok {
+			f.agree(again)
+		}
 	}
 	return f, nil
 }
 
-// reportShape is a report as psc check prints it, less its path: line, column, severity, message and code.
-var reportShape = regexp.MustCompile(`^(\d+:\d+): (error|warning|info): (.+) (\[[a-z_-]+\])$`)
-
-// check is what psc check reports of the file at path. A run that fails in another way is a report too, `failed: ...`.
-func check(psc string, include []string, path string) ([]string, error) {
-	cmd := exec.Command(psc, append(append([]string{"check"}, include...), path)...)
-	timer := time.AfterFunc(limit, func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-	})
-	defer timer.Stop()
-	var out strings.Builder
-	cmd.Stderr = &out
-	err := cmd.Run()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		return nil, err
-	}
-	reports := parseReports(out.String(), path)
-	if err != nil && !strings.Contains(strings.ToLower(out.String()), "diagnostics found") {
-		text, _, _ := strings.Cut(strings.TrimSpace(out.String()), "\n")
-		reports = append(reports, "failed: "+err.Error()+": "+text)
-	}
-	return reports, nil
-}
-
-// parseReports is the reports in out, what psc check printed of the file at path.
-func parseReports(out, path string) []string {
-	var reports []string
-	for _, line := range strings.Split(out, "\n") {
-		if r, ok := strings.CutPrefix(line, path+":"); ok && reportShape.MatchString(r) {
-			reports = append(reports, r)
-		} else if strings.HasPrefix(line, "  hint: ") && len(reports) > 0 {
-			reports[len(reports)-1] += "\n" + line
-		}
-	}
-	return reports
-}
-
-// plain is src as an editor can send it: a byte that is no UTF-8 is a `?`, so that every other keeps its place.
-func plain(src []byte) string {
-	var b strings.Builder
-	for len(src) > 0 {
-		r, n := utf8.DecodeRune(src)
-		if r == utf8.RuneError && n == 1 {
-			b.WriteByte('?')
-		} else {
-			b.Write(src[:n])
-		}
-		src = src[n:]
-	}
-	return b.String()
-}
-
-// place is a word of a text, or a character that is neither a word's nor blank: its bytes, and where it is, line and
-// column from 0, the column in UTF-16 units.
-type place struct{ start, end, line, col int }
-
-// placesOf is each place of text, or mostPlaces at most, spread over all of it. A word is asked of once.
-// shortcut: a word perl reads as two tokens, the x3 of `"a"x3`, shows the type of the first only; ask of each byte if
-// that hides a difference.
-func placesOf(text string) []place {
-	var out []place
-	line, col, inWord := 0, 0, false
-	for i, r := range text {
-		n := utf8.RuneLen(r)
-		word := r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
-		switch {
-		case word && inWord:
-			out[len(out)-1].end = i + n
-		case !unicode.IsSpace(r):
-			out = append(out, place{i, i + n, line, col})
-		}
-		inWord = word
-		col++
-		if r > 0xFFFF {
-			col++
-		}
-		if r == '\n' {
-			line, col = line+1, 0
-		}
-	}
-	if step := (len(out) + mostPlaces - 1) / mostPlaces; step > 1 {
-		var some []place
-		for i := 0; i < len(out); i += step {
-			some = append(some, out[i])
-		}
-		return some
-	}
-	return out
-}
-
-// editor is a running psc lsp.
-type editor struct {
-	cmd *exec.Cmd
-	in  io.WriteCloser
-	out *bufio.Reader
-}
-
-func startEditor(psc string, include []string) (*editor, error) {
-	cmd := exec.Command(psc, append([]string{"lsp"}, include...)...)
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	e := &editor{cmd, in, bufio.NewReader(out)}
+// output is what psc prints for args, and its exit status, -1 where a signal ended it.
+func output(psc string, args ...string) (stdout, stderr string, status int, err error) {
+	cmd := exec.Command(psc, args...)
+	var out, errOut strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return "", "", 0, err
 	}
-	if err := writeMessage(in, map[string]any{"id": -1, "method": "initialize", "params": map[string]any{}}); err != nil {
-		return nil, err
+	timer := time.AfterFunc(limit, func() { _ = cmd.Process.Kill() })
+	defer timer.Stop()
+	err = cmd.Wait()
+	if exit := new(exec.ExitError); err != nil && !errors.As(err, &exit) {
+		return "", "", 0, err
 	}
-	_, err = e.answer()
-	return e, err
+	return out.String(), errOut.String(), cmd.ProcessState.ExitCode(), nil
 }
 
-func (e *editor) close() {
-	if e != nil {
-		e.in.Close()
-		_ = e.cmd.Process.Kill()
-		_ = e.cmd.Wait()
-	}
-}
+// reportShape is a report as psc check prints it, less its path: line, column, severity, message and code.
+var reportShape = regexp.MustCompile(`^(?:.*?:)?(\d+:\d+): (error|warning|info): (.+) (\[[a-z_-]+\])$`)
 
-func writeMessage(w io.Writer, m map[string]any) error {
-	m["jsonrpc"] = "2.0"
-	body, err := json.Marshal(m)
+// saidSo is how a command that has printed an error or a warning ends.
+const saidSo = "Error: diagnostics found"
+
+// check takes in what psc check reports of the file at path.
+func (f *finding) check(psc string, args []string, path string) error {
+	out, errOut, status, err := output(psc, slices.Concat([]string{"check"}, args, []string{path})...)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "Content-Length: %d\r\n\r\n%s", len(body), body)
-	return err
+	var odd []string
+	f.Reports, odd = parseReports(out+errOut, path)
+	if len(odd) > 0 {
+		f.Failed = append(f.Failed, fmt.Sprintf("psc check printed %d lines that are no report, the first %q", len(odd), odd[0]))
+	}
+	fails := slices.ContainsFunc(f.Reports, func(r string) bool { return !strings.HasPrefix(kind(r), "info ") })
+	if fails && (status != 1 || !strings.Contains(errOut, saidSo)) || !fails && status != 0 {
+		f.Failed = append(f.Failed, fmt.Sprintf("psc check ended with status %d after %d reports", status, len(f.Reports)))
+	}
+	return nil
 }
 
-// response is what a psc lsp sends back: ID is nil on what it sends unasked.
-type response struct {
-	ID     *int
-	Result *struct{ Contents struct{ Value string } }
-	Error  *struct{ Message string }
-}
-
-// answer is the next answer to a request.
-func (e *editor) answer() (response, error) {
-	for {
-		length := -1
-		for {
-			line, err := e.out.ReadString('\n')
-			if err != nil {
-				return response{}, fmt.Errorf("it ended: %w", err)
-			}
-			if line = strings.TrimSpace(line); line == "" {
-				break
-			}
-			if v, ok := strings.CutPrefix(line, "Content-Length: "); ok {
-				if length, err = strconv.Atoi(v); err != nil {
-					return response{}, err
-				}
-			}
-		}
-		body := make([]byte, max(length, 0))
-		if _, err := io.ReadFull(e.out, body); err != nil {
-			return response{}, err
-		}
-		var r response
-		if err := json.Unmarshal(body, &r); err != nil {
-			return response{}, err
-		}
-		if r.Error != nil {
-			return response{}, errors.New(r.Error.Message)
-		}
-		if r.ID != nil {
-			return r, nil
+// parseReports is the reports in out, what psc check printed of the file at path, and the lines that are neither those nor
+// what it prints of any file.
+func parseReports(out, path string) (reports, odd []string) {
+	for _, line := range strings.Split(out, "\n") {
+		// A name that has a control character or is no UTF-8 is printed otherwise than it is, and stays on the report.
+		r := strings.TrimPrefix(line, path+":")
+		switch {
+		case strings.HasPrefix(line, "  hint: ") && len(reports) > 0:
+			reports[len(reports)-1] += "\n" + line
+		case strings.HasPrefix(line, "  "), strings.TrimSpace(line) == "", strings.HasPrefix(line, "psc: note: "), strings.HasSuffix(line, saidSo):
+		case reportShape.MatchString(r):
+			reports = append(reports, r)
+		default:
+			odd = append(odd, line)
 		}
 	}
+	return reports, odd
 }
 
-// hover is the type e shows on each place of text, the file at path.
-func (e *editor) hover(path, text string) ([]string, error) {
-	timer := time.AfterFunc(limit, func() { _ = e.cmd.Process.Kill() })
-	defer timer.Stop()
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
+// parse takes in the tree that psc parse prints of the file at path, and is whether it refused the file.
+func (f *finding) parse(psc string, args []string, path string) (refused bool, err error) {
+	out, errOut, status, err := output(psc, slices.Concat([]string{"parse"}, args, []string{path})...)
+	f.Tree = crc32.ChecksumIEEE([]byte(out))
+	refused = status == 1 && strings.Contains(errOut, saidSo)
+	if status != 0 && !refused {
+		first, _, _ := strings.Cut(strings.TrimSpace(errOut), "\n")
+		f.Failed = append(f.Failed, fmt.Sprintf("psc parse ended with status %d: %s", status, first))
 	}
-	doc := map[string]any{"uri": (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String()}
-	places := placesOf(text)
-	sent := make(chan error, 1)
-	go func() {
-		w := bufio.NewWriter(e.in)
-		err := writeMessage(w, map[string]any{"method": "textDocument/didOpen", "params": map[string]any{
-			"textDocument": map[string]any{"uri": doc["uri"], "languageId": "perl", "version": 1, "text": text}}})
-		for i, p := range places {
-			err = errors.Join(err, writeMessage(w, map[string]any{"id": i, "method": "textDocument/hover", "params": map[string]any{
-				"textDocument": doc, "position": map[string]int{"line": p.line, "character": p.col}}}))
-			if err != nil {
-				break
-			}
-		}
-		err = errors.Join(err, writeMessage(w, map[string]any{"method": "textDocument/didClose", "params": map[string]any{"textDocument": doc}}), w.Flush())
-		sent <- err
-	}()
-	shown := make([]string, len(places))
-	for range places {
-		r, err := e.answer()
-		if err != nil {
-			return nil, err
-		}
-		if r.Result != nil && *r.ID >= 0 && *r.ID < len(shown) {
-			shown[*r.ID] = strings.TrimSuffix(strings.TrimPrefix(r.Result.Contents.Value, "**Type:** `"), "`")
-		}
-	}
-	return shown, <-sent
+	return refused, err
 }
 
-// kind is a report's severity and code, `error [type-mismatch]`, or "failed".
+// kind is a report's severity and code, `error [type-mismatch]`.
 func kind(report string) string {
 	head, _, _ := strings.Cut(report, "\n")
-	if m := reportShape.FindStringSubmatch(head); m != nil {
-		return m[2] + " " + m[4]
-	}
-	return "failed"
+	m := reportShape.FindStringSubmatch(head)
+	return m[2] + " " + m[4]
 }
 
-// wording is what two reports may differ in and be one: the type found, and the hint.
-var wording = regexp.MustCompile(`(?s), got [A-Za-z|0-9]+|\n  hint: .*`)
+// got is the type a report says was found.
+var got = regexp.MustCompile(`, got [A-Za-z|0-9]+`)
 
-func unworded(report string) string { return wording.ReplaceAllString(report, "") }
+// unworded is a report less what two may differ in and be one: the type found, and the hint.
+func unworded(report string) string {
+	head, _, _ := strings.Cut(report, "\n")
+	return got.ReplaceAllString(head, "")
+}
 
-// diffReports is the reports only a holds, those only b holds, and those of b that a words otherwise, by kind.
-func diffReports(a, b []string) (lost, added, reworded []string) {
+// diffReports is the reports only a holds, those only b holds, and each pair that the two word differently, by kind.
+func diffReports(a, b []string) (lost, added []string, reworded [][2]string) {
 	a, b = slices.Clone(a), slices.Clone(b)
-	take := func(same func(x, y string) bool, found func(y string)) {
+	take := func(same func(x, y string) bool, found func(x, y string)) {
 		b = slices.DeleteFunc(b, func(y string) bool {
 			i := slices.IndexFunc(a, func(x string) bool { return same(x, y) })
 			if i < 0 {
 				return false
 			}
+			found(a[i], y)
 			a = slices.Delete(a, i, i+1)
-			if found != nil {
-				found(y)
-			}
 			return true
 		})
 	}
-	take(func(x, y string) bool { return x == y }, nil)
-	take(func(x, y string) bool { return unworded(x) == unworded(y) }, func(y string) { reworded = append(reworded, y) })
-	for _, s := range [][]string{a, b, reworded} {
-		slices.SortStableFunc(s, func(x, y string) int { return cmp.Compare(kind(x), kind(y)) })
-	}
+	take(func(x, y string) bool { return x == y }, func(x, y string) {})
+	take(func(x, y string) bool { return unworded(x) == unworded(y) }, func(x, y string) { reworded = append(reworded, [2]string{x, y}) })
+	byKind := func(x, y string) int { return cmp.Compare(kind(x), kind(y)) }
+	slices.SortStableFunc(a, byKind)
+	slices.SortStableFunc(b, byKind)
+	slices.SortStableFunc(reworded, func(x, y [2]string) int { return byKind(x[1], y[1]) })
 	return a, b, reworded
 }
 
@@ -567,93 +455,211 @@ func typeOf(s string) (types.Type, bool) {
 	return t, true
 }
 
+// failures prints each way in which a build failed, and is the exit status.
+func failures(w io.Writer, files []string, found [][]finding) int {
+	status := 0
+	for i, path := range files {
+		for k, f := range found[i] {
+			for _, why := range f.Failed {
+				fmt.Fprintf(w, "failed: %s: %s: %s\n", path, []string{"OLD", "NEW"}[k], why)
+				status = 1
+			}
+		}
+	}
+	return status
+}
+
+// tally counts the lines of one kind.
+type tally struct{ lost, added, reworded, unmarked int }
+
 // compareAll prints how the two findings of each of files differ, and is the exit status.
-func compareAll(w io.Writer, files []string, found [][]finding, m *marks, perl string, show int) int {
-	totals := map[string][4]int{} // by kind: lost, added, reworded, unmarked
-	bytes, asked, unread := map[string]int{}, 0, 0
+func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m *marks, perl string, show int) int {
+	status := failures(w, files, found)
+	totals := map[string]tally{}
+	hovers := map[string]int{}
+	asked, skipped, unsettled, others := 0, 0, 0, 0
 	for i, path := range files {
 		old, now := found[i][0], found[i][1]
-		lost, added, reworded := diffReports(old.Reports, now.Reports)
-		for at, list := range [][]string{lost, added, reworded} {
-			for _, r := range list {
-				head, hint, _ := strings.Cut(r, "\n")
-				line := "-+~"[at:at+1] + " " + path + ":" + head
-				n := totals[kind(r)]
-				n[at]++
-				note := ""
-				if at < 2 {
-					why := m.holds(line, perl)
-					if note = "  (" + why.said + ")"; !why.ok {
-						n[3]++
-					}
-				}
-				totals[kind(r)] = n
-				fmt.Fprintln(w, line+note)
-				if hint != "" {
-					fmt.Fprintln(w, hint)
-				}
-			}
-		}
-		if old.Hover == nil || now.Hover == nil {
-			if old.Hover != nil || now.Hover != nil {
-				fmt.Fprintf(w, "  %s: only one build reads it without a syntax error, so its hovers are not compared\n", path)
-			}
-			unread++
-			continue
-		}
 		src, err := os.ReadFile(path)
 		if err != nil {
 			fmt.Fprintf(w, "failed: %v\n", err)
 			return 2
 		}
-		places := placesOf(plain(src))
+		// line prints one that needs a mark, and is 1 if none holds.
+		line := func(text string) int {
+			why := m.holds(text, perl)
+			fmt.Fprintf(w, "%s  (%s)\n", text, why.said)
+			if why.ok {
+				return 0
+			}
+			return 1
+		}
+		hint := func(r string) {
+			if _, hint, ok := strings.Cut(r, "\n"); ok {
+				fmt.Fprintln(w, hint)
+			}
+		}
+		other := func(format string, args ...any) { others += line("! " + path + ": " + fmt.Sprintf(format, args...)) }
+
+		lost, added, reworded := diffReports(old.Reports, now.Reports)
+		apart := map[string]bool{} // what is said of a report here is not said again of the editor's
+		for _, r := range slices.Concat(lost, added) {
+			apart[inEditor(r)] = true
+		}
+		for _, r := range lost {
+			head, _, _ := strings.Cut(r, "\n")
+			n := totals[kind(r)]
+			n.lost++
+			n.unmarked += line("- " + path + ":" + head)
+			totals[kind(r)] = n
+			hint(r)
+		}
+		for _, r := range added {
+			head, _, _ := strings.Cut(r, "\n")
+			n := totals[kind(r)]
+			n.added++
+			n.unmarked += line("+ " + path + ":" + head)
+			totals[kind(r)] = n
+			hint(r)
+		}
+		for _, pair := range reworded {
+			was, r := pair[0], pair[1]
+			apart[inEditor(was)], apart[inEditor(r)] = true, true
+			head, hintNow, _ := strings.Cut(r, "\n")
+			headWas, hintWas, _ := strings.Cut(was, "\n")
+			n := totals[kind(r)]
+			n.reworded++
+			if head != headWas || hintWas != "" && hintNow == "" {
+				n.unmarked += line("~ " + path + ":" + head)
+			} else {
+				fmt.Fprintf(w, "~ %s:%s\n", path, head)
+			}
+			totals[kind(r)] = n
+			hint(r)
+			fmt.Fprintln(w, "  was: "+strings.ReplaceAll(was, "\n", "\n  "))
+		}
+		if old.Tree != now.Tree {
+			other("psc parse prints another tree")
+		}
+		if old.Sent == nil || now.Sent == nil { // the editor failed, which is said above
+			continue
+		}
+
+		text := plain(src)
+		places, left := placesOf(text)
 		if len(old.Hover) != len(places) || len(now.Hover) != len(places) {
 			fmt.Fprintf(w, "failed: the record of %s is by another compare, which asked of other places\n", path)
 			return 2
 		}
-		here, shown := map[string]int{}, 0
-		var first []string
+		asked, skipped = asked+len(places), skipped+left
+		if left > 0 {
+			fmt.Fprintf(w, "  %s: %d places asked of, %d not\n", path, len(places), left)
+		}
+		here, moved, gone := map[string]int{}, 0, 0
+		var graver, rest []string // those a mark is needed for, and the others
 		for j, p := range places {
-			asked += p.end - p.start
-			how := way(old.Hover[j], now.Hover[j])
-			if how == "" {
-				continue
+			differs := func(what, how, was, is string) {
+				to := &rest
+				if how == "gone" || how == "another" {
+					to = &graver
+				}
+				if len(*to) < show {
+					*to = append(*to, fmt.Sprintf("    %d:%d: %s: %s of %q: %s, now %s\n", p.line+1, p.col+1, how, what, text[p.start:p.end], cmp.Or(was, "none"), cmp.Or(is, "none")))
+				}
 			}
-			here[how] += p.end - p.start
-			bytes[how] += p.end - p.start
-			if shown++; shown <= show {
-				first = append(first, fmt.Sprintf("    %d:%d: %s: `%s`: %s, now %s", p.line+1, p.col+1, how, src[p.start:p.end],
-					cmp.Or(old.Hover[j], "none"), cmp.Or(now.Hover[j], "none")))
+			if old.Hover[j] == unsure || now.Hover[j] == unsure {
+				unsettled++
+			} else if how := way(old.Hover[j], now.Hover[j]); how != "" {
+				here[how]++
+				hovers[how]++
+				differs("hover", how, old.Hover[j], now.Hover[j])
+			}
+			was, is := old.Definition[j], now.Definition[j]
+			switch {
+			case was == is:
+			case was == unsure || is == unsure:
+				unsettled++
+			case is == "":
+				gone++
+				differs("definition", "gone", was, is)
+			case was == "":
+				differs("definition", "new", was, is)
+			default:
+				moved++
+				differs("definition", "another", was, is)
 			}
 		}
-		if shown > 0 {
-			fmt.Fprintf(w, "  %s: hover differs: %s\n%s\n", path, count(here), strings.Join(first, "\n"))
+		if here["gone"] > 0 {
+			other("the hover is gone at %d places", here["gone"])
+		}
+		if gone > 0 {
+			other("the definition is gone at %d places", gone)
+		}
+		if moved > 0 {
+			other("the definition is another at %d places", moved)
+		}
+		if len(graver)+len(rest) > 0 {
+			fmt.Fprintf(w, "  %s: hovers: %s\n%s", path, cmp.Or(count(here), "no difference"), strings.Join(append(graver, rest...), ""))
+		}
+		for _, c := range []struct {
+			what     string
+			was, now []string
+		}{
+			{"the order of the reports", inBoth(old.Reports, apart), inBoth(now.Reports, apart)},
+			{"the outline", old.Outline, now.Outline},
+			{"the editor's reports", editorsOwn(old.Sent, apart), editorsOwn(now.Sent, apart)},
+		} {
+			if slices.Equal(c.was, []string{unsure}) || slices.Equal(c.now, []string{unsure}) {
+				unsettled++
+			} else if !slices.Equal(c.was, c.now) {
+				other("%s: another", c.what)
+				j := 0
+				for j < min(len(c.was), len(c.now)) && c.was[j] == c.now[j] {
+					j++
+				}
+				at := func(l []string) string { return strings.Join(l[min(j, len(l)):min(j+1, len(l))], "") }
+				fmt.Fprintf(w, "    %d, now %d; the first apart: %s, now %s\n", len(c.was), len(c.now), cmp.Or(at(c.was), "none"), cmp.Or(at(c.now), "none"))
+			}
 		}
 	}
-	unmarked := 0
-	fmt.Fprintf(w, "\n%d files, %d of them with a syntax error, where no hover is compared\n", len(files), unread)
+
+	fmt.Fprintf(w, "\n%d files\n", len(files))
 	for _, k := range slices.Sorted(maps.Keys(totals)) {
 		n := totals[k]
-		unmarked += n[3]
-		fmt.Fprintf(w, "%s: %d lost, %d added, %d reworded, %d without a mark that holds\n", k, n[0], n[1], n[2], n[3])
+		others += n.unmarked
+		fmt.Fprintf(w, "%s: %d lost, %d added, %d reworded, %d without a mark that holds\n", k, n.lost, n.added, n.reworded, n.unmarked)
 	}
-	fmt.Fprintf(w, "hover: %s, of %d bytes asked of\n", cmp.Or(count(bytes), "no difference"), asked)
+	fmt.Fprintf(w, "hover: %s\n", cmp.Or(count(hovers), "no difference"))
+	fmt.Fprintf(w, "places: %d asked of, %d not, the most asked of in a file being %d\n", asked, skipped, mostPlaces)
+	for i, s := range sides {
+		if n := len(s.record) - len(files); s.record != nil && n > 0 {
+			fmt.Fprintf(w, "%d files of %s's record were not asked for\n", n, []string{"OLD", "NEW"}[i])
+		}
+	}
+	fmt.Fprintf(w, "not compared: %d answers of files with a syntax error, where OLD does not agree with itself; psc analyze and psc fmt; "+
+		"psc check of a directory, with --verbose, and its note on @INC; the editor after an edit; how long anything takes\n", unsettled)
 	stale := m.stale()
 	for _, line := range stale {
-		fmt.Fprintf(w, "a mark of what is not lost or added: %s\n", line)
+		fmt.Fprintf(w, "a mark of what is not printed, or not that often: %s\n", line)
 	}
-	if unmarked > 0 || len(stale) > 0 {
+	if others > 0 || len(stale) > 0 {
+		fmt.Fprintf(w, "%d lines without a mark that holds\n", others)
 		return 1
 	}
-	return 0
+	return status
 }
 
-// count is n by way: "3 bytes narrower, 1 bytes gone".
+// inBoth is reports less those in apart.
+func inBoth(reports []string, apart map[string]bool) []string {
+	return slices.DeleteFunc(slices.Clone(reports), func(r string) bool { return apart[inEditor(r)] })
+}
+
+// count is n by way: "3 narrower, 1 gone".
 func count(n map[string]int) string {
 	var out []string
 	for _, way := range ways {
 		if n[way] > 0 {
-			out = append(out, fmt.Sprintf("%d bytes %s", n[way], way))
+			out = append(out, fmt.Sprintf("%d %s", n[way], way))
 		}
 	}
 	return strings.Join(out, ", ")

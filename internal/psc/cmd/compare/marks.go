@@ -1,5 +1,5 @@
-// ABOUTME: The reasons that a report lost or added may be marked with, and whether each holds.
-// ABOUTME: A reason that is a program is run on perl, whose words must be in what it says.
+// ABOUTME: The reasons that a line of compare may be marked with, and whether each holds.
+// ABOUTME: A reason that is a program is run on perl, which must say the whole message that the mark gives.
 
 package main
 
@@ -8,27 +8,32 @@ import (
 	"fmt"
 	"maps"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
 
-// mark is why a report was lost or added.
+// mark is why what one line says is so.
 type mark struct {
 	reason string // "false", "accepted by perigrin" or "perl"
-	// program is what shows the error on perl, and says a part of what perl prints then.
+	// program is what shows the error on perl, and says the message perl prints then.
 	program, says string
 }
 
-// marks is the mark of each report, by the line compare prints of it, and which of them were asked for. A nil one has none.
-type marks struct {
-	of   map[string]mark
-	used map[string]bool
-}
+// marks is the marks that no line has used yet, by the line: one for each time it is to be printed.
+type marks struct{ of map[string][]mark }
+
+var (
+	// perlMessage is one that perl gives: a program run by -e has no other name.
+	perlMessage = regexp.MustCompile(`.+ at -e line \d+\.$`)
+	// speaks is what a program may print by itself.
+	speaks = regexp.MustCompile("\\b(print|printf|say|warn|die|carp|cluck|croak|confess|write|syswrite|open|exec|system|qx|STDERR|SIG)\\b|`")
+)
 
 // parseMarks reads a file of marks: a line each, with blank lines and # comments between.
 func parseMarks(text string) (*marks, error) {
-	m := &marks{map[string]mark{}, map[string]bool{}}
+	m := &marks{map[string][]mark{}}
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimRight(line, "\r")
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -36,20 +41,25 @@ func parseMarks(text string) (*marks, error) {
 		}
 		f := strings.Split(line, "\t")
 		added := strings.HasPrefix(f[0], "+ ")
-		_, twice := m.of[f[0]]
+		var why mark
 		switch {
-		case !added && !strings.HasPrefix(f[0], "- "):
-			return nil, fmt.Errorf("line %d starts with neither `- ` nor `+ `", i+1)
-		case twice:
-			return nil, fmt.Errorf("line %d marks a report a second time", i+1)
+		case len(f[0]) < 3 || !strings.Contains("-+~!", f[0][:1]) || f[0][1] != ' ':
+			return nil, fmt.Errorf("line %d starts with none of `- `, `+ `, `~ ` and `! `", i+1)
 		case len(f) == 2 && f[1] == "accepted by perigrin", len(f) == 2 && f[1] == "false" && !added:
-			m.of[f[0]] = mark{reason: f[1]}
-		case len(f) == 4 && f[1] == "perl" && added && f[2] != "" && f[3] != "":
-			m.of[f[0]] = mark{f[1], f[2], f[3]}
+			why = mark{reason: f[1]}
+		case len(f) == 4 && f[1] == "perl" && added:
+			why = mark{f[1], f[2], f[3]}
+			if !perlMessage.MatchString(why.says) {
+				return nil, fmt.Errorf("line %d: %q is no whole message of perl, which ends in ` at -e line N.`", i+1, why.says)
+			}
+			if by := speaks.FindString(why.program); by != "" {
+				return nil, fmt.Errorf("line %d: the program may print by itself, with %q", i+1, by)
+			}
 		default:
-			return nil, fmt.Errorf("line %d has no reason: a tab and `false`, of a lost report, `accepted by perigrin`, or, of an added one, "+
+			return nil, fmt.Errorf("line %d has no reason: a tab and `accepted by perigrin`, `false`, of any but an added report, or, of an added one, "+
 				"`perl`, a tab, a program, a tab and what perl says of it", i+1)
 		}
+		m.of[f[0]] = append(m.of[f[0]], why)
 	}
 	return m, nil
 }
@@ -60,16 +70,17 @@ type verdict struct {
 	said string
 }
 
-// holds is the verdict on the mark of line.
+// holds is the verdict on the next mark of line, which it uses up. Whether perl's message is about what the report says is
+// for the reader, so both are in it.
 func (m *marks) holds(line, perl string) verdict {
-	if m == nil {
+	left := m.of[line]
+	if len(left) == 0 {
 		return verdict{false, "no mark"}
 	}
-	why, ok := m.of[line]
-	if !ok {
-		return verdict{false, "no mark"}
+	why := left[0]
+	if m.of[line] = left[1:]; len(left) == 1 {
+		delete(m.of, line)
 	}
-	m.used[line] = true
 	if why.reason != "perl" {
 		return verdict{true, why.reason}
 	}
@@ -79,19 +90,14 @@ func (m *marks) holds(line, perl string) verdict {
 	var said strings.Builder
 	cmd.Stderr = &said
 	err := cmd.Run()
-	if strings.Contains(said.String(), why.says) {
-		return verdict{true, "perl says it too"}
+	if slices.Contains(strings.Split(said.String(), "\n"), why.says) {
+		return verdict{true, fmt.Sprintf("perl says of `%s`: %s", why.program, why.says)}
 	}
 	if said.Len() == 0 && err != nil {
 		return verdict{false, "perl did not run: " + err.Error()}
 	}
-	return verdict{false, fmt.Sprintf("perl does not say %q of the program, but %q", why.says, strings.TrimSpace(said.String()))}
+	return verdict{false, fmt.Sprintf("perl does not say %q of `%s`, but %q", why.says, why.program, strings.TrimSpace(said.String()))}
 }
 
-// stale is the marks no report asked for, in order.
-func (m *marks) stale() []string {
-	if m == nil {
-		return nil
-	}
-	return slices.DeleteFunc(slices.Sorted(maps.Keys(m.of)), func(line string) bool { return m.used[line] })
-}
+// stale is the lines whose marks were not all used, in order.
+func (m *marks) stale() []string { return slices.Sorted(maps.Keys(m.of)) }

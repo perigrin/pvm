@@ -1,11 +1,13 @@
-// ABOUTME: Tests compare over psc itself: a build holds to itself, and a report or a type changed in a record is shown.
-// ABOUTME: Also the marks: which are refused, which hold, and that one of nothing fails. The test binary is the psc.
+// ABOUTME: Tests compare over psc itself: a build holds to its record, and whatever is changed in the record is shown.
+// ABOUTME: Also the marks: which are refused, which hold, and that each is used once. The test binary is the psc.
 
 package main
 
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -52,61 +54,81 @@ func TestCompare(t *testing.T) {
 		return name
 	}
 	// The é is two bytes, and the last is no UTF-8, of which an editor has none.
-	bad := write("bad.pl", "my $s = \"é\"; 42 + \"x\"; # \xff\nmy $n = 5; print $n;\n")
-	broken := write("broken.pl", "my $x = ;\n")
-
-	const none = "2 files, 1 of them with a syntax error, where no hover is compared\nhover: no difference, of "
-	if out, status := compare(t, build, build, bad, broken); status != 0 || !strings.Contains(out, none) {
-		t.Fatalf("a build and itself: status %d\n%s", status, out)
-	}
+	bad := write("bad.pl", "my $s = \"é\"; 42 + \"x\"; 1 + undef; # \xff\nmy $n = 5; print $n;\n")
+	broken := write("broken.pl", "my $x = 1;\nmy $y = ;\n$x + 1;\n")
 
 	rec := filepath.Join(dir, "old.gz")
-	if out, status := compare(t, "-record", rec, build, bad, broken); status != 0 {
+	if out, status := compare(t, "-record", rec, build, bad, broken); status != 0 || out != "" {
 		t.Fatalf("-record: status %d\n%s", status, out)
 	}
-	old, err := openSide(rec)
-	if err != nil {
-		t.Fatal(err)
+	if out, status := compare(t, rec, build, bad, broken); status != 0 || !strings.Contains(out, "\n2 files\nhover: no difference\nplaces: 75 asked of, 0 not") {
+		t.Fatalf("a build and its record: status %d\n%s", status, out)
 	}
-	f := old.record[bad]
-	if len(f.Reports) != 1 || kind(f.Reports[0]) != "warning [coercion-mismatch]" {
-		t.Fatalf("the reports of bad.pl: %q", f.Reports)
-	}
-	gave := f.Reports[0]
-	f.Reports = []string{"9:9: error: something else [type-mismatch]"}
-	changed := map[string]int{}
-	for i, was := range f.Hover {
-		if was == "Int" {
-			f.Hover[i] = []string{"Num", "Undef", ""}[changed["Int"]%3]
-			changed["Int"]++
+	for _, args := range [][]string{{"-opt", "--strict", rec, build, bad}, {"-I", dir, rec, build, bad}, {rec, build, t.TempDir()}} {
+		if out, status := compare(t, args...); status != 2 {
+			t.Errorf("%q: status %d, want 2\n%s", args, status, out)
 		}
-	}
-	if changed["Int"] < 3 {
-		t.Fatalf("only %d words of bad.pl are Int: %q", changed["Int"], f.Hover)
-	}
-	if err := writeRecord(rec, [][]finding{{f}}); err != nil {
-		t.Fatal(err)
-	}
-	lost, added := "- "+bad+":9:9: error: something else [type-mismatch]", "+ "+bad+":"+gave
-	out, status := compare(t, rec, build, bad)
-	for _, want := range []string{lost + "  (no mark)", added + "  (no mark)", ": narrower: ", "Num, now Int", ": neither: ", ": new: ",
-		"error [type-mismatch]: 1 lost, 0 added, 0 reworded, 1 without", "warning [coercion-mismatch]: 0 lost, 1 added, 0 reworded, 1 without"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("no %q in\n%s", want, out)
-		}
-	}
-	if status != 1 {
-		t.Errorf("status %d with two reports unmarked, want 1", status)
 	}
 
-	marked := write("marks.txt", "# why\n"+lost+"\tfalse\n"+added+"\taccepted by perigrin\n")
-	if out, status := compare(t, "-marks", marked, rec, build, bad); status != 0 {
-		t.Errorf("status %d with both marked, want 0\n%s", status, out)
+	var with settings
+	for _, name := range []string{"PERL5LIB", "PVM_PERL_VERSION", "PVM_PERL_REGISTRY"} {
+		with.Env = append(with.Env, name+"="+os.Getenv(name))
 	}
-	stale := write("stale.txt", "- gone.pl:1:1: error: no [syntax]\tfalse\n"+lost+"\tfalse\n"+added+"\taccepted by perigrin\n")
-	if out, status := compare(t, "-marks", stale, rec, build, bad); status != 1 || !strings.Contains(out, "not lost or added: - gone.pl") {
-		t.Errorf("status %d with a mark of nothing, want 1\n%s", status, out)
+	// differ is what compare says of bad.pl and a record of it that change has changed.
+	differ := func(change func(*finding), args ...string) (string, int) {
+		t.Helper()
+		s, err := openSide(rec, with)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := s.record[strconv.Quote(bad)]
+		change(&f)
+		changed := filepath.Join(dir, "changed.gz")
+		if err := writeRecord(changed, with, [][]finding{{f}}); err != nil {
+			t.Fatal(err)
+		}
+		return compare(t, append(args, changed, build, bad)...)
 	}
+	set := func(list []string, was, now string) {
+		for i := range list {
+			if list[i] == was {
+				list[i] = now
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		change func(*finding)
+		want   string // a line of the output that needs a mark, "" for none
+	}{
+		"hover gone":         {func(f *finding) { set(f.Hover, "", "Str") }, "! " + bad + ": the hover is gone at "},
+		"hover wider":        {func(f *finding) { set(f.Hover, "Int", "Undef|Int") }, ""},
+		"definition gone":    {func(f *finding) { set(f.Definition, "", "1:1-1:2") }, "! " + bad + ": the definition is gone at "},
+		"definition another": {func(f *finding) { f.Definition[2] = "9:9-9:9" }, "! " + bad + ": the definition is another at 1 places"},
+		"order":              {func(f *finding) { slices.Reverse(f.Reports) }, "! " + bad + ": the order of the reports: another"},
+		"outline":            {func(f *finding) { f.Outline = f.Outline[1:] }, "! " + bad + ": the outline: another"},
+		"range":              {func(f *finding) { f.Sent[1] = strings.Replace(f.Sent[1], `"end":{"line":0`, `"end":{"line":7`, 1) }, "! " + bad + ": the editor's reports: another"},
+		"tree":               {func(f *finding) { f.Tree++ }, "! " + bad + ": psc parse prints another tree"},
+		"hint gone":          {func(f *finding) { f.Reports[0] += "\n  hint: x" }, "~ " + bad + ":1:"},
+		"type":               {func(f *finding) { f.Reports[0] = strings.Replace(f.Reports[0], "got Str", "got Any", 1) }, "~ " + bad + ":1:"},
+		"added":              {func(f *finding) { f.Reports = nil }, "+ " + bad + ":1:"},
+		"failed":             {func(f *finding) { f.Failed = []string{"it crashed"} }, "failed: " + bad + ": OLD: it crashed"},
+	} {
+		out, status := differ(c.change)
+		if want := min(1, len(c.want)); status != want || !strings.Contains("\n"+out, "\n"+c.want) {
+			t.Errorf("%s: status %d, want %d and %q\n%s", name, status, want, c.want, out)
+		}
+	}
+
+	// A mark is for one line, so that a second one like it needs a second.
+	const gave = "9:9: error: something else [type-mismatch]"
+	twice := func(f *finding) { f.Reports = append(f.Reports, gave, gave) }
+	for n, want := range []int{1, 1, 0, 1} {
+		marked := write("marks.txt", "# why\n"+strings.Repeat("- "+bad+":"+gave+"\tfalse\n", n))
+		if out, status := differ(twice, "-marks", marked); status != want || !strings.Contains(out, "error [type-mismatch]: 2 lost, 0 added") {
+			t.Errorf("status %d with %d marks of 2 lines, want %d\n%s", status, n, want, out)
+		}
+	}
+
 	if err := os.WriteFile(bad, []byte("1;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -115,26 +137,51 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+func TestParseReports(t *testing.T) {
+	const ok = "a\tb.pl:1:2: info: x [unread-import]"
+	for line, want := range map[string]string{
+		"a.pl:1:2: error: x [syntax]":       "1:2: error: x [syntax]",
+		ok:                                  ok,
+		"psc: note: x":                      "",
+		"  hint: of nothing":                "",
+		"a.pl:1:2: error: x [e2]":           "odd",
+		"a.pl:1:2: fatal: x [syntax]":       "odd",
+		"a.pl:1:2: error: x":                "odd",
+		"panic: x":                          "odd",
+		"a.pl:1:2: error: x\nmore [syntax]": "odd",
+	} {
+		reports, odd := parseReports(line+"\n", "a.pl")
+		if len(odd) > 0 != (want == "odd") || len(odd) == 0 && strings.Join(reports, "") != want {
+			t.Errorf("%q: reports %q, odd %q", line, reports, odd)
+		}
+	}
+}
+
 func TestMarks(t *testing.T) {
+	const undef = "Use of uninitialized value in addition (+) at -e line 1."
 	for _, bad := range []string{
-		"a.pl:1:1: error: x [syntax]\tfalse", "- a", "- a\tto be fixed", "+ a\tfalse", "- a\tperl\t1\tx", "+ a\tperl\t1", "+ a\tperl\t1\t",
-		"- a\tfalse\n- a\tfalse",
+		"a.pl:1:1: error: x [syntax]\tfalse", "- a", "- a\tto be fixed", "+ a\tfalse", "- a\tperl\t1\t" + undef, "+ a\tperl\t1", "+ a\tperl\t1\t",
+		"+ a\tperl\tmy $x = 1 + undef\te", "+ a\tperl\twarn 'x'\tx at -e line 1.", "+ a\tperl\tprint STDERR 'x at -e line 1.'\tx at -e line 1.",
 	} {
 		if _, err := parseMarks(bad); err == nil {
 			t.Errorf("%q is taken for marks", bad)
 		}
 	}
 	perl := perltest.Perl542(t).Path
-	m, err := parseMarks("+ a\tperl\tmy $x = 1 + undef\tUse of uninitialized value\n+ b\tperl\tmy $x = 1 + 1\tUse of uninitialized value\n")
+	const text = "+ a\tperl\tmy $x = 1 + undef\t" + undef + "\n+ b\tperl\tmy $x = 1 + 1\t" + undef + "\n+ c\tperl\tmy $x = 1 + undef\tvalue in addition (+) at -e line 1.\n"
+	m, err := parseMarks(text)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for line, want := range map[string]bool{"+ a": true, "+ b": false, "+ c": false} {
-		if got := m.holds(line, perl); got.ok != want {
-			t.Errorf("%q: %v, want %v: %s", line, got.ok, want, got.said)
+	for _, c := range []struct {
+		line string
+		want bool
+	}{{"+ a", true}, {"+ a", false}, {"+ b", false}, {"+ c", false}, {"+ d", false}} {
+		if got := m.holds(c.line, perl); got.ok != c.want {
+			t.Errorf("%q: %v, want %v: %s", c.line, got.ok, c.want, got.said)
 		}
 	}
-	if m.holds("+ a", filepath.Join(t.TempDir(), "perl")).ok {
+	if m, _ := parseMarks(text); m.holds("+ a", filepath.Join(t.TempDir(), "perl")).ok {
 		t.Error("a mark holds with no perl to run it")
 	}
 }
@@ -163,11 +210,29 @@ func TestReworded(t *testing.T) {
 }
 
 func TestPlaces(t *testing.T) {
-	if got := placesOf("ab = 𝄞c;"); len(got) != 5 || got[0] != (place{0, 2, 0, 0}) || got[3] != (place{9, 10, 0, 7}) {
+	got, skipped := placesOf("ab = 𝄞c;\n")
+	if len(got) != 8 || skipped != 0 || got[0].start != 0 || got[0].end != 2 || got[0].col > 1 || got[5] != (place{9, 10, 0, 7}) {
 		t.Errorf("the places are %v", got)
 	}
-	got := placesOf(strings.Repeat("a\n", 3*mostPlaces-1))
-	if len(got) != mostPlaces || got[len(got)-1].line != 3*mostPlaces-3 {
-		t.Errorf("%d places of a long text, the last at %v", len(got), got[len(got)-1])
+	// Every step of a pattern is met: a line is six places, and as many of each are asked of, by and large.
+	text := strings.Repeat("$a+ b;", mostPlaces)
+	got, skipped = placesOf(text)
+	if len(got) != mostPlaces || skipped != 5*mostPlaces {
+		t.Fatalf("%d places and %d skipped", len(got), skipped)
+	}
+	n := map[int]int{}
+	for _, p := range got {
+		n[p.start%6]++
+	}
+	for at, n := range n {
+		if n < mostPlaces/8 {
+			t.Errorf("only %d places at %d of a line", n, at)
+		}
+	}
+	if len(n) != 6 {
+		t.Errorf("places at %v only", n)
+	}
+	if again, _ := placesOf(text); !slices.Equal(got, again) {
+		t.Error("another choice the second time")
 	}
 }
