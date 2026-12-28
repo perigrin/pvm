@@ -47,7 +47,7 @@ func newCheckCommand() *cobra.Command {
 				had, err := checkFile(errW, c, path)
 				foundDiags = foundDiags || had
 				return err
-			})
+			}, nil)
 			if err != nil {
 				return err
 			}

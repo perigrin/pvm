@@ -36,6 +36,12 @@ func (p *program) marker(t lexer.Token, mark string) bool {
 
 // keep is the stretches between the marks #<<< and #>>>.
 func (p *program) keep() (out []span) {
+	if len(p.raw) > 1 {
+		// Perl reads #! on the first line alone.
+		if at := p.raw[0].End; p.raw[0].Kind == lexer.Whitespace && bytes.HasPrefix(p.src[at:], []byte("#!")) {
+			out = append(out, span{p.raw[0].Start, at})
+		}
+	}
 	open := -1
 	for _, t := range p.raw {
 		switch {
@@ -61,7 +67,12 @@ func (p *program) plan() *lines {
 	l := &lines{breaks: make([]bool, n+1), fixed: make([]bool, n+1), body: make([]bool, n+1), wide: make([]bool, n), kept: p.keep()}
 	for i, last := 0, -1; i <= n; i++ {
 		for _, t := range p.before(i) {
-			if t.Kind == lexer.HeredocBody && last >= 0 {
+			if t.Kind == lexer.HeredocBody {
+				if last < 0 { // its opener stands inside a token of the line, the replacement of an s///e
+					for last = i - 1; last > 0 && !bytes.Contains(p.src[p.raw[p.toks[last-1].raw].End:p.raw[p.toks[last].raw].Start], []byte("\n")); {
+						last--
+					}
+				}
 				for j := last + 1; j < i; j++ {
 					l.body[j] = true
 				}
@@ -89,6 +100,13 @@ func (p *program) plan() *lines {
 		}
 		l.fixed[i] = l.fixed[i] || t.sym == "FORMRBRACK" || t.frozen > 0 ||
 			i > 0 && l.keeps(p.raw[t.raw].Start) && l.keeps(p.raw[p.toks[i-1].raw].Start)
+		if i > 0 && p.toks[i-1].kind == deref {
+			// In @{foo}, @{ foo # why } and the like, the blanks say whether foo is a name or a call.
+			end := p.toks[i-1].mate
+			word := end == i+1 && isWord(t.text)
+			l.fixed[i] = l.fixed[i] || word || len(p.before(i)) > 1
+			l.fixed[end] = l.fixed[end] || word
+		}
 		if !l.fixed[i] && i > 0 {
 			long := t.head >= 0 && ends > upTo[t.head]
 			switch {
@@ -171,6 +189,9 @@ func (p *program) render() []byte {
 		if t.starts || w.startsItem(i) {
 			w.top().item = w.line
 		}
+		if i > 0 && !w.breaks[i] && w.lined(i-1) {
+			w.top().inner, w.top().item = w.column(), w.column()
+		}
 		if i+1 < len(p.toks) {
 			if next := p.toks[i+1].frozen; next > 0 {
 				if _, ok := shifts[next]; !ok {
@@ -199,6 +220,28 @@ func (w *printer) startsItem(i int) bool {
 	}
 	a := w.toks[i-1]
 	return a.kind != noBracket || a.text == "," || a.text == ";"
+}
+
+// lined is whether the bracket at open is followed by several blanks on its line, to stand its first item above others.
+// shortcut: they keep that column, until 7bef930c settles what is lined up by hand.
+func (w *printer) lined(open int) bool {
+	o := w.toks[open]
+	if o.kind != list && o.kind != hash || !w.wide[open] || o.mate == open+1 {
+		return false
+	}
+	col := func(i int) int { return column(w.src, w.raw[w.toks[i].raw].Start) }
+	first := col(open + 1)
+	if w.breaks[open+1] || first-column(w.src, w.raw[o.raw].End) < 2 {
+		return false
+	}
+	for i := open + 1; i < o.mate; i++ {
+		if w.toks[i].kind != noBracket {
+			i = w.toks[i].mate
+		} else if w.toks[i].text == "," && w.breaks[i+1] && i+1 < o.mate && col(i+1) == first {
+			return true
+		}
+	}
+	return false
 }
 
 // indentation is that of token i where it starts a line.
@@ -283,7 +326,7 @@ func (w *printer) gap(i int) {
 	}
 	switch {
 	case last:
-		if !w.atStart() && !as {
+		if !w.atStart() && !as && w.raw[len(w.raw)-1].Kind != lexer.FormatBody { // a format may end in a dot
 			w.out.WriteString(w.eol)
 		}
 		return
@@ -320,6 +363,9 @@ func start(src []byte, at int) int {
 // line of its own.
 func (w *printer) comment(i int, r lexer.Token, col int, own bool, next func(at, blanks int)) {
 	text, was := trimmed(w.textOf(r)), column(w.src, r.Start)
+	if w.keeps(r.End) {
+		text = w.textOf(r) // a #<<<, whose line end is kept, and before that a carriage return
+	}
 	switch {
 	case !own:
 		// shortcut: what an author lined up stays, until 7bef930c lines these up itself. It keeps its column on the

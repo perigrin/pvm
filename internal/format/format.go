@@ -11,18 +11,21 @@ import (
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/lexer"
+	"tamarou.com/pvm/internal/source"
 )
 
+// layout gives a program's formatted text. A test puts another in its place, to see that Source checks what it gives.
+var layout = (*program).render
+
 // Source is src, the file at path, formatted. The modules it uses are found on inc and kept in cache. A file psc cannot
-// read is an *infer.NodeRefusal, and any other error says why the file stays as it is.
+// read is an *source.Refusal, and any other error says why the file stays as it is.
 func Source(path string, src []byte, inc load.INC, cache *load.ModuleCache) ([]byte, error) {
 	before, err := read(path, src, inc, cache)
 	if err != nil {
 		return nil, err
 	}
-	out := before.render()
+	out := layout(before)
 	if string(out) == string(src) {
 		return src, nil
 	}
@@ -47,30 +50,16 @@ type program struct {
 // read is src as psc reads it, or why it cannot be formatted.
 func read(path string, src []byte, inc load.INC, cache *load.ModuleCache) (*program, error) {
 	loaded := cache.LoadINC(src, inc)
-	tree, ref, err := cst.ParseFrom(loaded.Resolved(src), src, loaded.Scope())
+	tree, err := source.Parse(path, src, loaded, nil)
 	if err != nil {
 		return nil, err
-	}
-	if tree == nil {
-		f, err := loaded.Retry(src, ref)
-		if err != nil {
-			return nil, err
-		}
-		if f == nil {
-			return nil, &infer.NodeRefusal{Path: path, Byte: ref.Byte, Reason: ref.Reason, Loaded: loaded}
-		}
-		if tree, _, err = cst.ParseFrom(f, src, loaded.Scope()); err != nil {
-			return nil, err
-		}
 	}
 	if loaded.File.Pos != nil {
 		return nil, errors.New("it is written in UTF-16")
 	}
-	for _, u := range loaded.Unread {
-		if u.Filter() {
-			return nil, fmt.Errorf("%s may rewrite the source before perl reads it", u.Module)
-		}
-	}
 	p := &program{src: src, raw: loaded.File.Stream.Raw, tree: tree}
-	return p, p.findTokens()
+	if err := p.findTokens(); err != nil {
+		return nil, err
+	}
+	return p, p.findUnsure(loaded)
 }

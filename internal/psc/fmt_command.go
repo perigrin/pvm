@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pmezard/go-difflib/difflib"
 	"github.com/spf13/cobra"
@@ -26,6 +27,7 @@ var (
 
 func newFmtCommand() *cobra.Command {
 	var check bool
+	var include []string
 
 	cmd := &cobra.Command{
 		Use:   "fmt <file|directory|->...",
@@ -34,7 +36,11 @@ func newFmtCommand() *cobra.Command {
 			"indentation, and never what a program does. A directory means the .pl, .pm and .t files under it, and `-` formats\n" +
 			"a program from standard input to standard output.\n\n" +
 			"A file that psc cannot read, or whose source a module rewrites, is named and stays as it is. So does what stands\n" +
-			"between the comments #<<< and #>>>, each on a line of its own.",
+			"between the comments #<<< and #>>>, each on a line of its own.\n\n" +
+			"What a call reads as can depend on the module it comes from. Modules are found as psc check finds them, with -I and\n" +
+			"PERL5LIB, and a file that cannot be read for sure without one stays as it is.\n\n" +
+			"A changed file is replaced by a new one, with its permissions, and its owner where the system allows it. Where a\n" +
+			"file has several hard links, the others keep the old text.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			w, errW := cmd.OutOrStdout(), cmd.ErrOrStderr()
@@ -66,20 +72,26 @@ func newFmtCommand() *cobra.Command {
 					left(path, src, err)
 				}
 			}
+			checker := func(target string) *chartChecker {
+				c, why := newChartChecker(target, include, infer.Options{})
+				if why != "" {
+					fmt.Fprintf(errW, "psc: note: %s; @INC is PERL5LIB alone\n", printable(why))
+				}
+				return c
+			}
 			for _, target := range args {
 				if target == "-" {
 					src, err := io.ReadAll(cmd.InOrStdin())
 					if err != nil {
 						return fmt.Errorf("read standard input: %w", err)
 					}
-					c, _ := newChartChecker(".", nil, infer.Options{})
-					one(c, "<stdin>", src, func(out []byte) error {
+					one(checker("."), "<stdin>", src, func(out []byte) error {
 						_, err := w.Write(out)
 						return err
 					})
 					continue
 				}
-				c, _ := newChartChecker(target, nil, infer.Options{})
+				c := checker(target)
 				err := perlFiles(target, func(path string) error {
 					src, err := load.ReadSource(path)
 					if err != nil {
@@ -90,14 +102,14 @@ func newFmtCommand() *cobra.Command {
 						if bytes.Equal(src, out) {
 							return nil
 						}
-						if err := replace(path, out); err != nil {
+						if err := replace(path, src, out); err != nil {
 							return err
 						}
 						_, err := fmt.Fprintln(w, printable(path))
 						return err
 					})
 					return nil
-				})
+				}, func(path string, err error) { left(path, nil, err) })
 				if err != nil {
 					left(target, nil, err)
 				}
@@ -112,6 +124,7 @@ func newFmtCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "change nothing, show the differences, and fail if there are any")
+	includeFlag(cmd, &include)
 
 	return cmd
 }
@@ -127,14 +140,26 @@ func (c *chartChecker) format(path string, source []byte) ([]byte, error) {
 func writeDiff(w io.Writer, path string, before, after []byte) error {
 	path = printable(path)
 	return difflib.WriteUnifiedDiff(w, difflib.UnifiedDiff{
-		A: difflib.SplitLines(string(before)), B: difflib.SplitLines(string(after)),
+		A: diffLines(before), B: diffLines(after),
 		FromFile: path, ToFile: path + " (formatted)", Context: 3,
 	})
 }
 
+// diffLines is the lines of text, with a last one that has no line end marked as diff marks it.
+func diffLines(text []byte) []string {
+	lines := strings.SplitAfter(string(text), "\n")
+	last := len(lines) - 1
+	if lines[last] == "" {
+		return lines[:last]
+	}
+	lines[last] += "\n\\ No newline at end of file\n"
+	return lines
+}
+
 // replace gives the file at path, or the one a symbolic link there leads to, the text data in one step, so that a crash
-// leaves it whole, old or new. It keeps its permissions, and one that may not be written stays.
-func replace(path string, data []byte) (err error) {
+// leaves it whole, old or new. It keeps its permissions, and its owner where the system allows it. One that may not be
+// written stays, and so does one that no longer holds was, the text that was formatted.
+func replace(path string, was, data []byte) (err error) {
 	if path, err = filepath.EvalSymlinks(path); err != nil {
 		return err
 	}
@@ -146,6 +171,9 @@ func replace(path string, data []byte) (err error) {
 	_ = old.Close()
 	if err != nil {
 		return err
+	}
+	if info.Mode().Perm()&0o222 == 0 {
+		return errors.New("it is read-only") // root could open it
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".psc-fmt-*")
 	if err != nil {
@@ -160,7 +188,11 @@ func replace(path string, data []byte) (err error) {
 	if _, err = tmp.Write(data); err != nil {
 		return err
 	}
-	if err = tmp.Chmod(info.Mode()); err != nil {
+	mode := info.Mode()
+	if !keepOwner(tmp, info) {
+		mode &^= os.ModeSetuid | os.ModeSetgid // they would run it as another
+	}
+	if err = tmp.Chmod(mode); err != nil {
 		return err
 	}
 	if err = tmp.Sync(); err != nil {
@@ -168,6 +200,13 @@ func replace(path string, data []byte) (err error) {
 	}
 	if err = tmp.Close(); err != nil {
 		return err
+	}
+	now, err := load.ReadSource(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, was) {
+		return errors.New("it was changed while psc was formatting it")
 	}
 	return os.Rename(tmp.Name(), path)
 }

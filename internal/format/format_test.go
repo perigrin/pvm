@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
 )
@@ -79,6 +80,13 @@ func TestLineEnds(t *testing.T) {
 		{"go( );\n\n=pod\n\ntext", "go();\n\n=pod\n\ntext"},
 		{"$x->& *;\n", "$x->& *;\n"}, // together psc reads them as something else
 		{"print( <<A );\nx\nA", "print(<<A);\nx\nA"},
+		{"format =\nx\n.", "format =\nx\n."},
+		{"\n \n#!perl -T\ngo( );\n", "\n \n#!perl -T\ngo();\n"},
+		{"\n\n# no first line\n", "# no first line\n"},
+		{"if ($x) {\r\n#<<<\r\n go( );\r\n#>>>\r\n}\r\n", "if ($x) {\r\n    #<<<\r\n go( );\r\n#>>>\r\n}\r\n"},
+		{"s/a/<<A/e; { go( );\nbody\nA\n}\n", "s/a/<<A/e; { go();\nbody\nA\n}\n"},
+		// What has several readings moves, but not a comment that sets the line number.
+		{"sub go {\n  return quote( $x,\n# line 7\n    1 );\n}\n", "sub go {\n    return quote( $x,\n# line 7\n      1 );\n}\n"},
 	} {
 		if got := must(t, c[0]); got != c[1] {
 			t.Errorf("%q gave %q, want %q", c[0], got, c[1])
@@ -93,6 +101,34 @@ func TestLeftAlone(t *testing.T) {
 	}
 	if _, err := format("use Filter::Simple sub { s/a/b/ };\ngo( );\n"); err == nil || !strings.Contains(err.Error(), "Filter::Simple") {
 		t.Errorf("a source filter gave %v", err)
+	}
+	for src, want := range map[string]string{
+		"use Unk;\nunk <<A;\nhello\nA\n":                      "line 2: psc cannot tell whether a here-document starts after `unk`, which may come from Unk, which is not found",
+		"use Unk; unk <<\"A\";\nhello\nA\n":                   "a here-document",
+		"use Unk;\nour $x = 2;\nunk / $x+1 /x, 3;\n":          "line 3: psc cannot tell whether a pattern starts after `unk`",
+		"use Unk; my $x = unk ? 1 : 2; $x ? 1 : 2;\n":         "a pattern",
+		"use Unk; my $y = (unk < $x > +1);\n":                 "a glob",
+		"BEGIN { filter_add(sub { 1 }) }\ngo( );\n":           "line 1: filter_add may rewrite",
+		"package F;\nuse Filter::Util::Call;\nsub go { 1 }\n": "line 2: Filter::Util::Call may rewrite",
+		"require Filter::Simple;\n":                           "Filter::Simple may rewrite",
+	} {
+		if out, err := format(src); err == nil || out != "" || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q gave %q and %v, not %q", src, out, err, want)
+		}
+	}
+	// No here-document or pattern can start in these.
+	for src, want := range map[string]string{
+		"use Unk; $x=unk<<3;\n":           "use Unk; $x = unk<<3;\n",
+		"use Unk; $x=unk /3;\n":           "use Unk; $x = unk /3;\n",
+		"use Unk; $x=unk ?1:2;\n":         "use Unk; $x = unk ?1 : 2;\n",
+		"use Unk; $x=unk <3;\n":           "use Unk; $x = unk <3;\n",
+		"use Unk; print STDERR <<A;\nA\n": "use Unk; print STDERR <<A;\nA\n",
+		"use Unk; unk %x; unk &x; unk * x; unk{a=>1}; unk [1]; unk (1); unk(1);\n": "use Unk; unk %x; unk &x; unk * x; unk{ a => 1 }; unk [1]; unk (1); unk(1);\n",
+		"sub go(); $x=go / 2; / /;\n": "sub go (); $x = go / 2; / /;\n",
+	} {
+		if got := must(t, src); got != want {
+			t.Errorf("%q gave %q, want %q", src, got, want)
+		}
 	}
 	if _, err := format("\xff\xfeg\x00o\x00;\x00"); err == nil || !strings.Contains(err.Error(), "UTF-16") {
 		t.Errorf("UTF-16 gave %v", err)
@@ -124,7 +160,8 @@ func TestCheckRefuses(t *testing.T) {
 		{"body", " body", false},
 		{"body\nA\n", "body\nA\n# more\n", false},
 		{"text", "texts", false},
-		{"$x -1", "$x - 1", false}, // a filehandle no more
+		{"$x -1", "$x - 1", false},              // a filehandle no more
+		{"$x -1;\n", "$x -1;\n# more\n", false}, // the rest is the same
 	} {
 		out := strings.Replace(src, c.was, c.is, 1)
 		if out == src {
@@ -141,6 +178,56 @@ func TestCheckRefuses(t *testing.T) {
 	// A comment that takes effect only in the first column.
 	if same(of("go();\n  # line 5\n"), of("go();\n# line 5\n")) == nil {
 		t.Error("a comment that has become a directive passes")
+	}
+}
+
+// TestSourceChecks has Source given a wrong layout, which it must not give out.
+func TestSourceChecks(t *testing.T) {
+	defer func(was func(*program) []byte) { layout = was }(layout)
+	for _, wrong := range []string{"go(2);\n", "go(1", "go(1); # more\n"} {
+		layout = func(*program) []byte { return []byte(wrong) }
+		if out, err := format("go( 1 );\n"); err == nil || out != "" {
+			t.Errorf("%q was given out as %q, with %v", wrong, out, err)
+		}
+	}
+	layout = func(*program) []byte { return []byte("go(1);\n") }
+	if out, err := format("go( 1 );\n"); err != nil || out != "go(1);\n" {
+		t.Errorf("a right one gave %q and %v", out, err)
+	}
+}
+
+// TestSameTree has each thing that may differ between two trees by itself.
+func TestSameTree(t *testing.T) {
+	listop := func(src string) (found cst.SPPFNode) {
+		p, err := read("test.pl", []byte(src), load.INC{}, cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var walk func(n cst.SPPFNode)
+		walk = func(n cst.SPPFNode) {
+			if n.Symbol() == "listop" {
+				found = n
+			}
+			for r := range n.Readings() {
+				for i := range n.Children(r) {
+					walk(n.Child(r, i))
+				}
+			}
+		}
+		walk(p.tree.Root())
+		return found
+	}
+	two := listop("return quote(1, 2);")
+	for _, c := range []struct {
+		other, want string
+	}{
+		{"return quote (1, 2);", ""},
+		{"return length(1);", "had 2 readings and has 1"},
+		{"return quote(1, 2, 3);", "was read by the rule"},
+	} {
+		if err := sameTree(two, listop(c.other), map[cst.ID]bool{}); (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q gave %v, want %q", c.other, err, c.want)
+		}
 	}
 }
 
@@ -166,16 +253,14 @@ func TestCorpus(t *testing.T) {
 			if d.IsDir() && strings.HasPrefix(d.Name(), ".") && d.Name() != ".." && d.Name() != "." && path != c.dir {
 				return filepath.SkipDir
 			}
-			sum := fnv.New32()
-			sum.Write([]byte(filepath.ToSlash(path)))
-			if ext := filepath.Ext(path); d.IsDir() || ext != ".pl" && ext != ".pm" && ext != ".t" || !all && sum.Sum32()%c.share != 0 {
+			if d.IsDir() || !perlFile(path) || !all && sumOf(path)%c.share != 0 {
 				return nil
 			}
 			src, err := load.ReadSource(path)
 			if err != nil {
 				return err
 			}
-			if corpusFile(t, path, string(src), rand.New(rand.NewSource(int64(sum.Sum32()))), &shook) {
+			if corpusFile(t, path, string(src), rand.New(rand.NewSource(int64(sumOf(path)))), &shook) {
 				formatted++
 			}
 			return nil
@@ -191,6 +276,17 @@ func TestCorpus(t *testing.T) {
 		t.Errorf("only %d of %d files could have other blanks", shook, formatted)
 	}
 	t.Logf("%d files formatted, %d of them with other blanks too", formatted, shook)
+}
+
+func perlFile(path string) bool {
+	ext := filepath.Ext(path)
+	return ext == ".pl" || ext == ".pm" || ext == ".t"
+}
+
+func sumOf(path string) uint32 {
+	sum := fnv.New32()
+	sum.Write([]byte(filepath.ToSlash(path)))
+	return sum.Sum32()
 }
 
 // corpusFile formats src, the file at path, and src with other blanks, which it counts in shook, and is whether psc can

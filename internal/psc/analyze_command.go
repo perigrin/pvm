@@ -43,7 +43,7 @@ func newAnalyzeCommand() *cobra.Command {
 				}
 				refused = true
 				return nil
-			})
+			}, nil)
 			if err == nil && refused {
 				return errDiagnostics
 			}
@@ -56,7 +56,8 @@ func newAnalyzeCommand() *cobra.Command {
 }
 
 // perlFiles calls do with target, or, where it is a directory, with each Perl file under it, until do gives an error.
-func perlFiles(target string, do func(path string) error) error {
+// unread, unless nil, is called with a directory under it that cannot be read, and the others go on.
+func perlFiles(target string, do func(path string) error, unread func(path string, err error)) error {
 	info, err := os.Stat(target)
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", target, err)
@@ -65,6 +66,10 @@ func perlFiles(target string, do func(path string) error) error {
 		return do(target)
 	}
 	return filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
+		if err != nil && unread != nil {
+			unread(path, err)
+			return nil
+		}
 		if err != nil || d.IsDir() || !isPerlFile(path) {
 			return err
 		}

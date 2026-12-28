@@ -24,11 +24,7 @@ func same(a, b *program) error {
 	if len(x) != len(y) {
 		return fmt.Errorf("%d lexemes have become %d", len(x), len(y))
 	}
-	if len(a.toks) != len(b.toks) {
-		return fmt.Errorf("%d tokens have become %d", len(a.toks), len(b.toks))
-	}
-	c := comparison{a: a.tokenAt(), b: b.tokenAt(), seen: map[cst.ID]bool{}}
-	return c.nodes(a.tree.Root(), b.tree.Root())
+	return sameTree(a.tree.Root(), b.tree.Root(), map[cst.ID]bool{})
 }
 
 // lexeme is what must not change of a stretch of source.
@@ -60,39 +56,23 @@ func (p *program) lexemes() []lexeme {
 // trimmed is a comment without the blanks at its end.
 func trimmed(comment string) string { return strings.TrimRight(comment, " \t\r\f\v") }
 
-// tokenAt is the number of the token that starts at each byte.
-func (p *program) tokenAt() map[int]int {
-	at := map[int]int{}
-	for i, t := range p.toks {
-		at[p.raw[t.raw].Start] = i
-	}
-	return at
-}
-
-// comparison walks two trees side by side, each node once however many readings hold it.
-type comparison struct {
-	a, b map[int]int // tokenAt
-	seen map[cst.ID]bool
-}
-
-func (c *comparison) nodes(a, b cst.SPPFNode) error {
-	if c.seen[a.ID()] {
+// sameTree says where the trees of a and b differ in their readings. A rule names its own symbol and its children's, so with
+// the same lexemes below them nothing else can differ. seen are the nodes compared, each once however many readings hold it.
+func sameTree(a, b cst.SPPFNode, seen map[cst.ID]bool) error {
+	if seen[a.ID()] {
 		return nil
 	}
-	c.seen[a.ID()] = true
-	x, y := a.Span(), b.Span()
-	if a.Symbol() != b.Symbol() || (x.Start == x.End) != (y.Start == y.End) || x.Start < x.End && c.a[x.Start] != c.b[y.Start] {
-		return fmt.Errorf("%s at byte %d is read as %s at byte %d", a.Symbol(), x.Start, b.Symbol(), y.Start)
-	}
+	seen[a.ID()] = true
+	at := a.Span().Start
 	if a.Readings() != b.Readings() {
-		return fmt.Errorf("%s at byte %d had %d readings and has %d", a.Symbol(), x.Start, a.Readings(), b.Readings())
+		return fmt.Errorf("%s at byte %d had %d readings and has %d", a.Symbol(), at, a.Readings(), b.Readings())
 	}
 	for r := range a.Readings() {
 		if a.Rule(r) != b.Rule(r) {
-			return fmt.Errorf("the text at byte %d was read by the rule %q and is by %q", x.Start, a.Rule(r), b.Rule(r))
+			return fmt.Errorf("the text at byte %d was read by the rule %q and is by %q", at, a.Rule(r), b.Rule(r))
 		}
 		for i := range a.Children(r) {
-			if err := c.nodes(a.Child(r, i), b.Child(r, i)); err != nil {
+			if err := sameTree(a.Child(r, i), b.Child(r, i), seen); err != nil {
 				return err
 			}
 		}

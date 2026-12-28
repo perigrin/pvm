@@ -29,28 +29,37 @@ func (p *printer) blank(i int) int {
 		was = 1 // a { that moves up
 	}
 	switch {
+	case combine(a.text, b.text):
+		return min(was, 1)
+	case a.kind != noBracket && p.lined(i-1):
+		return was
 	case b.text == "," || b.text == ";" || a.sym == "PERLY_PAREN_OPEN" || b.sym == "PERLY_PAREN_CLOSE":
 		return 0
 	case b.text == "=>" || b.sym == "ASSIGNOP":
 		return max(1, was) // shortcut: what an author lined up stays, until 7bef930c lines these up itself
 	case a.kind != noBracket && a.kind != list && a.mate == i:
 		return 0
+	case a.table || b.table && b.sym == "PERLY_QUESTION_MARK":
+		return max(1, was) // shortcut: as above, for 7bef930c
 	case a.kind != noBracket:
-		return p.inside(i - 1)
+		return p.inside(i-1, was)
 	case b.closes:
-		return p.inside(b.mate)
+		return p.inside(b.mate, was)
 	case a.text == "," && p.table():
 		return max(1, was) // shortcut: as above, a table laid out by hand
 	case a.text == "," || a.text == ";":
 		return 1
 	case a.sym == "ARROW" || b.sym == "ARROW":
 		return 0
-	case a.unknown(), i > 1 && p.toks[i-2].unknown() && a.operator(), a.text == "$" && a.sym == "PERLY_DOLLAR", a.text == "$#":
+	case p.peeked(i), p.peeked(i - 1), a.unsure, a.unknown(), i > 1 && p.toks[i-2].unsure && a.kind == noBracket && !isWord(a.text), i > 1 && p.toks[i-2].unknown() && a.operator(), a.text == "$" && a.sym == "PERLY_DOLLAR", a.text == "$#", a.text == "$$":
 		// Nothing says what the word is, and `foo -1` and `foo - 1` can be two programs. A signature's `$=` is one
-		// word to its reader, and `$# {` is not `$#{`.
+		// word to its reader, and neither `$# {` nor `$$ {` is the same without the blank.
 		return min(was, 1)
 	case b.sym == "PERLY_COLON" && b.rule == "labfullstmt":
 		return 0
+	case b.sym == "PERLY_PAREN_OPEN" && (a.handle || p.name(i-1)):
+		// `sort f (@x)` sorts by f, and `sort f(@x)` what f gives.
+		return min(was, 1)
 	case b.at > 0 && b.sym == "PERLY_PAREN_OPEN" && (b.rule == "term" || b.rule == "listop" || b.rule == "subscripted" || b.rule == "attr"),
 		b.kind == subscript, a.sym == "ATTRLIST" && b.sym == "PROTOTYPE":
 		return 0
@@ -77,6 +86,20 @@ func (p *printer) table() bool {
 	return false
 }
 
+// peeked is whether token i is an operator with a blank before it and none after, behind a scalar that may be print's
+// filehandle: there perl tells an operator from the start of a term by just those blanks (toke.c, yyl_dollar).
+func (p *program) peeked(i int) bool {
+	k := i - 2
+	if k < 0 {
+		return false
+	}
+	if k > 0 && p.toks[k].sym == "PERLY_PAREN_OPEN" {
+		k--
+	}
+	return k >= 0 && p.toks[k].handle && p.toks[i-1].text[0] == '$' && i+1 < len(p.toks) && !isWord(p.toks[i].text) &&
+		p.raw[p.toks[i-1].raw].End < p.raw[p.toks[i].raw].Start && p.raw[p.toks[i].raw].End == p.raw[p.toks[i+1].raw].Start
+}
+
 // unknown is whether t is a word nothing gives a meaning.
 func (t token) unknown() bool { return t.sym == "BAREWORD" && t.rule == "term" }
 
@@ -88,15 +111,41 @@ func (t token) operator() bool {
 // tight is whether t is an operator with no blanks around it.
 func tight(t token) bool { return t.sym == "POWOP" || t.sym == "DOTDOT" && !t.loose }
 
+// combine is whether text a and then b may be read as other tokens without a blank between them, or with one: `$x |.5`
+// is $x |. 5 where the bitwise operators are on.
+func combine(a, b string) bool {
+	last, first := a[len(a)-1], b[0]
+	return strings.IndexByte("+-*.&|^~<>/=:", last) >= 0 && last == first || strings.IndexByte("|&^~", last) >= 0 && first == '.' ||
+		last == '!' && (first == '~' || first == '=') || last == '&' && first == '*' || first == '=' && len(a) == 1 && strings.IndexByte("+-*/%.|&^<>", last) >= 0
+}
+
 // joined is 0 where a and b stay two tokens with nothing between them, and otherwise the blanks there were, at most 1.
 func joined(a, b token, was int) int {
-	last, first := a.text[len(a.text)-1], b.text[0]
 	switch {
-	case strings.IndexByte("+-*.&~<", last) >= 0 && last == first, last == '!' && first == '~', last == '&' && first == '*',
-		a.sym == "PERLY_MINUS" && isWord(b.text): // `- e` is no file test
+	case a.sym == "PERLY_MINUS" && isWord(b.text), // `- e` is no file test
+		a.text == "~." && b.text[0] <= '9',
+		strings.IndexByte("*&@%", a.text[len(a.text)-1]) >= 0 && len(b.text) > 1 && b.text[0] == '$' && !isWord(b.text[1:]): // `* $+` is no *$ and +
 		return min(was, 1)
 	}
 	return 0
+}
+
+// name is whether token i is a name that something before it may make another thing of than a call, or a file test.
+func (p *program) name(i int) bool {
+	t := p.toks[i]
+	if t.text[0] == '-' {
+		return true
+	}
+	if !isWord(t.text) || strings.HasPrefix(t.sym, "KW_") {
+		return false
+	}
+	if t.rule == "indirob" {
+		return true
+	}
+	if i > 0 && p.toks[i-1].sym == "PERLY_PAREN_OPEN" {
+		i--
+	}
+	return i > 0 && t.sym != "LSTOP" && isWord(p.toks[i-1].text) && !strings.HasPrefix(p.toks[i-1].sym, "KW_")
 }
 
 // isWord is whether text starts as a name does.
@@ -105,9 +154,13 @@ func isWord(text string) bool {
 	return c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c >= 0x80
 }
 
-// inside is the blanks after the bracket at open, and before its mate, with something between them.
-func (p *program) inside(open int) int {
-	if t := p.toks[open]; t.kind == list || t.kind != hash && t.kind != block && p.simple(open) {
+// inside is the blanks after the bracket at open, and before its mate, with something between them and was blanks there.
+func (p *program) inside(open, was int) int {
+	t := p.toks[open]
+	if t.handle {
+		return min(was, 1)
+	}
+	if t.kind == list || t.kind != hash && t.kind != block && p.simple(open) {
 		return 0
 	}
 	return 1

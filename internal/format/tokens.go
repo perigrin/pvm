@@ -7,10 +7,14 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
+	"sync"
 
 	"tamarou.com/pvm/internal/chart/cst"
+	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/lexer"
+	"tamarou.com/pvm/internal/types"
 )
 
 // bracket is what a pair of brackets holds.
@@ -40,6 +44,9 @@ type token struct {
 	bare   bool    // of a block's {: whether the block is a statement of its own
 	head   int     // of a block's {: the token its condition starts at, -1 for none
 	do     bool    // of a block's {: whether it is a do's
+	handle bool    // of a word: whether it takes a filehandle, or the like, with no comma; of a block's {: whether it is after one
+	table  bool    // of a ? or :, whether what it chooses from takes several lines
+	unsure bool    // of a word: whether a module psc has not read in full may give it a meaning
 	loose  bool    // of a .. or ...: whether a side of it is more than one token, or a pattern
 	frozen int     // the piece with several readings that the gap before it lies in, 0 for none
 }
@@ -56,6 +63,20 @@ type walker struct {
 // codeBlocks are the rules with the braces of a block of statements on their right side.
 var codeBlocks = map[string]bool{"block": true, "mblock": true, "subbody": true, "sigsubbody": true,
 	"bare_statement_class_definition": true, "bare_statement_package_definition": true}
+
+// handles are the builtins whose first argument may stand without a comma after it, print's filehandle and sort's sub
+// among them.
+var handles = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	core, err := tpm.CORE()
+	if err != nil {
+		panic(err) // it is built in
+	}
+	for name, sigs := range core.Signatures {
+		out[name] = slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Invocant != nil })
+	}
+	return out
+})
 
 // findTokens sets p's tokens, the leaves of its tree that have bytes.
 func (p *program) findTokens() error {
@@ -115,7 +136,7 @@ func (w *walker) walk(n cst.SPPFNode, above []place) {
 	}
 	first, name := len(p.toks), n.Symbol()
 	above = append(above, place{rule: name, head: -1})
-	here, dots := &above[len(above)-1], -1
+	here, dots, choice := &above[len(above)-1], -1, []int(nil)
 	for i := range n.Children(0) {
 		here.at = i
 		c, at := n.Child(0, i), len(p.toks)
@@ -126,6 +147,12 @@ func (w *walker) walk(n cst.SPPFNode, above []place) {
 		if sym := c.Symbol(); sym == "DOTDOT" {
 			dots = at
 		}
+		if sym := c.Symbol(); (sym == "PERLY_QUESTION_MARK" || sym == "PERLY_COLON") && name == "term" {
+			choice = append(choice, at)
+		}
+	}
+	for _, i := range choice {
+		p.toks[i].table = strings.Contains(string(p.src[w.spans[first].Start:w.spans[len(w.spans)-1].End]), "\n")
 	}
 	if dots >= 0 {
 		p.toks[dots].loose = dots-first != 1 || len(p.toks)-dots != 2 || p.toks[first].sym == "PMFUNC" || p.toks[dots+1].sym == "PMFUNC"
@@ -180,6 +207,7 @@ func (w *walker) leaf(sym string, sp cst.Span, above []place) {
 	p, i := w.p, len(w.p.toks)
 	in := above[len(above)-1]
 	t := token{text: string(p.src[sp.Start:sp.End]), sym: sym, rule: in.rule, at: in.at, mate: -1, head: -1}
+	t.handle = in.rule == "listop" && isWord(t.text) && handles()[t.text]
 	switch sym { // not the text: *( is a glob
 	case "PERLY_PAREN_OPEN", "PERLY_BRACKET_OPEN", "PERLY_BRACE_OPEN", "HASHBRACK":
 		t.kind = list
@@ -214,6 +242,12 @@ func (w *walker) block(t *token, above []place) {
 	switch {
 	case in.rule == "indirob" && above[len(above)-2].rule != "listop":
 		t.kind = deref
+	case in.rule == "indirob":
+		last := len(w.p.toks) - 1
+		if last > 0 && w.p.toks[last].sym == "PERLY_PAREN_OPEN" {
+			last--
+		}
+		t.handle = last >= 0 && w.p.toks[last].handle && w.p.toks[last].text != "sort"
 	case in.rule == "bare_statement_block" && in.at == 0:
 		t.bare = true
 	case in.rule == "termdo":

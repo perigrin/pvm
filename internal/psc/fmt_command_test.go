@@ -88,6 +88,7 @@ func TestFmtCommand(t *testing.T) {
 	})
 
 	t.Run("standard input", func(t *testing.T) {
+		t.Chdir(t.TempDir()) // away from a .perl-version that names a perl that may not be here
 		for _, in := range []string{before, after} {
 			out, errs, err := run(in, "-")
 			assert.NoError(t, err)
@@ -124,5 +125,44 @@ func TestFmtCommand(t *testing.T) {
 		assert.Error(t, err)
 		assert.Contains(t, errs, "none.pl: left as it is")
 		assert.Equal(t, after, text(t, a))
+	})
+
+	t.Run("a directory that cannot be read does not stop the others", func(t *testing.T) {
+		dir := tree(t)
+		shut := filepath.Join(dir, "a-shut")
+		require.NoError(t, os.Mkdir(shut, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(shut, 0o755) })
+		if _, err := os.ReadDir(shut); err == nil {
+			t.Skip("this user reads any directory")
+		}
+		_, errs, err := run("", dir)
+		assert.Error(t, err)
+		assert.Contains(t, errs, "a-shut: left as it is")
+		assert.Equal(t, after, text(t, filepath.Join(dir, "a.pl")))
+	})
+
+	t.Run("a last line without a line end", func(t *testing.T) {
+		out, _, err := run("go( );", "--check", "-")
+		assert.Error(t, err)
+		assert.Contains(t, out, "-go( );\n\\ No newline at end of file\n+go();\n")
+		assert.True(t, strings.HasSuffix(out, "+go();\n"), out)
+	})
+
+	t.Run("modules", func(t *testing.T) {
+		const src, want = "use Show;\nshow <<A;\nif( $x )\nA\ngo( );\n", "use Show;\nshow <<A;\nif( $x )\nA\ngo();\n"
+		lib := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(lib, "Show.pm"),
+			[]byte("package Show; use Exporter 'import'; our @EXPORT = 'show'; sub show { 1 } 1;\n"), 0o644))
+		out, errs, err := run(src, "-")
+		assert.Error(t, err)
+		assert.Empty(t, out)
+		assert.Contains(t, errs, "Show")
+		out, _, err = run(src, "-I", lib, "-")
+		assert.NoError(t, err)
+		assert.Equal(t, want, out)
+		t.Setenv("PERL5LIB", lib)
+		out, _, err = run(src, "-")
+		assert.NoError(t, err)
+		assert.Equal(t, want, out)
 	})
 }

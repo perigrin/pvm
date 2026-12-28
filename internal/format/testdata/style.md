@@ -261,7 +261,7 @@ my $total = $price
 open(my $in, '<', $file)
     || die "Can't open $file: $!";
 my $size = $n > 10 ? 'big'
-    : $n > 5 ? 'medium'
+    : $n > 5  ? 'medium'
     : 'small';
 $object->first
     ->second;
@@ -395,7 +395,7 @@ for (;;) { last }
 
 ```perl before
 sub go { return(1) }
-print ($x);
+join (',', $x);
 go ($x);
 $x->go ($y);
 if($x) { my($y, $z) = @_; }
@@ -403,7 +403,7 @@ if($x) { my($y, $z) = @_; }
 
 ```perl after
 sub go { return (1) }
-print($x);
+join(',', $x);
 go($x);
 $x->go($y);
 if ($x) { my ($y, $z) = @_; }
@@ -441,20 +441,48 @@ $h{'a b'}[-1] = $h{-x};
 my @some = @h{ 'a', 'b' };
 ```
 
-## The same in what is dereferenced, but a filehandle's block is a block
+## The same in what is dereferenced
 
 ```perl before
 my @all = @{ $list };
 my %all = %{$x->{all}};
-print {$out} "text";
-print {$ok ? *STDOUT : *STDERR} "text";
 ```
 
 ```perl after
 my @all = @{$list};
 my %all = %{ $x->{all} };
-print { $out } "text";
+```
+
+## The block around a filehandle, and the bracket after a file test, stay as they are
+
+```perl before
+print {$out} "text";
+print { $ok?*STDOUT:*STDERR } "text";
+go(-e ($file), -d($file));
+```
+
+```perl after
+print {$out} "text";
 print { $ok ? *STDOUT : *STDERR } "text";
+go(-e ($file), -d($file));
+```
+
+## So does the one after `print` and the like, and after a name that may be more than a function
+
+After `sort`, `f (@x)` sorts by `f`, and `f(@x)` sorts what `f` gives.
+
+```perl before
+print (1);
+@x = sort f (@y);
+@x = sort(f(@y));
+@x = sort( f (@y) );
+```
+
+```perl after
+print (1);
+@x = sort f (@y);
+@x = sort(f(@y));
+@x = sort(f (@y));
 ```
 
 ## One space between a sub's name and its signature
@@ -525,6 +553,32 @@ my @tests = (
 my @one = (1, 2, 3);
 go(sub { stop(1, 2) },
     3);
+```
+
+## And items lined up below the first, and a table of choices
+
+```perl before
+my %size = ( small  => 1,
+             big=>2 );
+my %colour = (   red => 1,
+                 blue => [ 2,
+                    3 ],
+             );
+my $n = $x==1  ? 'one'
+      : $x==20 ? 'twenty'
+      :          'many';
+```
+
+```perl after
+my %size = (small  => 1,
+    big => 2);
+my %colour = (   red => 1,
+                 blue => [2,
+                     3],
+);
+my $n = $x == 1  ? 'one'
+    : $x == 20 ? 'twenty'
+    :          'many';
 ```
 
 # Blank lines and comments
