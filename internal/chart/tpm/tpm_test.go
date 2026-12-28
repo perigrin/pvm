@@ -61,7 +61,7 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 // blessed, reftype of two forms and is_bool, takes sub to 2951, multi sub to 385 and package to 56.
 // The seven bit operators, `&`, `|`, `^`, `~` and three assignments, are two multi subs each, of numbers and of strings,
 // which takes sub to 2944 and multi sub to 399. `++` and `--` say what each operand gives, which takes sub to 2941 and
-// multi sub to 414.
+// multi sub to 414. readline forks on context, which takes sub to 2940 and multi sub to 416.
 func TestTPMStatementCounts(t *testing.T) {
 	got := map[string]int{}
 	for name, src := range shipped(t) {
@@ -73,7 +73,7 @@ func TestTPMStatementCounts(t *testing.T) {
 			got[s.Form]++
 		}
 	}
-	want := map[string]int{"sub": 2941, "multi sub": 414, "package": 56, "our": 27}
+	want := map[string]int{"sub": 2940, "multi sub": 416, "package": 56, "our": 27}
 	if !maps.Equal(got, want) {
 		t.Errorf("statement counts %v, want %v", got, want)
 	}

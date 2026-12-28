@@ -1523,11 +1523,6 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		}
 		l.writeText(n, picked[i], false)
 	}
-	// shortcut: CORE.tpm says it of the others that write a buffer. Of these it would change the types that psc shows; drop
-	// this once it may.
-	if i := map[string]int{"msgrcv": 2, "shmread": 2, "msgctl": 3, "shmctl": 3, "semctl": 4}[name]; i > 0 && i <= len(picked) {
-		l.writeText(n, picked[i-1], false)
-	}
 	if name == "bless" && len(op.Args) > 0 {
 		if s := l.operand(op.Args[0]); len(s.vars) > 0 {
 			l.write(n, op.Args[0], result(id))

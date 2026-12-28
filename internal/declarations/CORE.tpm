@@ -566,7 +566,7 @@ sub mkdir (Str $dir = $_, Int $mode = 0777) Int;
 # "0 but true" as a PV, semctl's GETVAL of 3 is 3 as an IV, and a removed
 # id undef). The last argument is the call's integer or a buffer IPC_STAT
 # writes into.
-sub msgctl (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
+sub msgctl :writes(arg) (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
 # msgget, semget and shmget yield the id, an IV, which may be 0 (measured:
 # the first IPC_PRIVATE queue was 0), and undef on error (measured: a key
 # with no queue and no IPC_CREAT).
@@ -575,7 +575,7 @@ sub msgget (Int $key, Int $flags) Maybe[Int];
 # not `\$` (measured: "zz" becomes the packed type and "hi"),
 # and, as msgsnd, semop, shmread and shmwrite do, yields 1 or 0 as an IV:
 # an empty queue under IPC_NOWAIT, or a bad id, is 0.
-sub msgrcv (Int $id, Scalar $var, Int $size, Int $type, Int $flags) Int;
+sub msgrcv :writes(var) (Int $id, Scalar $var, Int $size, Int $type, Int $flags) Int;
 # Measured as msgrcv, above.
 sub msgsnd (Int $id, Str $msg, Int $flags) Int;
 # not negates its operand in scalar context (measured: with two elements,
@@ -641,9 +641,10 @@ sub read :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 
 sub readdir (Glob *dh) List;
 # readline reads from ARGV with none (measured: `readline` and
 # `readline(*ARGV)` read the same lines), and yields every remaining line
-# in list context and the next one in scalar context, undef at end of file
-# -- one of the list's values, so List covers both.
-sub readline (Glob *fh = *ARGV) List;
+# in list context and the next one in scalar context, undef at end of file:
+# the list has no undef, so each context is its own candidate, as for each.
+multi sub readline (Glob *fh = *ARGV) Str|Undef;
+multi sub readline (Glob *fh = *ARGV) List[Str];
 # readlink yields a link's target, `$_` with none, or undef for a file
 # that is not a link (measured).
 sub readlink (Str $path = $_) Maybe[Str];
@@ -718,7 +719,7 @@ multi sub select :writes(fh) (FileHandle $fh) Str;
 # -w, while a timeout of "abc" warns it isn't numeric (measured).
 multi sub select ($r, $w, $e, Num|Undef $timeout) List;
 # Measured as msgctl, above.
-sub semctl (Int $id, Int $semnum, Int $cmd, Scalar $arg) Maybe[Str];
+sub semctl :writes(arg) (Int $id, Int $semnum, Int $cmd, Scalar $arg) Maybe[Str];
 # Measured as msgget, above.
 sub semget (Int $key, Int $nsems, Int $flags) Maybe[Int];
 # Measured as msgrcv, above. The operations are a packed string.
@@ -754,12 +755,12 @@ sub setsockopt (Glob *socket, Int $level, Int $optname, Scalar $optval) Maybe[Bo
 # Measured as pop, above.
 sub shift (Array \@array = @_) Scalar;
 # Measured as msgctl, above.
-sub shmctl (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
+sub shmctl :writes(arg) (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
 # Measured as msgget, above.
 sub shmget (Int $key, Int $size, Int $flags) Maybe[Int];
 # Measured as msgrcv, above: shmread reads into the scalar it is given,
 # "q" becoming "hello".
-sub shmread (Int $id, Scalar $var, Int $pos, Int $size) Int;
+sub shmread :writes(var) (Int $id, Scalar $var, Int $pos, Int $size) Int;
 # Measured as msgrcv, above.
 sub shmwrite (Int $id, Str $string, Int $pos, Int $size) Int;
 # shutdown yields 1 as an IV, 0 for a socket not connected and undef for a
@@ -953,13 +954,14 @@ sub say :strong (FileHandle $fh = select(): List[Str] @args = ($_)) Maybe[Boolea
 
 # exec and system: the slot is the program to run, `exec {'/bin/sh'} @args`
 # or `system $shell "-sh"`, and with it the list may not be empty: `exec
-# {"/bin/echo"};` is a syntax error. exec returns only on failure, false;
+# {"/bin/echo"};` is a syntax error. exec returns only on failure, and then
+# 0, which is no boolean (measured on 5.42.0 and 5.44.0, builtin::is_bool);
 # system returns the wait status, `system "true"` 0, `system "false"` 256
 # and a program that cannot run -1. The slot is optional (perigrin,
 # 2026-10-07): `exec "ls"` and `system "true"` compile, the program taken
 # from the list, so it defaults to the list's first element -- a default
 # naming a parameter declared after it.
-sub exec (Str $program = $args[0]: List[Str] @args) Boolean;
+sub exec (Str $program = $args[0]: List[Str] @args) Int;
 sub system (Str $program = $args[0]: List[Str] @args) Int;
 
 # grep, map and sort keep their own parse (RFC 0001, "Builtins that keep

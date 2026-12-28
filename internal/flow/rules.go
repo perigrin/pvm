@@ -381,22 +381,15 @@ func builtin(r *run, id OpID, op *Op) Type {
 			x |= r.arg(op, id, 1).Members
 		}
 		return one(op.Type.Members | r.overloaded(x, 0))
-	// shortcut: psc reports by what CORE.tpm says of these three, so that a right declaration there changes what it
-	// says; drop them once it may.
 	case "substr": // past the end there is nothing, and four operands die there
+		// shortcut: CORE.tpm says Str, by which psc reports; it says Undef too, and this goes, once the old analysis does.
 		if len(op.Args) < 4 {
 			return one(Str | Undef)
 		}
-	case "exec": // it comes back with 0
-		return one(Int)
 	case "readline":
-		switch {
-		case x&Blessed != 0 && r.overloads:
+		if x&Blessed != 0 && r.overloads {
 			return notKnown(r, id, op)
-		case op.Context == ListContext:
-			return anyOf(value{Str})
 		}
-		return one(Str | Undef)
 	case "ref":
 		var m Members
 		if x&Ref != 0 {

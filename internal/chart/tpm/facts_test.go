@@ -882,6 +882,7 @@ func TestCOREWrites(t *testing.T) {
 	}
 	if want := map[string][]int{"open": {0}, "sysopen": {0}, "opendir": {0}, "socket": {0}, "accept": {0}, "select": {0},
 		"pipe": {0, 1}, "socketpair": {0, 1}, "read": {1}, "sysread": {1}, "recv": {1}, "ioctl": {2}, "fcntl": {2}, "delete": {0},
+		"msgrcv": {1}, "shmread": {1}, "msgctl": {2}, "shmctl": {2}, "semctl": {3},
 	}; !reflect.DeepEqual(core.Writes, want) {
 		t.Errorf("Writes %v, want %v", core.Writes, want)
 	}

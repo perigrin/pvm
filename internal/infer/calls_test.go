@@ -118,6 +118,30 @@ func TestDefinedOfAssignmentIsScalar(t *testing.T) {
 	wantCode(t, "my %h;\nprint defined(%h);\n", infer.CodeTypeMismatch)
 }
 
+// readline gives a line or undef in scalar context. perl adds the `defined` to the test of a loop that reads one, measured
+// by B::Deparse on 5.42.0 and 5.44.0, so no line in one is a possible undef.
+func TestReadlineInALoopTest(t *testing.T) {
+	open := "open my $fh, '<', $0 or die;\n"
+	for _, src := range []string{
+		"while (my $l = <$fh>) { print lc $l, $l . 'x' }\n",
+		"while (<$fh>) { print lc $_, $_ . 'x' }\n",
+		"for (;my $l = readline $fh;) { print lc $l, $l . 'x' }\n",
+		"while (my $l = readline $fh) { print lc $l, $l . 'x' }\n",
+		"while (readline $fh) { print lc $_, $_ . 'x' }\n",
+		"for my $l (readline $fh) { print lc $l, $l . 'x' }\n",
+	} {
+		for _, o := range []infer.Options{{}, {WarnPossibleUndef: true}} {
+			if diags := diagsWithOptions(t, open+src, o); len(diags) > 0 {
+				t.Errorf("%s%+v: %v", src, o, diags)
+			}
+		}
+	}
+	src := open + "my $l = readline $fh;\nprint $l . 'x';\n"
+	if diags := diagsWithOptions(t, src, infer.Options{WarnPossibleUndef: true}); len(diags) != 1 {
+		t.Errorf("a line outside a loop: %v, want one possible undef", diags)
+	}
+}
+
 // 4-arg select's timeout may be undef, which blocks until a handle is
 // ready: perl 5.42 -w compiles and runs `select($rout = $rin, undef, undef,
 // undef) if 0` silently. A string timeout is still reported: `select(undef,
