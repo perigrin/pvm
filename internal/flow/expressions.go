@@ -429,10 +429,11 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		yes, no, end := l.newBlock(), l.newBlock(), l.newBlock()
 		l.cond(k[0], yes, no)
 		l.start(yes)
-		a := l.arm(n, l.expr(k[2], ctx), ctx, everything)
+		var a, b Operand
+		l.mayRun(func() { a = l.arm(n, l.expr(k[2], ctx), ctx, everything) })
 		l.jump(end)
 		l.start(no)
-		b := l.arm(n, l.expr(k[4], ctx), ctx, everything)
+		l.mayRun(func() { b = l.arm(n, l.expr(k[4], ctx), ctx, everything) })
 		l.jump(end)
 		l.start(end)
 		return l.choice(n, []Operand{a, b}, ctx)
@@ -655,7 +656,7 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 			l.cond(a, stop, on)
 		}
 		l.start(on)
-		l.expr(b, ctx)
+		l.mayRun(func() { l.expr(b, ctx) })
 		l.jump(stop)
 		l.start(stop)
 		return l.nothing(n, ScalarContext)
@@ -680,7 +681,8 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	left := l.arm(n, x, ScalarContext, keep[stops])
 	l.jump(end)
 	l.start(on)
-	right := l.arm(n, l.expr(b, ctx), ctx, everything)
+	var right Operand
+	l.mayRun(func() { right = l.arm(n, l.expr(b, ctx), ctx, everything) })
 	l.jump(end)
 	l.start(end)
 	return l.choice(n, []Operand{left, right}, ctx)
@@ -700,7 +702,7 @@ func (l *lowerer) chain(n node) (x, last Operand) {
 	left := l.arm(n, x, ScalarContext, truth[1])
 	l.jump(end)
 	l.start(on)
-	last = l.expr(k[2], ScalarContext)
+	l.mayRun(func() { last = l.expr(k[2], ScalarContext) })
 	right := l.arm(n, l.operator(n, l.text(k[1]), middle, last), ScalarContext, everything)
 	l.jump(end)
 	l.start(end)
@@ -735,7 +737,7 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			on := l.newBlock()
 			l.cond(k[0], on, no)
 			l.start(on)
-			l.cond(k[2], yes, no)
+			l.mayRun(func() { l.cond(k[2], yes, no) })
 			return
 		case "expr ::= expr OROP expr", "termbinop ::= term OROR term":
 			if op := l.text(k[1]); op == "xor" || op == "^^" {
@@ -744,7 +746,7 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			on := l.newBlock()
 			l.cond(k[0], yes, on)
 			l.start(on)
-			l.cond(k[2], yes, no)
+			l.mayRun(func() { l.cond(k[2], yes, no) })
 			return
 		case "termbinop ::= term ASSIGNOP term":
 			if l.text(k[1]) == "=" && l.plural(k[0]) { // how many values there were
@@ -1082,11 +1084,15 @@ func (l *lowerer) my(n node, how string, what node, ctx Context) Operand {
 			out = append(out, l.expr(p, ctx))
 			continue
 		}
-		if !assigned {
-			if how == "state" {
-				l.Program.vars[v].state = true
+		if !assigned && how == "state" {
+			l.Program.vars[v].state = true
+		}
+		if !assigned || l.perhaps { // code that runs later sees the undef too, where nothing was assigned
+			made := l.ops[l.emit(p, Op{Kind: opDeclare, Type: one(Undef), writes: []varID{v}, sure: true})]
+			if l.perhaps && l.leftOut(l.cur, map[blockID]bool{}) {
+				made.sure = false
+				l.skipped = append(l.skipped, made)
 			}
-			l.emit(p, Op{Kind: opDeclare, Type: one(Undef), writes: []varID{v}, sure: true})
 		}
 		out = append(out, Operand{kind: variable, v: v})
 	}

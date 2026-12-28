@@ -46,6 +46,10 @@ type lowerer struct {
 	placed []varID
 	cur    blockID
 	body   bodyID
+	// perhaps is whether what is lowered may not run, though the variables that it declares stay in scope; skipped are
+	// those of it that stand where a constant says that it does not.
+	perhaps bool
+	skipped []Op
 	// later are the bodies of the subs met so far, lowered once the code around them is, so that the operations of a
 	// block follow each other.
 	later []func()
@@ -178,6 +182,34 @@ func (l *lowerer) start(b blockID) {
 	l.cur = b
 	l.blocks[b].start = OpID(len(l.ops))
 	l.blocks[b].end = l.blocks[b].start
+	if len(l.skipped) > 0 && !l.quiet && !l.leftOut(b, map[blockID]bool{}) {
+		for _, op := range l.skipped {
+			l.add(op)
+		}
+		l.skipped = nil
+	}
+}
+
+// leftOut is whether no way that is lowered so far leads to b.
+func (l *lowerer) leftOut(b blockID, seen map[blockID]bool) bool {
+	if l.blocks[b].entry {
+		return false
+	}
+	seen[b] = true
+	for _, e := range l.blocks[b].preds {
+		if !seen[e.from] && !l.leftOut(e.from, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+// mayRun has inside lower what is only run after a test that is in the same scope.
+func (l *lowerer) mayRun(inside func()) {
+	was := l.perhaps
+	l.perhaps = true
+	inside()
+	l.perhaps = was
 }
 
 func (l *lowerer) stop() { l.blocks[l.cur].end = OpID(len(l.ops)) }
@@ -587,8 +619,9 @@ func (l *lowerer) made(n node, t Type) Operand {
 
 // block lowers a block with a scope of its own.
 func (l *lowerer) block(n node, ctx Context, value bool) Operand {
-	scope, pkg := l.scope, l.pkg
-	defer func() { l.scope, l.pkg = scope, pkg }()
+	scope, pkg, perhaps := l.scope, l.pkg, l.perhaps
+	l.perhaps = false
+	defer func() { l.scope, l.pkg, l.perhaps = scope, pkg, perhaps }()
 	return l.statements(n, n.Span().Start, n.Span().End, ctx, value)
 }
 
@@ -687,10 +720,10 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 			l.doWhile(n, x, c, how == "KW_UNTIL")
 			start = OpID(len(l.ops)) // it is as many statements as it has
 		} else {
-			l.while(n, label, c, how == "KW_UNTIL", func() { l.expr(x, VoidContext) }, func() {})
+			l.while(n, label, c, how == "KW_UNTIL", func() { l.mayRun(func() { l.expr(x, VoidContext) }) }, func() {})
 		}
 	case "KW_FOR":
-		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() { l.expr(x, VoidContext) }, func() {})
+		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() { l.mayRun(func() { l.expr(x, VoidContext) }) }, func() {})
 	default:
 		return l.notDoneNode(n, false, ctx)
 	}
@@ -753,7 +786,7 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	if body.Symbol() == "mblock" {
 		finish(l.block(body, ctx, value))
 	} else {
-		finish(l.expr(body, ctx))
+		l.mayRun(func() { finish(l.expr(body, ctx)) })
 	}
 	l.start(no)
 	switch {
@@ -1068,7 +1101,7 @@ func (l *lowerer) inBody(named, early bool, inside func()) {
 	id := bodyID(len(l.bodies) - 1)
 	l.later = append(l.later, func() {
 		l.src, l.at, l.scope, l.depth, l.placed, l.pkg = src, at, scope, depth, placed, pkg
-		l.loop, l.assigned = nil, false
+		l.loop, l.assigned, l.perhaps = nil, false, false
 		l.start(l.entry(id))
 		inside()
 		l.stop()
