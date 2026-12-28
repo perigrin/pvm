@@ -121,8 +121,8 @@ func TestFeasibilityRuleReduceConflicts(t *testing.T) {
 	}
 	sn, _ := prectab.RuleReduceConflicts(p, synth)
 	t.Logf("synthetic: %d of %d", sn, len(synth))
-	if sn != len(synth) || len(synth) != 649 {
-		t.Errorf("synthetic same-LHS pairs counted: %d of %d, want 649 of 649", sn, len(synth))
+	if sn != len(synth) || len(synth) != 700 {
+		t.Errorf("synthetic same-LHS pairs counted: %d of %d, want 700 of 700", sn, len(synth))
 	}
 }
 
@@ -138,8 +138,8 @@ func TestFeasibilityParentConflicts(t *testing.T) {
 	// The states where two core items wait on one parent-dependent symbol: those the counter actually judged.
 	meet := v.ParentMeet
 	t.Logf("meeting states: %s", strings.Trim(fmt.Sprint(meet), "[]"))
-	if !slices.Equal(meet, []int{105, 248}) {
-		t.Errorf("states with two items waiting on one parent-dependent symbol: %v, want [105 248]", meet)
+	if !slices.Equal(meet, []int{105, 251}) {
+		t.Errorf("states with two items waiting on one parent-dependent symbol: %v, want [105 251]", meet)
 	}
 
 	// Every pair of perly.y's items waiting on one parent-dependent symbol with differing verdicts, each in a state of its own.
@@ -281,8 +281,8 @@ func TestFeasibilityShiftsOwnNextTerminal(t *testing.T) {
 	_, _, v := perlyFeasibility(t)
 	forbidden, off := v.ForbiddenShifts, v.OffAtShifts
 	t.Logf("perly.y: %d of %d", off, forbidden)
-	if off != 0 || forbidden != 674 {
-		t.Errorf("forbidden shifts whose terminal is not at's own next terminal: %d of %d, want 0 of 674", off, forbidden)
+	if off != 0 || forbidden != 675 {
+		t.Errorf("forbidden shifts whose terminal is not at's own next terminal: %d of %d, want 0 of 675", off, forbidden)
 	}
 
 	// The toys whose forbidden shifts are scanned by an item that does not hold at (design §4.1).
@@ -427,8 +427,8 @@ func TestFeasibilityNarrowedMixedSets(t *testing.T) {
 	for _, m := range narrowed {
 		t.Logf("narrowed mixed: set %d %s after %s", m.set, setText(tab, tab.TerminalSets[m.set]), ruleText(tab, m.rule))
 	}
-	if len(tab.TerminalSets) != 1837 || len(un) != 63 {
-		t.Errorf("%d sets, %d mixed un-narrowed; want 1837 and 63", len(tab.TerminalSets), len(un))
+	if len(tab.TerminalSets) != 1841 || len(un) != 63 {
+		t.Errorf("%d sets, %d mixed un-narrowed; want 1841 and 63", len(tab.TerminalSets), len(un))
 	}
 	if len(narrowed) != 1 || setText(tab, tab.TerminalSets[narrowed[0].set]) != "HASHBRACK PERLY_BRACE_OPEN" ||
 		ruleText(tab, narrowed[0].rule) != "indirob ::= scalar" {

@@ -86,7 +86,7 @@ func TestPortLedger(t *testing.T) {
 		{"a fitted citation on a ported mark", "a: X # perly.y:10, fitted: x\n", [3]string{"ported", "-", "-"}, []string{"perly.y:10", "fitted"}},
 		{"a plain citation on a fitted mark", "a: X # perly.y:10\n", [3]string{"fitted", "-", "-"}, []string{"perly.y:10", "ported"}},
 		{"a citation on an unmarked alternative", "b: Z # perly.y:14\n", [3]string{"-", "-", "-"}, []string{"perly.y:14", "ported"}},
-		{"a citation on an excluded alternative", "b: Z # perly.y:14\n", [3]string{"-", "-", "excluded keyword-plugin"}, []string{"perly.y:14", "ported"}},
+		{"a citation on an excluded alternative", "b: Z # perly.y:14\n", [3]string{"-", "-", "excluded error-recovery"}, []string{"perly.y:14", "ported"}},
 	} {
 		wantErr(t, c.name, CheckCitations(toyLedger(t, c.marks[0], c.marks[1], c.marks[2]), toyRules(t, c.rules)), c.words...)
 	}
@@ -155,7 +155,7 @@ func TestLedgerExclusionReasons(t *testing.T) {
 }
 
 func TestLedgerExclusionReasonsRefusesMalformed(t *testing.T) {
-	for r, line := range map[string]int{"keyword-plugin": 878, "refused-in-action": 1105, "conditional-refusal": 10, "error-recovery": 933, "interpolation-only": 1512} {
+	for r, line := range map[string]int{"refused-in-action": 1105, "conditional-refusal": 10, "error-recovery": 933, "interpolation-only": 1512} {
 		if err := checkMarks([]Entry{{Line: line, Mark: "excluded " + r}}); err != nil {
 			t.Errorf("reason %s: %v", r, err)
 		}
@@ -165,8 +165,8 @@ func TestLedgerExclusionReasonsRefusesMalformed(t *testing.T) {
 		line int
 		mark string
 	}{
-		{878, "excluded"}, {878, "excluded keyword-plugin extra"}, {878, "excluded  keyword-plugin"}, {878, "excluded keyword-plugin "},
-		{878, "excluded: keyword-plugin"}, {878, "Excluded keyword-plugin"}, {1105, "excluded refused-in-action extra"},
+		{933, "excluded"}, {933, "excluded  error-recovery"}, {933, "excluded error-recovery "},
+		{933, "excluded: error-recovery"}, {933, "Excluded error-recovery"}, {1105, "excluded refused-in-action extra"},
 		{933, "excluded error-recovery extra"}, {1512, "excluded interpolation-only extra"}, {10, "excluded conditional-refusal extra"}, {10, "ported extra"}, {10, "other"}, {10, ""},
 	} {
 		wantErr(t, fmt.Sprintf("mark %q on perly.y:%d", c.mark, c.line), checkMarks([]Entry{{Line: c.line, Mark: c.mark}}), fmt.Sprintf("perly.y:%d", c.line))
@@ -225,8 +225,8 @@ func TestCheckFamilyMarked(t *testing.T) {
 	if err := CheckFamilyMarked(chains, chains); err != nil {
 		t.Errorf("the comparison chains named as left: %v", err)
 	}
-	if err := CheckFamilyMarked([]int{878, 933, 1714}, nil); err != nil {
-		t.Errorf("the marked exclusions: %v", err)
+	if err := CheckFamilyMarked([]int{933}, nil); err != nil {
+		t.Errorf("the marked exclusion: %v", err)
 	}
 	wantErr(t, "an ordinary alternative named as left", CheckFamilyMarked([]int{187}, []int{187}), "perly.y:187")
 }
@@ -241,7 +241,6 @@ func TestLedgerExclusionReasonsPinnedToLines(t *testing.T) {
 	allowed := map[string][]int{
 		"refused-in-action":   refused,
 		"error-recovery":      {933},
-		"keyword-plugin":      {878, 1714},
 		"interpolation-only":  {1512},
 		"folded-into-token":   {836, 837, 906, 924, 925, 1089, 1797, 1798},
 		"conditional-refusal": nil,

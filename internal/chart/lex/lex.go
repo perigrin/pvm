@@ -53,7 +53,7 @@ func BOM(src []byte) int {
 // hints are the feature calls the loader read behind the file's use statements and BEGIN blocks, in Pos order: each
 // applies from the first token at or after its Pos to the end of the block that token is in.
 func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable, hints ...Hint) (*Stream, int) {
-	return mapTokens(src, raw, tt, nil, false, hints)
+	return mapTokens(src, raw, tt, nil, false, hints, nil)
 }
 
 // MapTyped is Map for typed Perl, a .tpm declaration file's tokens (lexer.TokenizeTyped), adjusted for what a
@@ -61,7 +61,7 @@ func Map(src []byte, raw []lexer.Token, tt *grammar.TokenTable, hints ...Hint) (
 // my, our or state is kept, since there it is a type (`our IO::Handle $x`), never a typed my's class name that toke.c
 // consumes. Map's callers never take it, so a .pl file's tokens are unchanged.
 func MapTyped(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, int) {
-	return mapTokens(src, raw, tt, nil, true, nil)
+	return mapTokens(src, raw, tt, nil, true, nil, nil)
 }
 
 // Trace is what Map read and decided of each significant token of a file under one table: the view it interned, the
@@ -79,7 +79,7 @@ type Trace struct {
 // NewTrace is Map over raw, src's tokens, under tt, and its trace, whose tokens are the stream's.
 func NewTrace(src []byte, raw []lexer.Token, tt *grammar.TokenTable) (*Stream, *Trace) {
 	tr := &Trace{opened: map[int]bool{}}
-	s, _ := mapTokens(src, raw, tt, tr, false, nil)
+	s, _ := mapTokens(src, raw, tt, tr, false, nil, nil)
 	return s, tr
 }
 
@@ -128,8 +128,10 @@ func (tr *Trace) Set(tt *grammar.TokenTable, k int) int {
 	return tt.Lookup(&its[2], p2, p1, next)
 }
 
-// mapTokens is Map, recording into tr when it is not nil; typed is MapTyped's.
-func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool, hints []Hint) (*Stream, int) {
+// mapTokens is Map, recording into tr when it is not nil; typed is MapTyped's. class is whether the prefix keyword at a
+// byte, before a sub and after a word no keyword names, is decided to be the class of an indirect object (`foo async sub
+// { 1 };` is `'async'->foo(sub { 1 })` where nothing declares foo); nil for none.
+func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace, typed bool, hints []Hint, class func(at int) bool) (*Stream, int) {
 	// text views src without copying it; nothing Map returns holds a string, so
 	// the view lives only as long as this call, during which src is not written.
 	text := unsafe.String(unsafe.SliceData(src), len(src))
@@ -170,6 +172,9 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	scopes := make([]Features, 0, 16)
 	var st stashes
+	var kw declaredWords
+	var bare []int   // prefix keywords with no sub after them
+	minusIn := false // whether the last token is a minus right after a subscript's {
 	for i, t := range raw {
 		switch {
 		case lexer.IsTrivia(t.Kind):
@@ -199,11 +204,37 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 				continue
 			} else if len(h.Replaced) > 0 {
 				continue // the lexer's alone
+			} else if len(h.Keywords) > 0 {
+				kw.set(h.Keywords)
+				continue
 			}
 			on = on.Call(hints[0].On, hints[0].Features)
 			s.Features = append(s.Features, FeatureChange{len(s.Tokens), on}) // in force at this token, not after it
 		}
 		word := t.Kind == lexer.Word
+		declared := NoKeyword
+		if word && len(kw.on) > 0 {
+			declared = kw.at(raw, i, text, pred, pred.Brace == grammar.BraceSubscript || st.brace || minusIn)
+			if declared == PrefixKeyword {
+				// after a word no keyword names it may be the class of an indirect object, whose method that word is
+				method := pred.Kind == lexer.Word && !lexer.IsKeyword(pred.Text)
+				if !kw.prefixes(raw, i, text, st.prev, on.On&FeatureClass != 0) {
+					if !method { // perl refuses it before anything but a sub, but for such a class (`new async(1)`)
+						bare = append(bare, len(s.Tokens))
+					}
+				} else if !method || class == nil || !class(t.Start) {
+					if method {
+						s.unsure = append(s.unsure, t.Start)
+					}
+					// shortcut: the lexer still reads the sub's parentheses by the signatures feature, so where it is off
+					// `async sub f ($$)` and `async sub f ($x)`, which perl refuses, are accepted; upgrade if one is found.
+					// the sub after it is declared as it would be without it, so it has no token
+					kw.keep(raw[significant(raw, i)].Start, declared)
+					continue
+				}
+			}
+		}
+		minusIn = pred.Brace == grammar.BraceSubscript && is(raw, i, text, lexer.Operator, "-")
 		if word && !typed && st.prev != "" && st.typedClass(t, text, on) {
 			st.prev = "" // one class name alone
 			continue     // toke.c consumes a typed my's class name (KEY_my's PL_in_my_stash) and emits no token for it
@@ -217,11 +248,13 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 		switch n := t.End - t.Start; t.Kind {
 		case lexer.Operator:
 			if n == 1 && text[t.Start] == '{' {
+				kw.open(len(scopes))
 				scopes = append(scopes, on)
 			}
 		case lexer.CloseBracket:
 			if text[t.Start] == '}' && len(scopes) > 0 {
 				on, scopes = scopes[len(scopes)-1], scopes[:len(scopes)-1]
+				kw.close(len(scopes))
 			}
 		case lexer.Word:
 			switch w := text[t.Start:t.End]; {
@@ -232,6 +265,14 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			case n == 3 && w == "say":
 				reading = featureReading(on, FeatureSay)
 			}
+		}
+		switch declared {
+		case TermKeyword:
+			reading = termReading
+			kw.keep(t.Start, declared)
+		case StatementKeyword:
+			reading = statementReading
+			kw.keep(t.Start, declared)
 		}
 		s.change(was, on)
 		t.TermFollows = t.TermFollows || t.Kind == lexer.Variable && lopScalar(raw, i, text, s.Tokens)
@@ -265,7 +306,8 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 	}
 	// An opener whose body never came is a heredoc perl cannot find the terminator of: no class admits it. toke.c croaks
 	// there and internal/lexer does not (v0.1 01a1af7c-3b8b), so its files are on lex-unmapped-known.txt.
-	for _, o := range opens {
+	// Nor does any admit a prefix keyword with no sub after it.
+	for _, o := range append(opens, bare...) {
 		s.Tokens[o].TerminalSet = 0
 		if tr != nil {
 			tr.opened[o] = true
@@ -274,7 +316,7 @@ func mapTokens(src []byte, raw []lexer.Token, tt *grammar.TokenTable, tr *Trace,
 			first = b
 		}
 	}
-	s.Stashes = st.made
+	s.Stashes, s.Declared = st.made, kw.read
 	return s, first
 }
 
@@ -484,6 +526,12 @@ func terminator(body string) string {
 // plainReading is the reading featureReading gives a word whose feature is off: a plain word's alone.
 const plainReading = 'p'
 
+// termReading and statementReading are those of a word a declaration makes a keyword of that kind.
+const (
+	termReading      = 't'
+	statementReading = 's'
+)
+
 // featureReading is the reading of a word toke.c decides by feature f, under on: plainReading with f off, 0 (its
 // keyword's) with f on.
 func featureReading(on Features, f Feature) byte {
@@ -494,11 +542,16 @@ func featureReading(on Features, f Feature) byte {
 }
 
 // intern interns t's key in tt into it, given its predecessor's class, writing the view it reads into v; reading is
-// featureReading's for a word decided by a feature, else 0.
+// featureReading's for a word decided by a feature, a declared keyword's for one, else 0.
 func intern(tt *grammar.TokenTable, text string, t lexer.Token, lc, bl bool, reading byte, pred *grammar.Neighbour, v *grammar.TokenView, it *grammar.Token) {
 	tx := text[t.Start:t.End]
-	if reading == plainReading {
+	switch reading {
+	case plainReading:
 		tx = grammar.PlainIsa
+	case termReading:
+		tx = grammar.TermKeyword
+	case statementReading:
+		tx = grammar.StatementKeyword
 	}
 	if t.LexSub && lexer.IsKeyword(tx) {
 		tx = grammar.PlainWord

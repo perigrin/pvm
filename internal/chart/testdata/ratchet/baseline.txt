@@ -6,7 +6,7 @@ chart-ratchet: chart-accepted-syntax-refused 14
 chart-ratchet: lex-unmapped 9
 chart-ratchet: tdt-aligned 0.9943
 chart-ratchet: tdt-mismatch 0
-chart-ratchet: tdt-unseen 2989
+chart-ratchet: tdt-unseen 3142
 chart-ratchet: terminals-per-token 1.165
 chart-ratchet: tdt-unseen-unlisted 0
 chart-ratchet: tdt-unaligned-unlisted 0
@@ -28,7 +28,7 @@ chart-ratchet: alloc-per-token-forest 0.064
 chart-ratchet: gc-cpu-share-chart 0.1753
 chart-ratchet: items-per-token 4.299
 chart-ratchet: set-reuse 0.695
-chart-ratchet: ledger-excluded 18
+chart-ratchet: ledger-excluded 16
 chart-ratchet: perl-accepted-population 2224
 chart-ratchet: perl-accepted-recognized 0.998
 chart-ratchet: chart-accepted-perl-refused 220

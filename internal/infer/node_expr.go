@@ -369,6 +369,12 @@ func either(a, b types.Type) types.Type {
 	return types.Join(a, b)
 }
 
+// declaredKeyword is whether reading r of n, a builtin's, is of a term keyword a module's declaration adds, which wins over
+// any sub of its name and gives what no declaration says.
+func (w *nodeWalk[N]) declaredKeyword(n N, r int) bool {
+	return w.opts.Loaded.TermKeyword(n.Child(r, 0).Span().Start)
+}
+
 // builtin types a call of a builtin from CORE.tpm's candidates for its name, chosen by its arguments' types and
 // shapes and the context it is in. A name CORE.tpm does not declare is a sub's, and the call rules type it. undef is
 // typed here: it denotes the undefined value whatever it is given, and CORE.tpm declares no return for it.
@@ -380,6 +386,11 @@ func (w *nodeWalk[N]) builtin(n N, r int) types.Type {
 		if t := w.thing(w.text(head)); t != types.Unknown || strings.HasPrefix(w.text(head), "qx") || strings.HasPrefix(w.text(head), "`") {
 			return t
 		}
+	}
+	if w.declaredKeyword(n, r) {
+		w.children(n, r)
+		w.opens(n, r)
+		return types.Unknown
 	}
 	name := w.text(head)
 	var args []N

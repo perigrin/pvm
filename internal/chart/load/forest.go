@@ -208,6 +208,7 @@ func (r *forestReader) sub(n int32) {
 	protoSym := sym(r.tab, "PROTOTYPE")
 	body := map[int]bool{sym(r.tab, "subbody"): true, sym(r.tab, "sigsubbody"): true}
 	last := -1
+	prefixed := r.s.Declared[r.tok(k).Start] == lex.PrefixKeyword // its parentheses are a signature
 	var walk func(m int32)
 	visited := map[int32]bool{}
 	walk = func(m int32) {
@@ -220,7 +221,7 @@ func (r *forestReader) sub(n int32) {
 			return
 		}
 		if j := int(nd.From); int(nd.Sym) == protoSym && j > last &&
-			(!r.tok(j-1).AttrName || r.text(j-1) == "prototype") { // no other attribute's argument
+			(!r.tok(j-1).AttrName && !prefixed || r.text(j-1) == "prototype") { // no other attribute's argument
 			last = int(nd.From)
 		}
 		for x := nd.Alt; x != 0; x = r.f.Alts[x].Next {

@@ -1063,7 +1063,7 @@ func (w *nodeWalk[N]) fileSubs() map[string]N {
 		case nodeRules[rule] == rPackage && strings.HasSuffix(rule, "PERLY_SEMICOLON"):
 			pkg = w.text(s.Child(0, 1))
 		case nodeRules[rule] == rSub:
-			if h := w.subHead(s, 0); h.hasBody && h.name != "" && !h.lexical && !h.method {
+			if h := w.subHead(s, 0); h.hasBody && h.name != "" && !h.lexical && !h.method && !h.prefixed {
 				w.topSubs[qualify(h.name, pkg)] = h.body
 			}
 		}

@@ -224,10 +224,14 @@ type Choices struct {
 
 // Point is a branch point on a path: the lattice node where the word's readings part, the byte the word starts at,
 // the readings that lex otherwise than the node's own step, and the one of them the path takes, ReadDefault for that step.
+// Prefix is a prefix keyword, read as the prefix of the sub after it, which the word before it makes an indirect object's
+// class if nothing declares that word: the token map's to read, as ReadList for the class, with node -1 where the lexer's
+// readings of it do not part.
 type Point struct {
 	Node, Byte int
 	Readings   []lexer.Reading
 	Taken      lexer.Reading
+	Prefix     bool
 }
 
 // LexChoices is src's Choices (decoded as Chart's) under hints: a file with no word a declaration could read otherwise
@@ -281,7 +285,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 			if slices.Contains(rs, want) {
 				r = want
 			}
-			pts = append(pts, Point{n, at, rs, r})
+			pts = append(pts, Point{Node: n, Byte: at, Readings: rs, Taken: r})
 		}
 		on[n] = r
 		n, ts = c.words.Edge(n, r)
@@ -293,11 +297,20 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 	if c.bom != 0 {
 		toks = shifted(toks, c.bom)
 	}
-	return linearPath(Map(c.file, toks, c.tt, hints...)), pts
+	class := func(at int) bool { return dec[at] == lexer.ReadList }
+	s, unmapped := mapTokens(c.file, toks, c.tt, nil, false, hints, class)
+	for _, at := range s.unsure {
+		i, found := slices.BinarySearchFunc(pts, at, func(p Point, at int) int { return p.Byte - at })
+		if !found {
+			pts = slices.Insert(pts, i, Point{Node: -1, Byte: at})
+		}
+		pts[i].Prefix = true
+	}
+	return linearPath(s, unmapped), pts
 }
 
 // Changes reports whether deciding r at point n takes another edge from n than its own step.
-func (c *Choices) Changes(n int, r lexer.Reading) bool { return c.words.Diverges(n, r) }
+func (c *Choices) Changes(n int, r lexer.Reading) bool { return n >= 0 && c.words.Diverges(n, r) }
 
 // Size is how many nodes of the lattice have been met, and how many tokens the edges asked for hold (lexer.Words.Size).
 func (c *Choices) Size() (nodes, toks int) {

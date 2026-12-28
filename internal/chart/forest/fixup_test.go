@@ -314,7 +314,7 @@ func TestFixupUsesResolveLookup(t *testing.T) {
 				noForest++
 				continue
 			}
-			k := wordToken(p.Stream, d.Byte)
+			k, _ := wordToken(p.Stream, d.Byte)
 			sb, st := res.lookup(res.text(k), k)
 			if want := res.rule(k, st == declared, sb.proto); d.Reading != want {
 				t.Errorf("%s byte %d (%s): the fix-up keeps %v; resolve's lookup gives %v", name, d.Byte, res.text(k), d.Reading, want)
@@ -644,7 +644,7 @@ func TestFixupLexesAgainDropsDecisions(t *testing.T) {
 		var got []string
 		for _, d := range ds {
 			got = append(got, c.src[d.Byte:d.Byte+len("FOO / 3")]+map[bool]string{true: " operator", false: " term"}[d.Reading == lexer.ReadOperator])
-			if wordToken(p.Stream, d.Byte) < 0 {
+			if _, ok := wordToken(p.Stream, d.Byte); !ok {
 				t.Errorf("%q: decided a word at %d the path does not hold", c.src, d.Byte)
 			}
 		}

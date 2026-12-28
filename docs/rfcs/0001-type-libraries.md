@@ -95,13 +95,15 @@ sub CANCEL :statement(ANONSUB);    # a statement ending at its block
 ```
 
 The pieces are XS::Parse::Keyword's, without the `XPK_` prefix. The
-parser reads `TERMEXPR` (an expression down to assignment, stopping at a
-comma), `BLOCK` and `ANONSUB`. A declaration that names any other piece
-declares nothing: guessing at a grammar builds a wrong tree.
+parser reads three kinds: a `:sublike(PREFIX)`, a `:keyword(TERMEXPR)`
+(an expression down to assignment, stopping at a comma, or the
+parentheses right after the word alone) and a `:statement(ANONSUB)`. A
+word declared of any other kind stays a plain word: guessing at a grammar
+builds a wrong tree.
 
-Importing the module brings its syntax into scope from that point to
-the end of the file, as features are scoped in this parser; `use M ()`
-calls no import and brings none. Perl scopes these lexically.
+Importing the module brings its syntax into scope from that point to the
+end of the enclosing block, as perl scopes it; `no M` ends it, and `use M
+()` calls no import and brings none.
 
 ### CORE.tpm: the builtin table (*Implemented*, 36df6a2c)
 

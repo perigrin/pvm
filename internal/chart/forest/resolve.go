@@ -159,6 +159,7 @@ type scopeGrammar struct {
 	lstop, fn, prototype, privateref, attrlist, my                     int
 	subStmt, sigStmt, pkgStmt, pkgBlock, classStmt, classBlock         int
 	comma, uniop, loopex, require, mulop, func0, func0op, use          int
+	plugExpr, plugStmt, func1                                          int // a declared keyword's
 	// decided is the readings above, term the terminals that begin a term, keyword the readings a feature keyword's
 	// own classes give it (grammar.FeatureReading), and sig and plainSub a sub's with signatures on and off, by symbol id
 	decided, term, keyword, sig, plainSub []bool
@@ -179,11 +180,12 @@ func buildScopeGrammar(tab *grammar.Tables) *scopeGrammar {
 		pkgBlock: id("bare_statement_package_definition"), classStmt: id("bare_statement_class_declaration"),
 		classBlock: id("bare_statement_class_definition"),
 		comma:      id("PERLY_COMMA"), uniop: id("UNIOP"), loopex: id("LOOPEX"), require: id("KW_REQUIRE"), mulop: id("MULOP"),
-		func0: id("FUNC0"), func0op: id("FUNC0OP"), use: id("bare_statement_utilize")}
+		func0: id("FUNC0"), func0op: id("FUNC0OP"), use: id("bare_statement_utilize"),
+		plugExpr: id("PLUGEXPR"), plugStmt: id("PLUGSTMT"), func1: id("FUNC1")}
 	t, subs := id("term"), []int{id("KW_SUB_named"), id("KW_SUB_anon"), id("KW_SUB_named_sig"), id("KW_SUB_anon_sig")}
 	g.ok = !slices.Contains(append([]int{g.noamp, g.func0sub, g.uniopsub, g.lstopsub, g.methcall0, g.methcall, g.bareword,
 		g.lstop, g.fn, g.prototype, g.privateref, g.attrlist, g.my, g.subStmt, g.sigStmt, g.pkgStmt, g.pkgBlock, g.classStmt, g.classBlock,
-		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, g.use, t}, subs...), -1)
+		g.comma, g.uniop, g.loopex, g.require, g.mulop, g.func0, g.func0op, g.use, g.plugExpr, g.plugStmt, g.func1, t}, subs...), -1)
 	if g.ok {
 		n := len(tab.Symbols)
 		g.decided, g.term, g.keyword, g.sig, g.plainSub = make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
@@ -496,7 +498,8 @@ func (r *resolver) declarations(f *Forest) {
 
 // declare records the sub a declaration statement names, if it names one:
 // BEGIN and its kin, and a method, do not. Its prototype is the last
-// PROTOTYPE token before its body, as written or as a :prototype attribute's.
+// PROTOTYPE token before its body, as written or as a :prototype attribute's; the parentheses of a sub after a declared
+// prefix keyword are a signature whatever the feature (perl 5.42.0: `async sub f () { 1 }` has no prototype).
 func (r *resolver) declare(f *Forest, nd Node) {
 	k := int(nd.From)
 	lexical, our := r.is(k, "my") || r.is(k, "state"), r.is(k, "our")
@@ -507,11 +510,12 @@ func (r *resolver) declare(f *Forest, nd Node) {
 		return
 	}
 	name, body := r.text(k+1), int(f.Nodes[f.Alts[nd.Alt].Right].From)
+	prefixed := r.s.Declared[r.byte(k)] == lex.PrefixKeyword
 	d := sub{from: int(nd.To), to: r.n}
 	r.own[name] = true
 	for j := k + 2; j < body; j++ {
 		if slices.Contains(r.tab.TerminalSets[r.s.Tokens[j].TerminalSet], r.g.prototype) &&
-			(!r.s.Raw[r.s.Tokens[j-1].Index].AttrName || r.text(j-1) == "prototype") {
+			(!r.s.Raw[r.s.Tokens[j-1].Index].AttrName && !prefixed || r.text(j-1) == "prototype") {
 			d.proto = r.text(j)
 		}
 	}

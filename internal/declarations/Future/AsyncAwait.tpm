@@ -1,15 +1,14 @@
 # ABOUTME: Declares the syntax Future::AsyncAwait adds once imported: async subs, await, CANCEL.
-# ABOUTME: Read from its AsyncAwait.xs registrations, version 0.71; it exports no subs.
+# ABOUTME: Read from its AsyncAwait.xs registrations, version 0.73; it exports no subs.
 package Future::AsyncAwait;
 
 # register_xs_parse_sublike("async"): XS_PARSE_SUBLIKE_FLAG_PREFIX,
-# BODY_OPTIONAL and ALLOW_PKGNAME alongside the prefix on `sub`
-# (AsyncAwait.xs:2370). Only PREFIX is stated here: a forward
-# declaration, `async sub f;`, and a package-qualified name, `async
-# sub Pkg::name {...}`, need no flag of their own, since
-# parsePrefixedSubDecl wraps the plain sub parser, which already
-# accepts a missing body and a qualified name for any sub (measured:
-# perl compiles both, TestDeclaredKeywordsNotRead).
+# BODY_OPTIONAL and ALLOW_PKGNAME alongside the prefix on `sub`.
+# Only PREFIX is stated here: a forward declaration, `async sub f;`, and a
+# package-qualified name, `async sub Pkg::name {...}`, need no flag of
+# their own, since the sub after a prefix is read as any sub is, and any
+# may have either (measured: perl compiles both,
+# TestDeclaredModuleVerdicts).
 sub async :sublike(PREFIX);
 
 # register_xs_parse_keyword("await"): one XPK_TERMEXPR_SCALARCTX, building an

@@ -529,7 +529,7 @@ func (w *nodeWalk[N]) mayLeave(n N, at int) (found bool) {
 				found = true
 			case rBuiltin:
 				name, _, _ := w.builtinCall(c)
-				found = found || name == "require" || name == "do" || w.exits(c)
+				found = found || name == "require" || name == "do" || w.declaredKeyword(c, r) || w.exits(c)
 			}
 		}
 	})

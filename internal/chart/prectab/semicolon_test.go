@@ -38,8 +38,8 @@ func TestSlipperSemicolonReduceNeverForbidden(t *testing.T) {
 	}
 	t.Logf("semicolon reduces forbidden: %d of %d", forbidden, considered)
 	// Pinned exactly, as TestPrectabItemMapping pins its populations: a narrowed population is seen, not passed.
-	if considered != 351 {
-		t.Errorf("%d rules considered; want the grammar's 351", considered)
+	if considered != 353 {
+		t.Errorf("%d rules considered; want the grammar's 353", considered)
 	}
 }
 
@@ -78,7 +78,7 @@ func TestSlipperSemicolonShiftNeverForbidden(t *testing.T) {
 	t.Logf("semicolon shifts forbidden: %d of %d", forbidden, canShift)
 	t.Logf("spine tops judged under: %d", len(tops))
 	// Pinned exactly, as TestPrectabItemMapping pins its populations: a narrowed population is seen, not passed.
-	if canShift != 61 || len(tops) != 46 {
-		t.Errorf("%d (state, item) pairs can shift PERLY_SEMICOLON under %d spine tops; want perly.y's 61 under 46", canShift, len(tops))
+	if canShift != 61 || len(tops) != 47 {
+		t.Errorf("%d (state, item) pairs can shift PERLY_SEMICOLON under %d spine tops; want perly.y's 61 under 47", canShift, len(tops))
 	}
 }

@@ -31,6 +31,7 @@ type Hint struct {
 	Pos     int
 	Package string
 	export  *Decl // for a lexical export, what it declares, and no hint
+	syntax  map[string]tpm.Syntax
 }
 
 // bar is an exit the import takes where over holds flag: why is what a hint call after it is then.
@@ -104,6 +105,10 @@ func (a argv) list(module string, names []string) []string {
 
 // stashPragma is the Pragma of a Hint whose Args are packages perl has from its byte on (lex.Hint's Stashes).
 const stashPragma = "stash"
+
+// syntaxPragma is the Pragma of a Hint whose syntax are the words its module's declaration makes keywords, on or off
+// from its byte (lex.Hint's Keywords).
+const syntaxPragma = "syntax"
 
 // call is one import call a module's import makes on the compiling scope: class's import or unimport with list (args
 // where the list is the caller's own or otherwise computed), when a use list reaches it, maybe where only some readings

@@ -120,19 +120,39 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 			if !last {
 				old := path.Stream
 				// a word from where on may start otherwise than on the old path, its like decided since, so the points
-				// are taken with the path; those before where are decided, so this one is still the i-th
+				// are taken with the path; those before where are decided, so this one is still the i-th, unless a
+				// hint has made a word before it a point (Point.Prefix), which is taken first, or this one none
 				path, points = c.Path(dec, scope.Hints...)
 				if !slices.Equal(path.Stream.Tokens, old.Tokens) || !slices.Equal(path.Stream.Raw, old.Raw) {
 					build()
+				}
+				if i >= len(points) || points[i].Byte != where {
+					i--
+					continue
 				}
 			}
 		}
 		if last {
 			return path, built, out
 		}
-		k := wordToken(path.Stream, where)
-		if k < 0 {
-			// the class name of a typed my, which the token map drops: a variable follows it (`my Foo %s`)
+		k, found := wordToken(path.Stream, where)
+		if !found && points[i].Prefix { // k is its sub's token
+			held := forest()
+			if held == nil {
+				held = partFrom(tab, r, path.Stream, src, scope)
+			}
+			dec[where] = lexer.ReadDefault
+			if fixupResolver(tab, held, path.Stream, src, scope).keywordClass(k) {
+				dec[where] = lexer.ReadList
+				path, points = c.Path(dec, scope.Hints...)
+				build()
+				i = -1
+			}
+			continue
+		}
+		if !found {
+			// a word the token map drops: a typed my's class name, before a variable (`my Foo %s`), or a declared prefix
+			// keyword, before a sub
 			dec[where] = lexer.ReadList
 			if c.Changes(points[i].Node, lexer.ReadList) {
 				path, points = c.Path(dec, scope.Hints...)
@@ -221,18 +241,23 @@ func fixupResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, sc
 	return newResolver(tab, f, s, src, scope)
 }
 
-// wordToken is the index of s's token starting at byte at, -1 where the token map gives it none.
-func wordToken(s *lex.Stream, at int) int {
-	for k, t := range s.Tokens {
-		if s.Raw[t.Index].Start == at {
-			return k
-		}
-	}
-	return -1
+// wordToken is the index of s's token starting at byte at, or of the one after it and false where the token map gives it
+// none.
+func wordToken(s *lex.Stream, at int) (int, bool) {
+	return slices.BinarySearchFunc(s.Tokens, at, func(t lex.Token, at int) int { return s.Raw[t.Index].Start - at })
+}
+
+// keywordClass is whether a keyword a declaration adds is the class of an indirect object where token k is: k is such a
+// class's slot (classSlot), and the word before it no handle, sort's sub or use's module.
+func (r *resolver) keywordClass(k int) bool {
+	return r.classSlot(k) && !r.handleSlot(k-1) && !r.is(k-2, "use") && !r.is(k-2, "no")
 }
 
 // decide is the reading toke.c gives the branch point's word at token k, by what resolve's lookup finds it names
-// there and the features in force (rule).
+// there and the features in force (rule), or, a word a declaration makes a keyword, what its terminal takes after it:
+// a statement keyword a block, but a term keyword, or either as an indirect object's class, a term, whose scalar fills no
+// slot as a sub's first argument may (ReadList), so that `await $x /2` divides: that is the word's own step, but before
+// a {.
 func (r *resolver) decide(k int) lexer.Reading {
 	p := k - 1
 	if r.is(p, "sort") {
@@ -252,6 +277,14 @@ func (r *resolver) decide(k int) lexer.Reading {
 			(!slices.Contains(before, r.g.bareword) || r.feature(p, before) || r.decide(p) == lexer.ReadOperator) {
 			return lexer.ReadList
 		}
+	}
+	switch set := r.tab.TerminalSets[r.s.Tokens[k].TerminalSet]; {
+	case slices.Contains(set, r.g.plugStmt) && !r.keywordClass(k):
+		return lexer.ReadBlock
+	case (slices.Contains(set, r.g.plugStmt) || slices.Contains(set, r.g.plugExpr)) && !r.is(k+1, "{"):
+		return lexer.ReadDefault
+	case slices.Contains(set, r.g.plugStmt), slices.Contains(set, r.g.plugExpr), slices.Contains(set, r.g.func1):
+		return lexer.ReadList
 	}
 	d, st := r.lookup(r.text(k), k)
 	return r.rule(k, st == declared, d.proto)
@@ -307,12 +340,14 @@ func (r *resolver) handleSlot(k int) bool {
 // 5.42.0: `new Foo { a => 1 };` is `'Foo'->new({'a', 1})`). intuit_method consumes the class word, so the word after a
 // class is no class: `foo bar baz / 2` is `'bar'->foo('baz' / 2)`, and in a longer chain the slots alternate. The
 // caller checks the indirect feature, without which intuit_method reads no method. An x is no class: a keyword names it.
+// Nor is a word after a term keyword a declaration adds.
 func (r *resolver) classSlot(k int) bool {
 	p := k - 1
 	if r.is(k, "x") || !r.isWord(p) || lexer.IsKeyword(r.text(p)) || r.is(p-1, "->") || r.features(p).On&lex.FeatureIndirect == 0 {
 		return false
 	}
-	if stdHandles[qualify(r.pkg[p], r.text(p))] {
+	if stdHandles[qualify(r.pkg[p], r.text(p))] ||
+		slices.Contains(r.tab.TerminalSets[r.s.Tokens[p].TerminalSet], r.g.plugExpr) {
 		return false
 	}
 	if _, st := r.lookup(r.text(p), p); st == declared {
