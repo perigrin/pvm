@@ -52,6 +52,8 @@ func TestFmtCommand(t *testing.T) {
 		dir := tree(t)
 		a, right := filepath.Join(dir, "a.pl"), filepath.Join(dir, "lib", "Right.pm")
 		require.NoError(t, os.Chmod(a, 0o750))
+		was, err := os.Stat(a) // Windows has no 0o750
+		require.NoError(t, err)
 		out, errs, err := run("", dir)
 		assert.Error(t, err, "bad.t could not be formatted")
 		assert.Equal(t, a+"\n", out)
@@ -61,7 +63,7 @@ func TestFmtCommand(t *testing.T) {
 		assert.Equal(t, before, text(t, filepath.Join(dir, "notes.txt")))
 		info, err := os.Stat(a)
 		require.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o750), info.Mode())
+		assert.Equal(t, was.Mode(), info.Mode())
 		info, err = os.Stat(right)
 		require.NoError(t, err)
 		assert.True(t, info.ModTime().Equal(long), "a file that needs no change is not written")

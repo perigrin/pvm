@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -53,6 +54,9 @@ func masked(out []byte) string {
 type pair struct{ name, before, after string }
 
 func TestPerl(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the script that asks perl forks, sets alarms and leaves by _exit; how a file is formatted rests on no system")
+	}
 	perl := perltest.Perl542(t).Path
 	all := os.Getenv("PVM_FORMAT_ALL") != ""
 
