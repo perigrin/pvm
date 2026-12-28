@@ -42,7 +42,7 @@ const (
 	BlessedGlob
 	Object      // of a `class`
 	blessedLeaf // an object made of what is not known
-	// Void is what a call made for its effect gives: it comes back, with nothing. No scalar has it.
+	// Void is what a call in void context gives: it comes back, with nothing. No scalar has it.
 	Void
 
 	Int       = intLeaf | True
@@ -99,7 +99,7 @@ func (m Members) String() string {
 }
 
 // value is what is known of one scalar, and goes with it wherever it is copied: its members, and the places that its
-// references lead to. Place 0 among them is any that code out of sight can reach. A reference with no place said leads
+// references lead to. Place 0 among them is any that outside code can reach. A reference with no place said leads
 // there too, so a rule that says nothing of it is only wide.
 type value struct {
 	Members
@@ -242,8 +242,8 @@ type list struct {
 	at   []value
 	sure int
 	rest value
-	// loose is, for what an array has, whether something may have moved its elements: only a whole new list makes them
-	// known again. It says nothing else then.
+	// loose is, for what an array has, whether something may have moved its elements: it says
+	// nothing else then, until the array is assigned to.
 	loose bool
 }
 
@@ -312,7 +312,7 @@ func join(a, b Type) Type {
 	return joinLists(a.values(), b.values()).typ()
 }
 
-// joinLists joins position by position. A position that only one of the lists surely has may be absent.
+// joinLists joins two lists, each position of one with that of the other. A position that only one of the lists surely has may be absent.
 func joinLists(a, b list) list {
 	if a.loose || b.loose {
 		return list{loose: true}
@@ -341,7 +341,7 @@ func (l list) position(i int) value {
 	return l.rest
 }
 
-// take is what position i of l gives: Undef too where the list may end before it.
+// take is what position i of l gives: Undef too where that may be absent.
 func (l list) take(i int) value {
 	if i < l.sure {
 		return l.at[i]

@@ -259,7 +259,7 @@ func TestImports(t *testing.T) {
 // TestReferences: how many references a `\\` gives, and to what.
 func TestReferences(t *testing.T) {
 	many := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef"
-	unseen := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]" // code out of sight may have blessed what it gives
+	unseen := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]" // outside code may have blessed what it gives
 	holds(t, map[string]string{
 		"a call":              "my ( $h, $k ) = \\( f() );" + unseen,
 		"a call by itself":    "my ( $h, $k ) = \\f();" + unseen,
@@ -354,6 +354,27 @@ func TestValues(t *testing.T) {
 		"a shift that may be another":          "use Unread -as => ['x'];\nmy @l = ( 1, 2 );\nsub { my $r = shift; $r->[0] = [] }->( \\@l );\n#: $l[0]  Scalar",
 		"a chop that may be another":           "use Unread -as => ['x'];\n$_ = 1.5;\nchop;\nmy $x = $_;\n#: $x  Scalar",
 		"another handle":                       "my $x = <$ARGV[0]>;\nmy $h = $ARGV[0];\n$x = <$h>;\n#: $x  Undef | Str",
+	})
+}
+
+// TestEveryWay writes places in each way there is but by their names, and reads them after.
+func TestEveryWay(t *testing.T) {
+	holds(t, map[string]string{
+		"the variable of a catch":                           "my ($x, $y);\ntry { die [] } catch ($e) {\n#: $e  Scalar\n$x = $e;\n}\n#: $x  Scalar\nsub f { try { die 'x' } catch ($e) { return $e } }\n$y = f();\n#: $y  Scalar",
+		"a sub writes $_ for a loop":                        "my @l = ('a');\nsub norm { $_ = {} unless ref }\nnorm() for @l;\n#: $l[0]  Scalar\nmy ($x, $y) = ('a', 'b');\nfor ($x) {\nnorm();\n#: $_  Scalar\n}\n#: $x  Scalar\n#: $y  Str",
+		"a sub writes the package variable of a loop":       "our $i;\nmy $x = 1;\nsub w { $i = [] }\nfor $i ($x) { w() }\n#: $x  Scalar",
+		"goto of a value is a call":                         "my $code = sub { [] };\nsub f { goto $code }\nmy $x = f();\n#: $x  ArrayRef\nsub g { goto \\&f }\n$x = 1;\n$x = g();\n#: $x  ArrayRef",
+		"a glob is another name for a variable":             "our ($g, @g, %g);\nmy ($x, @x, %x) = 1;\n*g = \\$x;\n$g = [];\n#: $x  Scalar\n*g = \\@x;\npush @g, {};\n#: $x[0]  Scalar\n*g = \\%x;\n$g{k} = 1;\n#: $x{k}  Scalar",
+		"a string names an array of the package":            "no strict 'refs';\nour (@arr, %arr);\nmy $m = 'arr';\npush @$m, [];\n#: $arr[0]  Scalar\n@{\"main::arr\"} = (1);\n#: $arr[0]  Scalar\n${\"${m}\"}{k} = {};\n#: $arr{k}  Scalar",
+		"a glob gives its array":                            "our @arr = (1);\n*arr{ARRAY}->[0] = [];\n#: $arr[0]  Scalar",
+		"a call without a list has the same @_":             "sub more { push @_, [] }\nsub f { &more; $_[-1] }\nmy $x = f(1);\n#: $x  Undef | Int | ArrayRef\nsub all { @_ = ({}) }\nsub g { &all; my ($y) = @_; $y }\n$x = g(1);\n#: $x  Undef | Int | HashRef",
+		"a prototype may read $_":                           "sub same :prototype(_) { $_[0] }\n$_ = [];\nmy $x = same;\n#: $x  Scalar",
+		"a tie by another name":                             "package T { sub TIESCALAR { bless [] } sub FETCH { [] } sub STORE { } }\nmy ($x, $y, $z, $w) = (1, 1, 1, 1);\nmy $r = \\$x;\ntie $$r, 'T';\n$x = 1;\n#: $x  Scalar\nsub t { tie $_[0], 'T' }\nt($y);\n$y = 1;\n#: $y  Scalar\ntie $_, 'T' for $z;\n$z = 1;\n#: $z  Scalar",
+		"references to what a my in parentheses has":        "my ($r) = \\(my @x);\n#: $r  Undef | ScalarRef",
+		"qq with a quote interpolates":                      "no strict 'refs';\nmy $x;\nmy $s = qq'$x->[0][1]';\n#: $x  ArrayRef",
+		"a sub that was undefined may be found by AUTOLOAD": "our $AUTOLOAD;\nsub z { 1 }\nsub AUTOLOAD { [] }\nundef &z;\nmy $x = z();\n#: $x  Scalar",
+		"the last index by another name":                    "my @a = (1, 2, []);\n$_ = 0 for $#a;\n#: $a[2]  Scalar\nmy @b = (1, []);\nmy $r = \\$#b;\n$$r = 0;\n#: $b[1]  Scalar",
+		"a glob for $_":                                     "my $x = 1;\n{\nlocal *_ = \\$x;\n$_ = [];\n}\n#: $x  Scalar",
 	})
 }
 

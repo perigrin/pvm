@@ -109,6 +109,7 @@ func lower(name string, root node, src []byte, questions []Question, loaded *loa
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
 	l.open = !strings.HasSuffix(name, ".pl") && !strings.HasSuffix(name, ".t") || len(unread) > 0 || l.anytime
+	l.strangers = !strings.HasSuffix(name, ".pl") && !strings.HasSuffix(name, ".t") || len(unread) > 0 || l.exports
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
@@ -170,7 +171,7 @@ func isStrict(src []byte, uses []int) bool {
 var (
 	aModule       = regexp.MustCompile(`^\s+[A-Z]`)
 	returnsFirst  = regexp.MustCompile(`^return\b\s*(?:[^=\s]|=[^>]|$)`)
-	prototype     = regexp.MustCompile(`\(\s*[^\s\w);@%][^\w)]*\)`)
+	prototype     = regexp.MustCompile(`\(\s*(?:[^\s\w);@%][^\w)]*_?|_)[\s;]*\)`)
 	asksStrict    = regexp.MustCompile(`^\s+(?:strict\s*;|v5\.(?:1[2-9]|[2-9]\d)|5\.0(?:1[2-9]|[2-9]\d))`)
 	beforeStrict  = regexp.MustCompile(`^(?:package [\w:]+;)?[ \t]*$`)
 	looksInto     = regexp.MustCompile(`[{]|->|<<|[$@%&*]\$`)
@@ -900,7 +901,7 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	l.start(no)
 	switch {
 	case rest == node{} || empty(rest):
-		// shortcut: the value of the test, as any that is no reference but an object; upgrade when a program needs it
+		// shortcut: the value of the test, as what is false, or an object; upgrade when a program needs it
 		if x := l.made(n, one(Scalar)); value && ctx == tailContext {
 			l.giveBack(n, true, func(Context) Operand { return x })
 		} else {
@@ -1099,6 +1100,7 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 			l.makes(n, x)
 		}
 	}
+	l.lendsEnd(n, items)
 	over := l.union(items)
 	overInput := l.overInput(items)
 	head, turn, next, end := l.newBlock(), l.newBlock(), l.newBlock(), l.newBlock()
@@ -1110,7 +1112,7 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 		for i, x := range names {
 			if !x.my {
 				if v := l.global(plainName(x.text), false); v != 0 { // other code finds the values by its name
-					l.Program.vars[v].any = true
+					l.Program.vars[v].any, l.Program.vars[v].aliased, l.topics = true, true, true
 				}
 			}
 			v := l.declare(x.text, x.at)
@@ -1142,6 +1144,21 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 		l.ops[id].until = OpID(len(l.ops))
 	}
 	l.start(end)
+}
+
+// lendsEnd has out the array of each `$#a` among items, which are lent: a write to that by another name is not followed.
+func (l *lowerer) lendsEnd(n node, items []Operand) {
+	for _, x := range items {
+		if x.kind != resultOf {
+			continue
+		}
+		switch op := l.ops[x.op]; {
+		case op.Kind == opMade && op.Name == "$#":
+			l.emit(n, Op{Kind: opMade, Args: op.Args, Type: one(Void), lends: l.lendsOf(l.operand(op.Args[0])), loses: true})
+		case op.Kind == opList || op.Kind == opArm || op.Kind == opChoice:
+			l.lendsEnd(n, op.Args)
+		}
+	}
 }
 
 func (l *lowerer) overInput(items []Operand) bool {

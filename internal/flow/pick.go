@@ -92,7 +92,7 @@ func (l *lowerer) pick(n node, elem byte, in varID, base Operand, key *Operand, 
 	return result(l.emit(n, op))
 }
 
-// unknownPlace is a place that is not followed: any that code out of sight can reach.
+// unknownPlace is a place that is not followed: any that outside code can reach.
 func (l *lowerer) unknownPlace(n node, args []Operand, ctx Context) Operand {
 	return result(l.emit(n, Op{Kind: opPlace, Args: args, Context: ctx, runs: runsObject, names: stands{other: true}}))
 }
@@ -213,11 +213,11 @@ func (l *lowerer) settleSubs() {
 	for name, v := range l.globals {
 		x := &l.Program.vars[v]
 		if name[0] != '&' {
-			x.any = x.any || l.globs // two names may be one variable
+			x.any, x.aliased = x.any || l.globs, x.aliased || l.globs // two names may be one variable
 			continue
 		}
 		short := name[strings.LastIndex(name, ":")+1:]
-		x.unknown = l.globs || len(x.codes) == 0 || l.said[short] > count[short]
+		x.unknown = x.unknown || l.globs || len(x.codes) == 0 || l.said[short] > count[short]
 	}
 }
 
@@ -322,9 +322,11 @@ func (l *lowerer) try(n node, k []node, ctx Context, value bool) {
 	l.start(failed)
 	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
 	scope := l.scope
-	if names := l.loopNames(k[4]); len(names) == 1 {
-		v := l.declare(names[0].text, names[0].at)
-		if v != none {
+	for _, c := range leaves(k[4]) {
+		if c.Symbol() != "PERLY_DOLLAR" {
+			continue
+		}
+		if v := l.declare(l.text(c), l.at+c.Span().Start); v != none {
 			l.write(n, Operand{kind: variable, v: v}, l.made(n, one(Scalar)))
 		}
 	}

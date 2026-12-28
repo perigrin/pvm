@@ -85,6 +85,8 @@ type Op struct {
 
 	// site is the place that it makes, and code the sub that it calls by name.
 	site, code varID
+	// shares is, for a call `&f;`, the @_ of the sub around it: the one that is called works on the same.
+	shares varID
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
 	// and 0 for a place that is not known. It is in the array or hash in, where that has a name, and else in what the
 	// first operand leads to. key is its key, and index the place in a list that says, or noIndex.
@@ -98,7 +100,7 @@ type Op struct {
 	// place, which it writes each time.
 	onto   stands
 	direct bool
-	// loses is whether code out of sight gets all that it lends.
+	// loses is whether outside code gets all that it lends.
 	loses bool
 	// until is where the loop ends that op, the start of a turn, is in.
 	until OpID
@@ -127,7 +129,7 @@ const (
 )
 
 // stands is what a value is another name for: variables, as `$c ? $x : $y` is, and places that an opPlace picked, where an
-// array or a hash is there for any element of it. other is whether it may be anything that code out of sight can reach,
+// array or a hash is there for any element of it. other is whether it may be anything that outside code can reach,
 // glob whether a glob itself, as `*x` is, and part whether it is a part of a string, as `substr($x, 0, 1)` is.
 type stands struct {
 	vars              []varID
@@ -135,6 +137,8 @@ type stands struct {
 	taken             []OpID // the arrays that it was taken out of: an argument that was shifted is still the caller's
 	other, glob, part bool
 }
+
+func (s stands) some() bool { return s.other || len(s.vars)+len(s.refs)+len(s.taken) > 0 }
 
 // Operand is what an operation works on. A `my` variable is read when the operation runs, so it is one of its own; a
 // place was picked before, and is the result of an opPlace; so is a name for several variables, of an opChoice.
@@ -184,7 +188,7 @@ type body struct {
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`
-// or `@$x` as a place in the program names it, and has versions of its own.
+// or `@$x` where the source has it, and has versions of its own.
 type cell struct {
 	name   string
 	sigil  byte   // '$' for one value, '@', '%', or '&' for a sub
@@ -208,6 +212,7 @@ type cell struct {
 	argsOf  bodyID   // whose @_ it is, or none
 
 	standsFor stands  // a loop variable: what it may be another name for
+	aliased   bool    // a package variable whose name may stand for another place, in a loop or by a glob
 	topic     bool    // and whether its name is that of a package variable, which other code may use
 	overInput bool    // and for an element of @ARGV
 	absent    bool    // and for nothing, where the list ends in the middle of a turn: a list assignment passes it over
@@ -227,8 +232,8 @@ type cell struct {
 	marks   *marks    // those, and where these operations are; worked out when it is first read
 }
 
-// path is how the program names a place: from base, the place that has it or leads to it, by a key, which is a constant
-// or what the variable by has. kind is as Op.elem.
+// path is the way from base, which contains a place or leads to it, to that place. The key is a constant or what the
+// variable by has, and kind is as Op.elem.
 type path struct {
 	base, by varID
 	key      keyID
@@ -264,11 +269,13 @@ type Program struct {
 	overloads bool // it has an overload
 	anytime   bool // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
 	ties      bool // it may tie the array or hash that a reference leads to
+	tiesOne   bool // or a scalar by another name than its own
+	strangers bool // it runs code that is not in the file, and that may bless what it gets
 	gotos     bool // it has a goto, which may reach any label
 	input     bool // it may write @ARGV or %ENV, which else hold strings
 	strict    bool // a string is no reference
 	reblesses bool // it may bless a pattern that it has a copy of
-	open      bool // code out of sight may call its subs and write its package variables
+	open      bool // outside code may call its subs and write its package variables
 	topics    bool // code uses `$_` where the loop that gives it a value is not known
 	handedOn  bool // something may have a reference to an @_, whose elements are other places too
 	weakens   bool // a reference may go where others to the same place do
@@ -365,6 +372,10 @@ func (p *Program) finish() {
 				p.ops[ref].made = true
 			}
 			op.onto = p.allNames(p.operand(op.Args[0]))
+			if p.aliased(op.onto) { // it may be any place that a reference was taken to
+				op.onto.other = true
+				op.runs = max(op.runs, runsPlace)
+			}
 			op.part = op.part || op.onto.part
 			o := op.Args[0]
 			op.direct = o.kind == resultOf && p.ops[o.op].Kind == opPlace && p.ops[o.op].elem != 0
@@ -562,6 +573,12 @@ func (p *Program) allNames(s stands) stands {
 		}
 	}
 	return s
+}
+
+// aliased is whether s has a package variable whose name may be that of another place, or is in one.
+func (p *Program) aliased(s stands) bool {
+	return slices.ContainsFunc(s.vars, func(v varID) bool { return p.vars[v].aliased }) ||
+		slices.ContainsFunc(s.refs, func(ref OpID) bool { return p.vars[p.ops[ref].in].aliased })
 }
 
 // aliases is vs and every variable that shares a place with one of them, vs first.

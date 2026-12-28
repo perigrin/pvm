@@ -41,14 +41,27 @@ package Unread; our $VERSION = 2; $INC{'Unread.pm'} = 1; my $calls = 0;
 sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time length lc) : $_ } @_) {
 *{"${to}::$name"} = sub { $calls++ & 1 ? 'u' : [] } if $name =~ /^\w/ } } } `
 
+// probesOf is the questions of the probes in src.
+func probesOf(src string) (questions []Question) {
+	for _, m := range probe.FindAllStringSubmatchIndex(src, -1) {
+		questions = append(questions, Question{Byte: m[0], Expr: src[m[2]:m[3]]})
+	}
+	return questions
+}
+
+// setting is a number from the environment.
+func setting(name string, otherwise int64) int64 {
+	if n, err := strconv.ParseInt(os.Getenv(name), 10, 64); err == nil {
+		return n
+	}
+	return otherwise
+}
+
 // against analyses src and runs it with perl, and says at which probes the type leaves out what perl had. ran is how
 // many answers perl gave.
 func against(t *testing.T, perl, src string, args ...string) (narrow []string, ran int) {
 	t.Helper()
-	var questions []Question
-	for _, m := range probe.FindAllStringSubmatchIndex(src, -1) {
-		questions = append(questions, Question{Byte: m[0], Expr: src[m[2]:m[3]]})
-	}
+	questions := probesOf(src)
 	a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
 	if err != nil {
 		return nil, 0 // the chart refuses some that perl takes; its own tests are about those
@@ -115,12 +128,6 @@ func TestAgainstPerl(t *testing.T) {
 	perls := os.Getenv("PVM_FLOW_PERL")
 	if perls == "" {
 		t.Skip("PVM_FLOW_PERL names no perl")
-	}
-	setting := func(name string, otherwise int64) int64 {
-		if n, err := strconv.ParseInt(os.Getenv(name), 10, 64); err == nil {
-			return n
-		}
-		return otherwise
 	}
 	seed, ran, silent := setting("PVM_FLOW_SEED", 1), 0, 0
 	for i := range setting("PVM_FLOW_PROGRAMS", 200) {
@@ -212,6 +219,20 @@ var (
 		{"use feature 'state';\nfor (1, 2, 3) {\nstate $k# = E;\nV = $k#;\n$k# = E if C;\n}", "for (1, 2, 3) {\nstate $k# = [E, [E]];\nV = $k#->[0];\nV = $k#->[1][0] if ref $k#->[1] eq 'ARRAY';\n(V, V) = @$k#;\n$k#->[0] = E;\npush @$k#, E if C;\n}", "sub s# {\nstate $k#;\n$k# //= { k => E };\nV = $k#->{k};\n$k#->{k} = E;\n$k# = { k => E } if C;\nV }\nV = s#();\nV = s#();", "for (1, 2) {\nstate @k# = (E, E);\nV = $k#[0];\n$k#[1] = V;\n}", "eval {\nP = E;\ndie E if C;\nP = E;\n};", "eval {\ndie E if C;\nB 1 } or V = E;", "V = eval { P = E; die if C; V };",
 			"try {\nP = E;\ndie V if C;\nB} catch ($e) {\nV = P;\nB}", "{\nlocal $main::a[0] = E;\nB}", "{\nlocal @main::a = (E, V);\nB}", "{\nlocal $main::h{k} = E;\nB}", "die V if C && C && C;", "A = sort { V = $a; 0 } A;"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
+		// ways to reach a place that is not named: each writes, and is read after
+		{"sub n# { $_ = E if C }\nn#() for V, A;", "sub n# { $_ = E }\nfor (V) {\nn#();\nV = $_;\n}", "sub n# { chop; tr/a/b/ }\nn#() for V;", "$_ = V;\nsub n# { $_ = E }\nn#();\nV = $_;", "sub n# { $_ = E }\nn#() for values %h;",
+			"for (P) {\n$fn->();\nmy $n# = sub { $_ = E };\n$n#->();\n}", "our $j#;\nsub n# { $j# = E }\nfor $j# (V, A) { n#() }", "{\nlocal *_ = \\V;\n$_ = E;\n}", "my @t# = map { sub { $_ = E }->(); $_ } A;\nV = $t#[0];"},
+		{"try {\nB die E;\n} catch ($e) {\nV = $e;\n}", "try { die { k => V } } catch ($e) {\nV = $e;\nV = $e->{k} if ref $e;\n}", "sub y# { die E }\ntry { y#() } catch ($e) {\nV = $e;\n$e = E;\nV = $e;\n}", "V = sub { try { die E } catch ($e) { return $e } }->();"},
+		{"my $t# = sub { $_[0] = E if C; E };\nsub g# { goto $t# if C; E }\nV = g#(V);", "sub g# { $_[0] = E; goto \\&id }\nV = g#(V);", "my %t# = (a => sub { V = E; E });\nV = sub { goto $t#{a} }->(V);", "V = sub { goto &$sub }->(V, E);"},
+		{"our $w#;\n*w# = \\V;\n$w# = E;", "our @w#;\n*w# = \\A;\npush @w#, E;\n$w#[0] = E;", "our %w#;\n*w# = \\%h;\n$w#{k} = E;", "our $w#;\n{\nlocal *w# = \\V;\n$w# = E;\nB}", "our $w#;\n*w# = \\V;\nV = E;\nV = $w#;", "our @w#;\n*w# = \\A;\n@w# = (E, E);\nV = $w#[1];",
+			"sub w# { 1 }\n*w# = sub { V = E };\nw#();", "our $w#;\n*w# = \\P;\nchop $w#;", "our $w#;\n*{'w#'} = \\V;\nfor $w# (V) { V = E }"},
+		{"no strict 'refs';\nmy $m# = 'main::a';\npush @$m#, E;\n$m#->[0] = E;\nV = $main::a[0];", "no strict 'refs';\n@{'main::a'} = (E, V);\nV = $main::a[1];", "no strict 'refs';\nmy $m# = 'main';\n${\"${m#}::h\"}{k} = E;\nV = $main::h{k};",
+			"push @{*main::a{ARRAY}}, E;\n*main::a{ARRAY}->[0] = E;", "no strict 'refs';\nV = ${'main::g'};\n${'main::g'} = E;\nV = $main::g;", "no strict 'refs';\n@main::a = (E, E);\nmy $m# = \\@{'main::a'};\nV = $m#->[0];\n$m#->[1] = E;"},
+		{"sub p# { push @_, E; $_[0] = E if C; }\nsub q# { &p#; $_[c() ? 0 : -1] }\nV = q#(V);", "sub p# { @_ = (E) }\nsub q# { &p#; my ($x) = @_; $x }\nV = q#(V);", "sub p# { unshift @_, E }\nsub q# { my $x = $_[0]; &p#; $_[0] }\nV = q#(E);", "sub q# { &$sub; $_[0] = E; @_ }\nV = (q#(V))[0];"},
+		{"sub u# :prototype(_) { $_[0] = E if C; my $x = shift; $x }\nfor (E, V) { V = u#; }", "sub u# :prototype($;_) { $_[1] }\n$_ = E;\nV = u#(V);", "sub u# :prototype(\\@) { $_[0][0] = E; $_[0] }\nV = u#(@a);"},
+		{"tie $$ref, 'T' if ref $ref eq 'SCALAR';", "tie $_, 'T' for V;\nV = E;", "sub { tie $_[0], 'T' }->(V);\nV = E;", "tie $h{k}, 'T';", "my $r# = \\@a;\ntie $r#->[0], 'T';", "tie V, 'T';"},
+		{"my ($x#) = \\(my @y#);\nV = $x#;", "my $x#;\nV = qq'$x#->[0][1]';\nV = $x#;", "sub z# { 1 }\nundef &z#;\nV = z#(V);", "$_ = C ? 0 : 2 for $#a;", "my $r# = \\$#a;\n$$r# = 0;\nV = $a[1];", "sub { $_[0] = 0 }->($#a);", "V = (sort { $a = E; 0 } A)[0];",
+			"use feature 'refaliasing';\n\\my $x# = \\V;\n$x# = E;", "use feature 'refaliasing';\nfor \\my $x# (\\(V, V)) { $x# = E }", "open my $o#, '>', \\V;\nprint $o# 'x';\nclose $o#;", "open my $o#, '<', \\'ab';\nwhile (<$o#>) { V = $_; }"},
 	}
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)"}
 )
@@ -246,6 +267,12 @@ func randomProgram(r *rand.Rand) string {
 	body := m.fill("B", 3) + m.fill("B", 3)
 	for range m.Intn(3) {
 		body += m.fill("B", 1+m.Intn(2))
+	}
+	if strings.Contains(body, "'T'") {
+		src += "package T { sub TIESCALAR { bless [] } sub FETCH { ::c() ? [] : 'f' } sub STORE { } }\n"
+	}
+	if strings.Contains(body, "undef &") {
+		src += "our $AUTOLOAD; sub AUTOLOAD { ::c() ? [] : 1 }\n"
 	}
 	if strings.Contains(body, "'O'") {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"

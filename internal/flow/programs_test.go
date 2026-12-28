@@ -184,6 +184,66 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	}
 }
 
+// TestAskingDoesNotMatter: a type is the same whoever asks for others. An answer with one question alone is not narrower
+// than with all of them and with every fact asked for, or something is only seen because somebody asks.
+func TestAskingDoesNotMatter(t *testing.T) {
+	alone := func(name, src string, questions []Question, some func(int) bool) {
+		p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+		if err != nil {
+			return // TestPrograms says so, and of random ones some do not parse
+		}
+		all := newAnalysis(p, asked, questions, nil)
+		all.run.askAll()
+		for i, q := range questions {
+			if !some(i) {
+				continue
+			}
+			one, err := Analyze("program.pl", []byte(src), cache, load.INC{}, q)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if want, got := all.Type(i), one.Type(0); !within(want, got) {
+				t.Errorf("%s: line %d: %s is %s, and %s where all is asked for\n%s", name, 1+strings.Count(src[:q.Byte], "\n"), q.Expr, got, want, src)
+			}
+		}
+	}
+	for _, p := range allPrograms(t) {
+		alone(p.name, p.src, p.questions, func(int) bool { return true })
+	}
+	for seed := range setting("PVM_FLOW_PROGRAMS", 150) {
+		r := rand.New(rand.NewSource(seed))
+		src := randomProgram(r)
+		alone(fmt.Sprintf("seed %d", seed), src, probesOf(src), func(int) bool { return r.Intn(5) == 0 })
+	}
+}
+
+// askAll has every fact worked out that there may be.
+func (r *run) askAll() {
+	r.now = none
+	for v := range r.Program.vars {
+		for _, about := range []about{wholeFact, stirredFact, outFact, blessedFact} {
+			r.start(r.about(question{about, 0, varID(v)}))
+		}
+		for _, key := range []keyID{allKeys, anyKey} {
+			r.start(r.about(question{heldFact, int32(key), varID(v)}))
+		}
+		if r.vars[v].base == 0 && r.vars[v].sigil == '$' {
+			for b := range r.bodies {
+				r.start(r.about(question{othersFact, int32(b), varID(v)}))
+			}
+		}
+	}
+	for b := range r.bodies {
+		if r.bodies[b].code == 0 {
+			continue
+		}
+		for _, q := range []question{{argsFact, int32(b), 0}, {givenFact, int32(b), 0}, {returnFact, int32(b), varID(ListContext)}, {returnFact, int32(b), varID(ScalarContext)}} {
+			r.start(r.about(q))
+		}
+	}
+	r.loop()
+}
+
 // said is t with one way to say what it leads to: anywhere has each place that is out.
 func (r *run) said(t Type) Type {
 	r.shuffle = nil // what nobody asked for is worked out here

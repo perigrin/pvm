@@ -25,9 +25,9 @@ const (
 	handsFact                // a: the operation; what it writes to its operands by an overload
 	heldFact                 // a: the key, v: the place; what was put there other than by the name of a variable
 	stirredFact              // v: the array; whether anything writes it but the sub that made it, by its name
-	outFact                  // v: the place; whether code out of sight can reach it
+	outFact                  // v: the place; whether outside code can reach it
 	blessedFact              // v: the place; whether something blesses it
-	openFact                 // whether code out of sight runs at all
+	openFact                 // whether outside code runs at all
 	argsFact                 // a: the sub; the list of its arguments, of every call
 	givenFact                // a: the sub; a reference to each place that stands among them
 	returnFact               // a: the sub, v: the context; what it gives
@@ -88,6 +88,11 @@ func solve(p *Program, shuffle *rand.Rand) *run {
 func (r *run) loop() {
 	for i := range r.ops {
 		r.start(factID(i))
+	}
+	for v := range r.vars { // what is out has all that it leads to out, and its answer is what says so
+		if x := &r.vars[v]; x.named() || x.topic && r.topics {
+			r.start(r.about(question{outFact, 0, varID(v)}))
+		}
 	}
 	for len(r.queue) > 0 && !r.gaveUp() {
 		i := 0
@@ -398,10 +403,10 @@ func (r *run) before(b blockID, at OpID, v varID) Type {
 	x := &r.vars[v]
 	switch {
 	case x.sigil == '@':
-		if x.any || x.loosely || r.weakens && r.out(v) || x.anytime || !x.tracked {
+		if x.any || x.loosely || (r.weakens || r.ties) && r.out(v) || x.anytime || !x.tracked {
 			return loose
 		}
-	case x.any || r.weakens && len(x.lentBy) > 0 && r.out(v):
+	case x.any || (r.weakens && len(x.lentBy) > 0 || r.tiesOne) && r.out(v):
 		return one(Scalar)
 	case x.loosely:
 		return single(r.ask(question{wholeFact, 0, v}).with(Undef))
@@ -620,7 +625,7 @@ func (r *run) after(id OpID, v varID) Type {
 	case x.base != 0:
 		return single(r.pathAfter(id, op, v))
 	}
-	if op.Kind == opDeclare && x.state { // it keeps what an earlier call left
+	if op.Kind == opDeclare && x.state { // one call finds what the last one wrote
 		return r.ask(question{wholeFact, 0, v})
 	}
 	if i, ok := r.twiceIn(v, id); ok {
@@ -668,7 +673,7 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 		for x.base != 0 {
 			x = &r.vars[x.base]
 		}
-		if x.state { // it keeps what an earlier call left
+		if x.state { // one call finds what the last one wrote
 			return loose
 		}
 		return list{}.typ()
@@ -740,7 +745,7 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 	return put
 }
 
-// unnamed is whether op writes a place that code out of sight can reach.
+// unnamed is whether op writes a place that outside code can reach.
 func (op *Op) unnamed() bool { return op.onto.other || op.runs == runsPlace }
 
 // exact is whether op writes one place that it names, each time it runs.
@@ -825,7 +830,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 			return Type{}, false
 		}
 		for _, ref := range op.onto.refs {
-			if meets(r.targets(&r.ops[ref], ref), x.self) {
+			if r.mayMeet(r.targets(&r.ops[ref], ref), x.self) {
 				return loose, true
 			}
 		}
@@ -851,7 +856,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	}
 	for _, ref := range op.onto.refs {
 		to := r.targets(&r.ops[ref], ref)
-		if meets(to, mine) || meets(to, placeOf(0)) && r.out(v) {
+		if r.mayMeet(to, mine) {
 			out = out.or(r.stored(id, op))
 		}
 	}
@@ -868,6 +873,20 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		}
 	}
 	return single(out), false
+}
+
+// mayMeet is whether one of the places a may be one of b: the same, or outside code reaches both.
+func (r *run) mayMeet(a, b places) bool {
+	return meets(a, b) || a.has(0) && r.anyOut(b) || b.has(0) && r.anyOut(a)
+}
+
+func (r *run) anyOut(to places) bool {
+	for i := range to.len() {
+		if r.out(to.at(i)) {
+			return true
+		}
+	}
+	return false
 }
 
 // stored is what op puts in an element that it writes: any value of a list.
@@ -923,10 +942,11 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.ofArgs(mine):
 			continue
 		}
-		if to := r.targets(t, ref); !meets(to, mine) {
+		to := r.targets(t, ref)
+		if !r.mayMeet(to, mine) {
 			continue
 		}
-		if x.sigil == '@' || op.Kind == opFill || op.Kind == opMove && t.elem != '{' {
+		if x.sigil == '@' || op.Kind == opFill || op.Kind == opMove && t.elem != '{' || to.has(0) { // that may be a `$#a`
 			return all()
 		}
 		if op.Kind == opMove {

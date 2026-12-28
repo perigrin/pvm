@@ -1,5 +1,5 @@
 // ABOUTME: Values the source gives: how perl reads a number, what type a value has, and the operators that are worked out.
-// ABOUTME: Only what perl would work out itself before the program runs, and prints exactly as here, is worked out.
+// ABOUTME: Only what perl folds as it compiles, and prints exactly as here, is worked out.
 
 package flow
 
@@ -122,7 +122,7 @@ func literalNumber(s string) (*constant, bool) {
 const exact = 1 << 53
 
 // fold is the value of operator name with constant operands, where it is worked out here. shortcut: `<=>`, `cmp`, `x`, %,
-// the bit operators and the builtins are not, and have their declared result, which is wider; stage 2 adds them.
+// the bit operators and the builtins are not; stage 2 adds them.
 func fold(name string, args []Operand) *constant {
 	for _, a := range args {
 		if a.kind != literal {

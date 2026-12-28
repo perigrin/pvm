@@ -41,7 +41,7 @@ func (r *run) putAll(to places, key keyID, x value) {
 	}
 }
 
-// leak says that code out of sight has x, and all that it leads to.
+// leak says that outside code has x, and all that it leads to.
 func (r *run) leak(x value) {
 	for i := range x.to.len() {
 		if p := x.to.at(i); p != 0 {
@@ -58,19 +58,23 @@ func (r *run) leakAll(t Type) {
 	r.leak(t.list.all())
 }
 
-// out is whether code out of sight can reach p.
+// out is whether outside code can reach p.
 func (r *run) out(p varID) bool { return p == 0 || !r.ask(question{outFact, 0, p}).none() }
 
-// opened is whether code out of sight runs: it may call the subs of the program and write its package variables.
+// opened is whether outside code runs: it may call the subs of the program and write its package variables.
 func (r *run) opened() bool { return !r.ask(question{openFact, 0, 0}).none() }
 
 func (r *run) openUp() { r.give(question{openFact, 0, 0}, one(Void)) }
 
+// named is whether outside code finds x by its name.
+func (x *cell) named() bool {
+	return x.global && !x.input || x.topic || x.sigil == '&' && x.name != ""
+}
+
 // spill answers outFact, and has out all that such a place holds.
 func (r *run) spill(p varID) Type {
 	x := &r.vars[p]
-	named := x.global && !x.input || x.topic || x.sigil == '&' && x.name != ""
-	if r.facts[r.now].typ.none() && !(x.topic && r.topics) && !(named && r.opened()) {
+	if r.facts[r.now].typ.none() && !(x.topic && r.topics) && !(x.named() && r.opened()) {
 		return Type{}
 	}
 	switch x.sigil {
@@ -86,6 +90,7 @@ func (r *run) spill(p varID) Type {
 		}
 	default:
 		r.leak(r.ask(question{heldFact, int32(allKeys), p}).value)
+		r.leak(value{to: r.passed(x.self)})
 	}
 	return one(Void)
 }
@@ -172,7 +177,7 @@ func (r *run) whole(v varID) value {
 func (r *run) standing(v varID) places {
 	x := &r.vars[v]
 	out := x.self
-	if len(x.standsFor.vars) == 0 && len(x.standsFor.refs) == 0 && len(x.standsFor.taken) == 0 && !x.standsFor.other {
+	if !x.standsFor.some() {
 		return out
 	}
 	if x.standsFor.other {
@@ -446,9 +451,10 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 	}
 }
 
-// lose has out all that op lends and is given: code out of sight gets it.
+// lose has out all that op lends and is given: outside code gets it.
 func (r *run) lose(id OpID, op *Op) {
 	r.openUp()
+	r.give(question{blessedFact, 0, 0}, one(Void))
 	for _, a := range op.Args {
 		r.leakAll(r.typeOf(a, id))
 		r.leak(value{to: r.placesOf(r.operand(a))})

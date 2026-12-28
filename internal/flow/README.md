@@ -40,25 +40,31 @@ source alone says of its result. It also says what it does to variables:
 ## Places
 
 A place is what can hold values: a variable, an array or a hash, a sub, or what `[...]`, `{...}`, `\` or an undef that
-is looked into makes at one operation. All are a `cell` in `Program.vars`. Place 0 is any that code out of sight can
-reach.
+is looked into makes at one operation. All are a `cell` in `Program.vars`. Place 0 is any that outside code can reach.
 
 What a place holds is known in two ways.
 
 - **By versions**, as each block and operation finds it: a scalar, the list of an array, and a *path*, which is an element
-  or `@$x` as the program names it. A write by another name, or by code that runs, makes a new version too: `struck`.
+  or `@$x`, where the source has it. A write by another name, or by code that runs, makes a new version too: `struck`.
   A path is only followed where the program writes or tests it.
 - **All that was ever put there**, wherever: `heldFact`, by key where that is a constant. Every write by a reference goes
   there (`put`), and what is not followed is read from there.
 
-A place is *out* (`outFact`) when code out of sight can reach it, and has any value from then on. So a rule that gives
-something to code that is not known has to `leak` it.
+A place is *out* (`outFact`) when outside code can reach it, and has any value from then on. So a rule that gives
+something to code that is not known has to `leak` it. A write that goes to a place that is not known, by a string, a glob
+or a name that a glob or a loop may have moved, is one to every place that is out.
 
-A sub is worked out once for all its calls: `argsFact` and `givenFact` join what they give, `returnFact` what it gives
+A write is seen though nobody asks for it. The rule of every operation is worked out in any case, and what it writes
+elsewhere it hands over itself (`give`, `put`, `leak`). The one other fact that hands something over is `outFact`, by
+which all that a place leads to is out with it: the loop starts it for each place that outside code finds by name, and
+`leak` for the others. A new fact whose answer has an effect on others has to be started there too.
+`TestAskingDoesNotMatter` compares a question alone with all questions and all facts.
+
+A sub has one body for all of its calls: `argsFact` and `givenFact` join what they give, `returnFact` what it gives
 back in each context. So recursion needs no bound.
 
-An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable is read
-when the operation runs, not where it is written: in `$x + ($x = [])` both reads come last. An element is picked first
+An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
+has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
 (`opPlace`) and read later.
 
 A test ends a block. `Op.Keep` is what is left of its operand where it holds and where it fails, and each edge knows by
@@ -97,6 +103,8 @@ the widest type.
 is right that is not there, and when one is not right that is. It also has how many answers are the widest type: those
 are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` holds all programs, right or not.
 
+`TestEveryWay` has a program for each way to write a place but by its name: add yours there.
+
 `TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
 `PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering,
@@ -106,14 +114,18 @@ and add what you lower to its lists of parts.
 
 `opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable that its tokens
 name (all in sight, where code is made from a string), run anything, and leave each loop around it. These are such gaps
-today: `eval` with a string, `given`, aliases made by `\my $x = ...`, `class` fields, formats, `goto` to an expression.
+today: `eval` with a string, `given`, aliases made by `\my $x = ...`, `class` fields, formats.
 
 These are lowered, and have a wide type:
 
 - methods, objects, overloads and tied variables: any value;
-- a sub with a prototype takes any value, and so does one that code out of sight may call. In a file whose name does not
+- a sub with a prototype that takes references, counts or `$_` takes any value, and so does one that outside code may call. In a file whose name does not
   end in `.pl` or `.t`, or that loads a module that cannot be read, all package variables and named subs are such;
 - after a jump out of a block with a `defer`, or a `try` with a `finally`, what these write has any value;
+- `goto` to an expression is a call of it, and may reach any label too;
+- where the file assigns to a glob, a package variable has any value, and a named sub may be any code;
+- `*x{ARRAY}` and the like: any value;
+- where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
 - a value that may lead to more than 30 places may lead anywhere, and lists keep 8 positions.
 

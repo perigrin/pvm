@@ -68,7 +68,7 @@ func (r *run) shared(v value) value {
 	blessed := v.anywhere()
 	for i := range v.to.len() {
 		p := v.to.at(i)
-		blessed = blessed || !r.ask(question{blessedFact, 0, p}).none() || r.out(p)
+		blessed = blessed || !r.ask(question{blessedFact, 0, p}).none() || r.out(p) && (r.strangers || !r.ask(question{blessedFact, 0, 0}).none())
 	}
 	for _, k := range kinds {
 		switch {
@@ -158,7 +158,18 @@ func call(r *run, id OpID, op *Op) Type {
 	}
 	list := inARow(given...)
 	bodies, other := r.bodiesOf(code)
-	if op.code != 0 && r.vars[op.code].proto && slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal }) { // it may be given references, or counts
+	if op.shares != 0 { // what a sub puts in the @_ it was handed on is in that of its caller
+		for _, b := range bodies {
+			if v := r.bodies[b].args; v != 0 {
+				held := r.ask(question{heldFact, int32(allKeys), v}).value
+				r.put(op.shares, allKeys, held)
+			}
+		}
+		if other {
+			r.put(op.shares, allKeys, value{Members: Scalar})
+		}
+	}
+	if op.code != 0 && r.vars[op.code].proto && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
 		r.leakAll(list)
 		r.leak(value{to: to})
 		list, to = anyList, to.and(nowhere)
@@ -169,6 +180,7 @@ func call(r *run, id OpID, op *Op) Type {
 		r.leak(value{to: to})
 		r.leak(code)
 		r.openUp()
+		r.give(question{blessedFact, 0, 0}, one(Void))
 		if op.Type.none() {
 			out = notKnown(r, id, op)
 		} else {
@@ -461,7 +473,7 @@ func makeContainer(r *run, id OpID, op *Op) Type {
 var (
 	truth     = [2]Members{^(Undef | False), ^(True | Ref) | Blessed}
 	isDefined = [2]Members{^Undef, Undef}
-	isRef     = [2]Members{Ref, ^Ref | Blessed} // a class may be named 0
+	isRef     = [2]Members{Ref, ^Ref | Blessed} // `ref` gives a class, and "0" is false
 	isObject  = [2]Members{Blessed, ^Regex}
 	isBoolean = [2]Members{Boolean, ^Boolean}
 )
@@ -692,6 +704,9 @@ func builtin(r *run, id OpID, op *Op) Type {
 			m |= Blessed
 		}
 		v := r.arg(op, id, 0)
+		if v.anywhere() {
+			r.give(question{blessedFact, 0, 0}, one(Void))
+		}
 		for i := range v.to.len() {
 			r.give(question{blessedFact, 0, v.to.at(i)}, one(Void))
 		}

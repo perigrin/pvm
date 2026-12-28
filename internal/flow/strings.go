@@ -152,7 +152,7 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 		runs = "glob"
 	}
 	x := l.made(n, one(Str))
-	if q.open != '\'' {
+	if q.open != '\'' || q.how == "qq" {
 		x = l.parts(n, q.body, l.at+at+q.at)
 	}
 	if runs != "" && l.isSub(runs) {
@@ -495,7 +495,7 @@ func (l *lowerer) replaced(n node, q quote, at int) []Operand {
 	return out
 }
 
-// maybe lowers what inside lowers as the body of a loop that may run no turn.
+// maybe has what inside lowers run any number of times, or not at all.
 func (l *lowerer) maybe(inside func()) {
 	head, turn, end := l.newBlock(), l.newBlock(), l.newBlock()
 	l.jump(head)
