@@ -60,7 +60,7 @@ These are the orchestrator's calls.
 
 | Finding | What psc says |
 |---|---|
-| certain, and perl dies or warns | an error, also where perl warns and goes on, as for `1 + undef`; a warning where perl converts the value, as in `42 + "x"`, or an object may overload; with the codes of today |
+| certain, and perl dies or warns | an error, also where perl warns and goes on, as for `1 + undef`; a warning where perl converts the value, as in `42 + "x"`, or an object may overload, and where numbers are compared with an undef, as in `[] < undef`; with the codes of today |
 | possible, and the value was written in the program | a note (perigrin, 2026-12-26: "Give a note") |
 | possible, and the value was declared, read from outside, absent, computed, brought back after a test, or past the eighth position | nothing, unless `--warn-possible-undef` or `--warn-possible-mismatch` asks |
 | possible, and the value comes from code that cannot be read | nothing |

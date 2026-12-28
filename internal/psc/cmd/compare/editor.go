@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,17 +21,28 @@ import (
 	"unicode/utf8"
 )
 
-// mostPlaces is how many places of a file are asked of. psc walks the file for each, so all of a file of 500 KB take
-// minutes.
-// shortcut: of a longer file a difference at a few places can be missed; raise it once an answer costs no walk.
-const mostPlaces = 10000
-
 // shown is what an editor gets of a file.
 type shown struct {
 	// Hover is the type at each of placesOf, "" for none, and Definition the range of the declaration.
 	Hover, Definition []string
 	Outline           []string // each symbol, as sent
 	Sent              []string // each report, as sent, and a line `published` before those of one message
+}
+
+// unread is how the report of a syntax error ends that psc read nothing past.
+const unread = "nothing else in the file was checked"
+
+// gaveUp is whether the last reports sent say so: those before them are sent while psc still reads.
+func (s shown) gaveUp() bool {
+	for _, d := range slices.Backward(s.Sent) {
+		if d == "published" {
+			break
+		}
+		if strings.Contains(d, unread) {
+			return true
+		}
+	}
+	return false
 }
 
 // unsure is in place of an answer that a build does not give twice.
@@ -76,9 +87,9 @@ func plain(src []byte) string {
 // of, line and column from 0, the column in UTF-16 units.
 type place struct{ start, end, line, col int }
 
-// placesOf is the places of text, or mostPlaces of them, and how many more it has. Which, and which character of each, is
+// placesOf is the places of text, or most of them, and how many more it has. Which, and which character of each, is
 // by chance, so that no pattern of the text can line up with it, but the same each time.
-func placesOf(text string) (places []place, skipped int) {
+func placesOf(text string, most int) (places []place, skipped int) {
 	chance := rand.New(rand.NewPCG(1, 2))
 	var all []place
 	line, col, was, length := 0, 0, 0, 0
@@ -108,7 +119,7 @@ func placesOf(text string) (places []place, skipped int) {
 		}
 	}
 	for i, p := range all {
-		if chance.IntN(len(all)-i) < mostPlaces-len(places) {
+		if chance.IntN(len(all)-i) < most-len(places) {
 			places = append(places, p)
 		}
 	}
@@ -206,8 +217,8 @@ func (e *editor) next() (message, error) {
 
 // ask is what e shows of text, the file at path, once it has read all it will: it publishes the reports of a file with
 // a syntax error twice, of any other once.
-func (e *editor) ask(path, text string, refused bool) (s shown, err error) {
-	timer := time.AfterFunc(limit, func() { _ = e.cmd.Process.Kill() })
+func (e *editor) ask(path, text string, refused bool, most int) (s shown, err error) {
+	timer := time.AfterFunc(limit*time.Duration(1+most/10000), func() { _ = e.cmd.Process.Kill() })
 	defer timer.Stop()
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -245,7 +256,7 @@ func (e *editor) ask(path, text string, refused bool) (s shown, err error) {
 		return s, err
 	}
 
-	places, _ := placesOf(text)
+	places, _ := placesOf(text, most)
 	sent := make(chan error, 1)
 	go func() {
 		w := bufio.NewWriter(e.in)
@@ -317,33 +328,4 @@ func (s *shown) answer(id int, result json.RawMessage, uri string) error {
 		}
 	}
 	return nil
-}
-
-var column = regexp.MustCompile(`^(?:.*?:)?(\d+):\d+: `)
-
-// inEditor is a report of psc check in the form editorsOwn gives one: without its column, which an editor counts otherwise.
-func inEditor(report string) string { return column.ReplaceAllString(report, "$1: ") }
-
-// editorsOwn is sent, what an editor was sent, less the reports in apart.
-func editorsOwn(sent []string, apart map[string]bool) []string {
-	var out []string
-	for _, raw := range sent {
-		var d struct {
-			Range         struct{ Start struct{ Line int } }
-			Severity      int
-			Message, Code string
-		}
-		if json.Unmarshal([]byte(raw), &d) == nil {
-			head, hint, _ := strings.Cut(d.Message, "\nhint: ")
-			r := fmt.Sprintf("%d: %s: %s [%s]", d.Range.Start.Line+1, []string{"", "error", "warning", "info", ""}[min(max(d.Severity, 0), 4)], head, d.Code)
-			if hint != "" {
-				r += "\n  hint: " + hint
-			}
-			if apart[r] {
-				continue
-			}
-		}
-		out = append(out, raw)
-	}
-	return out
 }

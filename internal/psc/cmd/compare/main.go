@@ -4,13 +4,14 @@
 // Command compare runs two builds of psc over the same files. OLD and NEW are each a psc, whose file must be named psc,
 // or a record that -record wrote of one. For each file it prints
 //
-//   - REPORT    a report of psc check that only OLD gives, and + REPORT one that only NEW gives
-//     ~ REPORT    one that NEW words otherwise, in the type found or the hint, with OLD's under it
-//     ! FILE: ... what else differs: hovers and definitions that are gone or are others, the outline, the reports as the
-//     editor is sent them, the tree of psc parse
+//   - `- REPORT`, a report of psc check that only OLD gives, and `+ REPORT`, one that only NEW gives;
+//   - `~ REPORT`, one that NEW words otherwise, in the type found or the hint, with OLD's under it;
+//   - `! FILE: ...`, with a checksum of the difference, for what else differs: hovers that are gone or are neither wider
+//     nor narrower, definitions that are gone or are others, the outline, the reports as the editor is sent them, their
+//     order, the tree of psc parse.
 //
-// and how many places have a hover type that is narrower, wider or neither in NEW. The totals follow, with what was not
-// compared.
+// It also prints how many places have a hover type that is narrower or wider in NEW, or a new hover or definition, which
+// need no mark. The totals follow, with what was not compared, and the files past whose syntax error psc read nothing.
 //
 // FILE of -marks says why: a line as printed, a tab, and the reason, once for each time the line is printed. `false` is
 // for what was wrong, and not for a `+`; `accepted by perigrin` is for any; `perl`, a tab, a program, a tab and one whole
@@ -33,6 +34,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -60,7 +62,10 @@ type finding struct {
 }
 
 // settings is what a record was made with, and is its first line.
-type settings struct{ Include, Options, Env []string }
+type settings struct {
+	Include, Options, Env []string
+	Most                  int // places asked of in a file
+}
 
 // side is one of the two builds.
 type side struct {
@@ -92,6 +97,7 @@ func run(w, errW io.Writer, args []string) int {
 	jobs := flags.Int("j", runtime.GOMAXPROCS(0), "how many files at once")
 	record := flags.String("record", "", "write what the one PSC says to this file, compressed")
 	places := flags.Int("places", 5, "how many differing places to show of each file, of those that need a mark and of the others")
+	flags.IntVar(&with.Most, "most", 10000, "how many places of a file to ask of; psc walks the file for each, so all of one of 500 KB take an hour")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -129,7 +135,7 @@ func run(w, errW io.Writer, args []string) int {
 		}
 	}
 
-	found, err := findAll(sides, files, max(1, *jobs))
+	found, again, err := findAll(sides, files, max(1, *jobs))
 	if err != nil {
 		return fail(err)
 	}
@@ -137,9 +143,12 @@ func run(w, errW io.Writer, args []string) int {
 		if err := writeRecord(*record, with, found); err != nil {
 			return fail(err)
 		}
+		gaveUp(w, files, found, again)
 		return failures(w, files, found)
 	}
-	return compareAll(w, sides, files, found, m, *perl, *places)
+	status := compareAll(w, sides, files, found, m, *perl, with.Most, *places)
+	gaveUp(w, files, found, again)
+	return status
 }
 
 // openSide is the build name names: a psc, or a record made with the same settings.
@@ -165,8 +174,8 @@ func openSide(name string, with settings) (side, error) {
 	if err := dec.Decode(&made); err != nil {
 		return side{}, fmt.Errorf("%s: %w", name, err)
 	}
-	if fmt.Sprintf("%q", made) != fmt.Sprintf("%q", with) {
-		return side{}, fmt.Errorf("%s was made with %q, and this is %q", name, made, with)
+	if !reflect.DeepEqual(made, with) {
+		return side{}, fmt.Errorf("%s was made with %+v, and this is %+v", name, made, with)
 	}
 	s := side{record: map[string]finding{}}
 	for {
@@ -212,8 +221,11 @@ func perlFiles(args []string) ([]string, error) {
 	return files, nil
 }
 
-// findAll is what each of sides says of each of files, jobs files at a time.
-func findAll(sides []side, files []string, jobs int) ([][]finding, error) {
+// tries is how often a file is asked of again, alone, where psc gave up reading past its syntax error.
+const tries = 3
+
+// findAll is what each of sides says of each of files, jobs files at a time, and of how many each was asked again.
+func findAll(sides []side, files []string, jobs int) ([][]finding, []int, error) {
 	found := make([][]finding, len(files))
 	errs := make([]error, jobs)
 	next := make(chan int)
@@ -253,7 +265,47 @@ feed:
 	}
 	close(next)
 	wg.Wait()
-	return found, errors.Join(errs...)
+	again := make([]int, len(sides))
+	if err := errors.Join(errs...); err != nil {
+		return nil, nil, err
+	}
+	for k, s := range sides {
+		var e *editor
+		for i, path := range files {
+			if s.psc == "" || !found[i][k].gaveUp() || len(found[i][k].Failed) > 0 {
+				continue
+			}
+			again[k]++
+			for try := 0; try < tries && found[i][k].gaveUp(); try++ {
+				f, err := s.find(&e, path)
+				if err != nil {
+					e.close()
+					return nil, nil, fmt.Errorf("%s: %w", path, err)
+				}
+				found[i][k] = f
+			}
+		}
+		e.close()
+	}
+	return found, again, nil
+}
+
+// gaveUp prints of each side which of files it gave up reading past their syntax error, and how many it was asked again.
+func gaveUp(w io.Writer, files []string, found [][]finding, again []int) {
+	for k, n := range again {
+		var still []string
+		for i, path := range files {
+			if found[i][k].gaveUp() {
+				still = append(still, "\n  "+path)
+			}
+		}
+		fmt.Fprintf(w, "%s: %d files asked again, alone; %d not read past their syntax error%s\n", []string{"OLD", "NEW"}[k], n, len(still), strings.Join(still, ""))
+	}
+}
+
+// gaveUp is whether psc read nothing past a syntax error, as it does when its time is over.
+func (f finding) gaveUp() bool {
+	return slices.ContainsFunc(f.Reports, func(r string) bool { return strings.Contains(r, unread) }) || f.shown.gaveUp()
 }
 
 // find is what s says of the file at path. e is the language server that s has running, nil for none yet.
@@ -284,7 +336,7 @@ func (s side) find(e **editor, path string) (finding, error) {
 		}
 		var got shown
 		if err == nil {
-			got, err = (*e).ask(path, text, refused)
+			got, err = (*e).ask(path, text, refused, s.with.Most)
 		}
 		if err != nil {
 			f.Failed = append(f.Failed, "psc lsp: "+err.Error())
@@ -298,7 +350,9 @@ func (s side) find(e **editor, path string) (finding, error) {
 	f.shown = got
 	if ok && refused && s.first {
 		// Past a syntax error psc reads for a limited time, so that two runs may differ.
-		if again, ok := ask(); ok {
+		if again, ok := ask(); ok && got.gaveUp() && !again.gaveUp() {
+			f.shown = again
+		} else if ok && got.gaveUp() == again.gaveUp() {
 			f.agree(again)
 		}
 	}
@@ -419,8 +473,8 @@ func diffReports(a, b []string) (lost, added []string, reworded [][2]string) {
 	return a, b, reworded
 }
 
-// The ways a hover type may differ, in the order they are printed.
-var ways = []string{"narrower", "wider", "neither", "gone", "new"}
+// The ways a hover type or a definition may differ, in the order they are printed.
+var ways = []string{"narrower", "wider", "neither", "another", "gone", "new"}
 
 // way is how the hover type now differs from was, "" where it does not: "gone" and "new" where only one is a type.
 func way(was, now string) string {
@@ -476,10 +530,10 @@ func failures(w io.Writer, files []string, found [][]finding) int {
 type tally struct{ lost, added, reworded, unmarked int }
 
 // compareAll prints how the two findings of each of files differ, and is the exit status.
-func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m *marks, perl string, show int) int {
+func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m *marks, perl string, most, show int) int {
 	status := failures(w, files, found)
 	totals := map[string]tally{}
-	hovers := map[string]int{}
+	hovers, definitions := map[string]int{}, map[string]int{}
 	asked, skipped, unsettled, others := 0, 0, 0, 0
 	for i, path := range files {
 		old, now := found[i][0], found[i][1]
@@ -502,13 +556,12 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 				fmt.Fprintln(w, hint)
 			}
 		}
-		other := func(format string, args ...any) { others += line("! " + path + ": " + fmt.Sprintf(format, args...)) }
+		// other prints what else differs, with a checksum of the difference, so that a mark is for no other.
+		other := func(difference, format string, args ...any) {
+			others += line(fmt.Sprintf("! %s: %s, %08x", path, fmt.Sprintf(format, args...), crc32.ChecksumIEEE([]byte(difference))))
+		}
 
 		lost, added, reworded := diffReports(old.Reports, now.Reports)
-		apart := map[string]bool{} // what is said of a report here is not said again of the editor's
-		for _, r := range slices.Concat(lost, added) {
-			apart[inEditor(r)] = true
-		}
 		for _, r := range lost {
 			head, _, _ := strings.Cut(r, "\n")
 			n := totals[kind(r)]
@@ -527,7 +580,6 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 		}
 		for _, pair := range reworded {
 			was, r := pair[0], pair[1]
-			apart[inEditor(was)], apart[inEditor(r)] = true, true
 			head, hintNow, _ := strings.Cut(r, "\n")
 			headWas, hintWas, _ := strings.Cut(was, "\n")
 			n := totals[kind(r)]
@@ -542,14 +594,14 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 			fmt.Fprintln(w, "  was: "+strings.ReplaceAll(was, "\n", "\n  "))
 		}
 		if old.Tree != now.Tree {
-			other("psc parse prints another tree")
+			other(fmt.Sprint(old.Tree, now.Tree), "psc parse prints another tree")
 		}
 		if old.Sent == nil || now.Sent == nil { // the editor failed, which is said above
 			continue
 		}
 
 		text := plain(src)
-		places, left := placesOf(text)
+		places, left := placesOf(text, most)
 		if len(old.Hover) != len(places) || len(now.Hover) != len(places) {
 			fmt.Fprintf(w, "failed: the record of %s is by another compare, which asked of other places\n", path)
 			return 2
@@ -558,64 +610,72 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 		if left > 0 {
 			fmt.Fprintf(w, "  %s: %d places asked of, %d not\n", path, len(places), left)
 		}
-		here, moved, gone := map[string]int{}, 0, 0
+		here, defined := map[string]int{}, map[string]int{}
+		apart := map[string]string{}
 		var graver, rest []string // those a mark is needed for, and the others
-		for j, p := range places {
-			differs := func(what, how, was, is string) {
-				to := &rest
-				if how == "gone" || how == "another" {
-					to = &graver
-				}
-				if len(*to) < show {
-					*to = append(*to, fmt.Sprintf("    %d:%d: %s: %s of %q: %s, now %s\n", p.line+1, p.col+1, how, what, text[p.start:p.end], cmp.Or(was, "none"), cmp.Or(is, "none")))
-				}
+		differs := func(p place, what, how, was, is string) {
+			one := fmt.Sprintf("    %d:%d: %s: %s of %q: %s, now %s\n", p.line+1, p.col+1, how, what, text[p.start:p.end], cmp.Or(was, "none"), cmp.Or(is, "none"))
+			apart[what+how] += one
+			to := &rest
+			if how == "gone" || how == "another" || how == "neither" {
+				to = &graver
 			}
-			if old.Hover[j] == unsure || now.Hover[j] == unsure {
+			if len(*to) < show {
+				*to = append(*to, one)
+			}
+		}
+		for j, p := range places {
+			was, is := old.Hover[j], now.Hover[j]
+			if was == unsure || is == unsure {
 				unsettled++
-			} else if how := way(old.Hover[j], now.Hover[j]); how != "" {
+			} else if how := way(was, is); how != "" {
 				here[how]++
 				hovers[how]++
-				differs("hover", how, old.Hover[j], now.Hover[j])
+				differs(p, "hover", how, was, is)
 			}
-			was, is := old.Definition[j], now.Definition[j]
-			switch {
-			case was == is:
-			case was == unsure || is == unsure:
+			was, is = old.Definition[j], now.Definition[j]
+			if was == unsure || is == unsure {
 				unsettled++
-			case is == "":
-				gone++
-				differs("definition", "gone", was, is)
-			case was == "":
-				differs("definition", "new", was, is)
-			default:
-				moved++
-				differs("definition", "another", was, is)
+			} else if was != is {
+				how := "another"
+				if is == "" {
+					how = "gone"
+				} else if was == "" {
+					how = "new"
+				}
+				defined[how]++
+				definitions[how]++
+				differs(p, "definition", how, was, is)
 			}
 		}
-		if here["gone"] > 0 {
-			other("the hover is gone at %d places", here["gone"])
+		if n := here["gone"]; n > 0 {
+			other(apart["hovergone"], "the hover is gone at %d places", n)
 		}
-		if gone > 0 {
-			other("the definition is gone at %d places", gone)
+		if n := here["neither"]; n > 0 {
+			other(apart["hoverneither"], "the hover is neither wider nor narrower at %d places", n)
 		}
-		if moved > 0 {
-			other("the definition is another at %d places", moved)
+		if n := defined["gone"]; n > 0 {
+			other(apart["definitiongone"], "the definition is gone at %d places", n)
+		}
+		if n := defined["another"]; n > 0 {
+			other(apart["definitionanother"], "the definition is another at %d places", n)
 		}
 		if len(graver)+len(rest) > 0 {
-			fmt.Fprintf(w, "  %s: hovers: %s\n%s", path, cmp.Or(count(here), "no difference"), strings.Join(append(graver, rest...), ""))
+			fmt.Fprintf(w, "  %s: hover: %s; definition: %s\n%s", path, count(here), count(defined), strings.Join(append(graver, rest...), ""))
 		}
-		for _, c := range []struct {
+		type list struct {
 			what     string
 			was, now []string
-		}{
-			{"the order of the reports", inBoth(old.Reports, apart), inBoth(now.Reports, apart)},
-			{"the outline", old.Outline, now.Outline},
-			{"the editor's reports", editorsOwn(old.Sent, apart), editorsOwn(now.Sent, apart)},
-		} {
+		}
+		lists := []list{{"the outline", old.Outline, now.Outline}, {"the editor's reports", old.Sent, now.Sent}}
+		if len(lost)+len(added) == 0 {
+			lists = append(lists, list{"the order of the reports", inOrder(old.Reports), inOrder(now.Reports)})
+		}
+		for _, c := range lists {
 			if slices.Equal(c.was, []string{unsure}) || slices.Equal(c.now, []string{unsure}) {
 				unsettled++
 			} else if !slices.Equal(c.was, c.now) {
-				other("%s: another", c.what)
+				other(fmt.Sprintf("%q %q", c.was, c.now), "%s: another", c.what)
 				j := 0
 				for j < min(len(c.was), len(c.now)) && c.was[j] == c.now[j] {
 					j++
@@ -632,8 +692,9 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 		others += n.unmarked
 		fmt.Fprintf(w, "%s: %d lost, %d added, %d reworded, %d without a mark that holds\n", k, n.lost, n.added, n.reworded, n.unmarked)
 	}
-	fmt.Fprintf(w, "hover: %s\n", cmp.Or(count(hovers), "no difference"))
-	fmt.Fprintf(w, "places: %d asked of, %d not, the most asked of in a file being %d\n", asked, skipped, mostPlaces)
+	fmt.Fprintf(w, "hover: %s\n", count(hovers))
+	fmt.Fprintf(w, "definition: %s\n", count(definitions))
+	fmt.Fprintf(w, "places: %d asked of, %d not, the most asked of in a file being %d\n", asked, skipped, most)
 	for i, s := range sides {
 		if n := len(s.record) - len(files); s.record != nil && n > 0 {
 			fmt.Fprintf(w, "%d files of %s's record were not asked for\n", n, []string{"OLD", "NEW"}[i])
@@ -652,12 +713,16 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 	return status
 }
 
-// inBoth is reports less those in apart.
-func inBoth(reports []string, apart map[string]bool) []string {
-	return slices.DeleteFunc(slices.Clone(reports), func(r string) bool { return apart[inEditor(r)] })
+// inOrder is reports less what two may differ in and be one.
+func inOrder(reports []string) []string {
+	var out []string
+	for _, r := range reports {
+		out = append(out, unworded(r))
+	}
+	return out
 }
 
-// count is n by way: "3 narrower, 1 gone".
+// count is n by way: "3 narrower, 1 gone", or "no difference".
 func count(n map[string]int) string {
 	var out []string
 	for _, way := range ways {
@@ -665,5 +730,5 @@ func count(n map[string]int) string {
 			out = append(out, fmt.Sprintf("%d %s", n[way], way))
 		}
 	}
-	return strings.Join(out, ", ")
+	return cmp.Or(strings.Join(out, ", "), "no difference")
 }

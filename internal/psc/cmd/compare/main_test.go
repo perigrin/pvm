@@ -58,19 +58,19 @@ func TestCompare(t *testing.T) {
 	broken := write("broken.pl", "my $x = 1;\nmy $y = ;\n$x + 1;\n")
 
 	rec := filepath.Join(dir, "old.gz")
-	if out, status := compare(t, "-record", rec, build, bad, broken); status != 0 || out != "" {
+	if out, status := compare(t, "-record", rec, build, bad, broken); status != 0 || !strings.HasPrefix(out, "OLD: 0 files asked again") {
 		t.Fatalf("-record: status %d\n%s", status, out)
 	}
-	if out, status := compare(t, rec, build, bad, broken); status != 0 || !strings.Contains(out, "\n2 files\nhover: no difference\nplaces: 75 asked of, 0 not") {
+	if out, status := compare(t, rec, build, bad, broken); status != 0 || !strings.Contains(out, "\n2 files\nhover: no difference\ndefinition: no difference\nplaces: 75 asked of, 0 not") {
 		t.Fatalf("a build and its record: status %d\n%s", status, out)
 	}
-	for _, args := range [][]string{{"-opt", "--strict", rec, build, bad}, {"-I", dir, rec, build, bad}, {rec, build, t.TempDir()}} {
+	for _, args := range [][]string{{"-opt", "--strict", rec, build, bad}, {"-I", dir, rec, build, bad}, {"-most", "9", rec, build, bad}, {rec, build, t.TempDir()}} {
 		if out, status := compare(t, args...); status != 2 {
 			t.Errorf("%q: status %d, want 2\n%s", args, status, out)
 		}
 	}
 
-	var with settings
+	with := settings{Most: 10000}
 	for _, name := range []string{"PERL5LIB", "PVM_PERL_VERSION", "PVM_PERL_REGISTRY"} {
 		with.Env = append(with.Env, name+"="+os.Getenv(name))
 	}
@@ -101,6 +101,8 @@ func TestCompare(t *testing.T) {
 		want   string // a line of the output that needs a mark, "" for none
 	}{
 		"hover gone":         {func(f *finding) { set(f.Hover, "", "Str") }, "! " + bad + ": the hover is gone at "},
+		"hover neither":      {func(f *finding) { set(f.Hover, "Int", "CodeRef") }, "! " + bad + ": the hover is neither wider nor narrower at "},
+		"definition new":     {func(f *finding) { clear(f.Definition) }, ""},
 		"hover wider":        {func(f *finding) { set(f.Hover, "Int", "Undef|Int") }, ""},
 		"definition gone":    {func(f *finding) { set(f.Definition, "", "1:1-1:2") }, "! " + bad + ": the definition is gone at "},
 		"definition another": {func(f *finding) { f.Definition[2] = "9:9-9:9" }, "! " + bad + ": the definition is another at 1 places"},
@@ -116,6 +118,16 @@ func TestCompare(t *testing.T) {
 		out, status := differ(c.change)
 		if want := min(1, len(c.want)); status != want || !strings.Contains("\n"+out, "\n"+c.want) {
 			t.Errorf("%s: status %d, want %d and %q\n%s", name, status, want, c.want, out)
+		}
+	}
+
+	// A mark of another kind of line is for that very difference.
+	gone := func(as string) func(*finding) { return func(f *finding) { set(f.Hover, "", as) } }
+	out, _ := differ(gone("Str"))
+	marked := write("gone.txt", strings.TrimSuffix(strings.SplitN(out, "\n", 2)[0], "  (no mark)")+"\taccepted by perigrin\n")
+	for as, want := range map[string]int{"Str": 0, "Int": 1} {
+		if out, status := differ(gone(as), "-marks", marked); status != want {
+			t.Errorf("status %d for a hover of %s gone, want %d\n%s", status, as, want, out)
 		}
 	}
 
@@ -210,13 +222,14 @@ func TestReworded(t *testing.T) {
 }
 
 func TestPlaces(t *testing.T) {
-	got, skipped := placesOf("ab = 𝄞c;\n")
+	got, skipped := placesOf("ab = 𝄞c;\n", 99)
 	if len(got) != 8 || skipped != 0 || got[0].start != 0 || got[0].end != 2 || got[0].col > 1 || got[5] != (place{9, 10, 0, 7}) {
 		t.Errorf("the places are %v", got)
 	}
+	const mostPlaces = 10000
 	// Every step of a pattern is met: a line is six places, and as many of each are asked of, by and large.
 	text := strings.Repeat("$a+ b;", mostPlaces)
-	got, skipped = placesOf(text)
+	got, skipped = placesOf(text, mostPlaces)
 	if len(got) != mostPlaces || skipped != 5*mostPlaces {
 		t.Fatalf("%d places and %d skipped", len(got), skipped)
 	}
@@ -232,7 +245,22 @@ func TestPlaces(t *testing.T) {
 	if len(n) != 6 {
 		t.Errorf("places at %v only", n)
 	}
-	if again, _ := placesOf(text); !slices.Equal(got, again) {
+	if again, _ := placesOf(text, mostPlaces); !slices.Equal(got, again) {
 		t.Error("another choice the second time")
+	}
+}
+
+func TestGaveUp(t *testing.T) {
+	for _, c := range []struct {
+		f    finding
+		want bool
+	}{
+		{finding{Reports: []string{"1:1: error: x; " + unread + " [syntax]"}}, true},
+		{finding{shown: shown{Sent: []string{"published", "x; " + unread, "published", "y"}}}, false},
+		{finding{shown: shown{Sent: []string{"published", "x", "published", "y; " + unread + ", and"}}}, true},
+	} {
+		if got := c.f.gaveUp(); got != c.want {
+			t.Errorf("%+v: %v", c.f, got)
+		}
 	}
 }
