@@ -115,6 +115,30 @@ Testing Workflows:
 
 Tests are automatically discovered in the t/ directory.
 
+## Formatting
+Formatting Workflows:
+
+1. Format the Perl files of a project where they are:
+   ```
+   psc fmt lib t script/run.pl
+   ```
+
+2. Show what would change, and fail if anything would, as in CI:
+   ```
+   psc fmt --check lib t
+   ```
+
+3. Format a program from an editor:
+   ```
+   psc fmt - < script.pl
+   ```
+
+There is one style, perlstyle's. Only blanks, indentation and the line
+ends around the braces of blocks change, and a result is written only if
+it is still the same program. A file with a syntax error stays as it is.
+So does code between the comments `#<<<` and `#>>>`, each on a line of
+its own. Line numbers in messages can change with the line ends.
+
 ## Building
 Build Workflows:
 

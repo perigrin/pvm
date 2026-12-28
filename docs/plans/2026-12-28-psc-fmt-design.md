@@ -38,7 +38,7 @@ psc fmt --check lib           # changes nothing, shows the differences, fails if
 psc fmt -                     # reads a program and prints it formatted, for editors
 ```
 
-A directory means the Perl files under it, chosen as `psc check` chooses them. A file that needs no change is not written. A file that is written keeps its permissions, and is replaced in one step, so that a crash cannot leave half of it.
+A directory means the Perl files under it, chosen as `psc check` chooses them, but not those in `blib` or in a directory whose name starts with a dot, unless that is the one named. A file that needs no change is not written. A file that is written keeps its permissions, and its owner and group where the system allows it, and is replaced in one step, so that a crash cannot leave half of it. Other hard links to it keep the old text. A file that was edited while psc was formatting it, or that is read-only, stays as it is.
 
 The setting is `line_length`, under `[psc.fmt]` in pvm's configuration, for a project or for a person:
 
@@ -75,9 +75,10 @@ if($x>1){                         if ($x > 1) {
 
 ### Inside a line
 
-- A space on both sides of an operator, but not of `->`, `++`, `--`, `**`, `..`, nor after `!`, `\`, `~` and a sign (*ours*: perlstyle says "most operators").
+- A space on both sides of an operator, but not of `->`, `++`, `--`, `**`, nor after `!`, `\`, `~` and a sign (*ours*: perlstyle says "most operators").
+- `..` and `...` have a space on both sides, unless each side is a single token and no pattern: `1..10` and `0..$#list`, but `0 .. $n - 1` and `/a/ .. /b/`. *Found while building:* without spaces, `/a/../b/` reads as a path.
 - A space after a comma, none before a comma or a `;`.
-- No space between a function's name and its `(`; one after a keyword: `print($x)`, but `if ($x)`, `my ($x)`, `return ($x)`.
+- No space between a function's name and its `(`; one after a keyword: `print($x)`, but `if ($x)`, `my ($x)`, `return ($x)`. *Found while building:* after `print`, `sort` and the like, and after a word that follows another word, the blank or its absence stays as written. `sort(f(@x))` sorts what `f` gives, and `sort(f (@x))` sorts by `f`. The block in `print {$fh}` and the bracket in `-e ($file)` stay as written too.
 - No space inside `( )` and `[ ]`; one inside the `{ }` of a hash or a short block (*ours*).
 - No space in a simple subscript, one on each side in a complex one: `$a[$i]`, `$h{name}`, but `$a[ $i + 1 ]`, `$h{ lc $name }`. Simple is a single word, number, string or variable.
 - One space between a sub's name and its signature (*ours*).
@@ -100,11 +101,13 @@ my $name = shift;                 my $name = shift;
 
 The price: a longer name in the group changes the lines around it, so a diff shows more lines than were edited. perlstyle asks for it, and gofmt does it too for fields and comments.
 
+*Found while building:* tests and tables are often lined up after their commas, as in perl's `t/op/sprintf2.t`. Inside a list over several lines, more than one blank after a comma stays, until step 2 settles how such a table lines up. In a list on one line it becomes one. Items that stand below a first one after several blanks (`(   red => 1,`) keep that column, and so do the blanks before the `?` and after the `?` and `:` of a choice over several lines.
+
 ### Blank lines and comments
 
 - At most one blank line in a row (*ours*). None is added: where a thought ends is the author's to say.
 - No blanks at the end of a line, and one line end at the end of the file.
-- A comment on a line of its own is indented as the code below it. Its text is not touched. The `#!` line and `# line 12 "file"` stay where they are.
+- A comment on a line of its own is indented as the code below it. Its text is not touched. The `#!` line and `# line 12 "file"` stay where they are, and so do blank lines above a `#!`: perl reads it on the first line alone. *Found while building:* a comment before a closing brace is indented as the code above it, inside the block, not as the brace.
 
 ### Not followed
 
@@ -148,9 +151,10 @@ A string, a pattern, a comment and a `qw` list are never broken, so some lines s
 - The inside of a string, a pattern, a `qw`, a here-document, a `format` and POD, and what follows `__END__` or `__DATA__`.
 - What stands between `#<<<` and `#>>>`, each on a line of its own. perltidy uses the same marks, so existing code already has them.
 - The file's kind of line end, and a byte order mark.
-- A file that psc cannot read: a syntax error, or a module that filters the source. It is named, and the command fails after it has done the others.
-- A statement that the parser reads in more than one way, about 3 in 100 in perl's library. It moves as a whole to its indentation, and its inside stays.
+- A file that psc cannot read: a syntax error, or a source filter, in the file or in a module it uses. It is named, and the command fails after it has done the others.
+- What the parser reads in more than one way. It moves as a whole to its indentation, and its inside stays, but for the tabs before a line, which become spaces. *Found while building:* about 3 statements in 100 of perl's library have such a piece, but the piece itself is small, often one name. So only the smallest node with several readings stays. What stands around it is formatted, and so is a block inside it that all its readings have.
 - Whether there is a blank between a word psc does not know, as from a module that is not installed, and what follows it. `foo -1` and `foo - 1` can be two programs.
+- A file in which such a word stands before what may open a here-document, a pattern or a glob: `foo <<A`, `foo / 2; $x / 3`. If psc took it for an operator and perl does not, all that follows is read wrongly, before and after formatting alike, so the check cannot see it. The message names the line, the word, the module and what to write instead; `-I` and `PERL5LIB` say where the module is. A word with its package (`Other::f <<A`) is refused unless psc knows that sub, since any code may define it. *Found while building:* that is 7 of 10,838 files of the corpora.
 
 ## 7. How it stays safe
 
@@ -165,7 +169,7 @@ This works because a token holds its text exactly, and what lies between two tok
 - Pairs of before and after for each rule, in Markdown. They are the full description of the style.
 - Each file of the corpus: the check holds, and formatting twice gives what formatting once gives.
 - The same files with their blanks changed at random where that means nothing.
-- Where a perl is there: `B::Deparse` gives the same for a file before and after.
+- Where perl 5.42.0 is there: `B::Deparse` gives the same before and after, for files of the corpus, for small programs chosen for their blanks, and for random ones. This is the one test that does not lean on psc's own parser. psc itself never runs a perl to format.
 
 ## 8. The order
 

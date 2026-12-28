@@ -1,0 +1,197 @@
+// ABOUTME: Decides the blanks between two tokens on one line, by perlstyle and, where it is silent, by the design.
+// ABOUTME: Each rule reads the tokens' symbols and places in the tree, not the words themselves.
+
+package format
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+)
+
+// prefixes are the symbols that stand right before what they apply to, by the rule they do it in.
+var prefixes = map[string]string{"PERLY_MINUS": "termunop", "PERLY_PLUS": "termunop", "PERLY_EXCLAMATION_MARK": "termunop",
+	"PERLY_TILDE": "termunop", "PREINC": "termunop", "PREDEC": "termunop", "REFGEN": "", "PERLY_AMPERSAND": "", "PERLY_STAR": "",
+	"CAST_DOLLAR": "", "CAST_SNAIL": "", "CAST_PERCENT_SIGN": "", "CAST_DOLSHARP": ""}
+
+func (t token) prefix() bool {
+	rule, ok := prefixes[t.sym]
+	return ok && (rule == "" || rule == t.rule) && (t.at == 0 || t.sym == "REFGEN" || t.rule == "listop")
+}
+
+// blank is how many blanks stand between token i-1 and token i where both are on one line.
+func (p *printer) blank(i int) int {
+	a, b := p.toks[i-1], p.toks[i]
+	// was is the blanks the author wrote, by column, since a tab may be among them
+	from, to := p.raw[a.raw].End, p.raw[b.raw].Start
+	was := column(p.src, to) - column(p.src, from)
+	if bytes.IndexByte(p.src[from:to], '\n') >= 0 {
+		was = 1 // a { that moves up
+	}
+	switch {
+	case combine(a.text, b.text):
+		return min(was, 1)
+	case a.kind != noBracket && p.lined(i-1):
+		return was
+	case b.text == "," || b.text == ";" || a.sym == "PERLY_PAREN_OPEN" || b.sym == "PERLY_PAREN_CLOSE":
+		return 0
+	case b.text == "=>" || b.sym == "ASSIGNOP":
+		return max(1, was) // shortcut: what an author lined up stays, until 7bef930c lines these up itself
+	case a.kind != noBracket && a.kind != list && a.mate == i:
+		return 0
+	case a.table || b.table && b.sym == "PERLY_QUESTION_MARK":
+		return max(1, was) // shortcut: as above, for 7bef930c
+	case a.kind != noBracket:
+		return p.inside(i-1, was)
+	case b.closes:
+		return p.inside(b.mate, was)
+	case a.text == "," && p.table():
+		return max(1, was) // shortcut: as above, a table laid out by hand
+	case a.text == "," || a.text == ";":
+		return 1
+	case a.sym == "ARROW" || b.sym == "ARROW":
+		return 0
+	case p.peeked(i), p.peeked(i - 1), a.unsure, a.unknown(), i > 1 && p.toks[i-2].unsure && a.kind == noBracket && !isWord(a.text), i > 1 && p.toks[i-2].unknown() && a.operator(), a.text == "$" && a.sym == "PERLY_DOLLAR", a.text == "$#", a.text == "$$":
+		// Nothing says what the word is, and `foo -1` and `foo - 1` can be two programs. A signature's `$=` is one
+		// word to its reader, and neither `$# {` nor `$$ {` is the same without the blank.
+		return min(was, 1)
+	case b.sym == "PERLY_COLON" && b.rule == "labfullstmt":
+		return 0
+	case b.sym == "PERLY_PAREN_OPEN" && (a.handle || p.name(i-1)):
+		// `sort f (@x)` sorts by f, and `sort f(@x)` what f gives.
+		return min(was, 1)
+	case b.at > 0 && b.sym == "PERLY_PAREN_OPEN" && (b.rule == "term" || b.rule == "listop" || b.rule == "subscripted" || b.rule == "attr"),
+		b.kind == subscript, a.sym == "ATTRLIST" && b.sym == "PROTOTYPE":
+		return 0
+	case a.prefix():
+		return joined(a, b, was)
+	case b.sym == "POSTINC" || b.sym == "POSTDEC":
+		return joined(a, b, was)
+	case tight(a) || tight(b):
+		return joined(a, b, was)
+	}
+	return 1
+}
+
+// table is whether the next token stands in a list over several lines.
+func (p *printer) table() bool {
+	for _, l := range slices.Backward(p.levels) {
+		if l.open < 0 || p.toks[l.open].kind == block {
+			break
+		}
+		if p.wide[l.open] {
+			return true
+		}
+	}
+	return false
+}
+
+// peeked is whether token i is an operator with a blank before it and none after, behind a scalar that may be print's
+// filehandle: there perl tells an operator from the start of a term by just those blanks (toke.c, yyl_dollar).
+func (p *program) peeked(i int) bool {
+	if i < 1 || i+1 >= len(p.toks) || !p.scalar(i-1) || isWord(p.toks[i].text) || p.toks[i].kind == subscript {
+		return false
+	}
+	at := p.raw[p.toks[i].raw]
+	return p.raw[p.toks[i-1].raw].End < at.Start && strings.IndexByte(" \t\r\n\f", p.src[at.End]) < 0
+}
+
+// scalar is whether token i ends a scalar that may be print's filehandle, or what a word nothing gives a meaning is called
+// on: perl reads `foo $x *y` as $x->foo(*y).
+func (p *program) scalar(i int) bool {
+	k := i - 1
+	if k > 0 && p.toks[k].sym == "PERLY_PAREN_OPEN" {
+		k--
+	}
+	return k >= 0 && (p.toks[k].handle || strings.HasPrefix(p.toks[k].sym, "METHCALL")) && p.toks[i].text[0] == '$'
+}
+
+// unknown is whether t is a word nothing gives a meaning.
+func (t token) unknown() bool { return t.sym == "BAREWORD" && t.rule == "term" }
+
+// operator is whether t is one that stands between two terms.
+func (t token) operator() bool {
+	return t.at == 1 && (t.rule == "termbinop" || t.rule == "termrelop" || t.rule == "relopchain" || t.rule == "termeqop" || t.rule == "eqopchain")
+}
+
+// tight is whether t is an operator with no blanks around it.
+func tight(t token) bool { return t.sym == "POWOP" || t.sym == "DOTDOT" && !t.loose }
+
+// combine is whether text a and then b may be read as other tokens without a blank between them, or with one: `$x |.5`
+// is $x |. 5 where the bitwise operators are on.
+func combine(a, b string) bool {
+	last, first := a[len(a)-1], b[0]
+	return strings.IndexByte("+-*.&|^~<>/=:", last) >= 0 && last == first || strings.IndexByte("|&^~", last) >= 0 && first == '.' ||
+		last == '!' && (first == '~' || first == '=') || last == '&' && first == '*' || first == '=' && len(a) == 1 && strings.IndexByte("+-*/%.|&^<>", last) >= 0
+}
+
+// joined is 0 where a and b stay two tokens with nothing between them, and otherwise the blanks there were, at most 1.
+func joined(a, b token, was int) int {
+	switch {
+	case a.sym == "PERLY_MINUS" && isWord(b.text), // `- e` is no file test
+		a.text == "~." && b.text[0] <= '9',
+		strings.IndexByte("*&@%", a.text[len(a.text)-1]) >= 0 && len(b.text) > 1 && b.text[0] == '$' && !isWord(b.text[1:]): // `* $+` is no *$ and +
+		return min(was, 1)
+	}
+	return 0
+}
+
+// name is whether token i is a name that something before it may make another thing of than a call, or a file test.
+func (p *program) name(i int) bool {
+	t := p.toks[i]
+	if t.text[0] == '-' {
+		return true
+	}
+	if !isWord(t.text) || strings.HasPrefix(t.sym, "KW_") {
+		return false
+	}
+	if i > 0 && p.toks[i-1].sym == "PERLY_PAREN_OPEN" {
+		i--
+	}
+	return i > 0 && t.sym != "LSTOP" && isWord(p.toks[i-1].text) && !strings.HasPrefix(p.toks[i-1].sym, "KW_")
+}
+
+// isWord is whether text starts as a name does.
+func isWord(text string) bool {
+	c := text[0]
+	return c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c >= 0x80
+}
+
+// inside is the blanks after the bracket at open, and before its mate, with something between them and was blanks there.
+func (p *program) inside(open, was int) int {
+	t := p.toks[open]
+	if t.handle {
+		return min(was, 1)
+	}
+	if t.kind == list || t.kind != hash && t.kind != block && p.simple(open) {
+		return 0
+	}
+	return 1
+}
+
+// simple is whether what the brackets at open hold is a single word, number, string or variable, signs aside. A word in
+// @{ shift } is not: without the blanks it would be a name.
+func (p *program) simple(open int) bool {
+	i, last := open+1, p.toks[open].mate-1
+	for i < last && p.toks[i].prefix() {
+		i++
+	}
+	return i == last && (p.toks[open].kind == subscript || !isWord(p.toks[i].text))
+}
+
+// column is the column of the byte at in src, from 0, with a tab stop every eight.
+func column(src []byte, at int) int {
+	return width(string(src[bytes.LastIndexByte(src[:at], '\n')+1:at]), 0)
+}
+
+// width is the column text ends at that starts at column col.
+func width(text string, col int) int {
+	for _, c := range text {
+		if c == '\t' {
+			col += 8 - col%8
+		} else {
+			col++
+		}
+	}
+	return col
+}
