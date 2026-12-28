@@ -1151,8 +1151,15 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 	case b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD"):
 		l.expr(b, ScalarContext)
 	}
-	return l.function(n, name, split(down(args, true)), ctx)
+	x := l.function(n, name, split(down(args, true)), ctx)
+	if h := l.text(b); h != "STDOUT" && h != "STDERR" || l.redirects {
+		l.printed(n)
+	}
+	return x
 }
+
+// printed notes a write to a handle, which may be open on a variable that was lent.
+func (l *lowerer) printed(n node) { l.emit(n, Op{Kind: opMade, Type: one(Void), runs: runsPlace}) }
 
 func listIf(b bool) Context {
 	if b {
@@ -1251,7 +1258,11 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		}
 		return l.made(n, builtinDeclared(name, ctx))
 	}
-	return l.declaredBuiltin(n, name, args, ctx)
+	x := l.declaredBuiltin(n, name, args, ctx)
+	if l.redirects && (name == "print" || name == "printf" || name == "say") {
+		l.printed(n)
+	}
+	return x
 }
 
 // lentBy is the variables that `name` hands on by reference: die gives its handler what it is given.

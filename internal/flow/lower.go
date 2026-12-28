@@ -49,12 +49,13 @@ type lowerer struct {
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 
-	subs     map[string]bool // the names of the file's subs and of those its imports put in a builtin's place
-	bitwise  bool            // `|` and its like work on numbers only
-	gotos    bool            // it has a goto, which may reach any label
-	arms     int             // how many nodes with several readings are open
-	assigned bool            // the `my` that is lowered now is assigned to at once
-	depth    int             // of strings in code in strings
+	subs      map[string]bool // the names of the file's subs and of those its imports put in a builtin's place
+	bitwise   bool            // `|` and its like work on numbers only
+	gotos     bool            // it has a goto, which may reach any label
+	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
+	arms      int             // how many nodes with several readings are open
+	assigned  bool            // the `my` that is lowered now is assigned to at once
+	depth     int             // of strings in code in strings
 }
 
 // lower writes down the program of s, the parse of src.
@@ -67,6 +68,7 @@ func lower(root node, src []byte, questions []Question, subs map[string]bool) (*
 	l.ties = has("tie") && tiesOld.Match(src)
 	l.reblesses = has("bless") && blessesOld.Match(src)
 	l.gotos = has("goto")
+	l.redirects = has("select") || has("open") && opensOut.Match(src)
 	for _, at := range after(src, "use", -1) {
 		if m := perlVersion.FindSubmatch(src[at:]); m != nil {
 			l.bitwise = len(m[1]) >= 2 && string(m[1]) >= "28" && !noFeature.Match(src)
@@ -92,6 +94,7 @@ func lower(root node, src []byte, questions []Question, subs map[string]bool) (*
 }
 
 var (
+	opensOut    = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
 	perlVersion = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	noFeature   = regexp.MustCompile(`\bno\s+feature\b`)
 	subName     = regexp.MustCompile(`^\s+([\w:]+)`)
@@ -479,7 +482,13 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 	case "bare_statement_yadayada":
 		l.leave()
 	default: // try, defer, given, when, a format, and what a plugin adds
-		return l.notDoneNode(n, true, ctx)
+		x := l.notDoneNode(n, true, ctx)
+		if strings.HasPrefix(l.text(n), "defer") && !l.quiet { // it runs where the block around it is left
+			for _, v := range l.ops[x.op].writes {
+				l.Program.vars[v].any = true
+			}
+		}
+		return x
 	}
 	if value {
 		return l.nothing(n, ctx)

@@ -54,22 +54,23 @@ func TestCodeInStrings(t *testing.T) {
 
 func TestWays(t *testing.T) {
 	holds(t, map[string]string{
-		"both arms":          "my $x;\nif (@ARGV) { $x = 1 } else { $x = [] }\n#: $x  Int | ArrayRef",
-		"a constant test":    "my $x = 1;\nif (0) { $x = [] }\n#: $x  Int",
-		"after die":          "my $x = 1;\nif (@ARGV) { $x = []; die }\n#: $x  Int",
-		"never":              "my $x = 1;\ndie;\n#: $x  None",
-		"next":               "my $x = 1;\nwhile (@ARGV) { if ($ARGV[0]) { $x = []; next } }\n#: $x  Int | ArrayRef",
-		"last out of two":    "my $x = 1;\nOUT: while (1) { while (1) { $x = []; last OUT } $x = {} }\n#: $x  ArrayRef",
-		"until":              "my $x;\nuntil ($x) { $x = @ARGV ? 1 : undef }\n#: $x  Int",
-		"a C-style for":      "my $s = '';\nfor (my $i = 0; $i < 3; $i++) { $s = [] }\n#: $s  Str | ArrayRef",
-		"foreach binds":      "my $got;\nfor my $e (1, []) { $got = $e }\n#: $got  Int | ArrayRef",
-		"a foreach of none":  "my $x = 1;\nfor my $e (()) { $x = [] }\n#: $x  Int",
-		"or":                 "my $x = $ARGV[0] || [];\n#: $x  Str | ArrayRef",
-		"defined-or":         "my $x = undef // {};\n#: $x  HashRef",
-		"or-assign":          "my $x;\n$x ||= [];\n#: $x  ArrayRef",
-		"a chain":            "my $x = 3 < 6 < 5;\n#: $x  False",
-		"the value of a do":  "my $x = do { 1; { [] } };\n#: $x  ArrayRef",
-		"a statement's test": "my $x = @ARGV ? undef : 1;\nmy $y = 0;\n$y = $x if defined $x;\n#: $y  Int",
+		"both arms":           "my $x;\nif (@ARGV) { $x = 1 } else { $x = [] }\n#: $x  Int | ArrayRef",
+		"a constant test":     "my $x = 1;\nif (0) { $x = [] }\n#: $x  Int",
+		"after die":           "my $x = 1;\nif (@ARGV) { $x = []; die }\n#: $x  Int",
+		"never":               "my $x = 1;\ndie;\n#: $x  None",
+		"next":                "my $x = 1;\nwhile (@ARGV) { if ($ARGV[0]) { $x = []; next } }\n#: $x  Int | ArrayRef",
+		"last out of two":     "my $x = 1;\nOUT: while (1) { while (1) { $x = []; last OUT } $x = {} }\n#: $x  ArrayRef",
+		"until":               "my $x;\nuntil ($x) { $x = @ARGV ? 1 : undef }\n#: $x  Int",
+		"a C-style for":       "my $s = '';\nfor (my $i = 0; $i < 3; $i++) { $s = [] }\n#: $s  Str | ArrayRef",
+		"foreach binds":       "my $got;\nfor my $e (1, []) { $got = $e }\n#: $got  Int | ArrayRef",
+		"a foreach of none":   "my $x = 1;\nfor my $e (()) { $x = [] }\n#: $x  Int",
+		"or":                  "my $x = $ARGV[0] || [];\n#: $x  Str | ArrayRef",
+		"defined-or":          "my $x = undef // {};\n#: $x  HashRef",
+		"or-assign":           "my $x;\n$x ||= [];\n#: $x  ArrayRef",
+		"a chain":             "my $x = 3 < 6 < 5;\n#: $x  False",
+		"the value of a do":   "my $x = do { 1; { [] } };\n#: $x  ArrayRef",
+		"print to a variable": "open my $out, '>', \\my $x;\n$x = 1;\nmy $y = $x;\nprint {$out} 'a';\n#: $y  Int\n#: $x  Scalar",
+		"a statement's test":  "my $x = @ARGV ? undef : 1;\nmy $y = 0;\n$y = $x if defined $x;\n#: $y  Int",
 	})
 }
 
@@ -123,6 +124,7 @@ func TestNotDone(t *testing.T) {
 	holds(t, map[string]string{
 		"an eval block":    "my ( $x, $y ) = ( 1, 1 );\nmy $got = eval { $x = [] };\n#: $x  Scalar\n#: $y  Int\n#: $got  Scalar",
 		"an eval string":   "my ( $x, $y ) = ( 1, 1 );\neval $ARGV[0];\n#: $x  Scalar\n#: $y  Scalar",
+		"a defer":          "use feature 'defer';\nmy $x = 1;\n{ defer { $x = [] } $x = 2 }\n#: $x  Scalar",
 		"a question in it": "eval {\n    my $x = 1;\n#: $x  Scalar\n};",
 		"a jump out of it": "my $x = 1;\nfor (1) { eval { last }; $x = [] }\n#: $x  Int | ArrayRef",
 	})
