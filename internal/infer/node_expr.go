@@ -13,6 +13,9 @@ import (
 // rule types reading r of n, whose rule is of the given kind.
 func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 	if t, ok := w.callRule(kind, n, r); ok {
+		if kind == rCall && w.exitsReading(n, r) {
+			w.res.NoReturn[n.ID()] = true
+		}
 		return t
 	}
 	switch kind {
@@ -178,6 +181,9 @@ func (w *nodeWalk[N]) rule(kind nodeRule, n N, r int) types.Type {
 		return types.CodeRef
 	case rBuiltin:
 		t := w.builtin(n, r)
+		if w.exitsReading(n, r) {
+			w.res.NoReturn[n.ID()] = true
+		}
 		if slices.Contains(w.defined, w.text(n)) && t != types.Undef {
 			t &^= types.Undef
 		}
