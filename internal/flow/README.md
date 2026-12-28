@@ -104,13 +104,17 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to.
 
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
-the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code. Nothing is reported yet;
-stage 3 has to lower a report that rests on the assumption to a note, as `psc` does today.
+the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
+tag, an option or a name that is worked out, so is every builtin whose place a sub can take. One that comes by `use if`
+or by a call of `import` is missed. Nothing is reported yet; stage 3 has to lower a report that rests on the assumption
+to a note, as `psc` does today.
 
 For the stages that follow:
 
 - There is no limit on the work. Its cost is variables times blocks: a file with 4,000 of each takes half a minute.
 - `version` and `lent` go by where the operations stand in the text, and not by which are reached.
+- The literal pieces of a string have the bytes of the whole string, and what a here-document gives has those of its
+  opener.
 - A sub's `return` gives a value for each of three contexts; it needs a bound on how often a sub is worked out.
 
 `grep -rn shortcut: internal/flow` lists the smaller ones.

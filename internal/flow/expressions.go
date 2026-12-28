@@ -118,7 +118,7 @@ func (l *lowerer) union(os []Operand) stands {
 	var s stands
 	for _, o := range os {
 		x := l.operand(o)
-		s.other, s.glob = s.other || x.other, s.glob || x.glob
+		s.other, s.glob, s.part, s.place = s.other || x.other, s.glob || x.glob, s.part || x.part, s.place || x.place
 		for _, v := range x.vars {
 			if !slices.Contains(s.vars, v) {
 				s.vars = append(s.vars, v)
@@ -150,7 +150,7 @@ func (l *lowerer) operator(n node, name string, args ...Operand) Operand {
 // place is an element or a variable that has no versions of its own yet. alias is whether it may be another name for a
 // variable that was lent.
 func (l *lowerer) place(n node, name string, args []Operand, ctx Context, alias bool) Operand {
-	op := Op{Kind: opPlace, Name: name, Args: args, Context: ctx, runs: runsObject, names: stands{other: alias}}
+	op := Op{Kind: opPlace, Name: name, Args: args, Context: ctx, runs: runsObject, names: stands{other: alias, place: true}}
 	if name == input {
 		op.Type = one(Str | Undef)
 		if ctx == ListContext {
@@ -212,19 +212,32 @@ func (l *lowerer) container(text string) string {
 	return text
 }
 
+// written is the variables that a write to s may write: those of the loops around it too, where they may be the same place.
+func (l *lowerer) written(s stands) []varID {
+	out := s.vars
+	if s.other || s.place || slices.ContainsFunc(s.vars, func(v varID) bool { return slices.Contains(l.placed, v) }) {
+		for _, v := range l.placed {
+			if !slices.Contains(out, v) {
+				out = append(slices.Clip(out), v)
+			}
+		}
+	}
+	return out
+}
+
 // opened is x, which is looked into as a container that a reference of kind leads to. perl makes one where x is undef:
 // surely says that it does here, and else only that it may.
 func (l *lowerer) opened(n node, x Operand, kind Members, surely bool) {
 	if x.kind == variable {
 		l.emit(n, Op{Kind: opMakeContainer, Args: []Operand{x}, Type: one(kind), writes: []varID{x.v}, sure: surely, runs: runsObject})
-	} else if s := l.operand(x); len(s.vars) > 0 {
-		l.emit(n, Op{Kind: opMakeContainer, Args: []Operand{x}, Type: one(kind), writes: s.vars})
+	} else if vars := l.written(l.operand(x)); len(vars) > 0 {
+		l.emit(n, Op{Kind: opMakeContainer, Args: []Operand{x}, Type: one(kind), writes: vars})
 	}
 }
 
 // write writes x to target.
 func (l *lowerer) write(n node, target, x Operand) {
-	op := Op{Kind: opWrite, Args: []Operand{target, x}}
+	op := Op{Kind: opWrite, Args: []Operand{target, x}, part: l.operand(target).part}
 	if target.kind == literal {
 		return
 	}
@@ -234,8 +247,8 @@ func (l *lowerer) write(n node, target, x Operand) {
 			made.sure = made.Args[0].kind == variable
 		}
 	}
-	op.writes = s.vars
-	op.sure = target.kind == variable || len(s.vars) == 1 && !s.other
+	op.writes = l.written(s)
+	op.sure = target.kind == variable || len(s.vars) == 1 && !s.other && !s.place
 	if target.kind == resultOf {
 		if t := l.ops[target.op]; t.Name == "substr" || t.Name == "vec" { // a part of a string
 			op.Args[1] = l.made(n, one(Str))
@@ -387,6 +400,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 	case "termunop ::= PERLY_EXCLAMATION_MARK term":
 		return l.operator(n, "!", l.expr(k[1], ScalarContext))
 	case "term ::= NOTOP listexpr":
+		if l.isSub("not") {
+			return l.call(n, l.exprs(k[1]), ctx, "")
+		}
 		return l.operator(n, "!", l.expr(k[1], ScalarContext))
 	case "termunop ::= PREINC term", "termunop ::= PREDEC term":
 		x := l.expr(k[1], ScalarContext)
@@ -409,7 +425,11 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		l.start(end)
 		return l.choice(n, []Operand{a, b}, ctx)
 	case "termdo ::= KW_DO block":
-		return l.block(k[1], ctx, true)
+		x := l.block(k[1], ctx, true)
+		if x.kind == variable { // perl copies it, but not always
+			x = l.arm(n, x, ctx, everything)
+		}
+		return x
 	case "termdo ::= KW_DO term":
 		return l.call(n, []Operand{l.expr(k[1], ScalarContext)}, ctx, "do")
 	case "myattrterm ::= KW_MY myterm", "myattrterm ::= KW_MY myterm attrlist":
@@ -679,6 +699,9 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 		k := kids(n, 0)
 		switch rule(n, 0) {
 		case "termunop ::= PERLY_EXCLAMATION_MARK term", "term ::= NOTOP listexpr":
+			if l.text(k[0]) == "not" && l.isSub("not") {
+				break
+			}
 			l.cond(k[1], no, yes)
 			return
 		case "expr ::= expr ANDOP expr", "termbinop ::= term ANDAND term":
@@ -769,14 +792,16 @@ func (l *lowerer) asks(n node) (string, node, bool) {
 	}
 	name := strings.TrimPrefix(l.text(k[0]), "CORE::")
 	switch name {
-	case "defined", "ref":
+	case "defined":
 		return name, arg, true
+	case "ref":
+		return name, arg, !l.isSub(l.text(k[0]))
 	}
 	short := name[strings.LastIndex(name, ":")+1:]
 	switch short {
 	case "blessed", "reftype", "is_bool":
 		known := strings.HasPrefix(name, "Scalar::Util::") || strings.HasPrefix(name, "builtin::") ||
-			name == short && !l.subs[name] && (bytes.Contains(l.file, []byte("Scalar::Util")) || bytes.Contains(l.file, []byte("builtin")))
+			name == short && !l.subs[name] && !l.wanted[name] && !l.unnamed && (bytes.Contains(l.file, []byte("Scalar::Util")) || bytes.Contains(l.file, []byte("builtin")))
 		return short, arg, known
 	}
 	return "", node{}, false
@@ -859,9 +884,11 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 		l.start(stop)
 		return x
 	}
-	if l.plural(to) { // `push`-like: (@a) x= 3
-		l.expr(to, ListContext)
+	if op == "x=" && l.plural(to) { // `(@a) x= 3`
 		l.expr(from, ScalarContext)
+		for _, x := range l.exprs(to) {
+			l.write(n, x, l.unknown(n, ScalarContext))
+		}
 		return l.made(n, one(Scalar))
 	}
 	x := l.expr(to, ScalarContext)
@@ -1026,48 +1053,86 @@ func (l *lowerer) reference(n, what node, ctx Context) Operand {
 		}
 	}
 	var each []Type
+	some := several
 	for _, p := range parts {
-		kind := l.referenceTo(n, p)
+		x := l.referenceTo(n, p)
 		inParens := p.Readings() == 1 && down(p, false) != down(p, true)
-		if several && l.plural(p) && (len(parts) == 1 || inParens || kind == ScalarRef) {
-			each = append(each, anyOf(value{ScalarRef}))
+		if several && l.plural(p) && x.list == nil && (len(parts) == 1 || inParens) {
+			x = anyOf(value{ScalarRef})
 			if inParens { // `\( ( @a ), $x )`: what is in them may be a list of anything
-				each[len(each)-1] = anyOf(value{ScalarRef | ArrayRef | HashRef | CodeRef})
+				x = anyOf(value{anyRef})
 			}
-			continue
 		}
-		each = append(each, one(kind))
+		some = some || x.list != nil
+		each = append(each, x)
 	}
-	if several && ctx == ListContext {
+	if some && ctx == ListContext {
 		return l.made(n, inARow(each...))
 	}
-	return l.made(n, single(inARow(each...).values().last()))
+	last := inARow(each...).values().last()
+	return l.made(n, one(last.Members&^Undef)) // of nothing it is one to an undef
 }
 
-func (l *lowerer) referenceTo(n, x node) Members {
+// anyRef is what `\x` gives where x is not known: a reference to whatever it is.
+const anyRef = ScalarRef | ArrayRef | HashRef | CodeRef
+
+// referenceTo lowers x, which `\x` lends, and gives the references: one where x is a place or a value, and else one to each
+// thing in the list that x gives.
+func (l *lowerer) referenceTo(n, x node) Type {
 	x = down(x, true)
-	kind := ScalarRef
-	word := l.text(x)
-	if x.Readings() == 1 && x.Symbol() == "myattrterm" {
-		word = l.text(down(x.Child(0, 1), false))
+	what := x
+	for is(what, "myattrterm ::= KW_MY myterm", "myattrterm ::= KW_MY myterm attrlist", "term ::= KW_LOCAL term") {
+		what = down(what.Child(0, 1), false)
 	}
-	switch {
-	case strings.HasPrefix(word, "@") || strings.HasSuffix(word, "->@*"):
-		kind = ArrayRef
-	case strings.HasPrefix(word, "%") || strings.HasSuffix(word, "->%*"):
-		kind = HashRef
-	case strings.HasPrefix(word, "&") && !strings.HasSuffix(word, ")"), strings.HasSuffix(word, "->&*"):
+	kind, ctx := anyRef, ListContext
+	switch symbol := what.Symbol(); {
+	case symbol == "PERLY_SNAIL", symbol == "ary", is(what, "term ::= term ARROW CAST_SNAIL"):
+		kind, ctx = ArrayRef, VoidContext
+	case symbol == "PERLY_PERCENT_SIGN", symbol == "hsh", is(what, "term ::= term ARROW CAST_PERCENT_SIGN"):
+		kind, ctx = HashRef, VoidContext
+	case symbol == "amper", is(what, "term ::= term ARROW PERLY_AMPERSAND"):
 		l.callee(x)
-		return CodeRef
-	case strings.HasPrefix(word, "*") || strings.HasSuffix(word, "->**"):
-		kind = GlobRef
-	}
-	ctx := ScalarContext
-	if kind != ScalarRef {
-		ctx = VoidContext
+		return one(CodeRef)
+	case symbol == "PERLY_STAR", symbol == "star", symbol == "gelem", strings.HasSuffix(l.text(what), "->**"):
+		kind, ctx = GlobRef, VoidContext
+	case l.single(what):
+		kind, ctx = ScalarRef, ScalarContext
 	}
 	l.lend(n, l.expr(x, ctx))
-	return kind
+	if ctx == ListContext {
+		return anyOf(value{kind})
+	}
+	return one(kind)
+}
+
+// single is whether n is known to give one scalar in a list too.
+func (l *lowerer) single(n node) bool {
+	n = down(n, false)
+	if n.Readings() == 1 && n.Children(0) == 1 {
+		n = n.Child(0, 0)
+	}
+	switch n.Symbol() {
+	case "PERLY_DOLLAR", "scalar", "subscripted", "anonymous", "arylen", "DOLSHARP", "termunop", "eqopchain", "relopchain", "termrelop":
+		return true
+	case "THING", "FUNC":
+		s := l.text(n)
+		return constantString(s) || strings.HasPrefix(s, "<<") && s != "<<>>" || s[0] == '"' || strings.HasPrefix(s, "qq") && quoteLike(s) ||
+			strings.IndexByte("0123456789.", s[0]) >= 0
+	case "term":
+		return is(n, "term ::= term ARROW CAST_STAR") || n.Readings() > 1 && strings.HasSuffix(l.text(n), "->$*") ||
+			is(n, "term ::= REFGEN term") && l.single(n.Child(0, 1))
+	case "termbinop":
+		if n.Readings() != 1 {
+			return false
+		}
+		switch rule(n, 0) {
+		case "termbinop ::= term ADDOP term", "termbinop ::= term POWOP term", "termbinop ::= term SHIFTOP term":
+			return true
+		case "termbinop ::= term ASSIGNOP term":
+			return l.single(n.Child(0, 0))
+		}
+	}
+	return false
 }
 
 // lend notes that other code may have a name for what xs stand for.
@@ -1231,7 +1296,7 @@ func (l *lowerer) each(n node, name string, items []Operand, turn func() Operand
 
 // function lowers a call of builtin name.
 func (l *lowerer) function(n node, name string, args []node, ctx Context) Operand {
-	if name = strings.TrimPrefix(name, "CORE::GLOBAL::"); l.subs["CORE::GLOBAL::"+name] {
+	if name = strings.TrimPrefix(name, "CORE::GLOBAL::"); l.isSub(name) {
 		return l.call(n, l.each2(args), ctx, "")
 	}
 	name = strings.TrimPrefix(name, "CORE::")
@@ -1417,6 +1482,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	case "substr", "vec":
 		if len(op.Args) > 0 {
 			op.names = l.operand(op.Args[0])
+			op.names.part = true
 		}
 		if len(op.Args) == 4 {
 			l.writeText(n, op.Args[0], true)

@@ -283,7 +283,11 @@ func (r *run) written(id OpID) value {
 	if r.ops[id].hands {
 		return r.ask(question{handsFact, int32(id), 0}).value
 	}
-	return r.scalar(r.result(id))
+	x := r.scalar(r.result(id))
+	if r.ops[id].part {
+		x = x.with(Str)
+	}
+	return x
 }
 
 // during is what v is given while s runs, by its operations and by the code that they run.

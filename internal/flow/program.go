@@ -70,6 +70,8 @@ type Op struct {
 	sure   bool
 	// hands is whether those are only its operands, which it writes where one is an object with an overload that does.
 	hands bool
+	// part is whether it may write only a part of one, which makes that a string, and gives back a part of it.
+	part bool
 	// lends are the variables that code it runs may keep a name for, and write at any later time.
 	lends []varID
 	runs  runs
@@ -86,10 +88,11 @@ const (
 )
 
 // stands is the variables that a value is another name for, as that of `$c ? $x : $y` is; other is whether it may also
-// be one for a variable that was lent, as `$$r` is, and glob whether for a glob itself, as `*x` is.
+// be one for a variable that was lent, as `$$r` is, glob whether for a glob itself, as `*x` is, part whether for a
+// part of a string, as `substr($x, 0, 1)` is, and place whether for an element or a package variable.
 type stands struct {
-	vars        []varID
-	other, glob bool
+	vars                     []varID
+	other, glob, part, place bool
 }
 
 // Operand is what an operation works on. A `my` variable is read when the operation runs, so it is one of its own; a
@@ -148,6 +151,7 @@ type scalar struct {
 	standsFor []varID // a loop variable: the variables it may be another name for
 	elsewhere bool    // and that it may be one for a variable that was lent, by a reference to it
 	overInput bool    // and for an element of @ARGV
+	part      bool    // and for a part of a string
 	absent    bool    // and for nothing, where the list ends in the middle of a turn: a list assignment passes it over
 	namedBy   []varID // the loop variables that may be another name for it
 
@@ -209,6 +213,7 @@ func (p *Program) finish() {
 		writes := op.writes
 		if op.Kind != opTurn { // a turn gives its variable another place, and writes nothing to that
 			writes = p.aliases(writes)
+			op.part = op.part || slices.ContainsFunc(writes, func(v varID) bool { return p.vars[v].part })
 		}
 		for _, v := range writes {
 			x := &p.vars[v]

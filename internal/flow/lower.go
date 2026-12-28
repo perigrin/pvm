@@ -39,8 +39,10 @@ type lowerer struct {
 
 	scope *name
 	loop  *jumps
-	cur   blockID
-	body  bodyID
+	// placed are the variables of the loops around it that may be another name for a place that has no versions.
+	placed []varID
+	cur    blockID
+	body   bodyID
 	// later are the bodies of the subs met so far, lowered once the code around them is, so that the operations of a
 	// block follow each other.
 	later []func()
@@ -50,8 +52,10 @@ type lowerer struct {
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 
-	subs      map[string]bool // the names of the file's subs and of those its imports put in a builtin's place
+	subs      map[string]bool // the names of the file's subs and of those its imports that were read put in a builtin's place
 	unread    map[string]bool // the modules whose exports are not known
+	wanted    map[string]bool // the names they are asked for
+	unnamed   bool            // one was asked for more than its `use` names
 	bitwise   bool            // `|` and its like work on numbers only
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
@@ -74,7 +78,7 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result) (*P
 		unread[u.Module] = true
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}}, src: src, file: src, vars: map[int]varID{}, questions: questions,
-		asked: make([][]OpID, len(questions)), subs: subs, unread: unread}
+		asked: make([][]OpID, len(questions)), subs: subs, unread: unread, wanted: map[string]bool{}}
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
@@ -82,7 +86,7 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result) (*P
 	l.reblesses = has("bless") && blessesOld.Match(src)
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
-	l.patterns = l.evalled || bytes.Contains(src, []byte("(?{")) || bytes.Contains(src, []byte("(??{"))
+	l.patterns = l.evalled || codeInPattern.Match(src)
 	l.utf8 = has("utf8")
 	l.redirects = has("select") || has("open") && opensOut.Match(src)
 	for _, at := range after(src, "use", -1) {
@@ -200,6 +204,9 @@ func (l *lowerer) emit(n node, op Op) OpID {
 }
 
 func (l *lowerer) add(op Op) OpID {
+	if op.Kind != opChoice && op.Kind != opArm {
+		op.Args = l.late(op)
+	}
 	op.block = l.cur
 	if l.overloads && op.runs == runsObject && op.writes == nil {
 		op.hands = true
@@ -215,6 +222,29 @@ func (l *lowerer) add(op Op) OpID {
 	}
 	l.ops = append(l.ops, op)
 	return OpID(len(l.ops) - 1)
+}
+
+// late is op's operands as op finds them: one that is another name for a variable that was written since has what that
+// has now. shortcut: only what an operation names in writes counts, and not what code that is run writes; stage 2, with a
+// version for each name, drops this.
+func (l *lowerer) late(op Op) []Operand {
+	args := op.Args
+	for i, a := range args {
+		if a.kind != resultOf || op.Kind == opWrite && i == 0 {
+			continue
+		}
+		both := []Operand{a}
+		for _, v := range l.ops[a.op].names.vars {
+			if slices.ContainsFunc(l.ops[a.op+1:], func(o Op) bool { return o.Kind != opTurn && slices.Contains(o.writes, v) }) {
+				both = append(both, Operand{kind: variable, v: v})
+			}
+		}
+		if len(both) > 1 {
+			args = slices.Clone(args)
+			args[i] = result(l.add(Op{Kind: opChoice, Args: both, Start: op.Start, End: op.End, names: l.operand(a)}))
+		}
+	}
+	return args
 }
 
 // --- nodes ---
@@ -292,8 +322,9 @@ func (l *lowerer) declare(text string, at int) varID {
 
 var (
 	mentioned = regexp.MustCompile(`\$[#\s]*\{?\s*([\w\p{L}\p{N}]+)`)
-	codeIn    = regexp.MustCompile(`[@$]\{|\(\?\??\{`)
+	codeIn    = regexp.MustCompile(`[@$]\{|\((?:\?\??|\*)\{`)
 	evals     = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
+	aName     = regexp.MustCompile(`^[&*$@%]?\w`)
 	inputs    = regexp.MustCompile(`\b(?:ARGV|ENV)\b`)
 )
 
@@ -317,6 +348,9 @@ func (l *lowerer) mentions(n node) mention {
 			return
 		}
 		seen[n] = true
+		if n.Symbol() == "bare_statement_utilize" {
+			l.imports(n)
+		}
 		declares = declares || n.Symbol() == "myattrterm" || n.Symbol() == "bare_statement_field_declaration"
 		for r := range n.Readings() {
 			block := rule(n, r) == "term ::= UNIOP block"
@@ -351,6 +385,10 @@ func (l *lowerer) mentions(n node) mention {
 				m.text += s
 			} else if n.Symbol() == "PMFUNC" && strings.Contains(quoted(s).flags, "e") {
 				all = all || strings.Count(quoted(s).flags, "e") > 1 || strings.Contains(s, "#")
+			}
+			if strings.Contains(s, "<<") && !constantString(s) { // code in it may open a here-document, whose body is elsewhere
+				all = true
+				m.text = string(l.file)
 			}
 			all = all || (codeIn.MatchString(s) || n.Symbol() == "FORMRBRACK") && (strings.Contains(s, "#") || evals.MatchString(s))
 			for _, x := range mentioned.FindAllStringSubmatch(s, -1) {
@@ -583,7 +621,10 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_phaser":
 		l.sub(n, true)
 	case "bare_statement_utilize":
-		l.use(n, k)
+		if !empty(k[len(k)-2]) {
+			l.sub(n, true)
+			l.imports(n)
+		}
 	case "bare_statement_yadayada":
 		l.leave()
 	case "bare_statement_format": // a sub that a `write` calls
@@ -885,7 +926,7 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 	head, turn, next, end := l.newBlock(), l.newBlock(), l.newBlock(), l.newBlock()
 	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: 1})
 	l.branch(some, head, end)
-	scope := l.scope
+	scope, placed := l.scope, l.placed
 	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
 		l.start(head)
 		for i, x := range names {
@@ -895,10 +936,13 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 			}
 			it := &l.Program.vars[v]
 			it.absent = i > 0 || slices.ContainsFunc(over.vars, func(v varID) bool { return l.Program.vars[v].absent })
-			it.any = it.any || over.glob // what is written to a glob is another thing the glob has
-			it.standsFor, it.elsewhere, it.overInput = over.vars, over.other, overInput
+			it.any = it.any || over.glob || slices.ContainsFunc(over.vars, func(v varID) bool { return l.Program.vars[v].any }) // what is written to a glob is another thing the glob has
+			it.standsFor, it.elsewhere, it.overInput, it.part = over.vars, over.other, overInput, over.part
 			op := Op{Kind: opTurn, Args: items, Index: i, Step: len(names), writes: []varID{v}, sure: true}
-			if !x.my { // a package variable, which other code reaches by its name
+			if over.other || over.place {
+				l.placed = append(slices.Clip(l.placed), v)
+			}
+			if over.other || over.place || !x.my { // other code reaches it, or what it stands for, by a name
 				op.lends = []varID{v}
 			}
 			l.emit(n, op)
@@ -913,7 +957,7 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 		l.edge(head, more, 0)
 		l.jump(end)
 	})
-	l.scope = scope
+	l.scope, l.placed = scope, placed
 	l.start(end)
 }
 
@@ -945,6 +989,9 @@ func (l *lowerer) jumpOut(n node, how, label string) {
 
 // sub lowers the body of n, a sub or a phaser. named is whether it can be called before the code above it has run.
 func (l *lowerer) sub(n node, named bool) {
+	if len(l.unread) > 0 && strings.Contains(l.text(n), "use") { // one in it goes for the code after it, which is lowered first
+		l.mentions(n)
+	}
 	l.inBody(named, named && runsEarly.MatchString(l.text(n)), func() {
 		l.bring("$_", none)
 		if head, _, _ := strings.Cut(l.text(n), "{"); strings.Contains(head, "lvalue") { // what it gives may be written
@@ -964,11 +1011,11 @@ func (l *lowerer) inBody(named, early bool, inside func()) {
 	if l.quiet {
 		return
 	}
-	src, at, scope, depth := l.src, l.at, l.scope, l.depth
+	src, at, scope, depth, placed := l.src, l.at, l.scope, l.depth, l.placed
 	l.bodies = append(l.bodies, body{parent: l.body, named: named, early: early})
 	id := bodyID(len(l.bodies) - 1)
 	l.later = append(l.later, func() {
-		l.src, l.at, l.scope, l.depth = src, at, scope, depth
+		l.src, l.at, l.scope, l.depth, l.placed = src, at, scope, depth, placed
 		l.loop, l.assigned = nil, false
 		l.start(l.entry(id))
 		inside()
@@ -1032,25 +1079,45 @@ func (l *lowerer) signature(n node) {
 	walk(b.Child(0, 1))
 }
 
-// use lowers what a `use` hands its module, which runs before the program does, as a BEGIN block. What it asks a module
-// for that could not be read may take the place of a builtin.
-func (l *lowerer) use(n node, k []node) {
-	list := k[len(k)-2]
-	if empty(list) {
+// imports notes what the `use` n asks a module for that could not be read: it may take the place of a builtin.
+func (l *lowerer) imports(n node) {
+	list := n.Child(0, n.Children(0)-2)
+	if module := l.text(n.Child(0, 2)); empty(list) || !l.unread[module] || module == "Scalar::Util" || module == "builtin" {
 		return
 	}
-	l.sub(n, true)
-	if !l.unread[l.text(k[len(k)-3])] {
-		return
+	names, ok := l.words(list)
+	l.unnamed = l.unnamed || !ok
+	for _, w := range names {
+		l.wanted[strings.TrimLeft(w, "&*")] = true
 	}
-	for _, p := range split(list) {
+}
+
+// words is the strings of the list n, and whether each of them is there to read, and is a name: no tag and no option.
+func (l *lowerer) words(n node) (words []string, ok bool) {
+	for _, p := range split(down(n, true)) {
 		p = down(p, true)
-		words := []string{quoted(l.text(p)).body}
-		if p.Symbol() == "QWLIST" {
-			words = strings.Fields(words[0])
-		}
-		for _, w := range words {
-			l.subs["CORE::GLOBAL::"+strings.TrimPrefix(w, "&")] = true
+		s := l.text(p)
+		switch {
+		case is(p, "listexpr ::= listexpr PERLY_COMMA term", "listexpr ::= listexpr PERLY_COMMA"):
+			more, ok := l.words(p)
+			if words = append(words, more...); !ok {
+				return words, false
+			}
+			continue
+		case is(p, "term ::= PERLY_PAREN_OPEN PERLY_PAREN_CLOSE"):
+			continue
+		case is(p, "term ::= QWLIST"):
+			words = append(words, strings.Fields(quoted(s).body)...)
+		case constantString(s):
+			words = append(words, quoted(s).body)
+		default:
+			return words, false
 		}
 	}
+	return words, !slices.ContainsFunc(words, func(w string) bool { return !aName.MatchString(w) })
+}
+
+// isSub is whether a sub may stand in the place of builtin name.
+func (l *lowerer) isSub(name string) bool {
+	return l.subs["CORE::GLOBAL::"+name] || l.wanted[name] || l.unnamed && aWord.MatchString(name) && (name == "glob" || !coreSubs().Strong[name])
 }

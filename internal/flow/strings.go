@@ -93,6 +93,8 @@ func constantString(s string) bool {
 	}
 	q := quoted(s)
 	switch {
+	case q.flags != "": // more than a string: `'a' . 'b'`
+		return false
 	case s[0] == '\'' || q.how == "q":
 		return !strings.Contains(q.body, "\\")
 	case s[0] == '"' || q.how == "qq":
@@ -105,6 +107,9 @@ func constantString(s string) bool {
 func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 	switch {
 	case s[0] == '<' && (!strings.HasPrefix(s, "<<") || s == "<<>>"):
+		if l.isSub("readline") {
+			return l.call(n, nil, ctx, "")
+		}
 		handle := l.made(n, one(Glob))
 		if of := s[1 : len(s)-1]; strings.HasPrefix(of, "$") && aWord.MatchString(of[1:]) {
 			handle = l.scalarNamed(n, of)
@@ -130,7 +135,7 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 	if strings.HasPrefix(s, "<<") {
 		from, to, ok := l.hereBody(l.at+at, s)
 		if !ok { // it is in a string that is parsed by itself
-			return l.notDone(at, n.Span().End, mention{vars: l.inSight()}, ScalarContext)
+			return l.notDone(at, n.Span().End, mention{vars: l.inSight(), text: string(l.file)}, ScalarContext)
 		}
 		if strings.HasSuffix(s, "'") {
 			return l.made(n, one(Str))
@@ -138,13 +143,22 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 		return l.parts(n, string(l.file[from:to]), from)
 	}
 	q := quoted(s)
-	command := q.open == '`' && q.how == "" || q.how == "qx"
+	runs := "" // the builtin that it calls
+	switch {
+	case q.open == '`' && q.how == "" || q.how == "qx":
+		runs = "readpipe"
+	case s[0] == '<':
+		runs = "glob"
+	}
 	x := l.made(n, one(Str))
 	if q.open != '\'' {
 		x = l.parts(n, q.body, l.at+at+q.at)
 	}
-	if command {
-		op := Op{Kind: opBuiltin, Name: "readpipe", Args: []Operand{x}, Context: ctx, Type: one(Str | Undef)}
+	if runs != "" && l.isSub(runs) {
+		return l.call(n, []Operand{x}, ctx, "")
+	}
+	if runs != "" {
+		op := Op{Kind: opBuiltin, Name: runs, Args: []Operand{x}, Context: ctx, Type: one(Str | Undef)}
 		if ctx == ListContext {
 			op.Type = anyOf(value{Str})
 		}
@@ -383,14 +397,14 @@ func (l *lowerer) matched(n node, args []Operand, ctx Context) Operand {
 	return result(l.emit(n, op))
 }
 
-var codeInPattern = regexp.MustCompile(`\(\?\??\{`)
+var codeInPattern = regexp.MustCompile(`\((?:\?\??|\*)\{`)
 
 // match lowers the pattern literal s with x for what it is matched to.
 func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 	q := quoted(s)
 	at := l.at + n.Span().Start
 	args := []Operand{x}
-	if q.how != "tr" && q.how != "y" && q.open != '\'' {
+	if q.how != "tr" && q.how != "y" {
 		for _, m := range codeInPattern.FindAllStringIndex(q.body, -1) { // it runs in this match, or in one with a qr// that is kept
 			open := m[1] - 1
 			end := closing(q.body, open)
@@ -400,6 +414,9 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 		}
 		body := q.body
 		if codeInPattern.MatchString(body) {
+			body = ""
+		}
+		if q.open == '\'' { // nothing else in it is code
 			body = ""
 		}
 		more, _ := l.pieces(n, body, at+q.at, true)

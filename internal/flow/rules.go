@@ -48,6 +48,9 @@ func made(r *run, _ OpID, op *Op) Type {
 }
 
 func (r *run) shared(v value) value {
+	if r.reblesses && v.Members&Regex != 0 && v.Members&^Ref == 0 {
+		v = v.with(Blessed)
+	}
 	for _, k := range kinds {
 		switch {
 		case v.Members&^Ref != 0 || v.Members&k.plain != k.plain:
@@ -358,7 +361,15 @@ func builtin(r *run, id OpID, op *Op) Type {
 	if len(op.Args) == 0 {
 		x = Scalar
 	}
+	if len(op.Name) == 2 && op.Name[0] == '-' {
+		return one(op.Type.Members | r.overloaded(x, 0))
+	}
 	switch op.Name {
+	case "sqrt", "sin", "cos", "exp", "log", "atan2":
+		if len(op.Args) == 2 {
+			x |= r.arg(op, id, 1).Members
+		}
+		return one(op.Type.Members | r.overloaded(x, 0))
 	case "readline":
 		if x&Blessed != 0 && r.overloads {
 			return notKnown(r, id, op)

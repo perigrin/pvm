@@ -182,9 +182,78 @@ func TestOtherNames(t *testing.T) {
 		"a sub that calls itself":          "sub f {\n    my $x = 1;\n    my $g = sub { $x = [] };\n    f();\n    $g->();\n#: $x  Int | ArrayRef\n}",
 		"a format writes where it runs":    "my $x = 1;\nformat STDOUT =\n@<<\n$x = [], $x\n.\nmy $y = $x;\nwrite;\n#: $y  Int\n#: $x  Scalar",
 		"a turn that ends early":           "my ( $s, $n ) = 1;\nfor my ( $x, $y ) ( 1, 2, 3 ) { ( $s, $y ) = ( 'a', 'b' );\n#: $y  Undef | Str\n}",
+		"an element a loop is on":          "my @l = 1;\nfor my $x (@l) { $x = []; $l[0] = 5;\n#: $x  Int | ArrayRef\n}",
+		"a package variable a loop is on":  "our $y = 1;\nfor my $x ($y) { $x = []; $y = 5;\n#: $x  Scalar\n}",
+		"a loop on what another is on":     "my @l = 1;\nfor my $x (@l) { $x = []; $_ = 5 for reverse @l;\n#: $x  Scalar\n}",
+		"a sub writes what a loop is on":   "my @l = 1;\nmy $f = sub { $l[0] = 5 };\nfor my $x (@l) { $x = []; $f->();\n#: $x  Scalar\n}",
+		"in a sub in a loop":               "my @l = 1;\nfor my $x (@l) { sub { $x = []; $l[0] = 5;\n#: $x  Int | ArrayRef\n}->() }",
+		"a variable or an element":         "my @l = 1;\nmy $x = [];\n( $ARGV[0] ? $x : $l[0] ) = 5;\n#: $x  Int | ArrayRef",
+		"an element made a container":      "my @l = 1;\nfor my $x (@l) { $x = undef; $l[0][0] = 5;\n#: $x  Scalar\n}",
+		"a glob by two names":              "for my $x (*STDOUT) { for my $y ($x) { $x = 1;\n#: $y  Scalar\n} }",
 		"a glob itself":                    "for my $x (*STDOUT) { $x = [];\n#: $x  Scalar\n}",
 		"a module's time":                  "use Unread qw(time);\nmy $x = time;\n#: $x  Scalar",
 		"a builtin after a module":         "use Unread;\nmy $x = time;\n#: $x  Int",
+		"a name written before it is read": "my ( $x, $y ) = ( undef, [] );\nmy ($z) = ( ( $x, 1 )[0], $x = [] );\n#: $z  Undef | Int | ArrayRef\n( ( $x = {} ) ? $y : $y ) = ( $ARGV[0] ? $x : 1 );\n#: $y  Int | ArrayRef | HashRef",
+		"a do copies":                      "my ( $x, $y ) = 1;\n( ( $x = undef ) ? $y : $y ) = do { 1; $x };\n#: $y  Undef | Int",
+		"a write to one in parentheses":    "my ( $x, $y, $z ) = ( [], [], [] );\n( $ARGV[0] ? $x : $y ) .= 'a';\n($z) x= 3;\n#: $x  Str | ArrayRef\n#: $z  Scalar",
+		"a loop over substr":               "my $x = [];\nfor ( substr( $x, 0, 1 ) ) { $_ = {};\n#: $_  Str | HashRef\n}\n#: $x  Str | ArrayRef | HashRef",
+		"a loop over vec":                  "my ( $x, $y ) = ( [], 1 );\nfor ( vec( $x, 0, 8 ), $y ) { $_ = 5 }\n#: $x  Str | ArrayRef\n#: $y  Str",
+		"a loop over reverse substr":       "my $x = [];\n$_ = 5 for reverse substr( $x, 0, 1 );\n#: $x  Str | ArrayRef",
+		"a substr on one side":             "my ( $x, $y ) = ( [], 1 );\n( $ARGV[0] ? substr( $x, 0, 1 ) : $y ) = 5;\n#: $x  Str | ArrayRef",
+		"(*{ in a pattern":                 "my $x = 1;\n'a' =~ /a(*{ $x = [] })/;\n#: $x  Int | ArrayRef",
+		"(*{ in a pattern kept":            "my $x = 1;\nmy $re = qr/(*{ $x = [] })/;\nmy $y = $x;\n'a' =~ $re;\n#: $y  Int\n#: $x  Int | ArrayRef",
+		"code in m''":                      "my $x = 1;\n'a' =~ m'a(?{ $x = [] })';\n#: $x  Int | ArrayRef",
+		"a copy of a pattern is blessed":   "my $x = qr/a/;\nmy $y = $x;\nbless $y, 'K';\n#: $x  Blessed[Ref]",
+	})
+}
+
+// TestImports: what a module that could not be read is asked for may take the place of a builtin.
+func TestImports(t *testing.T) {
+	all := "my ( $t, $l ) = ( time, length 'a' );\n#: $t  Scalar\n#: $l  Scalar"
+	holds(t, map[string]string{
+		"several words":      "use Unread qw(time length);\n" + all,
+		"a list":             "use Unread ( 'time', 'length' );\n" + all,
+		"words in a list":    "use Unread ( qw(time), 'length' );\n" + all,
+		"after a version":    "use Unread 1.0 qw(time length);\n" + all,
+		"other names":        "use Unread qw(oct other $scalar);\nmy $x = time;\n#: $x  Int",
+		"nothing":            "use Unread ();\nmy $x = time;\n#: $x  Int",
+		"a tag":              "use Unread ':all';\n" + all,
+		"a tag among words":  "use Unread qw(abs :all);\n" + all,
+		"an option":          "use Unread 'abs', -foo => [1];\n" + all,
+		"names worked out":   "use Unread map { $_ } 'abs';\n" + all,
+		"one worked out":     "use Unread 'abs', lc 'TIME';\n" + all,
+		"in a sub":           "sub f { use Unread qw(time length) }\n" + all,
+		"in a gap":           "eval { use Unread qw(time length); 1 };\n" + all,
+		"in a phaser":        "BEGIN { eval { use Unread qw(time length); 1 } }\n" + all,
+		"no word of its own": "use Unread ':all';\nmy $x = defined $ARGV[0];\n#: $x  True | False",
+		"what it takes over": "use Unread ':all';\nmy ( $r, $g, $p, $f, $n ) = ( scalar <STDIN>, scalar <*.c>, scalar `ls`, __FILE__, not 1 );\n#: $r  Scalar\n#: $g  Scalar\n#: $p  Scalar\n#: $f  Scalar\n#: $n  Scalar",
+		"CORE:: keeps it":    "use Unread ':all';\nmy $x = CORE::time;\n#: $x  Int",
+		"not as a test":      "use Unread ':all';\nmy $x = 1;\nif ( not $x ) {\n#: $x  Scalar\n}",
+		"reftype by a tag":   "use Unread ':all';\nuse Scalar::Util;\nmy $x = $ARGV[0] ? 1 : [];\nif ( reftype($x) eq 'ARRAY' ) {\n#: $x  Scalar\n}",
+		"one put together":   "use Unread 'ti' . 'me', 'length';\n" + all,
+		"ref as a test":      "use Unread ':all';\nmy $x = $ARGV[0] ? 1 : [];\nif ( ref $x ) {\n#: $x  Scalar\n}",
+		"blessed as a test":  "use Unread qw(reftype);\nuse Scalar::Util;\nmy $x = $ARGV[0] ? 1 : [];\nif ( reftype($x) eq 'ARRAY' ) {\n#: $x  Scalar\n}",
+	})
+}
+
+// TestReferences: how many references a `\\` gives, and to what.
+func TestReferences(t *testing.T) {
+	many := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef"
+	holds(t, map[string]string{
+		"a call":              "my ( $h, $k ) = \\( f() );" + many,
+		"a call by itself":    "my ( $h, $k ) = \\f();" + many,
+		"x":                   "my ( $h, $k ) = \\( ( 1, 2 ) x 2 );" + many,
+		"sort":                "my ( $h, $k ) = \\( sort 1, 2 );" + many,
+		"a choice":            "my @q;\nmy ( $h, $k ) = \\( $ARGV[0] ? @q : 5 );" + many,
+		"a choice, for one":   "my @q;\nmy $x = \\( $ARGV[0] ? @q : 5 );\n#: $x  ScalarRef | ArrayRef | HashRef | CodeRef",
+		"a slice":             "my @q;\nmy ( $h, $k ) = \\@q[ 0, 1 ];" + many,
+		"a list assignment":   "my @q;\nmy ( $h, $k ) = \\( @q = ( 5, 6 ) );" + many,
+		"after another":       "my ( $x, $h, $k ) = \\( 1, f() );\n#: $x  ScalarRef" + many,
+		"a my in parentheses": "my $x = \\( my ( $z, @w ) );\n#: $x  ScalarRef | ArrayRef | HashRef | CodeRef",
+		"names of files":      "my ( $h, $k ) = \\( <*.c> );" + many,
+		"one scalar":          "my $x = 1;\nmy ($r) = \\($x);\n#: $r  ScalarRef",
+		"a sum":               "my $x = 1;\nmy ($r) = \\( $x + 1 );\n#: $r  ScalarRef",
+		"what grep names":     "my ( $x, $y ) = ( 1, 1 );\nmy ( $h, $k ) = \\( grep { 1 } $x, $y );\n$$k = [];\n#: $x  Scalar",
 	})
 }
 
@@ -194,6 +263,8 @@ func TestTwice(t *testing.T) {
 		"a read after it":         "my $x = 1.5;\nmy $y = $x++ + $x++;\n#: $x  Num | Inf",
 		"a read before both":      "my ( $x, $y, $z ) = 1;\nmy @l = ( $z = 2, $y = $x, $x++, $x = [] );\n#: $y  Int | Inf | ArrayRef",
 		"a read between":          "my ( $x, $y ) = 1;\nmy @l = ( $x++, $y = $x, $x = [] );\n#: $y  Int | Inf | ArrayRef",
+		"a sure one is not last":  "my $x = [];\nmy @l = ( $x++, $x = 2, chop $x );\n#: $x  Str",
+		"a sure one of another":   "my ( $x, $y ) = ( {}, 1 );\nfor my $e ( $x, $y ) {\nmy @l = ( $ARGV[0] && ( $x++, $x = 2 ), $e = [] );\n#: $x  Int | Inf | ArrayRef | HashRef\n}",
 		"with a call that writes": "my $x = 1;\nmy $c = sub { $x = [] };\nmy $y = $x++ + ( $x = 2 ) + ( $c->(), 1 )[1];\n#: $x  Int | Inf | ArrayRef",
 		"on one way only":         "my $x = [];\nmy $y = 1;\n$ARGV[0] && ( $x++ + ( $x = 2 ) ), ( $ARGV[1] ? $x : $y ) = 'a';\n#: $x  Str | ArrayRef",
 		"a do-while is several":   "my $x = 1;\ndo { $x++; $x = [];\n#: $x  ArrayRef\n} while $ARGV[0];",
@@ -202,15 +273,22 @@ func TestTwice(t *testing.T) {
 
 func TestValues(t *testing.T) {
 	holds(t, map[string]string{
+		"an import may bless":       "use Unread qw(f);\nmy $x = [];\nmy $y = $x;\nf($y);\n#: $x  ArrayRef | Blessed[Ref[Array]]",
 		"the old of a string":       "my $s = 'abc';\nmy $id = $s++;\n#: $id  Str",
 		"the old of a reference":    "my $s = [];\nmy $o = $s++;\n#: $o  ArrayRef",
 		"the old of undef":          "my $s;\nmy $o = $s++;\n#: $o  Int\n$s = undef;\n$o = $s--;\n#: $o  Undef",
+		"ref and two strings":       "my $x = $ARGV[0] ? 1 : [];\nif ( ref $x eq 'HA' . 'SH' ) {\n#: $x  Int | ArrayRef\n}",
 		"a do that ends in a sub":   "my $x = do { 5; sub f {} };\n#: $x  Scalar",
 		"a do that ends in a loop":  "my $x = do { 5; for (()) {} };\n#: $x  Scalar",
+		"a do that ends in a for":   "my ( $x, $y ) = 1;\n$y = do { 5; $x++ for 1 };\n#: $y  Scalar",
+		"a do that ends in a while": "my ( $x, $y ) = 1;\n$y = do { 5; $x++ while $x < 3 };\n#: $y  Scalar",
 		"references to a list":      "my @q;\nmy @r = \\( @q, 1 );\nmy ( $a1, $b1 ) = \\( @q, 1 );\n#: $a1  ArrayRef\n#: $b1  ScalarRef",
 		"references to an array's":  "my @q;\nmy ($a1) = \\(@q);\n#: $a1  Undef | ScalarRef",
 		"a big modulus":             "my ( $x, $y ) = ( 1.5, $ARGV[0] );\nmy $z = $x % 3;\n#: $z  Int\n$z = $x % $y;\n#: $z  Num | Inf | NaN",
+		"a modulus past 64 bits":    "my ( $x, $y ) = ( 1.5, 1e20 );\nmy $z = $x % $y;\n#: $z  Num\n$z = $x % 1e20;\n#: $z  Num",
+		"overloads of functions":    "package I { use overload '-X' => sub { [] } }\nmy $o = $ARGV[0] ? bless [], 'I' : 1;\nmy ( $e, $q, $s, $c, $x, $l, $a, $b ) = ( -e $o, sqrt $o, sin $o, cos $o, exp $o, log $o, atan2( $o, 1 ), atan2( 1, $o ) );\n#: $e  Scalar\n#: $q  Scalar\n#: $s  Scalar\n#: $c  Scalar\n#: $x  Scalar\n#: $l  Scalar\n#: $a  Scalar\n#: $b  Scalar",
 		"exp":                       "my $x = exp $ARGV[0];\n#: $x  Num | Inf | NaN",
+		"a pattern of file names":   "my $x = <*.c>;\n#: $x  Undef | Str",
 		"exec":                      "my $x = exec 'none';\n#: $x  Int",
 		"bless of a pattern":        "my $x = bless qr/x/, 'C';\n#: $x  Blessed[Ref]",
 		"chop of False":             "my $x = !1;\nchop $x;\n#: $x  Str | False",
@@ -225,11 +303,15 @@ func TestGapsName(t *testing.T) {
 		"in a here-document":          "my $x = 1;\neval { print <<A };\n@{[ $x = [] ]}\nA\n#: $x  Scalar",
 		"a sub in it called before":   "my $x = 1;\nf();\n#: $x  Scalar\neval { sub f { $x = [] } };",
 		"an input in a here-document": "eval { print <<A };\n@{[ $ENV{A} = [] ]}\nA\nmy $x = $ENV{A};\n#: $x  Scalar",
+		"an input in one in a string": "eval { my $z = \"a@{[ <<A ]}\"; 1 };\n@{[ $ENV{A} = [] ]}\nA\nmy $x = $ENV{A};\n#: $x  Scalar",
+		"an input in one in a code":   "my $z = <<B;\n@{[ <<A ]}\n@{[ $ENV{A} = [] ]}\nA\nB\nmy $x = $ENV{A};\n#: $x  Scalar",
 		"after a comment":             "my ( $x, $y ) = ( 1, 1 );\neval { $ # c\n x = [] };\n#: $x  Scalar\n#: $y  Int",
 		"not of ASCII":                "use utf8;\nmy ( $é, $y ) = ( 1, 1 );\neval { $é = [] };\n#: $é  Scalar\n#: $y  Int",
 		"in a string, not of ASCII":   "use utf8;\nmy ( $é, $y ) = ( 1, 1 );\nmy $s = \"@{[ $é = [] ]}\";\n#: $é  ArrayRef\n#: $y  Int",
 		"a string eval in it":         "my $x = 1;\neval { eval $ARGV[0] };\n#: $x  Scalar",
 		"an s///ee in it":             "my $x = 1;\neval { s/a/$ARGV[0]/ee };\n#: $x  Scalar",
+		"a here-document in a string": "my $x = 1;\neval { my $z = \"a@{[ <<A ]}\"; 1 };\n@{[ $x = [] ]}\nA\n#: $x  Scalar",
+		"a here-document in an s///e": "my $x = 1;\neval { s/a/<<A/e; 1 };\n@{[ $x = [] ]}\nA\n#: $x  Scalar",
 		"a word in a string":          "my $x = 1;\neval { print 'eval it' };\n#: $x  Int",
 	})
 }
