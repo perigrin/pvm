@@ -392,6 +392,31 @@ func (r *run) moves(id OpID, op *Op, was Type) (gives, after Type) {
 	return single(all().with(Undef)), loose
 }
 
+// stirs says of each array that op writes, other than by its name and in the sub that made it, that calls may change it.
+func (r *run) stirs(op *Op) {
+	if !op.writesTo() {
+		return
+	}
+	stir := func(to places, own varID) {
+		for i := range to.len() {
+			if p := to.at(i); p != own && r.vars[p].sigil == '@' {
+				r.give(question{stirredFact, 0, p}, one(Void))
+			}
+		}
+	}
+	for _, ref := range op.onto.refs {
+		p := &r.ops[ref]
+		own := p.in
+		if own != 0 && r.blocks[op.block].body != r.vars[own].body {
+			own = 0
+		}
+		stir(r.passed(r.targets(p, ref)), own)
+	}
+	for _, ref := range op.onto.taken {
+		stir(r.takenFrom(ref), 0)
+	}
+}
+
 // hides has out what an operation was given and does not say where it goes, or gave to code that is not followed.
 func (r *run) hides(id OpID, op *Op, t Type) {
 	lost := op.loses

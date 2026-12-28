@@ -449,7 +449,7 @@ func makeContainer(r *run, id OpID, op *Op) Type {
 		if r.vars[op.site].sigil == '$' {
 			r.put(op.site, anyKey, value{Members: Undef})
 		}
-		v = v.of(v.Members &^ Undef).or(value{Members: op.Type.Members, to: r.vars[op.site].self})
+		v = v.of(v.Members &^ Undef).or(r.shared(value{Members: op.Type.Members, to: r.vars[op.site].self}))
 	}
 	if object {
 		v = v.with(Scalar)

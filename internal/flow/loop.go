@@ -24,6 +24,7 @@ const (
 	duringFact               // a: which of the statements in twice[v], v: the variable; what it is given as that runs
 	handsFact                // a: the operation; what it writes to its operands by an overload
 	heldFact                 // a: the key, v: the place; what was put there other than by the name of a variable
+	stirredFact              // v: the array; whether anything writes it but the sub that made it, by its name
 	outFact                  // v: the place; whether code out of sight can reach it
 	blessedFact              // v: the place; whether something blesses it
 	openFact                 // whether code out of sight runs at all
@@ -212,6 +213,7 @@ func (r *run) answer(q question) Type {
 		}
 		t := rules[op.Kind](r, OpID(q.a), op)
 		r.hides(OpID(q.a), op, t)
+		r.stirs(op)
 		return t
 	case reachedFact:
 		b := &r.blocks[q.a]
@@ -605,6 +607,13 @@ func (r *run) after(id OpID, v varID) Type {
 	if op.Kind == opFailed {
 		return r.failed(op, id, v)
 	}
+	if op.Kind == opMakeContainer && x.base != 0 { // what is there leads where it did, unless it was undef
+		if t := r.arg(op, id, 0); t.none() {
+			return Type{}
+		} else if t.Members&Undef == 0 && (t.Members&Blessed == 0 || !r.overloads) {
+			return r.before(op.block, id, v)
+		}
+	}
 	switch {
 	case x.sigil == '@':
 		return r.arrayAfter(id, op, v)
@@ -807,7 +816,10 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 			return Type{}, false
 		}
 		if runs && x.shared {
-			return loose, true
+			if x.global || x.state || x.foreign || r.out(v) || !r.ask(question{stirredFact, 0, v}).none() {
+				return loose, true
+			}
+			return Type{}, false
 		}
 		for _, ref := range op.onto.refs {
 			if meets(r.targets(&r.ops[ref], ref), x.self) {

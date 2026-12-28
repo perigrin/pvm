@@ -1,4 +1,4 @@
-types 251 of 379
+types 255 of 379
 widest 140 of 577
 reports 0
 
@@ -146,6 +146,7 @@ the names that ref gives a plain reference
 an accessor called as a function makes a container
 a write through a reference ends what a test proved
 an element with a key in a variable
+another container behind the same name
 an operand that was tested may still be written before it is read
 an operand that is a value cannot be written
 a test of an element holds for one turn of the loop
@@ -213,6 +214,8 @@ filling a hash may die
 use with a version calls VERSION
 no calls unimport with the list
 a sub that ends in a block with nothing in it
+reading an array gives its positions and leaves them alone
+shift takes the first position and moves the others
 push and pop work on the end
 a write by index to an array that is read as a list
 a pop when the length is not known
@@ -228,6 +231,7 @@ an element and its position are one
 a test shows how long an array is
 a state array starts with what an earlier call left
 the array of a closure starts with what others left
+`[...]` keeps a type to each position
 an element that is wanted as a variable is made
 a builtin that writes makes the element first
 the end of a local element

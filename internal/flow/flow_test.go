@@ -317,6 +317,14 @@ func TestValues(t *testing.T) {
 		"bless of a pattern":                  "my $x = bless qr/x/, 'C';\n#: $x  Blessed[Ref]",
 		"chop of False":                       "my $x = !1;\nchop $x;\n#: $x  Str | False",
 		"a handle with an overload":           "package I { use overload '<>' => sub { [] } }\nmy $o = bless [], 'I';\nmy $x = <$o>;\n#: $x  Scalar",
+		"bless of what perl made":             "my $x;\n$x->[0] = 1;\nmy $y = $x;\nbless $y, 'C';\n#: $x  ArrayRef | Blessed[Ref[Array]]",
+		"an array that a closure changes":     "my @l = ( 1, undef );\nmy $f = sub { push @l, 1 };\n$f->();\n#: $l[0]  Undef | Int",
+		"an array changed by a reference":     "my @l = ( 1, undef );\nf( \\@l );\nsub f { my $r = shift; shift @$r }\n#: $l[0]  Undef | Int",
+		"an array written as arguments":       "my @l = ( 1, undef );\nf(@l);\nsub f { g(@_) }\nsub g { $_ = [] for @_ }\n#: $l[0]  Undef | Int | ArrayRef",
+		"an array written by a shift":         "my @l = ( 1, undef );\nf(@l);\nsub f { ${ \\shift } = [] }\n#: $l[0]  Undef | Int | ArrayRef",
+		"an array that is only read":          "my @l = ( 1, undef );\nf(@l);\nsub f { my ($x) = @_; $x = [] }\n#: $l[0]  Int",
+		"a reference that is looked into":     "my $r = [ 1, undef ];\nmy ( $x, $y ) = @$r;\n#: $x  Int\n#: $y  Undef",
+		"a list for an array of the package":  "my ( $x, $y ) = ( 1, 2 );\n( $x, $y, @main::l ) = ( 'a', $x, $x );\n#: $x  Str\n#: $y  Undef | Str\n#: $main::l[0]  Undef | Str",
 		"another handle":                      "my $x = <$ARGV[0]>;\nmy $h = $ARGV[0];\n$x = <$h>;\n#: $x  Undef | Str",
 	})
 }

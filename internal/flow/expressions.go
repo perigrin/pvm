@@ -1051,8 +1051,14 @@ func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 		}
 		values = append(values, result(l.emit(n, Op{Kind: opTake, Args: []Operand{all}, Index: i})))
 	}
+	// With an array or a hash of the package among the targets perl reads each value as it is written, after those before.
+	asWritten := slices.ContainsFunc(targets, func(t Operand) bool {
+		p := &l.ops[max(0, t.op)]
+		return t.kind == resultOf && p.Kind == opPlace && (p.elem == '@' || p.elem == '%') && (l.Program.vars[p.in].global || p.in == 0 && p.Args[0].kind == literal)
+	}) && slices.ContainsFunc(items, func(o Operand) bool { return o.kind != literal })
 	sliced := false // a slice took as many as it has keys, so what is left is not known
 	for i, t := range targets {
+		sliced = sliced || asWritten && i > 0
 		slice := l.plural(parts[i]) && (t.kind != resultOf || l.ops[t.op].Kind != opPlace || l.ops[t.op].elem != '@' && l.ops[t.op].elem != '%')
 		if sliced = sliced || slice; sliced {
 			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: listIf(!slice && l.plural(parts[i])), Args: []Operand{all}}))
