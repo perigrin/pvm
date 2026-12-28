@@ -89,15 +89,21 @@ func (p *printer) table() bool {
 // peeked is whether token i is an operator with a blank before it and none after, behind a scalar that may be print's
 // filehandle: there perl tells an operator from the start of a term by just those blanks (toke.c, yyl_dollar).
 func (p *program) peeked(i int) bool {
-	k := i - 2
-	if k < 0 {
+	if i < 1 || i+1 >= len(p.toks) || !p.scalar(i-1) || isWord(p.toks[i].text) || p.toks[i].kind == subscript {
 		return false
 	}
+	at := p.raw[p.toks[i].raw]
+	return p.raw[p.toks[i-1].raw].End < at.Start && strings.IndexByte(" \t\r\n\f", p.src[at.End]) < 0
+}
+
+// scalar is whether token i ends a scalar that may be print's filehandle, or what a word nothing gives a meaning is called
+// on: perl reads `foo $x *y` as $x->foo(*y).
+func (p *program) scalar(i int) bool {
+	k := i - 1
 	if k > 0 && p.toks[k].sym == "PERLY_PAREN_OPEN" {
 		k--
 	}
-	return k >= 0 && p.toks[k].handle && p.toks[i-1].text[0] == '$' && i+1 < len(p.toks) && !isWord(p.toks[i].text) &&
-		p.raw[p.toks[i-1].raw].End < p.raw[p.toks[i].raw].Start && p.raw[p.toks[i].raw].End == p.raw[p.toks[i+1].raw].Start
+	return k >= 0 && (p.toks[k].handle || strings.HasPrefix(p.toks[k].sym, "METHCALL")) && p.toks[i].text[0] == '$'
 }
 
 // unknown is whether t is a word nothing gives a meaning.
@@ -138,9 +144,6 @@ func (p *program) name(i int) bool {
 	}
 	if !isWord(t.text) || strings.HasPrefix(t.sym, "KW_") {
 		return false
-	}
-	if t.rule == "indirob" {
-		return true
 	}
 	if i > 0 && p.toks[i-1].sym == "PERLY_PAREN_OPEN" {
 		i--

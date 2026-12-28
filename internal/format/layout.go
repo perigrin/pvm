@@ -367,6 +367,9 @@ func (w *printer) comment(i int, r lexer.Token, col int, own bool, next func(at,
 		text = w.textOf(r) // a #<<<, whose line end is kept, and before that a carriage return
 	}
 	switch {
+	case i > 0 && r.Start == w.raw[w.toks[i-1].raw].End && (w.scalar(i-1) || w.scalar(i-2)):
+		next(0, 0) // with a blank, what follows would make another thing of print's scalar: see peeked
+		w.side.is = 0
 	case !own:
 		// shortcut: what an author lined up stays, until 7bef930c lines these up itself. It keeps its column on the
 		// line, since what stands before it may have become longer or shorter.

@@ -33,8 +33,8 @@ func newFmtCommand() *cobra.Command {
 		Use:   "fmt <file|directory|->...",
 		Short: "Format Perl files in one style",
 		Long: "Format Perl files where they are, and name those that changed. The style is perlstyle's: it sets blanks and\n" +
-			"indentation, and never what a program does. A directory means the .pl, .pm and .t files under it, and `-` formats\n" +
-			"a program from standard input to standard output.\n\n" +
+			"indentation, and never what a program does. A directory means the .pl, .pm and .t files under it, but for those\n" +
+			"in blib and in directories whose name starts with a dot. `-` formats a program from standard input to standard output.\n\n" +
 			"A file that psc cannot read, or whose source a module rewrites, is named and stays as it is. So does what stands\n" +
 			"between the comments #<<< and #>>>, each on a line of its own.\n\n" +
 			"What a call reads as can depend on the module it comes from. Modules are found as psc check finds them, with -I and\n" +
@@ -156,6 +156,9 @@ func diffLines(text []byte) []string {
 	return lines
 }
 
+// giveOwner is keepOwner. A test puts one that fails in its place, as it does for whoever may not give a file away.
+var giveOwner = keepOwner
+
 // replace gives the file at path, or the one a symbolic link there leads to, the text data in one step, so that a crash
 // leaves it whole, old or new. It keeps its permissions, and its owner where the system allows it. One that may not be
 // written stays, and so does one that no longer holds was, the text that was formatted.
@@ -189,7 +192,7 @@ func replace(path string, was, data []byte) (err error) {
 		return err
 	}
 	mode := info.Mode()
-	if !keepOwner(tmp, info) {
+	if !giveOwner(tmp, info) {
 		mode &^= os.ModeSetuid | os.ModeSetgid // they would run it as another
 	}
 	if err = tmp.Chmod(mode); err != nil {

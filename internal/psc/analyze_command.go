@@ -56,7 +56,8 @@ func newAnalyzeCommand() *cobra.Command {
 }
 
 // perlFiles calls do with target, or, where it is a directory, with each Perl file under it, until do gives an error.
-// unread, unless nil, is called with a directory under it that cannot be read, and the others go on.
+// unread, unless nil, is called with a directory under it that cannot be read, and the others go on; and, for a do that
+// writes, those that hold a tool's own files or a build's are passed over: blib, and each whose name starts with a dot.
 func perlFiles(target string, do func(path string) error, unread func(path string, err error)) error {
 	info, err := os.Stat(target)
 	if err != nil {
@@ -69,6 +70,9 @@ func perlFiles(target string, do func(path string) error, unread func(path strin
 		if err != nil && unread != nil {
 			unread(path, err)
 			return nil
+		}
+		if unread != nil && d.IsDir() && path != target && (d.Name()[0] == '.' || d.Name() == "blib") {
+			return filepath.SkipDir
 		}
 		if err != nil || d.IsDir() || !isPerlFile(path) {
 			return err

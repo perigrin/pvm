@@ -103,13 +103,33 @@ func TestLeftAlone(t *testing.T) {
 		t.Errorf("a source filter gave %v", err)
 	}
 	for src, want := range map[string]string{
-		"use Unk;\nunk <<A;\nhello\nA\n":                      "line 2: psc cannot tell whether a here-document starts after `unk`, which may come from Unk, which is not found",
-		"use Unk; unk <<\"A\";\nhello\nA\n":                   "a here-document",
-		"use Unk;\nour $x = 2;\nunk / $x+1 /x, 3;\n":          "line 3: psc cannot tell whether a pattern starts after `unk`",
-		"use Unk; my $y = (unk < $x > +1);\n":                 "a glob",
-		"BEGIN { filter_add(sub { 1 }) }\ngo( );\n":           "line 1: filter_add may rewrite",
-		"package F;\nuse Filter::Util::Call;\nsub go { 1 }\n": "line 2: Filter::Util::Call may rewrite",
-		"require Filter::Simple;\n":                           "Filter::Simple may rewrite",
+		"use Unk;\nunk <<A;\nhello\nA\n":             "line 2: psc cannot tell whether a here-document starts after `unk`, which may come from Unk, which is not found; pass its directory with -I, or write unk(<<A)",
+		"use Unk; unk <<\"A\";\nhello\nA\n":          "a here-document",
+		"use Unk;\nour $x = 2;\nunk / $x+1 /x, 3;\n": "line 3: psc cannot tell whether a pattern starts after `unk`",
+		"use Unk; my $y = (unk < $x > +1);\n":        "a glob",
+		"use Unk;\nunk <<~A;\n  hello\n  A\n":        "a here-document",
+		// Any part of a program may bring a sub of any package, and it is not looked for in those psc has read.
+		"use Unk;\nOther::f <<A;\nx\nA\n":                                      "a here-document starts after `Other::f`",
+		"BEGIN { require Unk }\nOther::f <<A;\nx\nA\n":                         "write Other::f(<<A)",
+		"use strict; Other::f << 'A b';\nx\nA b\n":                             "write Other::f(<< 'A b')",
+		"Other'f <<A;\nx\nA\n":                                                 "after `Other'f`",
+		"Unk::f / 2 / 3;\nuse Unk;\n":                                          "a pattern starts after `Unk::f`, which psc does not find",
+		"use Unk; Unk::f / 2 / 3;\n":                                           "which may come from Unk, which is not found; pass its directory with -I, or write Unk::f() or Unk::f(…)",
+		"BEGIN { *{\"Other::$_\"} = sub { 1 } for 'f' } Other::f <<A;\nx\nA\n": "after `Other::f`",
+		// A sub counts where it is one of the package, and not before it or in it.
+		"use Unk; { package A; sub k() { 1 } } k / 2 / 3;\n":          "after `k`",
+		"use Unk; package A { sub k() { 1 } } A->x; k / 2 / 3;\n":     "after `k`",
+		"use Unk; sub k() { k / 2 / 3 }\n":                            "after `k`",
+		"package A; use POSIX; package B; use Unk; BUFSIZ / 2 / 3;\n": "after `BUFSIZ`",
+		"use Unk; { my sub k() { 1 } } k / 2 / 3;\n":                  "after `k`",
+		"use Unk; { use builtin 'true'; } true / 2 / 3;\n":            "after `true`",
+		"use Unk; BUFSIZ / 2 / 3; use POSIX;\n":                       "after `BUFSIZ`",
+		"BEGIN { require './t.pl' } unk <<A;\nx\nA\n":                 "not found; write unk(<<A)",
+		"other $x #c\n<STDIN>>= $y;\n":                                "line 2: psc cannot tell whether a glob starts after `$x`; write brackets or a comma after it",
+		"BEGIN { *f = $g } f <<A;\nx\nA\n":                            "after `f`",
+		"BEGIN { filter_add(sub { 1 }) }\ngo( );\n":                   "line 1: filter_add may rewrite",
+		"package F;\nuse Filter::Util::Call;\nsub go { 1 }\n":         "line 2: Filter::Util::Call may rewrite",
+		"require Filter::Simple;\n":                                   "Filter::Simple may rewrite",
 	} {
 		if out, err := format(src); err == nil || out != "" || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q gave %q and %v, not %q", src, out, err, want)
@@ -125,17 +145,44 @@ func TestLeftAlone(t *testing.T) {
 		"use Unk; $x=unk <3;\n":                  "use Unk; $x = unk <3;\n",
 		"use Unk; print STDERR <<A;\nA\n":        "use Unk; print STDERR <<A;\nA\n",
 		"use Unk; unk %x; unk &x; unk * x; unk{a=>1}; unk [1]; unk (1); unk(1);\n": "use Unk; unk %x; unk &x; unk * x; unk{ a => 1 }; unk [1]; unk (1); unk(1);\n",
+		"use Unk; $x=unk <<3 / 2;\n": "use Unk; $x = unk <<3 / 2;\n",
+		// What is known: a sub of the file, a module's, and a word that stands before the import.
+		"sub compare { 1 }\nuse Unk;\ncompare( compare <<A );\nx\nA\n":   "sub compare { 1 }\nuse Unk;\ncompare(compare <<A);\nx\nA\n",
+		"sub k1();\nuse Unk;\n$x=k1 / 2/3;\n":                            "sub k1 ();\nuse Unk;\n$x = k1 / 2 / 3;\n",
+		"package A { sub k() { 1 } } use Unk; $x=A::k / 2/3;\n":          "package A { sub k () { 1 } } use Unk; $x = A::k / 2 / 3;\n",
+		"use Unk; package A; sub k() { 1 } $x=k / 2/3;\n":                "use Unk; package A; sub k () { 1 } $x = k / 2 / 3;\n",
+		"use POSIX; use Unk; $x=BUFSIZ / 2/3; $x=POSIX::BUFSIZ / 2/3;\n": "use POSIX; use Unk; $x = BUFSIZ / 2 / 3; $x = POSIX::BUFSIZ / 2 / 3;\n",
+		"BEGIN { *f = $g } $x=h / 2/3;\n":                                "BEGIN { *f = $g } $x = h / 2 / 3;\n",
+		"$x=unk / 2/3; use Unk;\n":                                       "$x = unk / 2 / 3; use Unk;\n",
+		"use Unk; $x=-s _ / 2/3;\n":                                      "use Unk; $x = -s _ / 2 / 3;\n",
 		// In these brackets a lone word is a variable's name or a call, and the blanks around it may say which.
 		"@{foo };\n@{ foo};\n@{ foo#c\n };\n@{ $x };\n": "@{foo };\n@{ foo};\n@{ foo#c\n };\n@{$x};\n",
 		"@{#c\nshift(1) };\n":                           "@{#c\nshift(1) };\n",
 		// After a scalar that may be print's filehandle, the blanks say what & is.
-		"print $x #c\n&join( 1 );\n":  "print $x #c\n    &join(1);\n",
-		"print $x &go( 1 );\n":        "print $x &go(1);\n",
-		"print $x & go( 1 );\n":       "print $x & go(1);\n",
-		"sub go(); $x=go / 2; / /;\n": "sub go (); $x = go / 2; / /;\n",
+		"print $x #c\n&join( 1 );\n":                         "print $x #c\n    &join(1);\n",
+		"print $n# count\n    %h;\n":                         "print $n# count\n    %h;\n",
+		"print $n# count\n    &f;\n":                         "print $n# count\n    &f;\n",
+		"print( $n# count\n    .1);\n":                       "print($n# count\n    .1);\n",
+		"print $n# count\n  /(1);\n":                         "print $n# count\n    /(1);\n",
+		"print $x -#c\n1;\n":                                 "print $x -#c\n    1;\n",
+		"system $x -#c\n1;\n":                                "system $x -#c\n    1;\n",
+		"print( $x %2 );\n":                                  "print($x %2);\n",
+		"go( 1 );# why\n":                                    "go(1); # why\n",
+		"print ${x} %2; print ${x} % 2;\n":                   "print ${x} %2; print ${x} % 2;\n",
+		"print ${x}# count\n    %h;\n":                       "print ${x}# count\n    %h;\n",
+		"sub foo { 1 } --Other::foo $x  *lc = lc;\n":         "sub foo { 1 } --Other::foo $x *lc = lc;\n",
+		"use Unk; CORE::warn <<A; $x=time / 2/3;\nx\nA\n":    "use Unk; CORE::warn <<A; $x = time / 2 / 3;\nx\nA\n",
+		"print $x {a=>1};\n":                                 "print $x{ a => 1 };\n",
+		"print $x [1,2]; print $x [1];\n":                    "print $x[ 1, 2 ]; print $x[1];\n",
+		"sort { $a } go (1); print {$x} (1); sort go (1);\n": "sort { $a } go(1); print {$x} (1); sort go (1);\n",
+		"print $x &go( 1 );\n":                               "print $x &go(1);\n",
+		"print $x & go( 1 );\n":                              "print $x & go(1);\n",
+		"sub go(); $x=go / 2; / /;\n":                        "sub go (); $x = go / 2; / /;\n",
 	} {
 		if got := must(t, src); got != want {
 			t.Errorf("%q gave %q, want %q", src, got, want)
+		} else if again := must(t, got); again != got {
+			t.Errorf("%q gave %q the second time", got, again)
 		}
 	}
 	if _, err := format("\xff\xfeg\x00o\x00;\x00"); err == nil || !strings.Contains(err.Error(), "UTF-16") {

@@ -173,4 +173,21 @@ func TestFmtCommand(t *testing.T) {
 		assert.Empty(t, out)
 		assert.Contains(t, errs, "Turn may rewrite the source")
 	})
+
+	t.Run("directories of tools and builds are passed over", func(t *testing.T) {
+		dir := t.TempDir()
+		at := func(name string) string { return filepath.Join(dir, name, "a.pl") }
+		for _, name := range []string{"lib", ".git", "lib/.svn", "blib", "blib/.x"} {
+			require.NoError(t, os.MkdirAll(filepath.Dir(at(name)), 0o755))
+			require.NoError(t, os.WriteFile(at(name), []byte(before), 0o644))
+		}
+		_, _, err := run("", dir, filepath.Join(dir, "blib"))
+		assert.NoError(t, err)
+		for name, want := range map[string]string{"lib": after, ".git": before, "lib/.svn": before, "blib": after, "blib/.x": before} {
+			assert.Equal(t, want, text(t, at(name)), name)
+		}
+		_, _, err = run("", filepath.Join(dir, ".git"))
+		assert.NoError(t, err)
+		assert.Equal(t, after, text(t, at(".git")))
+	})
 }

@@ -38,7 +38,7 @@ psc fmt --check lib           # changes nothing, shows the differences, fails if
 psc fmt -                     # reads a program and prints it formatted, for editors
 ```
 
-A directory means the Perl files under it, chosen as `psc check` chooses them. A file that needs no change is not written. A file that is written keeps its permissions, and its owner and group where the system allows it, and is replaced in one step, so that a crash cannot leave half of it. Other hard links to it keep the old text. A file that was edited while psc was formatting it, or that is read-only, stays as it is.
+A directory means the Perl files under it, chosen as `psc check` chooses them, but not those in `blib` or in a directory whose name starts with a dot, unless that is the one named. A file that needs no change is not written. A file that is written keeps its permissions, and its owner and group where the system allows it, and is replaced in one step, so that a crash cannot leave half of it. Other hard links to it keep the old text. A file that was edited while psc was formatting it, or that is read-only, stays as it is.
 
 The setting is `line_length`, under `[psc.fmt]` in pvm's configuration, for a project or for a person:
 
@@ -154,7 +154,7 @@ A string, a pattern, a comment and a `qw` list are never broken, so some lines s
 - A file that psc cannot read: a syntax error, or a source filter, in the file or in a module it uses. It is named, and the command fails after it has done the others.
 - What the parser reads in more than one way. It moves as a whole to its indentation, and its inside stays, but for the tabs before a line, which become spaces. *Found while building:* about 3 statements in 100 of perl's library have such a piece, but the piece itself is small, often one name. So only the smallest node with several readings stays. What stands around it is formatted, and so is a block inside it that all its readings have.
 - Whether there is a blank between a word psc does not know, as from a module that is not installed, and what follows it. `foo -1` and `foo - 1` can be two programs.
-- A file in which such a word stands before what may open a here-document, a pattern or a glob: `foo <<A`, `foo / 2; $x / 3`. If psc took it for an operator and perl does not, all that follows is read wrongly, before and after formatting alike, so the check cannot see it. The message names the line, the word and the module; `-I` and `PERL5LIB` say where the module is.
+- A file in which such a word stands before what may open a here-document, a pattern or a glob: `foo <<A`, `foo / 2; $x / 3`. If psc took it for an operator and perl does not, all that follows is read wrongly, before and after formatting alike, so the check cannot see it. The message names the line, the word, the module and what to write instead; `-I` and `PERL5LIB` say where the module is. A word with its package (`Other::f <<A`) is refused unless psc knows that sub, since any code may define it. *Found while building:* that is 7 of 10,838 files of the corpora.
 
 ## 7. How it stays safe
 

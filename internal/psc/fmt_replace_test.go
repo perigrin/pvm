@@ -54,4 +54,15 @@ func TestReplace(t *testing.T) {
 		holds(t, path, "old")
 		alone(t, path, 1)
 	})
+	t.Run("a file that gets another owner does not run as that one", func(t *testing.T) {
+		defer func(was func(*os.File, os.FileInfo) bool) { giveOwner = was }(giveOwner)
+		giveOwner = func(*os.File, os.FileInfo) bool { return false }
+		path := file(t, 0o640)
+		require.NoError(t, os.Chmod(path, 0o750|os.ModeSetuid|os.ModeSetgid))
+		require.NoError(t, replace(path, []byte("old"), []byte("new")))
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Zero(t, info.Mode()&(os.ModeSetuid|os.ModeSetgid))
+		holds(t, path, "new")
+	})
 }
