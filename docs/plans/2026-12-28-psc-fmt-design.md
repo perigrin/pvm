@@ -75,7 +75,8 @@ if($x>1){                         if ($x > 1) {
 
 ### Inside a line
 
-- A space on both sides of an operator, but not of `->`, `++`, `--`, `**`, `..`, nor after `!`, `\`, `~` and a sign (*ours*: perlstyle says "most operators").
+- A space on both sides of an operator, but not of `->`, `++`, `--`, `**`, nor after `!`, `\`, `~` and a sign (*ours*: perlstyle says "most operators").
+- `..` and `...` have a space on both sides, unless each side is a single token and no pattern: `1..10` and `0..$#list`, but `0 .. $n - 1` and `/a/ .. /b/`. *Found while building:* without spaces, `/a/../b/` reads as a path.
 - A space after a comma, none before a comma or a `;`.
 - No space between a function's name and its `(`; one after a keyword: `print($x)`, but `if ($x)`, `my ($x)`, `return ($x)`.
 - No space inside `( )` and `[ ]`; one inside the `{ }` of a hash or a short block (*ours*).
@@ -100,11 +101,13 @@ my $name = shift;                 my $name = shift;
 
 The price: a longer name in the group changes the lines around it, so a diff shows more lines than were edited. perlstyle asks for it, and gofmt does it too for fields and comments.
 
+*Found while building:* tests and tables are often lined up after their commas, as in perl's `t/op/sprintf2.t`. Inside a list over several lines, more than one blank after a comma stays, until step 2 settles how such a table lines up. In a list on one line it becomes one.
+
 ### Blank lines and comments
 
 - At most one blank line in a row (*ours*). None is added: where a thought ends is the author's to say.
 - No blanks at the end of a line, and one line end at the end of the file.
-- A comment on a line of its own is indented as the code below it. Its text is not touched. The `#!` line and `# line 12 "file"` stay where they are.
+- A comment on a line of its own is indented as the code below it. Its text is not touched. The `#!` line and `# line 12 "file"` stay where they are. *Found while building:* a comment before a closing brace is indented as the code above it, inside the block, not as the brace.
 
 ### Not followed
 
@@ -149,7 +152,7 @@ A string, a pattern, a comment and a `qw` list are never broken, so some lines s
 - What stands between `#<<<` and `#>>>`, each on a line of its own. perltidy uses the same marks, so existing code already has them.
 - The file's kind of line end, and a byte order mark.
 - A file that psc cannot read: a syntax error, or a module that filters the source. It is named, and the command fails after it has done the others.
-- A statement that the parser reads in more than one way, about 3 in 100 in perl's library. It moves as a whole to its indentation, and its inside stays.
+- What the parser reads in more than one way. It moves as a whole to its indentation, and its inside stays, but for the tabs before a line, which become spaces. *Found while building:* about 3 statements in 100 of perl's library have such a piece, but the piece itself is small, often one name. So only the smallest node with several readings stays. What stands around it is formatted, and so is a block inside it that all its readings have.
 - Whether there is a blank between a word psc does not know, as from a module that is not installed, and what follows it. `foo -1` and `foo - 1` can be two programs.
 
 ## 7. How it stays safe
