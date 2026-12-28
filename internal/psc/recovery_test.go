@@ -61,7 +61,7 @@ func TestCheckPastSyntaxError(t *testing.T) {
 		{"sub f {\n    my ($n) = @_;\n    if ($n) {\n        print 1;\n}\n\n" + undefSum, []string{
 			"9:1: error: syntax error: the code ends after `;`, and the `{` opened on line 1 is still open; the rest was checked as if a `}` stood at the end of line 4 [syntax]", "8:9" + wrong}},
 		{"sub f {\n    1;\n}\n}\n" + undefSum, []string{"4:1: error: syntax error: `}` closes nothing: no bracket is open here; the rest was checked as if this `}` were not here [syntax]", "6:9" + wrong}},
-		{"my $x = \"abc;\n" + undefSum + "print \"a b c\";\n", []string{"4:13: error: syntax error: what starts with `\";...` here has no end; line 1 was not checked, and nothing after line 1 was [syntax]"}}, // the quote may end where it seems to
+		{"my $x = \"abc;\n" + undefSum + "print \"a b c\";\n", []string{"4:13: error: syntax error: what starts with `\";...` here has no end; line 1 was not checked, and nothing else after line 1 was [syntax]"}}, // the quote may end where it seems to
 		// a note stays one
 		{"use Dyn;\nmy $x = foo 1, 2;\n" + undefSum, []string{
 			"2:9: info: psc cannot tell what `foo` is; it may come from Dyn, which psc cannot read in full [unread-import]", "4:9" + wrong}},
@@ -267,6 +267,9 @@ func TestRepairsAreNotTrusted(t *testing.T) {
 		"require './test.pl;\nprint 'a';\n# it's length(1,2);\nprint 'b';\nlength(1,2); # don't\n",
 		"is(run(1 1), q{\nlength(1,2);\n}, q{\nlength(1,2);\nundef() + 1;\n});\n",
 		"is(run(1 1), q{\n1;\n}, q{\n2;\n}, q{\nlength(1,2);\nundef() + 1;\n});\n",
+		"eval q{\nsub f {\n  return 1 }\n}\nprint length(1,2);\n};\n",
+		"sub t {\n    eval q{\n# up to the }\nprint length(1,2);\n};\n}\n",
+		"eval '\n# don't do it\nprint length(1,2);\n';\nis($@, '', 'x');\n",
 		"my $c = foo(1, q{\nlength(1,2);\nundef() + 1;\n);\n",
 		"my $c = \"\nlength(1,2);\n",
 		"foo(1 1, <<~ EOT);\nlength(1,2);\n  EOT\nprint 1;\n",
@@ -324,6 +327,8 @@ func TestRepairsAreNotTrusted(t *testing.T) {
 		"my $a = 1;\nsub a1 { my $q = \"abc\" + []; }\nmy $c = third(\"abc\" ;\n",
 		"my $a = 1;\nsub a1 { my $q = \"abc\" + []; }\nmy $c = third($abc 1);\n",
 		"my $x = undef;\nprint q{\n1;\n};\nfoo(1 1);\n" + sum, // a quote between brackets is what it seems
+		"my $x = undef;\nsub f {\n    print q{\n1;\n};\n}\nfoo(1 1);\n" + sum,
+		"my $x = undef;\nsub f {\n    print q{\n1;\n};\n    if (1) {\n}\nfoo(1 1);\n" + sum,
 		"print undef() + 1;\nif (1) {\n    package B;\n    sub foo { 1 }\nlength(1,2);\n",
 		"my $x = undef;\nfoo($eval 1);\n" + sum,
 		"my $x = undef;\nfoo(1 1, # eval $y\n    2);\n" + sum,
@@ -355,10 +360,10 @@ func TestWhatWasNotChecked(t *testing.T) {
 		{"sub f {\n" + strings.Repeat("    if (1) { 1 }\n", maxRepairs) + "    if (1) {\n        1;\n}\n", "; the rest was checked as if a `}` stood at the end of line 15"},
 		{"if (1) {\n    print 1,\n2;\nprint 3;\n", "; the rest was checked as if a `}` stood at the end of line 3"},                              // between statements
 		{"sub f {\n    if (1) {\nprint 1;\n    }\n}\nif (1) {\n    print 2;\n", "; the rest was checked as if a `}` stood at the end of line 7"}, // the first try is undone
-		{"print <<EOT;\na b c\nEOTT\nprint 1;\n", "; line 1 was not checked, and nothing after line 1 was"},
-		{"print 1;\nmy $x = ;\nprint 1;\nfoo('a',\n    'b', q{\n1;\n);\n", "; lines 2 and 4 to 5 were not checked, and nothing after line 5 was"},
+		{"print <<EOT;\na b c\nEOTT\nprint 1;\n", "; line 1 was not checked, and nothing else after line 1 was"},
+		{"print 1;\nmy $x = ;\nprint 1;\nfoo('a',\n    'b', q{\n1;\n);\n", "; lines 2 and 4 to 5 were not checked, and nothing else after line 5 was"},
 		{"print <<~ EOT 1;\nlength(1,2);\n  EOT\nprint 1;\n", "; lines 1 to 3 were not checked"},
-		{"if (1) {\n    no warnings;\nmy $s = 'a' + 1;\n", "; nothing after line 1 was checked"},
+		{"if (1) {\n    no warnings;\nmy $s = 'a' + 1;\n", "; nothing else after line 1 was checked"},
 		// a blanked package statement, or one that turns warnings off
 		{"sub foo($) { 1 }\npackage B 1 1;\nfoo(1, 2);\n", uncheckedRest},
 		{"no warnings 'x' 1;\nmy $s = 'a' + 1;\n", uncheckedRest},

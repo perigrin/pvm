@@ -65,7 +65,7 @@ type recovered struct {
 func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal, deadline time.Time) *recovered {
 	rec := &recovered{}
 	var later []infer.Diagnostic
-	text, wide, tried := source, false, map[int]bool{}
+	text, wide, tried, own := source, false, map[int]bool{}, codeTokens(r)
 	var narrow []byte // the text the narrow repair of this refusal gave, and the refusal of that
 	var after *infer.NodeRefusal
 	note := func(b *blanked, fix repair) []infer.Diagnostic { // of r, where it is not the first refusal and no repair's doing
@@ -80,7 +80,7 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 		if c.time().After(deadline) {
 			return nil
 		}
-		out, fix, ok := mend(text, r, wide, tried)
+		out, fix, ok := mend(text, r, own, wide, tried)
 		if !ok || bytes.Equal(out, text) {
 			return nil
 		}
@@ -250,14 +250,14 @@ func nextLine(src []byte, at int) int {
 }
 
 // mend is src, which the chart refuses as r says, with one repair. A statement is blanked to the next line indented no
-// deeper than it, or, with wide, to its `;` or the `}` around it. tried are the `{` a `}` was written for
-// before.
-func mend(src []byte, r *infer.NodeRefusal, wide bool, tried map[int]bool) (text []byte, fix repair, ok bool) {
+// deeper than it, or, with wide, to its `;` or the `}` around it. own are the tokens of the file
+// before any repair, and tried the `{` a `}` was written for before.
+func mend(src []byte, r *infer.NodeRefusal, own []lexer.Token, wide bool, tried map[int]bool) (text []byte, fix repair, ok bool) {
 	toks := codeTokens(r)
 	if len(toks) == 0 {
 		return nil, fix, false
 	}
-	fix.from = unsure(src, r)
+	fix.from = unsure(src, toks, own, r.Byte)
 	sure, refused := fix.from == math.MaxInt, r.Byte
 	for _, h := range hereDocs(src, toks, 0, r.Byte) {
 		i := tokenAt(toks, h.at+1) - 1
@@ -475,22 +475,52 @@ func around(src []byte, toks []lexer.Token, frames []openFrame, from int, leaves
 	return out
 }
 
-// codeLine is the end of a line of code, and bracketed the start of a quote between brackets.
+// codeLine is the end of a line of code, wordNext a word that goes on, and bracketed the start of a quote between brackets.
 var (
 	codeLine  = regexp.MustCompile(`[;{}][ \t]*(?:#.*)?\r?\n`)
+	wordNext  = regexp.MustCompile(`^[\pL\pN_]`)
 	bracketed = regexp.MustCompile(`^(?:q[qwrx]?|m|s|tr|y)?\s*[({\[<]`)
 )
 
-// unsure is where the text of src may be read as code, or code as text, given that r refuses it: from the first quote
-// before that which holds lines of code, since a quote with no end takes the start of the next one for its own. One
-// between brackets cannot. It is math.MaxInt where there is none.
-func unsure(src []byte, r *infer.NodeRefusal) int {
-	for _, t := range codeTokens(r) {
-		if text := src[t.Start:t.End]; t.Kind == lexer.Quote && t.Start <= r.Byte && codeLine.Match(text) && !bracketed.Match(text) {
+// unsure is where the text of src may be read as code, or code as text, given that it is refused at byte at: from the
+// first suspect quote before that. It is math.MaxInt where there is none.
+func unsure(src []byte, toks, own []lexer.Token, at int) int {
+	for _, t := range toks {
+		if t.Kind == lexer.Quote && t.Start <= at && suspect(src, own, t) {
 			return t.Start
 		}
 	}
 	return math.MaxInt
+}
+
+// suspect is whether the quote t may end at another place than was meant. One with the same mark at both ends may where
+// it holds lines of code, since a quote with no end takes the start of the next one for its own, and where it spans
+// lines and a word goes on after it, as after the apostrophe of a comment in it. One between brackets may where it spans
+// lines and a bracket of its kind after it closes nothing in own, the tokens before any repair.
+func suspect(src []byte, own []lexer.Token, t lexer.Token) bool {
+	text := src[t.Start:t.End]
+	lines := bytes.IndexByte(text, '\n') >= 0
+	mark := bracketed.Find(text)
+	if mark == nil {
+		return codeLine.Match(text) || lines && wordNext.Match(src[t.End:])
+	}
+	if !lines {
+		return false
+	}
+	open := mark[len(mark)-1]
+	depth, closes := 0, map[byte]byte{'(': ')', '{': '}', '[': ']', '<': '>'}[open]
+	for _, o := range own {
+		switch c := src[o.Start]; {
+		case o.End > o.Start+1:
+		case c == open:
+			depth++
+		case c == closes && depth > 0:
+			depth--
+		case c == closes && o.Start >= t.End:
+			return true
+		}
+	}
+	return false
 }
 
 // blockStart is where the block that a `}` at byte at seems to close starts: the line above it indented no deeper, and
@@ -824,7 +854,7 @@ func (rec *recovered) unchecked(source []byte) string {
 	last, after := math.MaxInt, "" // the last line of which anything is reported
 	if rec.from < len(source) && len(bytes.TrimSpace(source[nextLine(source, rec.from-1):])) > 0 {
 		last = 1 + bytes.Count(source[:rec.from-1], []byte("\n"))
-		after = fmt.Sprintf("nothing after line %d was", last)
+		after = fmt.Sprintf("nothing else after line %d was", last)
 	}
 	var lines [][2]int
 	part := false
