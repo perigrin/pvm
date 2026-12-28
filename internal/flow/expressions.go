@@ -515,7 +515,10 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			args = k[3]
 		}
 		return l.withBlock(n, name, block, args, ctx)
-	case "listop ::= LSTOPSUB startanonsub block optlistexpr", "listop ::= BLKLSTOP block listexpr":
+	case "listop ::= BLKLSTOP block listexpr": // any and all
+		l.each(n, "", l.exprs(k[2]), func() Operand { return l.block(k[1], ScalarContext, true) }, ctx)
+		return l.made(n, one(Boolean))
+	case "listop ::= LSTOPSUB startanonsub block optlistexpr":
 		// shortcut: the block is a sub that the call may run, and is not lowered; lower it when a program needs it
 		x := l.exprs(k[len(k)-1])
 		l.notDoneNode(k[len(k)-2], true, VoidContext)
@@ -956,6 +959,7 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 	case "||=", "&&=", "//=":
 		name := strings.TrimSuffix(op, "=")
 		x := l.expr(to, ScalarContext)
+		l.makes(n, x)
 		stop, on := l.newBlock(), l.newBlock()
 		keep, stops := l.testOf(name)
 		test := l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
@@ -980,6 +984,7 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 		return l.made(n, one(Scalar))
 	}
 	x := l.expr(to, ScalarContext)
+	l.makes(n, x)
 	y := l.expr(from, ScalarContext)
 	l.write(n, x, l.operator(n, strings.TrimSuffix(op, "="), x, y))
 	return x
@@ -1496,14 +1501,24 @@ func listIf(b bool) Context {
 	return ScalarContext
 }
 
-// each lowers map and grep: a loop over the list, whose turns give the result. It is none that a jump leaves.
+// each lowers map and grep: a loop over the list, whose turns give the result. It is none that a jump leaves. One without
+// a name may end after any turn, and gives nothing here.
 func (l *lowerer) each(n node, name string, items []Operand, turn func() Operand, ctx Context) Operand {
 	var x Operand
 	around := l.loop
 	l.foreach(n, "", []loopName{{text: "$_", at: l.at + n.Span().Start}}, items, func() {
+		stop := l.loop.last
 		l.loop = around
 		x = l.arm(n, turn(), listIf(name == "map"), everything)
+		if name == "" {
+			on := l.newBlock()
+			l.either(on, stop)
+			l.start(on)
+		}
 	}, func() {})
+	if name == "" {
+		return Operand{}
+	}
 	op := Op{Kind: opBuiltin, Name: name, Context: ctx, Args: []Operand{x}}
 	if name == "grep" { // the values themselves
 		op.Args, op.names = items, l.union(items)
@@ -1514,7 +1529,17 @@ func (l *lowerer) each(n node, name string, items []Operand, turn func() Operand
 // function lowers a call of builtin name.
 func (l *lowerer) function(n node, name string, args []node, ctx Context) Operand {
 	if name = strings.TrimPrefix(name, "CORE::GLOBAL::"); l.isSub(name) {
-		return l.call(n, l.each2(args), ctx, "")
+		x := l.each2(args)
+		switch {
+		case len(args) > 0:
+		case name != "shift" && name != "pop":
+			x = []Operand{l.topic(n)} // it may be the builtin all the same
+		case l.body == 0:
+			x = []Operand{l.allOf(n, "@ARGV", ListContext)}
+		default:
+			x = []Operand{l.allOf(n, "@_", ListContext)}
+		}
+		return l.call(n, x, ctx, "")
 	}
 	name = strings.TrimPrefix(name, "CORE::")
 	if len(name) == 2 && name[0] == '-' { // a test of a file

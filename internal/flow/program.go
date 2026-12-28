@@ -312,7 +312,11 @@ func (p *Program) tested(op *Op, id OpID) []varID {
 		return []varID{v}
 	}
 	t := &p.ops[o.op]
-	if t.block != op.block || lastIn(p.vars[v].defs, o.op, id) != none { // the path may lead elsewhere by now
+	d := lastIn(p.vars[v].defs, o.op, id)
+	if d != none && p.ops[d].Kind == opMake && p.ops[d].Args[0].op == o.op { // it is there now, and the same
+		d = lastIn(p.vars[v].defs, o.op, d)
+	}
+	if t.block != op.block || d != none { // the path may lead elsewhere by now
 		return nil
 	}
 	if t.list != 0 && t.index >= 0 {

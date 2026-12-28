@@ -1,5 +1,5 @@
-types 256 of 379
-widest 139 of 577
+types 257 of 379
+widest 138 of 577
 reports 0
 
 a write replaces what its own name held
@@ -119,6 +119,7 @@ adding to an unseen value gives a number or an object
 comparing an unseen value gives a truth, a number or an object
 an operator does not replace an unseen operand
 what comes from outside is a string
+the block of `any` may write what it looks at
 a default with `//=` replaces an undef that was given
 a signature does not stop a sub from writing its arguments
 an argument that the sub cannot use is an error at the call
