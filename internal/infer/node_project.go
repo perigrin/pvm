@@ -4,9 +4,11 @@
 package infer
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -93,10 +95,20 @@ func (idx *NodeProjectIndex) AnalyzeFile(path string) (*NodeFileAnalysis, error)
 
 // AnalyzeSource is AnalyzeFile of the file at path whose text is src, as the caller read it.
 func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAnalysis, error) {
+	return idx.AnalyzeBlanked(path, src, nil, nil)
+}
+
+// AnalyzeBlanked is AnalyzeSource where the caller blanked some of the file's text in src. untrusted are the names that
+// text holds (Options.Untrusted), and unread its imports.
+func (idx *NodeProjectIndex) AnalyzeBlanked(path string, src []byte, untrusted map[string]bool, unread []load.Unread) (*NodeFileAnalysis, error) {
 	if a, ok := idx.files[path]; ok {
 		return a, nil
 	}
 	loaded := idx.Cache.LoadINC(src, idx.inc)
+	if len(unread) > 0 {
+		loaded.Unread = slices.Concat(loaded.Unread, unread)
+		slices.SortStableFunc(loaded.Unread, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })
+	}
 	s, ref, err := cst.ParseFrom(loaded.Resolved(src), src, loaded.Scope())
 	if err != nil {
 		return nil, err
@@ -132,7 +144,7 @@ func (idx *NodeProjectIndex) AnalyzeSource(path string, src []byte) (*NodeFileAn
 	}
 	idx.analysed = append(idx.analysed, path)
 	opts := idx.Options
-	opts.Loaded, opts.Index = loaded, idx
+	opts.Loaded, opts.Index, opts.Untrusted = loaded, idx, untrusted
 	res, err := AnalyzeNode(s.Root(), src, opts)
 	if err != nil {
 		delete(idx.files, path)

@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"strings"
 
 	"tamarou.com/pvm/internal/types"
 )
@@ -146,6 +147,8 @@ type SymbolTable struct {
 	logs []map[scopedName]entry
 	// replaced is each declaration another of its name in its scope replaced, as `my $x; my $x` has one, for Outline.
 	replaced []Symbol
+	// untrusted is Options.Untrusted.
+	untrusted map[string]bool
 }
 
 // entry is what a scope holds for a name, and whether it holds one.
@@ -206,6 +209,9 @@ func (st *SymbolTable) PutBack(log map[scopedName]entry) {
 // with a frame's before value, it is how a caller (UndoFrame) fully reverts
 // a touch rather than joining the old and new values.
 func (st *SymbolTable) put(n scopedName, sym Symbol) {
+	if sym.Kind == SymVariable && st.untrusted[bareName(strings.TrimSuffix(strings.TrimLeft(sym.Name, "$@%&"), pendingMark))] {
+		sym.Type, sym.ElemType, sym.KeyTypes, sym.ClassType, sym.opened = sigilTypes[sym.Name[:1]], types.Unknown, nil, "", types.Unknown
+	}
 	st.log(n)
 	if _, held := n.scope.symbols[n.name]; !held && n.scope.open {
 		h := st.holders[n.name]
