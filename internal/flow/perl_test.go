@@ -129,12 +129,13 @@ func TestAgainstPerl(t *testing.T) {
 	if perls == "" {
 		t.Skip("PVM_FLOW_PERL names no perl")
 	}
-	seed, ran, silent := setting("PVM_FLOW_SEED", 1), 0, 0
+	seed, runs, ran, silent := setting("PVM_FLOW_SEED", 1), 0, 0, 0
 	for i := range setting("PVM_FLOW_PROGRAMS", 200) {
 		src := randomProgram(rand.New(rand.NewSource(seed + i)))
 		for _, perl := range strings.Split(perls, ":") {
 			narrow, n := against(t, perl, src)
 			ran += n
+			runs++
 			if n == 0 { // it died first, or it is no program for perl or for the chart
 				silent++
 			}
@@ -144,8 +145,8 @@ func TestAgainstPerl(t *testing.T) {
 		}
 	}
 	t.Logf("%d answers of perl; %d runs gave none", ran, silent)
-	if ran < 10*silent {
-		t.Error("too few programs run")
+	if silent*6 > runs {
+		t.Error("too many programs say nothing: a part of the generator may be wrong")
 	}
 }
 
@@ -340,7 +341,7 @@ func held(t *testing.T, perls, src string) {
 }
 
 // The parts of a random program. In each, V stands for a variable, W for the one last put for a V, E for an expression, C for a test, J for a jump out
-// of a loop around it, B for statements, and # for a number of its own.
+// of a loop around it, B for statements, # for a number of its own, and a ? that starts a line for a probe.
 var (
 	literals = strings.Split("1|'abc'|[]|{}|undef|sub { 1 }|1.5|!!0|!!1|''|0|\\1|'10'|*STDOUT|1e20|qr/a/|'a9'|'3abc'|9**9**9|-sin(9**9**9)", "|")
 	// expressions and statements are in groups, of which a program uses some.
@@ -355,7 +356,7 @@ var (
 		{"(keys(%main::h))[0]", "(keys(@main::a))[0]", "scalar(keys(@main::a))", "scalar(keys(%main::h))", "(each(%main::h))[0]", "scalar(each(@main::a))", "(split(/(x)|b/, 'abaxb'))[1]", "scalar(split(/,/, 'a,b'))",
 			"substr(V, 1, 1)", "substr('ab', 5)", "scalar(readline(STDIN))", "(readline(STDIN))[0]", "exec({'/nonexistent'} 'x')", "vec('abcdefgh', 0, 64)", "hex('f' x 20)"},
 		{"(V + E)", "(V - E)", "(V * E)", "(V / (V || 1))", "(V % (V || 1))", "(V ** V)", "(V <=> E)", "(V cmp E)", "(V & E)", "(V | E)", "(V ^ E)", "~V", "(V << 2)", "(V >> 1)", "(V lt E)", "(V &&= 3)", "+V", "-E", "abs(V)", "int(E)",
-			"(V xor E)", "(V == E)", "(1 < V < 3)", "(V *= 2)", "(V -= V)", "(V /= 2)", "(V %= 3)", "(V **= 2)", "(V |= 1)", "(V .= E)", "(V x= 2)", "(V <<= 1)", "(V ^= V)", "do { use v5.26; V | V }", "do { use v5.26; ~V }"},
+			"(V xor E)", "(V == E)", "(1 < V < 3)", "(V *= 2)", "(V -= V)", "(V /= 2)", "(V %= 3)", "(V **= 2)", "(V |= 1)", "(V .= E)", "(V x= 2)", "(V <<= 1)", "(V ^= V)", "do { no feature 'bitwise'; V | V }", "do { no feature 'bitwise'; ~V }"},
 		{"time()", "length(V)", "lc(V)", "lc(E)", "CORE::time()"},
 		{"bless([], 'O')", "bless([], 'O')", "sqrt(V)", "sin(V)", "cos(E)", "exp(V)", "log(V || 2)", "atan2(V, E)", "atan2(E, V)", "(-e V)", "(-s V)", "int(V)", "(V . E)", "(V % 1e20)"},
 		{"eval { V = E; E }", "eval { die if C; V = E }", "eval q{V = E}", "(eval { E } // E)", "eval { C && J; E }"},
@@ -382,14 +383,14 @@ var (
 			"use integer;\nB\nno integer;", "{\nuse integer;\nV *= E;\nV -= 1.5;\nV = 1.5 < 1.7;\nV += 1.5;\nV++;\n}"},
 		{"use constant N# => E;\nV = N#;", "V = E if N0;", "V = N1 && E;", "V = N0 || E;", "V = N1 || E;", "V = N0 // E;", "V = NU // E;", "V = N0 ? E : E;", "if (N1) {\nB} else {\nB}", "if (!N1 || C) {\nB}",
 			"if (N0) {\nB} elsif (C) {\nB}", "B\nV = N3 / 2;", "V = (N3 << 2) / 4;", "V = (N3 <=> E);", "V = NS;", "L#: while (N1) {\nB}", "until (N1) {\nB}", "my V = E if N0;", "V = E unless NE;",
-			"sub C# :prototype() { N3 % 2 }\nV = E if C#;\nV = C#();", "V = do { E if N0 };", "V = do { if (N1) { E } };", "V = NN <=> 1;", "V = -N3;", "V = E if NS eq 'k';", "V = N3 | 4;", "V = NS | '4';"},
+			"sub one# :prototype() { N3 % 2 }\nV = E if one#;\nV = one#();", "V = do { E if N0 };", "V = do { if (N1) { E } };", "V = NN <=> 1;", "V = -N3;", "V = E if NS eq 'k';", "V = N3 | 4;", "V = NS | '4';"},
 		{"V = do { E if V };", "V = do { E unless V };", "V = do { E if !V };", "V = do { E if defined V };", "V = do { E unless defined V };", "V = do { if (V) { E } elsif (V) { E } };",
-			"V = bless {}, 'K' if c();\nif (W isa K) {\n#? W\nB} else {\n#? W\nB}", "V = bless [], 'K' if c();\nif (ref W eq 'K') {\n#? W\nB} else {\n#? W\nB}",
-			"if (builtin::reftype(\\V) eq 'GLOB') {\n#? W\nB} else {\n#? W\nB}", "if (builtin::reftype(V) ne 'ARRAY') {\n#? W\nB} else {\n#? W\nB}", "if (ref V ne 'HASH') {\n#? W\n} else {\n#? W\n}",
-			"if (ref V eq 'CODE') {\n#? W\n} else {\n#? W\n}", "if (defined V) {\n#? W\n} else {\n#? W\n}", "unless (V) {\n#? W\n} else {\n#? W\n}", "if (!ref V) {\n#? W\n} else {\n#? W\n}",
-			"if (builtin::blessed(V)) {\n#? W\n} else {\n#? W\n}", "if (defined builtin::blessed(V)) {\n#? W\n} else {\n#? W\n}", "if (builtin::is_bool(V)) {\n#? W\n} else {\n#? W\n}", "if (builtin::reftype(V)) {\n#? W\n} else {\n#? W\n}",
-			"if (defined V && !ref W) {\n#? W\n} else {\n#? W\n}", "if (!defined V || ref W eq 'ARRAY' || C) {\n#? W\n} else {\n#? W\n}", "if (not(V and C)) {\n#? W\n} else {\n#? W\n}", "V = ref V ? W : E;\n#? W",
-			"if (ref V and W = E) {\n#? W\n} else {\n#? W\n}"},
+			"V = bless {}, 'K' if c();\nif (W isa K) {\n? W\nB} else {\n? W\nB}", "V = bless [], 'K' if c();\nif (ref W eq 'K') {\n? W\nB} else {\n? W\nB}",
+			"if (builtin::reftype(\\V) eq 'GLOB') {\n? W\nB} else {\n? W\nB}", "if (builtin::reftype(V) ne 'ARRAY') {\n? W\nB} else {\n? W\nB}", "if (ref V ne 'HASH') {\n? W\n} else {\n? W\n}",
+			"if (ref V eq 'CODE') {\n? W\n} else {\n? W\n}", "if (defined V) {\n? W\n} else {\n? W\n}", "unless (V) {\n? W\n} else {\n? W\n}", "if (!ref V) {\n? W\n} else {\n? W\n}",
+			"if (builtin::blessed(V)) {\n? W\n} else {\n? W\n}", "if (defined builtin::blessed(V)) {\n? W\n} else {\n? W\n}", "if (builtin::is_bool(V)) {\n? W\n} else {\n? W\n}", "if (builtin::reftype(V)) {\n? W\n} else {\n? W\n}",
+			"if (defined V && !ref W) {\n? W\n} else {\n? W\n}", "if (!defined V || ref W eq 'ARRAY' || C) {\n? W\n} else {\n? W\n}", "if (not(V and C)) {\n? W\n} else {\n? W\n}", "V = ref V ? W : E;\n? W",
+			"if (ref V and W = E) {\n? W\n} else {\n? W\n}"},
 		{"package P#;", "package P# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
@@ -449,7 +450,7 @@ func (m *maker) start() string {
 
 func (m *maker) pick(from []string) string { return from[m.Intn(len(from))] }
 
-var part = regexp.MustCompile(`\b[VWECJB]\b|#`)
+var part = regexp.MustCompile(`\b[VWECJB]\b|#|(?m:^\? )`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
@@ -463,6 +464,8 @@ func (m *maker) fill(s string, depth int) string {
 			return last
 		case "W":
 			return last
+		case "? ":
+			return "#? "
 		case "E":
 			if depth <= 0 || m.Intn(3) == 0 {
 				return m.pick(append([]string{"$p", "$q"}, literals...))

@@ -128,8 +128,8 @@ func literalNumber(s string) (*constant, bool) {
 // exact is the largest whole number up to which this package counts as perl does, which has 64-bit integers too.
 const exact = 1 << 53
 
-// fold is the value of operator name with constant operands, where it is worked out here. shortcut: the builtins are not,
-// and have their declared result, which is wider.
+// fold is the value of operator name with constant operands, where it is worked out here. shortcut: that of a
+// builtin is not, and is any that CORE.tpm allows it; add those that a program needs.
 func fold(name string, args []Operand) *constant {
 	for _, a := range args {
 		if a.kind != literal {

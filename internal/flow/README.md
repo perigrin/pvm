@@ -24,7 +24,8 @@ A file goes through four steps, and `Analyze` (`analyze.go`) runs them.
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
 wherever it is copied; today that is its `Members`, and what a reference leads to and an object's class will join them
 there. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
-a `rest`. `constants.go` works constants out.
+a `rest`. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
+way, and the other is no part of the program.
 
 ## Operations and operands
 
@@ -50,7 +51,7 @@ A fact is the answer to one `question`: the result of an operation, whether a bl
 a block is entered or after an operation, what other code may write to a variable, everything it ever has, and what an
 overload may write to an operand. A fact is worked out when it is first asked for. Whoever reads one is noted as its
 reader, and is worked out again when it has grown. Facts only grow, so the loop ends, and its order cannot show in the
-types; `TestOrderDoesNotMatter` shuffles it.
+types; `TestOrderDoesNotMatter` shuffles it, and `TestAskingChangesNothing` does in random programs.
 
 So a rule must be a plain function of what it reads through `r.result`, `r.typeOf`, `r.variable` and `r.reached`, and
 give more when it reads more. It must not ask `facts` directly, or keep anything.
@@ -58,12 +59,29 @@ give more when it reads more. It must not ask `facts` directly, or keep anything
 ## Adding an operation
 
 1. Add a `Kind`, or for an operator or builtin only a name in `operator` or `builtin` (`rules.go`). Most builtins need
-   nothing: what `CORE.tpm` declares is used.
+   nothing: what `CORE.tpm` declares is used. The next section says what may stand in Go.
 2. Emit it in the lowering, with its writes, lends and runs. If it may write a variable and says so nowhere, types come
    out too narrow; when in doubt, say more.
 3. Give it a rule.
 4. Write a program for it in `flow_test.go`, and record what else is right now:
    `go test ./internal/flow -run TestPrograms -update`.
+
+## What is declared, and what is said in Go
+
+`internal/declarations/CORE.tpm` says what a builtin gives in each context and for an array or a hash, which arguments it
+takes whole, and which it writes; and what `++` and `--` give of each kind of operand. A module's own `.tpm` says what a
+true result of its subs proves (`:guard`). This is in Go, for these reasons:
+
+- **It depends on the operand in a way that no declaration can say:** `ref`, `length`, `int`, `abs`, `bless`, `reverse`,
+  `sort`, `grep`, `map`, a slice and `..` in `builtin`; the operators in `operator`, with `use integer`; and that a
+  function of a number may give an object where its operand is one with an overload.
+- **It is part of the language and no sub:** `return`, `die`, `exit`, `scalar`, `undef`, `defined`, `eval`, `do`,
+  `require`, `tie`, and the places that `shift`, `pop`, `splice`, `values`, `each`, `delete`, `substr` and `vec` give,
+  in `function` and `declaredBuiltin`; what the tests `defined`, `ref`, `isa` and `eq` with the name of a kind prove, in
+  `proof` and `isKind`.
+- **The right declaration changes what `psc` shows today:** `substr` gives undef past the end, `chop` gives it for an
+  empty list, and `select` may give a glob. `CORE.tpm` says `Str` of the three. Each has a `shortcut:` comment, and moves
+  there when `psc` uses this package.
 
 ## The tests
 
@@ -80,7 +98,9 @@ are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` 
 `TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
 `PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering,
-and add what you lower to its lists of parts.
+and add what you lower to its lists of parts. A part that binds a variable or proves something of it has to read it too
+(`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
+fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
 
 ## Not done yet
 
@@ -98,7 +118,11 @@ These are lowered, and have a wide type:
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
 
-- number literals under `bigint`, `bignum` and `bigrat` are objects, and are taken for numbers;
+- a number or a string as it is written may be an object, where a module that the file uses calls `overload::constant`
+  for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen;
+- `use integer` is seen only in the file, and not where a module turns it on for the file;
+- a result that is another name for a variable, as `(reverse $x)[0]` is, does not see what code that is run in the same
+  statement writes to the variable, as `'a' =~ /a(?{ $x = [] })/` does (`late`);
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to.
