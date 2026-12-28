@@ -53,7 +53,7 @@ func TestCheckTakesRepeatableInclude(t *testing.T) {
 	assert.Contains(t, out, "t.pl:4:", "the exporting My::Block, named first, is used:\n%s", out)
 	out, _ = runPSCErr(t, "check", "-I", hidden, "-I", exporting, file)
 	assert.Contains(t, out, "t.pl:4:1: error: syntax error: nothing declares `block`", "the hidden My::Block, named first, is used:\n%s", out)
-	assert.NotContains(t, out, "t.pl:3:", "the file is refused, as perl refuses it")
+	assert.Contains(t, out, "t.pl:3:", "the rest of the file is checked all the same")
 	out, _ = runPSCErr(t, "check", "-I"+exporting, file)
 	assert.Contains(t, out, "t.pl:4:", "-IDIR, as perl spells it")
 }
