@@ -302,3 +302,62 @@ my @a=1..4; for my $x (<<@a>>) { V($x); next if $x!=2; shift @a; last }
 my @a=1..4; for my $x (<<@a, 1>>) { V($x); if ($x==2) { splice(@a,1,1); last } }
 my @a=1..4; for my $x (<<@a>>) { V($x); my @r=@a; for my $y (@r) { shift @r; last } }
 my @a=1..4; my $n=0; for my $x (<<@a>>) { V($x); if ($x==2) { my $r=\@a; shift @$r; last } }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a if $x%2 }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); if (shift @a) { V('t') } }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); while (@a) { shift @a } }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a for 1..2 }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); 1 while shift @a }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); do { shift @a } while @a>2 }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); do { shift @a } until @a<2 }
+my @a=1..4; my @b=8..9; my $n=0; for my $x (<<@a, @b>>) { V($x); shift @a; redo if $n++<2 }
+my @a=1..4; my @b=8..9; my $n=0; for my $x (<<@a, @b>>) { V($x); { shift @a; redo if $n++<2 } }
+use List::Util 'first'; my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); my $z=first { shift @a; 0 } 1..3 }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); my @z=sort { shift @a; 0 } 1..3 }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); my $s="abc"; $s=~s/\w/shift @a/ge }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); my @z=map { shift @a } 1..3 }
+my @a=1..4; for my $x (<<@a, @a>>) { V($x); shift @a }
+my @a=1..4; for my $x (<<@a, reverse @a>>) { V($x); shift @a }
+my @a=1..4; for my $x (<<@a, grep { $_>2 } @a>>) { V($x); shift @a }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a; next if $x==2; V('n') }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); next if $x==1; shift @a }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { shift @a; my @j=map {"j$_"} 1..5; V($x) }
+my @a=map {"s$_"} 1..4; my @b=8..9; for my $x (<<@a, @b>>) { shift @a; my @j=map {"j$_"} 1..5; V("$x") }
+my @a=(); my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a }
+my @a=(1); my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a }
+my @a=(1); my @b=(); for my $x (<<@a, @b>>) { V($x); shift @a }
+package O { sub new { bless {n=>$_[1]} } sub n { $_[0]{n} } sub DESTROY { main::V('D'.$_[0]{n}) } } my @a=map { O->new($_) } 1..3; my @b=map { O->new($_) } 8..9; for my $x (@a, @b) { V($x->n); shift @a; V($x->n) }
+my @a=1..4; for my $x (<<(), @a>>) { V($x); shift @a }
+my @a=1..4; sub sh { shift @a } my @b=8..9; for my $x (<<@a, @b>>) { V($x); sh(); sh() }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x) } continue { shift @a }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); if ($x>1) { shift @a } else { shift @a } }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); splice(@a,0,1) }
+my @a=1..5; my @b=8..9; for my ($x,$y) (<<@a, @b>>) { V($x,$y); shift @a }
+my $r=[1..4]; my @b=8..9; for my $x (<<@$r, @b>>) { V($x); shift @$r }
+my @a=1..4; for my $x (<<reverse @a>>) { V($x); shift @a }
+my @a=1..4; for my $x (<<reverse @a>>) { V($x); pop @a }
+my @a=1..4; for my $x (<<reverse @a>>) { last if $x<2; V($x); pop @a }
+my @a=1..4; for my $x (<<reverse(@a)>>) { next if $x>9; V($x); pop @a }
+my @a=1..4; for my $x (<<reverse @a>>) { if ($x>2) { pop @a } else { last } }
+my @a=1..4; my @b=8..9; for my $x (<<@b, @a>>) { V($x); shift @a }
+my @a=1..4; my @b=8..9; for my $x (<<0, @a>>) { V($x); shift @a if $x }
+my @a=1..4; for my $x (<<@a, 9>>) { V($x); shift @a }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a; $x="w$x" }
+my @a=1..4; my @b=8..9; for my $x (<<@a, @b>>) { V($x); shift @a; pop @b if $x==9 }
+my @a=1..4; for my $x (<<@a>>) { V($x); push @a, shift @a if @a }
+my @a=1..4; my $n=0; for my $x (<<@a>>) { V($x); shift @a; push @a,9 if $n++<1 }
+my @a=1..4; for my $x (<<@a>>) { V($x); splice(@a,@a,0,7) if @a<6 }
+my @a=1..4; my $d=0; O: for my $x (<<@a>>) { V($x); while (1) { last O if $d; shift @a; $d=1 } }
+my @a=1..4; my $d=0; O: for my $x (<<@a>>) { V($x); for my $j (1..2) { last O if $j==2; shift @a if $x==1 } }
+my @a=1..4; sub bad { die "x" } eval { for my $x (<<@a>>) { V($x); if ($x==2) { shift @a; bad() } } };
+my @a=1..4; package E { sub throw { die "x" } } eval { for my $x (<<@a>>) { V($x); if ($x==2) { shift @a; E->throw } } };
+my @a=1..4; for my $x (<<@a>>) { V($x); my $e=$x; @a = grep { $_ ne $e } @a if $e==4 }
+my @a=1..4; for my $x (<<@a>>) { V($x); @a = (@a, map { $_ } 5) if @a<5 }
+my @a=1..4; my @n; for my $x (<<@a>>) { V($x); push @n,$x; } continue { @a=@n if @n==4 }
+my @a=1..4; my $r=\@a; for my $x (<<@$r>>) { V($x); if ($x==2) { shift @$r; $r=[] } }
+my @a=1..4; for my $x (<<@a>>) { V($x); if ($x==2) { shift @a; $x=0; return } }
+my @a=1..4; for my $x (<<@a>>) { V($x); shift @a; }
+my @a=1..4; my $v; for (<<@a>>) { $v=$_; V($v); shift @a }
+my @a=1..4; for my $x (<<@a>>) { V($x); shift @a if $x>2 }
+my @a=1..4; for my $x (<<@a>>) { V($x); if ($x>2) { shift @a; } }
+my @a=1..6; for my ($x,$y) (<<@a>>) { V($x,$y); shift @a }

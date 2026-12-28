@@ -241,6 +241,28 @@ func (w *nodeWalk[N]) noteLoopWrites(n N, vars, body []N) {
 			for r := range c.Readings() {
 				wrote = wrote || len(vars) == 0 && nodeRules[ruleText(c.Rule(r))] == rPattern && w.rewrites(c) // `s///` alone
 			}
+			// a foreach over the variable, `for ($x) { s/1/2/ }`, may write it
+			for r := range c.Readings() {
+				var list N
+				has := false
+				switch kind := nodeRules[ruleText(c.Rule(r))]; {
+				case kind == rModifier && c.Child(r, 1).Symbol() == "KW_FOR":
+					list, has = c.Child(r, 2), true
+				case kind == rFor:
+					for i := range c.Children(r) {
+						if c.Child(r, i).Symbol() == "mexpr" {
+							list, has = c.Child(r, i), true // the C-style one has none
+						}
+					}
+				}
+				if !has {
+					continue
+				}
+				w.each(list, func(v N) {
+					sigil, name, ok := w.variable(v)
+					wrote = wrote || ok && slices.Contains(names, sigil+name)
+				})
+			}
 			// chomp writes each of its arguments, `\(@args = ($_))`, which writtenIn does not read
 			name, args, ok := w.builtinCall(c)
 			if ok && slices.ContainsFunc(w.core.builtin(name), func(s types.Signature) bool {
