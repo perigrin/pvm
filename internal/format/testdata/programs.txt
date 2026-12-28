@@ -1,0 +1,154 @@
+==== heredoc indented
+sub f {
+print <<~A, <<B;
+      one
+        two
+      A
+x
+B
+  return 1; }
+==== heredoc in s///e
+my $x="a";
+if($x){
+$x =~ s/a/<<A . "q"/e;
+ body $x
+A
+  print $x; }
+==== heredoc in string interp
+my $x=1;
+print "a @{[ <<A ]} b" ;
+ body
+A
+print  2;
+==== heredoc then } same line
+if (1) { print <<A } else { print 3 }
+ body
+A
+print  2;
+==== heredoc brace broken
+if (1) { print <<A; print 1; }
+ body
+A
+elsif(2) {
+print 4 }
+==== pod after code
+my $x=1;
+=pod
+
+text
+
+=cut
+print  $x;
+==== assignment at line start
+my $x
+ =2;
+print $x
+ =begin();
+==== pod-like equals after break
+my $x; $x {a}
+ =1;
+==== hash => over line
+my %h=(foo
+  =>1, print
+ => 2, q=>3, y => 4, -bar => 1, x=>3);
+print %h;
+==== x ops
+my @a=(1)x3; my $y="a"x3; my $z = "a" x3; my $w=3; $w x=3; $w x= 3; print "a"x$w,$w x$w;
+==== ternary y tr
+my ($x,$y,$z)=(1,2,3); my $r=$x?$y:$z; $r = $x ?y=>1 : 2; print $x ? $y : $z;
+==== numbers dots
+my $x=5; print 1 .5; print 1 . 5; print 1. .5; print "a".5; print 1...5; print 1 ..5; print 1.0.$x; print 1 .$x; print $x.1; print $x . 1.5; my @l=(1. .. 5); @l=(1 .. .5); @l=($x..5);
+==== numbers dots 2
+my @l=(1.5 .. 3); print 0x1f .5; print 1.$l[0]; print 1 x 3; print 1x 3; print 1e3 .3; print 1_0 .. 3;
+==== vstrings
+my $v=v1.2.3; print v65 .66; print v65.66; print v65 . 66; my %h=(v65=>1, v65 => 2); print 1.2.3; print 1.2 .3; print 1 .2.3;
+==== percent amp
+my ($x,%h)=(5); sub foo {5} print foo %h; print foo() %h; print $x %h; print $x&foo; print $x &foo; print $x && foo; print $x & &foo; print $x%3; print time %3; print time &foo;
+==== lt readline
+my $x=3; print $x <5; print <STDIN>; print time <5; print <$x>; print < $x >; print $x <$x; my @f=<*.c >; print time <$x>;
+==== $# {
+our @a=(1); my $r=\@a; print $#{$r}; print $#$r; print $#{ $r }; print $#a; print $# {$r};
+==== $ x
+my $x=1; my @a=(1,2); my %h=(a=>1); print $ x; print @ {[1,2]}; print $ {x}; print ${ x }; print $x [0]; print $a [0]; print $h {a}; print @ a; print $a[ 0 ]; print "$a [0]"; print $ a[0]; print % h;
+==== special vars
+print $$; print $$ , 1; print $ $; my $p=\1; print $$p; print $ $p; print $$ {a}; print $$-1; print $;,1; print $,; print $(; print $),1; print $" ;print @-; print @+; print %+ ; print $-[0]; print $- [0]; print $+{a}; print $& ; print $&&1;
+==== print paren
+print (1)+2; print (1) x 3; print STDOUT (1); print(1),2; print +(1)+2; print {*STDOUT} (1); return (1)+2;
+==== bareword minus
+sub foo{1} print -foo; print - foo; print -e "x"; print - e; print -e; print -x; print -t STDIN; print - t; print -s $0; print -s=>1; print -d_;
+==== ops ambiguous
+my ($a1,$b1)=(1,2); print $a1 - - $b1; print $a1 --$b1; print $a1 + + $b1; print $a1+ ++$b1; print $a1++ + $b1; print $a1-- - $b1; print ! ! $a1; print !~ $a1; print $a1 !~ /x/; print ! ~$a1; print $a1 !~~$b1; print \ \ $a1; print - -$a1; print ~~$a1; print ~ ~ $a1; print $a1 ** -$b1; print $a1**-$b1; print $a1 * *b1; print $a1 & & foo;
+==== lt lt
+my ($a1,$b1)=(1,2); print $a1 << $b1; print $a1<<1; print $a1 <<"X";
+print 1 <<3; print $a1 < <STDIN>;
+==== no newline at end
+print  1
+==== no newline heredoc end
+print  <<A
+x
+A
+==== no newline comment end
+print  1; #x
+==== data
+print  1;
+__DATA__
+ a  b
+
+
+==== end glued
+print  1; __END__
+ a  b
+==== end in block
+{ local $/;print <DATA> }
+__END__
+==== format
+our ($a1,$b1);
+{
+format STDOUT=
+@<<< @>>
+  $a1 , $b1
+@*
+{ $a1,
+  $b1 }
+.
+  write( ); }
+==== formline
+if(1){
+format=
+@<<<
+$_
+.
+}
+print  1;
+==== hash line
+my $x = 1; # line 5 "a"
+ # line 5 "b"
+# line 6 "c"
+print __LINE__;
+#line 9 foo
+print  __LINE__;
+# line   7
+print  __LINE__;
+==== attrs
+sub foo:lvalue{my $x} sub bar :method:lvalue {$_[0]} my $x:shared=1; sub baz : prototype($$) { 1 } sub m2 :prototype( $ $ ); my $s=sub:lvalue{my $x};
+==== protos
+sub foo($$){1} sub b2(\[$@%];$){1} sub c( $ ; $ ){1} sub d (_){1} sub e(&@){1} e { 1 } 1,2; e {;} 1; sub f($){1} f 1, 2; print f(1),2;
+==== sigs
+use v5.36; sub foo($,$=,$x=5,@){1} sub bar($x//=3,%h){1} sub baz($x||=3){1} my $s=sub($, @){}; sub z( $x , $ , % ){1}
+==== sigs2
+use feature 'signatures'; no warnings; sub f($x,$=5){1} sub g($#x){1}
+==== joined and parted
+use v5.36; no strict; our $x = 6; print $x |.5; print $x ^.5; print $x &.5; print $x | .5; print $x |. 5; print ~.5; print ~ .5;
+==== names in a deref's brackets
+sub foo {[1]} print @{foo#c
+}; print @{foo #c
+}; print @{#c
+shift}; print @{ foo }; print @{foo}; print @{ shift }; print @{shift}; print @{+shift}; print ${ foo }; print %{ shift #c
+};
+==== sort's sub
+use List::Util 'uniq'; sub f {1} print sort(f(@x)); print sort (f (@x)); print sort f (@x); print sort f(@x); print sort f @x; print sort(f @x); print sort(uniq(@x)); print sort uniq(@x); print sort { $a <=> $b } f(@x); print reverse sort(f(@x)); print(f (1)); print f (1); print(f(1)); return f (1); print STDOUT (1); print(STDOUT (1));
+==== an opener in a replacement
+$_ = "a"; s/a/<<A/e; { print 1;
+body
+A
+}
