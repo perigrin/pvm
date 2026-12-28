@@ -256,7 +256,11 @@ func (r *run) leads(v varID, b blockID, at OpID) places {
 	if r.vars[x.base].sigil != '$' {
 		return r.vars[x.base].self
 	}
-	return r.leadsTo(r.before(b, at, x.base).value, x.kind)
+	from := r.before(b, at, x.base).value
+	if x.kind == '[' || x.kind == '{' {
+		from.Members &^= Undef // which gets a new array or hash before an element is looked for, and names no package variable
+	}
+	return r.leadsTo(from, x.kind)
 }
 
 // targets is the arrays and hashes, or for `$$x` the places, that p, the operation id, picks from.

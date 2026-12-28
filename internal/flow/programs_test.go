@@ -14,7 +14,9 @@ import (
 	"sync"
 	"testing"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/source"
 )
 
 var update = flag.Bool("update", false, "record the counts and the programs that pass in testdata/passing.txt")
@@ -225,6 +227,89 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { return strings.Contains(q.Expr, "c()") }) // a sub that is only asked for is called
 		alone(fmt.Sprintf("seed %d", seed), src, questions, func(int) bool { return r.Intn(5) == 0 })
 	}
+}
+
+// TestLessCertainIsNotNarrower: a program that may do one thing more than another has no narrower type anywhere. If one
+// has, a rule is not monotone, or something is known of the one that is not true of it.
+func TestLessCertainIsNotNarrower(t *testing.T) {
+	made := 0
+	try := func(name, src string, questions []Question) {
+		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), load.INC{}), nil)
+		if err != nil {
+			return
+		}
+		a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, c := range lessCertain(s.Root(), src) {
+			was, now := src[c.start:c.end], fmt.Sprintf(c.format, src[c.start:c.end], others[i%len(others)])
+			moved := slices.Clone(questions)
+			for k := range moved {
+				if moved[k].Byte >= c.end {
+					moved[k].Byte += len(now) - len(was)
+				}
+			}
+			b, err := Analyze("program.pl", []byte(src[:c.start]+now+src[c.end:]), cache, load.INC{}, moved...)
+			if err != nil {
+				continue // it is no program any more
+			}
+			made++
+			for k, q := range questions {
+				if !within(a.Type(k), b.Type(k)) {
+					t.Errorf("%s: line %d, %s made %s: %s was %s and is %s\n%s", name, 1+strings.Count(src[:c.start], "\n"), was, now, q.Expr, a.Type(k), b.Type(k), src)
+				}
+			}
+		}
+	}
+	for _, p := range allPrograms(t) {
+		try(p.name, p.src, p.questions)
+	}
+	for i := range setting("PVM_FLOW_PROGRAMS", 10) {
+		seed := setting("PVM_FLOW_SEED", 1) + i
+		src := randomProgram(rand.New(rand.NewSource(seed)))
+		try(fmt.Sprintf("seed %d", seed), src, probesOf(src))
+	}
+	t.Logf("%d programs were made", made)
+	if made < 1000 {
+		t.Errorf("only %d programs were made", made)
+	}
+}
+
+var (
+	others    = []string{"[]", "1", "2.5", "'s'", "undef", "{}", "!!0", "9**9**9"}
+	plain     = regexp.MustCompile(`^(?:\d[\d.]*|'[^']*')$`)
+	using     = regexp.MustCompile(`^(?:use|no)\s[^;]*;$`)
+	declaring = regexp.MustCompile(`\b(?:my|our|state|local|goto)\b`)
+)
+
+// change is a part of a program and what it is made, with the part and another value to put in.
+type change struct {
+	start, end int
+	format     string
+}
+
+// lessCertain is what may be changed below n so that the program may do more: a literal that may be another value, and a
+// statement that may not run.
+func lessCertain(n cst.SPPFNode, src string) (out []change) {
+	start, end := n.Span().Start, n.Span().End
+	switch text := src[start:end]; n.Symbol() {
+	case "THING":
+		if plain.MatchString(text) && !strings.HasPrefix(strings.TrimSpace(src[end:]), "=>") {
+			return []change{{start, end, "($ARGV[9] ? %s : %s)"}}
+		}
+	case "sideff":
+		if n.Children(0) == 1 && !declaring.MatchString(text) {
+			out = append(out, change{start, end, "%s if $ARGV[9]%.0s"})
+		}
+	}
+	if n.Readings() == 0 || using.MatchString(src[start:end]) {
+		return out
+	}
+	for i := range n.Children(0) {
+		out = append(out, lessCertain(n.Child(0, i), src)...)
+	}
+	return out
 }
 
 // askAll has every fact worked out that there may be.
