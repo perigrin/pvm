@@ -11,9 +11,16 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
+const compares = `(?:<=>|<=|>=|==|!=|<\b|>\b|<\s|>\s|\b(?:cmp|eq|ne|lt|gt|le|ge)\b)`
+
 var (
-	// sortsWrite is a write to `$a` or `$b`.
+	// sortsWrite is a write to `$a` or `$b`, sortsUse any use of one, and sortsRead one that only reads it, as what stands
+	// next to it says. shortcut: this is text; it goes when the block of a sort is lowered, as the other half of stage 2 does.
+	sortsRead = regexp.MustCompile(`\$[ab]\s*` + compares + `\s*\$[ab]\b|\$[ab]\s*(?:` + compares + `|->\s*[[{]|=~\s*(?:/|m\b))|` +
+		compares + `\s*\$[ab]\b|\b(?:lc|uc|fc|length|abs|int|ord|defined|ref)\b\s*\(?\s*\$[ab]\b|-[a-zA-Z]\s+\$[ab]\b|` +
+		`(?:\$\w+|->\s*|[\]}])\{\s*\$[ab]\s*\}|[@%$]\$[ab]\b|\$[ab][[{]`)
 	sortsWrite = regexp.MustCompile(`(?:\+\+|--|\bchop|\bchomp)\s*\(?\s*\$(?:\w*::)?[ab]\b|\$(?:\w*::)?[ab]\b\s*(?:\+\+|--|(?:[-.+*/%&|^]{0,2}|x|<<|>>)=[^=~>]|=~\s*(?:s|tr|y)\b)`)
+	sortsUse   = regexp.MustCompile(`\$(?:\w*::)*[ab]\b|\$\{\s*[ab]\s*\}`)
 	aWord      = regexp.MustCompile(`^[\w\p{L}\p{N}]+$`)
 )
 
@@ -102,6 +109,9 @@ func (l *lowerer) readings(n node) []int {
 		}
 		k := kids(n, h)
 		word := k[len(k)/2]
+		if strings.TrimPrefix(l.text(k[0]), "CORE::") == "sort" { // a name after it is always the comparison
+			return []int{h}
+		}
 		takesHandle := slices.ContainsFunc(coreSubs().Signatures[l.text(k[0])], func(s types.Signature) bool { return s.Invocant != nil })
 		if !takesHandle || l.subs[l.text(word)] {
 			return []int{c}
@@ -523,7 +533,8 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		name, block, args := l.text(k[0]), k[len(k)/2], k[len(k)-1]
 		if len(k) == 5 {
 			args = k[3]
-			if at := block.Span().End; name == "sort" && wordly(l.text(block)) && at < len(l.src) && l.src[at] == '(' { // sort(f(1), 2) sorts what f gives
+			if at := block.Span().End; name == "sort" && wordly(l.text(block)) && at < len(l.src) && l.src[at] == '(' {
+				// sort(f(1), 2) sorts what f gives. The chart reads f as the comparison: this works round issue 30c2ba1c.
 				all := split(down(args, false))
 				x := l.call(n, l.exprs(all[0]), ListContext, l.text(block))
 				return l.sorted(n, append([]Operand{x}, l.each2(all[1:])...), ctx)
@@ -1027,6 +1038,7 @@ func (l *lowerer) state(n, to, from node) Operand {
 
 // assignList lowers `(...) = from`: every target is picked, then all of from is read, then they are written.
 func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
+	start := len(l.ops)
 	items := l.exprs(from)
 	l.assigned = true
 	parts, targets := l.targets(to), []Operand{}
@@ -1039,6 +1051,9 @@ func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 	}
 	l.assigned = false
 	all := result(l.emit(n, Op{Kind: opList, Context: ListContext, Args: items}))
+	named := l.union(slices.DeleteFunc(slices.Clone(items), func(o Operand) bool { // perl copies `$x`, and not what `$x = 1` hands on
+		return o.kind == variable && !slices.ContainsFunc(l.ops[start:], func(op Op) bool { return slices.Contains(op.writes, o.v) })
+	}))
 	values := make([]Operand, 0, len(targets))
 	single := len(targets)
 	for i, p := range parts {
@@ -1049,7 +1064,7 @@ func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 			values = append(values, all) // an array takes the rest
 			continue
 		}
-		values = append(values, result(l.emit(n, Op{Kind: opTake, Args: []Operand{all}, Index: i})))
+		values = append(values, result(l.emit(n, Op{Kind: opTake, Args: []Operand{all}, Index: i, names: named})))
 	}
 	for i, t := range targets {
 		if i > single && t.kind == variable { // nothing is left for it
@@ -1058,6 +1073,11 @@ func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 		l.write(n, t, values[i])
 		if last := &l.ops[len(l.ops)-1]; t.kind == variable && l.Program.vars[t.v].absent {
 			last.sure = false
+		}
+	}
+	for i, t := range targets { // the first of `my ($x, $x)` has no name
+		if t.kind == variable && slices.ContainsFunc(targets[i+1:], func(o Operand) bool { return o.kind == variable && o.v == t.v }) {
+			targets[i] = l.unknown(n, ScalarContext)
 		}
 	}
 	return all, targets
@@ -1369,7 +1389,7 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 // sorted is what `sort` gives of x, where it may run code of the program.
 func (l *lowerer) sorted(n node, x []Operand, ctx Context) Operand {
 	over := l.union(x)
-	if sortsWrite.Match(l.file) { // a comparison may write the values themselves
+	if l.sorts { // a comparison may write the values themselves
 		x = append(slices.Clip(x), l.unknown(n, ListContext))
 	}
 	id := l.emit(n, Op{Kind: opBuiltin, Name: "sort", Context: ctx, Args: x, Type: builtinDeclared("sort", ctx, types.List), runs: runsAny, names: over, lends: over.vars})
@@ -1438,7 +1458,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		if len(args) == 1 {
 			undefined := l.made(n, one(Undef))
 			if !strings.HasPrefix(l.text(args[0]), "&") {
-				l.write(n, l.expr(args[0], VoidContext), undefined)
+				x := l.expr(args[0], VoidContext)
+				l.write(n, x, undefined)
+				undefined = result(l.emit(n, Op{Kind: opMade, Type: one(Undef), names: l.operand(x)}))
 			}
 			l.emit(n, Op{Kind: opNotDone, runs: runsPlace}) // what it had may have been the last of an object
 			return undefined
@@ -1631,7 +1653,16 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 			}
 			continue
 		}
+		if l.tying { // a tied handle's class writes it
+			l.write(n, picked[i], l.unknown(n, ScalarContext))
+			continue
+		}
 		l.writeText(n, picked[i], false)
+	}
+	if name == "formline" { // a field with a `^` takes what it prints off its variable
+		for _, x := range picked[min(1, len(picked)):] {
+			l.writeText(n, x, false)
+		}
 	}
 	if name == "bless" && len(op.Args) > 0 {
 		if s := l.operand(op.Args[0]); len(s.vars) > 0 {

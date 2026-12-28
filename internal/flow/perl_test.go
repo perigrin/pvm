@@ -400,6 +400,14 @@ var (
 		{"package P#;", "package P# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
+		{"for my $e# (E, (4, V)) {\n? $e#\nW = E;\n}", "for my $e# (0, do { V }) {\n? $e#\nW = E;\n}", "for my $e# (0, (V) x 2) {\n? $e#\nW = E;\n}", "for my $e# (0, my (V, V) = (E, E)) {\n? $e#\nW = E;\n}",
+			"for my $e# (1, ((V, V), 2)) {\n? $e#\nB}", "for my ($d#, $e#) (1, (V, E), V) {\n? $d#\n? $e#\nB}", "(V, my $t#) = (E, (W = E));\n? $t#", "(V, my $t#) = (E, (W = undef));\n? $t#", "(V, V) = ((V = E), E);", "(V, V) = (E, (E, V));", "(V, V) = (undef W, V = E);", "my ($u#) = (undef V, W = E);\n? $u#"},
+		{"sub ok# :prototype() { return E if C; 1 }\nif (ok#) {\nV = E\n} else {\nV = E\n}", "sub ok# :prototype() { V = E; 0 }\nif (!ok#) {\n? W\nB}", "sub ok# :prototype() { eval { die if C; 1 } or return 0; 1 }\nV = E if !ok#;",
+			"sub ok# :prototype() { for my $d (1, 2) { return 0 if C } 1 }\nV = E if !ok#();", "sub ok# :prototype() { if (C) { return E } 1 }\nV = ok#;", "sub ok# :prototype() { do { return E if C }; 1 }\nV = ok#;", "sub ok# :prototype() { while (C) { return E } 'a' }\nV = ok#;",
+			"sub ok# :prototype() { C or return E; 1 }\nV = ok#;", "sub ok# :prototype() { no warnings; 'x'; 0 }\nV = E if ok#;\nV = ok#;", "sub ok# :prototype() { { return E if C } 1 }\nV = ok#;", "sub ok# :prototype() { 1 ? 0 : 1 }\nV = E if ok#;"},
+		{"my ($k#) = sort { s/\\d//g for $a, $b; $a cmp $b } V, V;\n? $k#", "my ($k#) = sort { for ($a, $b) { $_ .= 'q' } 1 } map { $_ } 1, 26;\n? $k#", "my ($k#) = sort { map { $_ = [] } $a, $b; 1 } 1, V;\n? $k#", "my ($k#) = sort { ($a, $b) = map { \"$_ \" } $a, $b; 1 } 1, 2;\n? $k#",
+			"sub app# { $_ .= 'x' for $a, $b; $a cmp $b }\nmy ($k#) = sort app# 1, V;\n? $k#", "sub app# { $_[0] .= 'x'; 1 }\nmy ($k#) = sort { app#($a) } 1, V;\n? $k#"},
+		{"formline('^<< @<<', V, V);\n? W", "formline('^<<', V);", "formline('^##', V);", "$re = '^*';\nformline($re, V);", "formline('@<<', V);", "tie *F#, 'T';\nread F#, V, 1;", "V = do { use integer; bless([], 'O') <=> E };"},
 		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
 			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "my ($k#) = sort { $a .= 'x'; 0 } map { $_ + 1 } 1, V;\n? $k#", "sub app# { $b = [] if ::c(); 0 }\nmy ($k#) = sort app# map { $_ + 1 } 1, V;\n? $k#", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
 		{"sub out# :prototype() { return E }\nV = out#();", "sub out# :prototype() { return E if C; V = E }\nV = out#() if C;", "sub out# :prototype() { die 'a' }\nV = eval { out#() };", "sub out# :prototype() { exit 1 }\nexit out#() if C && C;",
@@ -453,7 +461,7 @@ func randomProgram(r *rand.Rand) string {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"
 	}
 	if strings.Contains(body, "'T'") {
-		src += "package T { sub TIEHANDLE { bless [] } sub TIEHASH { bless [] } sub READLINE { ::c() ? [] : undef } sub CLOSE { [] } sub PRINT { {} } sub EOF { \\1 } sub SCALAR { ::c() ? [] : 0 } }\n"
+		src += "package T { sub TIEHANDLE { bless [] } sub TIEHASH { bless [] } sub READLINE { ::c() ? [] : undef } sub CLOSE { [] } sub PRINT { {} } sub READ { $_[1] = [] if ::c(); 1 } sub EOF { \\1 } sub SCALAR { ::c() ? [] : 0 } }\n"
 	}
 	if strings.Contains(body, "'K'") || strings.Contains(body, "K->") {
 		src += "package K { sub new { bless { v => $_[1] }, $_[0] } sub get { ref $_[0] && builtin::reftype($_[0]) eq 'HASH' ? $_[0]{v} : 1 } sub set { $_[0]{v} = $_[1]; $_[1] = [] if ::c(); 1 } }\n" + m.start() + body

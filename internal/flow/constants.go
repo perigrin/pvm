@@ -6,6 +6,7 @@ package flow
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -298,7 +299,7 @@ func (l *lowerer) fixedSub(n node) {
 	}
 }
 
-// lookAt is the value of n where it is a constant, and else nil.
+// lookAt is the value of n where it is a constant and does nothing else: no write, no call, no way out. Else it is nil.
 func (l *lowerer) lookAt(n node) *constant {
 	scope, quiet, loop, cur := l.scope, l.quiet, l.loop, l.cur
 	ops, blocks, loops := len(l.ops), len(l.blocks), len(l.loops)
@@ -313,7 +314,8 @@ func (l *lowerer) lookAt(n node) *constant {
 	} else {
 		x = l.expr(n, ListContext)
 	}
-	if x.kind != literal {
+	does := func(op Op) bool { return op.Kind != opMade }
+	if x.kind != literal || l.cur != cur && l.leftOut(l.cur, map[blockID]bool{}) || slices.ContainsFunc(l.ops[ops:], does) {
 		return nil
 	}
 	return x.fixed

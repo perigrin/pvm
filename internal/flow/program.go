@@ -42,6 +42,7 @@ const (
 	opTurn                      // what the loop variable Op.Index of Op.Step stands for in this turn
 	opArm                       // what an arm of `?:`, `||` or the like gives, less what the test before it took away
 	opChoice                    // the arms, joined where they meet
+	opNow                       // each value of its first operand, or what one of the variables after it has now
 	opWrite                     // writes its second operand to its first, which is the target
 	opDeclare                   // `my $x`, where nothing is assigned
 	opMakeContainer             // an undef that is looked into becomes a reference of Op.Type

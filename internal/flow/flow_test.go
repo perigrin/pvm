@@ -260,6 +260,7 @@ func TestImports(t *testing.T) {
 func TestInteger(t *testing.T) {
 	holds(t, map[string]string{
 		"holds":         "my $x = $ARGV[0];\nuse integer;\nmy ( $p, $q, $n, $c ) = ( $x + 1, 5 / 2, -$x, $x <=> 1 );\n#: $p  Int\n#: $q  Int\n#: $n  Str\n#: $c  Int",
+		"of an object":  "use integer;\nsub f { my ($x) = @_; my $y = $x <=> 1;\n#: $y  Undef | Int | Blessed[Ref]\n}",
 		"not for all":   "use integer;\nmy ( $p, $q ) = ( 2 ** 0.5, abs 1.5 );\n#: $p  Num | Inf | NaN\n#: $q  Num",
 		"in a block":    "{ use integer; }\nmy $x = 5 / 2;\n#: $x  Num",
 		"given up":      "use integer;\n{ no integer; my $x = 5 / 2;\n#: $x  Num\n}\nmy $x = 5 / 2;\n#: $x  Int",
@@ -291,12 +292,17 @@ func TestConstantSubs(t *testing.T) {
 		"with no number":    "my $x = 1 <=> 'nan';\n#: $x  Undef",
 		"and with two":      "my ( $x, $y ) = ( 1 <=> 2, 7 % 4 );\n#: $x  Int\n#: $y  Int",
 		"changed twice":     "my ( $x, $y ) = ( 1, 'a' );\n$x = 0 ? 1 : ( $x &&= $x++ );\n#: $y  Str\n$x = 0 || ( $x &&= $x++ );\n#: $y  Str",
-		"one that returns":  "sub A () { return 1 }\nmy $x = 5;\n#: $x  Int",
-		"one that exits":    "sub usage () { print STDERR 'a'; exit 1 }\nfor my $i ( 1, 2 ) { my $x = 'a';\n#: $x  Str\n}\nmy $x = 5;\n#: $x  Int",
-		"one that dies":     "sub A () { die 'a' }\nsub B () { while (1) { return if $ARGV[0] } }\nmy $x = 5;\n#: $x  Int",
+		"one that returns":  "sub A :prototype() { return 1 }\nmy $x = 5;\n#: $x  Int",
+		"one that exits":    "sub usage :prototype() { print STDERR 'a'; exit 1 }\nfor my $i ( 1, 2 ) { my $x = 'a';\n#: $x  Str\n}\nmy $x = 5;\n#: $x  Int",
+		"one that dies":     "sub A :prototype() { die 'a' }\nsub B :prototype() { while (1) { return if $ARGV[0] } }\nmy $x = 5;\n#: $x  Int",
 		"one that jumps":    "for my $i ( 1, 2 ) { sub A :prototype() { last } my $x = 5;\n#: $x  Int\n}\nmy $x = 5;\n#: $x  Int",
 		"not one, BEGIN":    "use constant A => 0;\nBEGIN { no strict 'refs'; my $n = 'A'; *{\"main::$n\"} = sub () { 1 } }\nmy $x = 1;\n$x = [] if A;\n#: $x  Int | ArrayRef",
 		"too big to tell":   "my $x = 1;\n$x = [] if 9007199254740993 != 9007199254740992;\n#: $x  Int | ArrayRef\nmy $y = 1;\n$y = [] if 1000000000000000 . '' eq '1e+15';\n#: $y  Int | ArrayRef",
+		"one of two ways":   "my $x = shift;\nsub ok :prototype() { return 0 if !$x; 1 }\nmy $y = 1;\nif (ok) { } else { $y = [] }\n#: $y  Int | ArrayRef",
+		"one in a loop":     "sub have :prototype() { for my $d ( 1, 2 ) { return 0 if $d == 2 } 1 }\nmy $y = 1;\n$y = [] if !have;\n#: $y  Int | ArrayRef",
+		"one that evals":    "sub have :prototype() { eval { require No::Such; 1 } or return 0; 1 }\nmy $y = 1;\n$y = [] if !have;\n#: $y  Int | ArrayRef",
+		"one that writes":   "my $why;\nsub check :prototype() { $why = 'bad'; 0 }\nif ( !check() ) { my $w = $why;\n#: $w  Undef | Str\n}",
+		"one with more":     "sub A :prototype() { no warnings; 'x'; 3 }\nmy $x = 1;\n$x = [] if !A;\n#: $x  Int",
 		"a my of a test":    "my $x = 'a' if @ARGV;\n@ARGV && ( my $y = 1 );\nmy $f = sub {\n#: $x  Undef | Str\n#: $y  Undef | Int\n};",
 		"a my for a list":   "my $x = 1;\nmy $x = 'a' for @ARGV;\n#: $x  Undef | Str\nmy $f = sub {\n#: $x  Undef | Str\n};",
 		"a my in a closure": "my $x = 'a' if 0;\n1 || ( my $y = 1 );\nmy $z = 1 if 1;\nmy $f = sub {\n#: $x  Undef\n#: $y  Undef\n#: $z  Undef | Int\n};",
@@ -327,9 +333,34 @@ func TestSort(t *testing.T) {
 		"an array":        names + "my ($x) = sort @a;\n#: $x  Scalar",
 		"a call":          names + "my ($x) = sort( names() );\n#: $x  Scalar\n($x) = sort( names(1), 2 );\n#: $x  Scalar\n($x) = sort +names(1);\n#: $x  Scalar",
 		"by a writer":     "sub by { $a .= 'x'; $a cmp $b }\nmy ($x) = sort by map { $_ + 1 } 1, 2;\n#: $x  Scalar\n($x) = sort { $a =~ s/1/a/; 0 } 1, 2;\n#: $x  Scalar",
+		"by a loop":       "my ( $p, $q ) = ( 5, 26 );\nmy ($x) = sort { s/\\d//g for $a, $b; $a cmp $b } $p, $q;\n#: $x  Scalar",
+		"by a map":        "sub by { map { $_ = \"$_ \" } $a, $b; 1 }\nmy ($x) = sort by 1, 2;\n#: $x  Scalar",
+		"by a list":       "my ($x) = sort { ( $a, $b ) = map { \"$_ \" } $a, $b; $a cmp $b } 1, 2;\n#: $x  Scalar",
+		"by a call":       "sub cut { $_[0] = 'q'; 1 }\nmy ($x) = sort { cut($a) } 1, 2;\n#: $x  Scalar",
+		"by fields":       "my %h;\nmy ($x) = sort { $h{$a} <=> $h{$b} or lc($a) cmp lc $b or $a->[0] <=> $b->[0] } 1, 2;\n#: $x  Undef | Int",
 		"by a reader":     "sub by { $a <= $b || $a == $b }\nmy ($x) = sort by 1, 2;\n#: $x  Undef | Int",
 		"written in turn": "my $q = 'a';\nfor my $k ( sort $q, 1 ) {\n#: $k  Str | Regex\n$q = qr/a/;\n}\nmy $r = 'a';\nfor my $k ( 1, grep { $_ } $r ) {\n#: $k  Str | ArrayRef\n$r = [];\n}",
+		"by, and a star":  names + "my ($x) = sort by *STDOUT;\n#: $x  Undef | Glob",
 		"by, and a paren": names + "my ($x) = sort by ( 3, 1 );\n#: $x  Undef | Int",
+	})
+}
+
+// TestWrittenLater: what is another name for a variable has what that is given before it is read.
+func TestWrittenLater(t *testing.T) {
+	turn := func(list string) string {
+		return "my ( $x, $y ) = ( 1, 2 );\nfor my $e (" + list + ") { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}"
+	}
+	holds(t, map[string]string{
+		"a list in a list": turn("0, ( 4, $x )"),
+		"a do":             "my $x = 1;\nfor my $e ( 0, do { $x } ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
+		"a list repeated":  turn("0, ($x) x 2"),
+		"a my":             "for my $e ( 0, my ( $x, $y ) = ( 1, 2 ) ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
+		"a my twice":       "for my $e ( my ( $x, $x ) = ( 1, 'a' ) ) {\n#: $e  Scalar\n}",
+		"two at a time":    "my ( $x, $y ) = ( 1, 'a' );\nfor my ( $d, $e ) ( 0, $y, 1, $x ) { my $p = $d;\n#: $p  Int\n$x = [];\n}",
+		"undef":            "my $x = 1;\nmy ($p) = ( undef $x, $x = 'q' );\n#: $p  Undef | Str",
+		"a target":         "my ( $x, $y ) = ( 5, 7 );\n( $y, $x ) = ( 1, ( $y = undef ) );\n#: $x  Undef | Int",
+		"formline":         "my ( $x, $y ) = ( [], 7 );\nformline( '^<< @<<', $x, $y );\n#: $x  Str | ArrayRef",
+		"a tied read":      "tie *F, 'T';\nmy $x;\nread F, $x, 1;\n#: $x  Scalar",
 	})
 }
 

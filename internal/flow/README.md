@@ -127,8 +127,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - the block or sub of a `sort` may write the values that it compares through `@_`, its own or that of a sub it calls;
-  a write to `$a` or `$b` is seen;
-- a handle, an array or a hash that a module ties, where the file itself has no `tie`, is read as one that is not tied;
+  a sort whose `$a` or `$b` stands anywhere but in a comparison, a read of a field or the like may give any value, where
+  the file itself has the code;
+- a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read as one that is not tied;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to.
 

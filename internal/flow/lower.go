@@ -72,6 +72,7 @@ type lowerer struct {
 	strings   bool            // so may a string
 	utf8      bool            // names may have letters beyond ASCII
 	tying     bool            // an array, a hash or a handle may be tied, and what is done to it is a call
+	sorts     bool            // the comparison of a sort may write what it compares
 	computed  bool            // code that runs as the file is compiled may name a sub in a way that is worked out
 	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int             // how many nodes with several readings are open
@@ -104,8 +105,9 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result, gua
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
-	l.tying = has("tie")
+	l.tying = has("tie") || has("dbmopen")
 	l.ties = l.tying && tiesOld.Match(src)
+	l.sorts = has("sort") && (sortsWrite.Match(src) || sortsUse.Match(sortsRead.ReplaceAllLiteral(src, []byte(" "))))
 	l.computed = has("BEGIN") && globComputed.Match(src)
 	l.unnamed = l.unnamed || importCalled.Match(src)
 	l.reblesses = has("bless") && blessesOld.Match(src)
@@ -271,7 +273,7 @@ func (l *lowerer) emit(n node, op Op) OpID {
 }
 
 func (l *lowerer) add(op Op) OpID {
-	if op.Kind != opChoice && op.Kind != opArm {
+	if op.Kind != opChoice && op.Kind != opArm && op.Kind != opNow {
 		op.Args = l.late(op)
 	}
 	op.block = l.cur
@@ -300,18 +302,30 @@ func (l *lowerer) late(op Op) []Operand {
 		if a.kind != resultOf || op.Kind == opWrite && i == 0 {
 			continue
 		}
-		both := []Operand{a}
+		var written []varID
 		for _, v := range l.ops[a.op].names.vars {
 			if slices.ContainsFunc(l.ops[a.op+1:], func(o Op) bool { return o.Kind != opTurn && slices.Contains(o.writes, v) }) {
-				both = append(both, Operand{kind: variable, v: v})
+				written = append(written, v)
 			}
 		}
-		if len(both) > 1 {
+		if len(written) > 0 {
 			args = slices.Clone(args)
-			args[i] = result(l.add(Op{Kind: opChoice, Args: both, Start: op.Start, End: op.End, names: l.operand(a)}))
+			args[i] = l.orNow(a, written, op)
 		}
 	}
 	return args
+}
+
+// orNow is a or what one of vars has now, for op.
+func (l *lowerer) orNow(a Operand, vars []varID, op Op) Operand {
+	if len(vars) == 0 {
+		return a
+	}
+	both := []Operand{a}
+	for _, v := range vars {
+		both = append(both, Operand{kind: variable, v: v})
+	}
+	return result(l.add(Op{Kind: opNow, Args: both, Start: op.Start, End: op.End, names: l.operand(a)}))
 }
 
 // --- nodes ---
@@ -1046,15 +1060,10 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
 		l.start(head)
 		items = slices.Clone(items)
-		for i, it := range items { // a variable that `reverse` or `sort` handed on may have been written in a turn before
-			if it.kind != resultOf || l.ops[it.op].Kind != opBuiltin || len(l.operand(it).vars) == 0 {
-				continue
+		for i, it := range items { // a turn before may have written what it is another name for
+			if it.kind == resultOf {
+				items[i] = l.orNow(it, l.operand(it).vars, Op{Start: l.at + n.Span().Start, End: l.at + n.Span().End})
 			}
-			args := []Operand{it}
-			for _, v := range l.operand(it).vars {
-				args = append(args, Operand{kind: variable, v: v})
-			}
-			items[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "reverse", Context: ListContext, Args: args, names: l.operand(it)}))
 		}
 		for i, x := range names {
 			v := l.declare(x.text, x.at)

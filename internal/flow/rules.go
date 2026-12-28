@@ -28,6 +28,7 @@ func init() { // the rules read the table through run
 		opTurn:          turn,
 		opArm:           arm,
 		opChoice:        choice,
+		opNow:           now,
 		opWrite:         func(r *run, id OpID, op *Op) Type { return single(r.arg(op, id, 1)) },
 		opMakeContainer: makeContainer,
 		opTest:          passes,
@@ -158,6 +159,15 @@ func arm(r *run, id OpID, op *Op) Type {
 	return single(r.scalar(t).keep(op.Keep[0]))
 }
 
+// now is what opNow gives.
+func now(r *run, id OpID, op *Op) Type {
+	t := r.typeOf(op.Args[0], id)
+	for _, v := range op.Args[1:] {
+		t = t.orEach(r.scalar(r.typeOf(v, id)))
+	}
+	return t
+}
+
 func choice(r *run, id OpID, op *Op) Type {
 	var t Type
 	for _, a := range op.Args {
@@ -270,8 +280,10 @@ func operator(r *run, id OpID, op *Op) Type {
 	switch op.Name {
 	case "integer neg": // -"abc" is "-abc" there too
 		return one(Int | arithmetic("neg", x, 0, 0) | r.overloaded(x, 0))
-	case "integer +", "integer -", "integer *", "integer /", "integer %", "integer <=>":
+	case "integer +", "integer -", "integer *", "integer /", "integer %":
 		return one(Int | r.overloaded(x|y, 0))
+	case "integer <=>":
+		return one(Int | r.overloaded(x|y, Undef))
 	case "++", "--":
 		return one(stepped(x, op.Name, "prefix") | r.overloaded(x, 0))
 	case "old++", "old--": // what `$x++` hands on: a copy
