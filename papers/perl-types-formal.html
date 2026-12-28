@@ -3439,7 +3439,9 @@ runs where a class has no <code>DESTROY</code>, or a <code>__WARN__</code> or <c
 may run, joins into every version of that place,
 after a test and after a write as well. So does Undef for a place that <code>weaken</code> was given.
 Each read of a place that may be tied is a call as well, and what <code>FETCH</code> gives joins what the version
-has. A string <code>eval</code>, <code>s///ee</code> or,
+has. A write to one is a call of <code>STORE</code>. <strong>Only a read or a write makes the call.</strong> <code>f($t)</code>, <code>for ($t)</code> and <code>\$t</code>, which pass the variable
+on, call nothing until the sub, the body or the reference reads or writes it. <code>s///</code> that finds nothing and <code>chomp</code> that removes nothing call <code>FETCH</code> and no <code>STORE</code>, though <code>tr/a/b/</code> that finds nothing
+calls both. A string <code>eval</code>, <code>s///ee</code> or,
 under <code>use re 'eval'</code>, a pattern made at run time is a sub that cannot be read, and it can
 reach every variable in its sight, which it so gives out. <code>require</code> and <code>do</code> of a file run the code in it.</p>
 <p><strong>What comes from outside the program is a Str</strong>, whatever it looks like: a line or

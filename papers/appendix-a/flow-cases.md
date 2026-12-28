@@ -5218,3 +5218,243 @@ my $x = 1;
 my $got = f( 1, $x, $x );
 #~ $got  ArrayRef | Int | Undef
 ```
+
+## tr/// that finds nothing calls STORE
+
+```perl flow
+use v5.44;
+my $x = 1;
+package Tells {
+    sub TIESCALAR { return bless [], shift }
+    sub FETCH { return 1 }
+    sub STORE { $x = []; return }
+}
+tie my $t, 'Tells';
+$t =~ tr/a/b/;
+#~ $x  ArrayRef | Int
+```
+
+# Constructs that had no case
+
+## a catch has what the variables had where the body died
+
+runs: | 1
+
+```perl flow
+use v5.44;
+use feature 'try';
+my $x = 1;
+try { $x = []; die "no\n" if @ARGV; $x = 'a' }
+catch ($e) {
+    #: $x  ArrayRef
+    #: $e  Scalar
+}
+#: $x  Str | ArrayRef
+```
+
+## a return in a try leaves the sub
+
+runs: | 1
+
+```perl flow
+use v5.44;
+use feature 'try';
+sub f { die "no\n" if @ARGV; return }
+sub g {
+    try { f(); return [] }
+    catch ($e) { return 1 }
+    return 'never';
+}
+my $x = g();
+#: $x  ArrayRef | Int
+```
+
+## a finally runs on both ways
+
+runs: | 1
+
+```perl flow
+use v5.44;
+use feature 'try';
+no warnings 'experimental';
+my ( $x, $seen ) = ( 1, 1 );
+try { die "no\n" if @ARGV; $x = 'a' }
+catch ($e) { $x = [] }
+finally { $seen = $x; $x = {} }
+#: $seen  Str | ArrayRef
+#: $x  HashRef
+```
+
+## a goto back meets what comes before its label
+
+```perl flow
+use v5.44;
+my ( $n, $x ) = ( 0, 1 );
+AGAIN:
+#: $x  Int | ArrayRef
+if ( $n++ < 1 ) { $x = []; goto AGAIN }
+#~ $x  Int | ArrayRef
+```
+
+## a goto forward passes what it jumps over
+
+runs: | 1
+
+```perl flow
+use v5.44;
+my $x = 1;
+goto DONE if @ARGV;
+$x = [];
+DONE:
+#: $x  Int | ArrayRef
+```
+
+## the step of a for (;;) comes after next and before the test
+
+```perl flow
+use v5.44;
+my $x = 1;
+for ( my $i = 0; $i < 3; $x = [], $i++ ) {
+    #: $x  Int | ArrayRef
+    next if $i;
+    $x = 'a';
+}
+#~ $x  Int | ArrayRef
+```
+
+## a for (;;) without a test ends only by last
+
+```perl flow
+use v5.44;
+my $x = 1;
+for ( ;; ) { $x = []; last }
+#: $x  ArrayRef
+```
+
+## last with a label leaves the outer loop
+
+runs: | 1
+
+```perl flow
+use v5.44;
+my $x = 1;
+OUTER: while (1) {
+    for my $turn ( 1, 2 ) { $x = []; last OUTER if @ARGV }
+    $x = 'a';
+    last;
+}
+#: $x  Str | ArrayRef
+```
+
+## an lvalue sub gives the variable
+
+runs: | 1
+
+```perl flow
+use v5.44;
+my ( $x, $y ) = ( 1, 1 );
+sub pick :lvalue { $_[0] ? $x : $y }
+pick( scalar @ARGV ) = [];
+#: $x  Int | ArrayRef
+#: $y  Int | ArrayRef
+```
+
+## vec writes a part of a string
+
+```perl flow
+use v5.44;
+my $bits = '';
+vec( $bits, 0, 8 ) = 65;
+#: $bits  Str
+my $n = vec( $bits, 0, 8 );
+#: $n  Int
+```
+
+## nomethod stands for an operator that is not overloaded
+
+```perl flow
+use v5.44;
+my $op = 1;
+package Any { use overload nomethod => sub { $op = $_[3]; return [] } }
+my $x = bless( {}, 'Any' ) + 1;
+#: $x  ArrayRef
+#~ $op  Str | Int
+```
+
+## the code in a format may write
+
+```perl flow
+use v5.44;
+my $x = 1;
+format STDOUT =
+@<<<
+do { $x = []; 'a' }
+.
+write;
+#~ $x  Int | ArrayRef
+```
+
+## s///ee is a string eval
+
+```perl flow
+use v5.44;
+my $x    = 1;
+my $code = '$x = []';
+my $s    = 'a';
+$s =~ s/a/$code/ee;
+#: $x  Scalar
+#: $s  Str
+```
+
+## a pattern made at run time may run code
+
+```perl flow
+use v5.44;
+use re 'eval';
+my $x    = 1;
+my $code = '(?{ $x = [] })';
+my $ok   = 'a' =~ /$code/;
+#: $x  Scalar
+```
+
+## a tied handle calls its class
+
+```perl flow
+use v5.44;
+use feature 'bareword_filehandles';
+my $got = 1;
+package Handle {
+    sub TIEHANDLE { return bless [], shift }
+    sub PRINT { $got = $_[1]; return 1 }
+    sub READLINE { return [] }
+}
+tie *IN, 'Handle';
+print {*IN} {};
+#~ $got  Int | HashRef
+my $line = <IN>;
+#~ $line  Str | Undef | ArrayRef
+```
+
+## a writer gives the field what it is passed
+
+```perl flow
+use v5.44;
+use experimental 'class';
+class Box { field $x :reader :writer = 1; }
+my $box = Box->new;
+$box->set_x( [] );
+my $x = $box->x;
+#~ $x  Int | ArrayRef
+```
+
+## a file that is run reaches package variables only
+
+```perl flow
+use v5.44;
+our $x = 1;
+my $y = 1;
+my $given = do './there-is-no-such-file.pl';
+#: $x  Scalar
+#: $y  Int
+#: $given  Scalar
+```
