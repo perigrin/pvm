@@ -519,10 +519,8 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		l.each(n, "", l.exprs(k[2]), func() Operand { return l.block(k[1], ScalarContext, true) }, ctx)
 		return l.made(n, one(Boolean))
 	case "listop ::= LSTOPSUB startanonsub block optlistexpr":
-		// shortcut: the block is a sub that the call may run, and is not lowered; lower it when a program needs it
-		x := l.exprs(k[len(k)-1])
-		l.notDoneNode(k[len(k)-2], true, VoidContext)
-		return l.call(n, x, ctx, "")
+		code := result(l.emit(n, Op{Kind: opNew, Name: "sub", Type: one(CodeRef), site: l.sub(k[2], false)}))
+		return l.call(n, append([]Operand{code}, l.exprs(k[3])...), ctx, l.text(k[0]))
 	case "term ::= NOAMP optlistexpr", "term ::= UNIOPSUB term", "term ::= UNIOPSUB":
 		var args []Operand
 		if len(k) == 2 {

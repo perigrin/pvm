@@ -1272,6 +1272,9 @@ var runsEarly = regexp.MustCompile(`^(?:sub\s+)?(?:BEGIN|UNITCHECK|CHECK|INIT|EN
 
 // bodyOf is the subbody or sigsubbody below n, or none for a sub that is only named.
 func bodyOf(n node) node {
+	if n.Symbol() == "block" { // it is given to a sub, as one
+		return n
+	}
 	for i := range n.Children(0) {
 		c := n.Child(0, i)
 		switch c.Symbol() {
