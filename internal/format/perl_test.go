@@ -37,7 +37,7 @@ var masks = []struct {
 	of   *regexp.Regexp
 	with string
 }{
-	{regexp.MustCompile(`0x[0-9a-f]+|\b1[0-9]{14}\b`), "ADDRESS"},
+	{regexp.MustCompile(`0x[0-9a-f]+|\b1[0-9]{14}\b|\b[0-9a-f]{12}\b`), "ADDRESS"},
 	{regexp.MustCompile(`(?m)^#line .*\n| line \d+`), ""},
 }
 

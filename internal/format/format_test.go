@@ -128,6 +128,7 @@ func TestLeftAlone(t *testing.T) {
 		"@{foo };\n@{ foo};\n@{ foo#c\n };\n@{ $x };\n": "@{foo };\n@{ foo};\n@{ foo#c\n };\n@{$x};\n",
 		"@{#c\nshift(1) };\n":                           "@{#c\nshift(1) };\n",
 		// After a scalar that may be print's filehandle, the blanks say what & is.
+		"print $x #c\n&join( 1 );\n":  "print $x #c\n    &join(1);\n",
 		"print $x &go( 1 );\n":        "print $x &go(1);\n",
 		"print $x & go( 1 );\n":       "print $x & go(1);\n",
 		"sub go(); $x=go / 2; / /;\n": "sub go (); $x = go / 2; / /;\n",
