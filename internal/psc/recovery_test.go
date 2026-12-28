@@ -273,6 +273,10 @@ func TestRepairsAreNotTrusted(t *testing.T) {
 		"print <<~ EOT 1;\nlength(1,2);\nEOT\nprint 1;\n",
 		"print << EOT;\nlength(1,2);\nEOT\nprint 1;\n",
 		"print << EOT;\nas you can see\nlength(1,2);\nEOT\nprint 1;\n",
+		"print << EOT 1;\nlength(1,2);\nprint 1;\n",
+		"print $fh <<EOT;\nlength(1,2);\nprint 1;\n",
+		"print {$fh} <<EOT;\nlength(1,2);\nprint 1;\n",
+		"print $fh << EOT;\nlength(1,2);\nEOT\nprint 1;\n",
 		"print <<\"END;\nlength(1,2);\nEND\nprint 1;\n",
 		"print <,<END;\nlength(1,2);\nEND\nprint 1;\n",
 		"print <,<END;\nlength(1,2);\nprint 1;\n",
@@ -326,6 +330,13 @@ func TestRepairsAreNotTrusted(t *testing.T) {
 		"my $x = undef;\nfoo('eval $y' 1);\n" + sum,
 		"my $x = undef;\nmy $r = \"cost \\$x\";\nfoo(1 1);\n" + sum,
 		"my $x = undef;\nfoo(1 1, 'a <<b c'); # <<d\n" + sum,
+		// a shift is no here-document
+		"my $x = undef;\nfoo(1 << WIDTH 1);\n" + sum,
+		"my $x = undef;\nfoo((2) << WIDTH 1);\n" + sum,
+		"my $x = undef;\nfoo($n[0] << WIDTH 1);\n" + sum,
+		"my $x = undef;\nfoo($h{n} << WIDTH 1);\n" + sum,
+		"my $x = undef;\nfoo($n << WIDTH 1);\n" + sum,
+		"my $x = undef;\nfoo('2' << WIDTH 1);\n" + sum,
 		"print undef() + 1;\nfoo(<<EOT,\npackage B;\nlength(1,2);\n",
 	} {
 		assert.Len(t, reported(t, recoveryChecker(t, nil), src), 2, "%q", src)

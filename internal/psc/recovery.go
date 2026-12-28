@@ -399,6 +399,9 @@ func shallower(src []byte, toks []lexer.Token, from, at int, sure bool) int {
 // hereOpen is the start of a here-document, also one mistyped: with a character too many, or a quote with no end.
 var hereOpen = regexp.MustCompile(`<[^\s"'$@%&<>=(\[{]?<~?[ \t]*[^\pL\pN_\s$@%&<>=(\[{]??[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|["']?([\pL_][\pL\pN_]*))`)
 
+// terms are the tokens that end a term.
+var terms = []lexer.Kind{lexer.Number, lexer.Variable, lexer.Quote, lexer.CloseBracket}
+
 // hereDoc is a here-document: where it is opened, and its body with the line that ends it. An endless one has no such
 // line, and its body is the rest of the file.
 type hereDoc struct {
@@ -408,7 +411,8 @@ type hereDoc struct {
 }
 
 // hereDocs are the here-documents that start in src from from to end. They are found in the text, since the tokens after
-// a syntax error may be read wrongly; one that is endless must be a token too, so that it is in no string or comment.
+// a syntax error may be read wrongly; one that is endless must be a token too, so that it is in no string or comment,
+// and where the lexer does not take it for a here-document, none that follows a term: that is a shift.
 func hereDocs(src []byte, toks []lexer.Token, from, end int) []hereDoc {
 	var out []hereDoc
 	line := 0 // where the next body starts
@@ -435,7 +439,8 @@ func hereDocs(src []byte, toks []lexer.Token, from, end int) []hereDoc {
 			h.endless = !bytes.Equal(l, word)
 			p = next
 		}
-		if i := tokenAt(toks, h.at); h.endless && (i == len(toks) || toks[i].Start != h.at) {
+		if i := tokenAt(toks, h.at); h.endless && (i == len(toks) || toks[i].Start != h.at ||
+			toks[i].Kind != lexer.HeredocOpen && i > 0 && slices.Contains(terms, toks[i-1].Kind)) {
 			continue
 		}
 		h.body = byteSpan{line, p}
