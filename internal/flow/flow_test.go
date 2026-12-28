@@ -326,6 +326,8 @@ func TestSort(t *testing.T) {
 		"by a block":      names + "my ($x) = sort { $b cmp $a } keys %h;\n#: $x  Undef | Str",
 		"an array":        names + "my ($x) = sort @a;\n#: $x  Scalar",
 		"a call":          names + "my ($x) = sort( names() );\n#: $x  Scalar\n($x) = sort( names(1), 2 );\n#: $x  Scalar\n($x) = sort +names(1);\n#: $x  Scalar",
+		"by a writer":     "sub by { $a .= 'x'; $a cmp $b }\nmy ($x) = sort by map { $_ + 1 } 1, 2;\n#: $x  Scalar\n($x) = sort { $a =~ s/1/a/; 0 } 1, 2;\n#: $x  Scalar",
+		"by a reader":     "sub by { $a <= $b || $a == $b }\nmy ($x) = sort by 1, 2;\n#: $x  Undef | Int",
 		"written in turn": "my $q = 'a';\nfor my $k ( sort $q, 1 ) {\n#: $k  Str | Regex\n$q = qr/a/;\n}\nmy $r = 'a';\nfor my $k ( 1, grep { $_ } $r ) {\n#: $k  Str | ArrayRef\n$r = [];\n}",
 		"by, and a paren": names + "my ($x) = sort by ( 3, 1 );\n#: $x  Undef | Int",
 	})

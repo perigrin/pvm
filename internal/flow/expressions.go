@@ -12,7 +12,9 @@ import (
 )
 
 var (
-	aWord = regexp.MustCompile(`^[\w\p{L}\p{N}]+$`)
+	// sortsWrite is a write to `$a` or `$b`.
+	sortsWrite = regexp.MustCompile(`(?:\+\+|--|\bchop|\bchomp)\s*\(?\s*\$(?:\w*::)?[ab]\b|\$(?:\w*::)?[ab]\b\s*(?:\+\+|--|(?:[-.+*/%&|^]{0,2}|x|<<|>>)=[^=~>]|=~\s*(?:s|tr|y)\b)`)
+	aWord      = regexp.MustCompile(`^[\w\p{L}\p{N}]+$`)
 )
 
 const everything = ^Members(0)
@@ -1367,6 +1369,9 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 // sorted is what `sort` gives of x, where it may run code of the program.
 func (l *lowerer) sorted(n node, x []Operand, ctx Context) Operand {
 	over := l.union(x)
+	if sortsWrite.Match(l.file) { // a comparison may write the values themselves
+		x = append(slices.Clip(x), l.unknown(n, ListContext))
+	}
 	id := l.emit(n, Op{Kind: opBuiltin, Name: "sort", Context: ctx, Args: x, Type: builtinDeclared("sort", ctx, types.List), runs: runsAny, names: over, lends: over.vars})
 	l.anyJump()
 	return result(id)

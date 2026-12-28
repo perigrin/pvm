@@ -363,7 +363,7 @@ var (
 		{"$main::g", "($main::g = E)", "$main::a[0]", "($main::h{k} = E)", "$main::h{k}", "shift(@main::a)", "(push @main::a, E)"},
 		{"K->new(E)", "K->new(V)->get", "K->new->set(V)", "bless([E], 'K')", "(ref V && builtin::blessed(V) && V->isa('K') ? V->get : E)",
 			"(ref V && bless(V, 'K'))"},
-		{"(sort V, E)[0]", "(sort(V, E))[0]", "(sort { $a cmp $b } V, E)[0]", "(sort by V, E)[0]", "(sort { $b <=> $a } (E, V))[-1]", "(sort(lst(E)))[0]", "(sort(lst(E), V))[0]", "(sort +lst(E))[0]", "(sort lst E)[0]",
+		{"(sort V, E)[0]", "(sort(V, E))[0]", "(sort { $a cmp $b } V, E)[0]", "(sort by V, E)[0]", "(sort { $a .= 'x'; 0 } map { $_ } V, E)[0]", "(sort { $b <=> $a } (E, V))[-1]", "(sort(lst(E)))[0]", "(sort(lst(E), V))[0]", "(sort +lst(E))[0]", "(sort lst E)[0]",
 			"(sort keys %main::h)[0]", "(reverse sort @main::a)[0]", "(sort map { E } 1, 2)[0]", "(sort grep { C } V, E)[0]", "(sort split /a/, V)[0]", "scalar(reverse sort V, E)", "do { my ($t) = sort(V, E); $t }"},
 		{"(V =~ s/a/b/r)", "(E =~ s/\\A/b/r)", "(V =~ tr/a/b/r)", "((V =~ s/a/E/er) // E)", "9007199254740993", "(E == 9007199254740992)", "1000000000000000", "(1e15 . '')", "(V + 9007199254740993)"},
 		{"scalar(localtime 0)", "(localtime 0)[5]", "scalar(split /a/, V)", "(split /a/, V)[0]", "scalar(stat '/')", "(stat '/')[2]", "scalar(reverse V, E)", "(reverse V, E)[0]", "scalar(keys %main::h)", "(keys @main::a)[0]",
