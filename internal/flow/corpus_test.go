@@ -88,7 +88,7 @@ func runFile(path string, inc load.INC) (took time.Duration, ok bool, err error)
 	}
 	root := s.Root()
 	start := time.Now()
-	p, _ := lower(root, src, nil, declaredSubs(loaded))
+	p, _ := lower(root, src, nil, loaded)
 	a := solve(p, nil)
 	took = time.Since(start)
 	if len(p.ops) > 2000 {

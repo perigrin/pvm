@@ -4,6 +4,8 @@
 package flow
 
 import (
+	"math"
+
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/types"
 )
@@ -24,7 +26,7 @@ func init() { // the rules read the table through run
 		opTurn:          turn,
 		opArm:           arm,
 		opChoice:        choice,
-		opWrite:         func(r *run, id OpID, op *Op) Type { return one(r.arg(op, id, 1)) },
+		opWrite:         func(r *run, id OpID, op *Op) Type { return single(r.arg(op, id, 1)) },
 		opMakeContainer: makeContainer,
 		opTest:          passes,
 		opTurns:         passes,
@@ -35,19 +37,27 @@ func init() { // the rules read the table through run
 // made is a value the source gives by itself. What a reference leads to may have been blessed by another that leads
 // there too, or tied.
 func made(r *run, _ OpID, op *Op) Type {
-	t := op.Type
+	if op.Type.list == nil {
+		return single(r.shared(op.Type.value))
+	}
+	l := list{sure: op.Type.list.sure, rest: r.shared(op.Type.list.rest)}
+	for _, v := range op.Type.list.at {
+		l.at = append(l.at, r.shared(v))
+	}
+	return Type{list: &l}
+}
+
+func (r *run) shared(v value) value {
 	for _, k := range kinds {
-		if t.list != nil || t.Members != k.plain {
-			continue
-		}
-		if r.ties && k.plain&(ArrayRef|HashRef) != 0 {
-			return one(Ref)
-		}
-		if r.reblesses {
-			return one(k.plain | k.blessed)
+		switch {
+		case v.Members&^Ref != 0 || v.Members&k.plain != k.plain:
+		case r.ties && k.plain&(ArrayRef|HashRef) != 0:
+			return value{Ref}
+		case r.reblesses:
+			v = v.with(k.blessed)
 		}
 	}
-	return t
+	return v
 }
 
 // kinds is each kind of plain reference, and what `bless` makes of it.
@@ -68,7 +78,7 @@ func place(r *run, _ OpID, op *Op) Type {
 const input = "input"
 
 // arg is what operand i of op is as one scalar.
-func (r *run) arg(op *Op, id OpID, i int) Members { return r.scalar(r.typeOf(op.Args[i], id)) }
+func (r *run) arg(op *Op, id OpID, i int) value { return r.scalar(r.typeOf(op.Args[i], id)) }
 
 // notKnown is the widest type.
 func notKnown(_ *run, _ OpID, op *Op) Type {
@@ -85,7 +95,7 @@ func asked(r *run, id OpID, op *Op) Type {
 	if op.Context == ListContext {
 		return inOrder(r, id, op)
 	}
-	return one(r.arg(op, id, 0))
+	return single(r.arg(op, id, 0))
 }
 
 func inOrder(r *run, id OpID, op *Op) Type {
@@ -101,7 +111,7 @@ func take(r *run, id OpID, op *Op) Type {
 	if t.none() {
 		return t
 	}
-	return one(t.values().take(op.Index))
+	return single(t.values().take(op.Index))
 }
 
 // turn is what variable op.Index of op.Step has in any turn over the list of op's operands. The variables among them are
@@ -112,21 +122,21 @@ func turn(r *run, id OpID, op *Op) Type {
 		return t
 	}
 	l := t.values()
-	var m Members
+	var out value
 	for i := 0; i < len(l.at); i += op.Step {
 		if op.Index == 0 { // the turn is there only if its first value is
-			m |= l.at[i]
+			out = out.or(l.at[i])
 		} else {
-			m |= l.take(i + op.Index)
+			out = out.or(l.take(i + op.Index))
 		}
 	}
-	if l.rest != 0 {
-		m |= l.rest
+	if !l.rest.none() {
+		out = out.or(l.rest)
 		if op.Index > 0 {
-			m |= Undef
+			out = out.with(Undef)
 		}
 	}
-	return one(m)
+	return single(out)
 }
 
 func arm(r *run, id OpID, op *Op) Type {
@@ -136,11 +146,11 @@ func arm(r *run, id OpID, op *Op) Type {
 	}
 	if op.Context == ListContext || t.none() {
 		if t.list == nil {
-			t.Members = keep(t.Members, op.Keep[0])
+			t.value = t.keep(op.Keep[0])
 		}
 		return t
 	}
-	return one(keep(r.scalar(t), op.Keep[0]))
+	return single(r.scalar(t).keep(op.Keep[0]))
 }
 
 func choice(r *run, id OpID, op *Op) Type {
@@ -152,14 +162,14 @@ func choice(r *run, id OpID, op *Op) Type {
 }
 
 func makeContainer(r *run, id OpID, op *Op) Type {
-	m := r.arg(op, id, 0)
-	if m&Blessed != 0 && r.overloads { // one for `@{}` is given the value itself
+	v := r.arg(op, id, 0)
+	if v.Members&Blessed != 0 && r.overloads { // one for `@{}` is given the value itself
 		return one(Scalar)
 	}
-	if m&Undef != 0 {
-		m = m&^Undef | op.Type.Members
+	if v.Members&Undef != 0 {
+		v = value{v.Members &^ Undef}.or(op.Type.value)
 	}
-	return one(m)
+	return single(v)
 }
 
 // What each test lets through, first where it holds. An object may say anything of its truth.
@@ -212,9 +222,9 @@ func (r *run) overloaded(m, own Members) Members {
 
 func operator(r *run, id OpID, op *Op) Type {
 	var x, y Members
-	x = r.arg(op, id, 0)
+	x = r.arg(op, id, 0).Members
 	if len(op.Args) == 2 {
-		y = r.arg(op, id, 1)
+		y = r.arg(op, id, 1).Members
 		if y == 0 {
 			return Type{}
 		}
@@ -246,18 +256,30 @@ func operator(r *run, id OpID, op *Op) Type {
 		}
 		return one(Int | r.overloaded(x|y, 0))
 	}
+	switch op.Name { // what `$x++` hands on: a copy
+	case "old++":
+		if x&Undef != 0 {
+			x = x&^Undef | Int
+		}
+		return one(x | r.overloaded(x, 0))
+	case "old--":
+		return one(x | r.overloaded(x, 0))
+	}
 	a, _ := asNumber(x)
 	b, _ := asNumber(y)
+	if c := op.Args[len(op.Args)-1].fixed; op.Name == "%" && c != nil && c.kind == aNumber && math.Abs(c.number) < exact {
+		a &^= numLeaf // with a right side that is no whole number of 64 bits perl divides as in C
+	}
 	return one(arithmetic(op.Name, x, a, b) | r.overloaded(x|y, 0))
 }
 
 // negated is what `!` gives of m.
 func negated(m Members) Members {
 	var out Members
-	if keep(m, truth[0]) != 0 {
+	if whole(m&truth[0]) != 0 {
 		out |= False
 	}
-	if keep(m, truth[1]) != 0 {
+	if whole(m&truth[1]) != 0 {
 		out |= True
 	}
 	return out
@@ -283,12 +305,10 @@ func arithmetic(name string, x, a, b Members) Members {
 			out |= Str
 		}
 		return out
-	case "old": // what `$x++` hands on
-		return a
 	case "**":
 		return Num | Inf | NaN
 	case "%":
-		out = Int
+		out = whole(Int | a&Num)
 		if (a|b)&(Inf|NaN) != 0 {
 			out |= Num | Inf | NaN
 		}
@@ -324,7 +344,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 			return one(Int)
 		}
 		t := r.typeOf(op.Args[0], id).values()
-		return Type{list: &list{rest: t.all()}}
+		return anyOf(t.all())
 	}
 	for i, a := range op.Args {
 		t := r.typeOf(a, id)
@@ -332,13 +352,17 @@ func builtin(r *run, id OpID, op *Op) Type {
 			return t
 		}
 		if i == 0 {
-			x = r.scalar(t)
+			x = r.scalar(t).Members
 		}
 	}
 	if len(op.Args) == 0 {
 		x = Scalar
 	}
 	switch op.Name {
+	case "readline":
+		if x&Blessed != 0 && r.overloads {
+			return notKnown(r, id, op)
+		}
 	case "ref":
 		var m Members
 		if x&Ref != 0 {
@@ -370,8 +394,8 @@ func builtin(r *run, id OpID, op *Op) Type {
 				m |= k.blessed
 			}
 		}
-		m |= x & (Regex | Object)
-		if x&(refLeaf|blessedLeaf) != 0 {
+		m |= x & Object
+		if x&(refLeaf|blessedLeaf|Regex) != 0 {
 			m |= Blessed
 		}
 		return one(m)
@@ -386,8 +410,8 @@ func builtin(r *run, id OpID, op *Op) Type {
 		if op.Context == ListContext {
 			t := inOrder(r, id, op)
 			if !t.none() {
-				if l := t.values(); l.all() != 0 {
-					return Type{list: &list{rest: l.all()}}
+				if l := t.values(); !l.all().none() {
+					return anyOf(l.all())
 				}
 			}
 			return t
@@ -395,11 +419,11 @@ func builtin(r *run, id OpID, op *Op) Type {
 	case "[]": // a slice of a list
 		l := r.typeOf(op.Args[0], id).values()
 		if op.Context == ListContext {
-			return Type{list: &list{rest: l.all() | Undef}}
+			return anyOf(l.all().with(Undef))
 		}
-		return one(l.all() | Undef)
+		return single(l.all().with(Undef))
 	case "..":
-		return rangeOf(op, x|r.arg(op, id, 1))
+		return rangeOf(op, x|r.arg(op, id, 1).Members)
 	}
 	return op.Type
 }
@@ -410,17 +434,18 @@ func rangeOf(op *Op, m Members) Type {
 		return one(Str | False)
 	}
 	if m&(strLeaf|DualVar|Undef|False|Ref|Glob) == 0 {
-		return Type{list: &list{rest: Int}}
+		return anyOf(value{Int})
 	}
-	return Type{list: &list{rest: Str}}
+	return anyOf(value{Str})
 }
 
 // builtinResult is what perl gives where CORE.tpm lacks it, or says without the values that no number or no success gives.
+// shortcut: it belongs in CORE.tpm; stage 2B puts it there and drops this.
 var builtinResult = map[string]Type{
-	"substr": one(Str | Undef), "vec": one(Num), "hex": one(Num | Inf), "oct": one(Num | Inf), "undef": one(Undef),
-	"split": {list: &list{rest: Str | Undef}}, "readline": one(Str | Undef), "print": one(Boolean | Undef),
+	"substr": one(Str | Undef), "vec": one(Num), "exec": one(Int), "hex": one(Num | Inf), "oct": one(Num | Inf), "undef": one(Undef),
+	"split": anyOf(value{Str | Undef}), "readline": one(Str | Undef), "print": one(Boolean | Undef),
 	"defined": one(Boolean), "values": anyList, "shift": one(Scalar), "pop": one(Scalar), "each": anyList,
-	"keys": {list: &list{rest: Str}},
+	"keys": anyOf(value{Str}),
 }
 
 // coreSubs is what CORE.tpm says of the builtins.

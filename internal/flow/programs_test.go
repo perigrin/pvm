@@ -72,7 +72,7 @@ func allPrograms(t *testing.T) []sample {
 // TestPrograms holds the counts to what is recorded: a change that makes one better or worse has to say so.
 func TestPrograms(t *testing.T) {
 	var passing []string
-	typed := 0
+	typed, answers, widest := 0, 0, 0
 	for _, p := range allPrograms(t) {
 		if len(p.want) == 0 {
 			continue
@@ -89,7 +89,12 @@ func TestPrograms(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", p.name, err)
 			}
-			if got := a.Type(i).String(); got != w.String() {
+			got := a.Type(i).String()
+			answers++
+			if got == one(Scalar).String() || got == anyList.String() {
+				widest++
+			}
+			if got != w.String() {
 				right = false
 				if testing.Verbose() {
 					fmt.Printf("%s: %s is %s, want %s\n", p.name, p.questions[i].Expr, got, want)
@@ -101,7 +106,8 @@ func TestPrograms(t *testing.T) {
 		}
 	}
 	// shortcut: nothing is reported yet, so no program has its reports right; stage 3 counts them here
-	got := fmt.Sprintf("types %d of %d\nreports 0\n\n%s\n", len(passing), typed, strings.Join(passing, "\n"))
+	got := fmt.Sprintf("types %d of %d\nwidest %d of %d\nreports 0\n\n%s\n", len(passing), typed, widest, answers, strings.Join(passing, "\n"))
+	fmt.Printf("%d of %d answers are the widest type\n", widest, answers)
 	const file = "testdata/passing.txt"
 	if *update {
 		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
@@ -121,12 +127,12 @@ func TestPrograms(t *testing.T) {
 			t.Errorf("now right, record it with -update: %s", name)
 		}
 	}
-	for _, name := range before[min(3, len(before)):] {
+	for _, name := range before[min(4, len(before)):] {
 		if name != "" && !slices.Contains(passing, name) {
 			t.Errorf("no longer right: %s", name)
 		}
 	}
-	t.Errorf("got %q, recorded %q", strings.Split(got, "\n")[:2], before[:min(2, len(before))])
+	t.Errorf("got %q, recorded %q", strings.Split(got, "\n")[:3], before[:min(3, len(before))])
 }
 
 // TestNothingTooNarrow: a type that leaves out what a run may have is where a false report comes from.
@@ -176,11 +182,11 @@ func within(a, b Type) bool {
 		return a.Members&^b.Members == 0
 	}
 	x, y := a.values(), b.values()
-	if x.sure < y.sure || x.rest&^y.rest != 0 {
+	if x.sure < y.sure || x.rest.Members&^y.rest.Members != 0 {
 		return false
 	}
 	for i := range max(len(x.at), len(y.at)) {
-		if x.position(i)&^y.position(i) != 0 {
+		if x.position(i).Members&^y.position(i).Members != 0 {
 			return false
 		}
 	}
@@ -201,11 +207,11 @@ func parseType(s string) (Type, error) {
 			}
 			switch {
 			case strings.HasSuffix(p, "..."):
-				l.rest = t.Members
+				l.rest = t.value
 			case strings.HasSuffix(p, "?"):
-				l.at = append(l.at, t.Members)
+				l.at = append(l.at, t.value)
 			default:
-				l.at = append(l.at, t.Members)
+				l.at = append(l.at, t.value)
 				l.sure++
 			}
 		}

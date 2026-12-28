@@ -17,6 +17,7 @@ const (
 	afterFact                // a: the operation, v: the variable, as the operation leaves it
 	othersFact               // a: the body, v: the variable; what others may write to it while a's code runs
 	wholeFact                // v: the variable; everything it ever has
+	duringFact               // a: which of the statements in twice[v], v: the variable; what it is given as that runs
 	handsFact                // a: the operation; what it writes to its operands by an overload
 )
 
@@ -161,6 +162,8 @@ func (r *run) answer(q question) Type {
 		return r.after(OpID(q.a), q.v)
 	case othersFact:
 		return r.others(bodyID(q.a), q.v)
+	case duringFact:
+		return r.during(r.twice[q.v][q.a], q.v)
 	case handsFact:
 		if op := &r.ops[q.a]; r.reached(op.block) && r.runsCode(OpID(q.a), op) {
 			return one(Scalar)
@@ -186,14 +189,14 @@ func (r *run) taken(e edge) bool {
 		}
 		l := t.values()
 		if e.arm == 0 {
-			return l.rest != 0 || len(l.at) >= op.Index
+			return !l.rest.none() || len(l.at) >= op.Index
 		}
 		return l.sure < op.Index
 	}
 	if c := op.Args[0].fixed; c != nil && op.Keep == truth {
 		return c.truth() == (e.arm == 0)
 	}
-	return keep(r.scalar(t), op.Keep[e.arm]) != 0
+	return !r.scalar(t).keep(op.Keep[e.arm]).none()
 }
 
 // typeOf is what operand o has when operation at runs.
@@ -202,7 +205,7 @@ func (r *run) typeOf(o Operand, at OpID) Type {
 	case literal:
 		return one(o.fixed.members())
 	case variable:
-		return one(r.variable(o.v, at))
+		return single(r.variable(o.v, at))
 	}
 	t := r.result(o.op)
 	op := &r.ops[o.op]
@@ -212,34 +215,35 @@ func (r *run) typeOf(o Operand, at OpID) Type {
 	// It is read now, and not where its arms met: what was written in between counts.
 	for _, v := range op.names.vars {
 		if r.version(v, op.block, o.op) != r.version(v, r.ops[at].block, at) {
-			t = join(t, one(r.variable(v, at)))
+			t = join(t, single(r.variable(v, at)))
 		}
 	}
 	return t
 }
 
 // variable is what v has when operation at runs.
-func (r *run) variable(v varID, at OpID) Members {
-	if s, ok := r.twiceIn(v, at); ok && s.start < at { // each read sees what any of the writes left
-		return r.before(r.ops[s.start].block, s.start, v) | r.writtenIn(s, v)
+func (r *run) variable(v varID, at OpID) value {
+	if i, ok := r.twiceIn(v, at); ok && r.twice[v][i].start < at { // each read sees what any of the writes left
+		s := r.twice[v][i]
+		return r.before(r.ops[s.start].block, s.start, v).or(r.ask(question{duringFact, int32(i), v}).value)
 	}
 	return r.before(r.ops[at].block, at, v)
 }
 
 // before is what v has in block b where the next operation is at.
-func (r *run) before(b blockID, at OpID, v varID) Members {
+func (r *run) before(b blockID, at OpID, v varID) value {
 	if r.vars[v].any {
-		return Scalar
+		return value{Scalar}
 	}
 	for {
 		q := r.version(v, b, at)
 		if q.about == afterFact {
-			return r.ask(q).Members
+			return r.ask(q).value
 		}
 		// A block that is entered one way, over a test that does not name v, has it from the block before.
 		x := &r.blocks[b]
 		if x.entry || len(x.preds) != 1 || r.proves(x.preds[0], v) {
-			return r.ask(q).Members
+			return r.ask(q).value
 		}
 		b = x.preds[0].from
 		at = r.blocks[b].end
@@ -264,33 +268,45 @@ func (r *run) version(v varID, b blockID, at OpID) question {
 	return question{afterFact, int32(d), v}
 }
 
-// twiceIn is the statement around at that changes v more than once, if there is one.
-func (r *run) twiceIn(v varID, at OpID) (span, bool) {
-	for _, s := range r.twice[v] {
+// twiceIn is which of v's statements that change it more than once is around at, if there is one.
+func (r *run) twiceIn(v varID, at OpID) (int, bool) {
+	for i, s := range r.twice[v] {
 		if s.start <= at && at < s.end {
-			return s, true
+			return i, true
 		}
 	}
-	return span{}, false
+	return 0, false
 }
 
 // written is what operation id writes.
-func (r *run) written(id OpID) Members {
+func (r *run) written(id OpID) value {
 	if r.ops[id].hands {
-		return r.ask(question{handsFact, int32(id), 0}).Members
+		return r.ask(question{handsFact, int32(id), 0}).value
 	}
 	return r.scalar(r.result(id))
 }
 
-// writtenIn is what the operations in s write to v.
-func (r *run) writtenIn(s span, v varID) Members {
-	var m Members
-	for _, d := range r.vars[v].defs {
+// during is what v is given while s runs, by its operations and by the code that they run.
+func (r *run) during(s span, v varID) Type {
+	x := &r.vars[v]
+	var out value
+	for _, d := range x.defs {
 		if s.start <= d && d < s.end {
-			m |= r.written(d)
+			out = out.or(r.written(d))
 		}
 	}
-	return m
+	for m := lastIn(r.runs, s.start, s.end); x.shared && m != none; m = lastIn(r.runs, s.start, m) {
+		if op := &r.ops[m]; r.reached(op.block) && r.runsCode(m, op) {
+			if r.lent(v, m) {
+				return one(Scalar)
+			}
+			out = out.or(r.ask(question{othersFact, int32(r.blocks[op.block].body), v}).value)
+		}
+	}
+	if x.anytime {
+		out = out.or(r.ask(question{othersFact, int32(r.blocks[r.ops[s.start].block].body), v}).value)
+	}
+	return single(out)
 }
 
 // proves is whether passing e says something of v.
@@ -304,9 +320,9 @@ func (r *run) proves(e edge, v varID) bool {
 
 func (r *run) entry(b blockID, v varID) Type {
 	x := &r.blocks[b]
-	var m Members
+	var out value
 	if x.entry {
-		m = r.outside(x.body, v)
+		out = r.outside(x.body, v)
 	}
 	for _, e := range x.preds {
 		if !r.taken(e) {
@@ -314,29 +330,29 @@ func (r *run) entry(b blockID, v varID) Type {
 		}
 		t := r.before(e.from, r.blocks[e.from].end, v)
 		if r.proves(e, v) {
-			t = keep(t, r.ops[e.test].Keep[e.arm])
+			t = t.keep(r.ops[e.test].Keep[e.arm])
 		}
-		m |= t
+		out = out.or(t)
 	}
-	return one(m)
+	return single(out)
 }
 
 // outside is what v has where a body is entered from outside, or where a `my` of it did not run: anything it ever has.
 // Undef too, unless the variable is there before the body can run, with what it was made with.
-func (r *run) outside(b bodyID, v varID) Members {
-	m := r.ask(question{wholeFact, 0, v}).Members
+func (r *run) outside(b bodyID, v varID) value {
+	w := r.ask(question{wholeFact, 0, v}).value
 	for ; b != r.vars[v].body; b = r.bodies[b].parent {
 		if r.bodies[b].parent == none {
-			return Scalar // not reached: a variable is only seen inside its body
+			return value{Scalar} // not reached: a variable is only seen inside its body
 		}
 		if r.bodies[b].named {
-			return m | Undef
+			return w.with(Undef)
 		}
 		if r.bodies[b].parent == r.vars[v].body {
-			return m
+			return w
 		}
 	}
-	return m | Undef
+	return w.with(Undef)
 }
 
 // after is what v has once operation id has run.
@@ -349,33 +365,34 @@ func (r *run) after(id OpID, v varID) Type {
 	if op.Kind == opDeclare && x.state { // it keeps what an earlier call left
 		return r.ask(question{wholeFact, 0, v})
 	}
-	if s, ok := r.twiceIn(v, id); ok {
-		m := r.writtenIn(s, v)
-		for _, d := range x.defs {
-			if s.start <= d && d < s.end && r.ops[d].sure {
-				return one(m)
+	if i, ok := r.twiceIn(v, id); ok {
+		s := r.twice[v][i]
+		out := r.ask(question{duringFact, int32(i), v}).value
+		for d := lastIn(x.defs, r.blocks[op.block].start, id+1); d >= s.start; d = lastIn(x.defs, r.blocks[op.block].start, d) {
+			if r.ops[d].sure && r.ops[d].writes[0] == v { // nothing is left of what it had before the statement
+				return single(out)
 			}
 		}
-		return one(m | r.before(r.ops[s.start].block, s.start, v))
+		return single(out.or(r.before(r.ops[s.start].block, s.start, v)))
 	}
-	var m Members
+	var out value
 	writes := lastIn(x.defs, id, id+1) == id
 	if writes {
-		m = r.written(id)
+		out = r.written(id)
 	}
 	if !writes || !op.sure || op.writes[0] != v {
-		m |= r.variable(v, id)
+		out = out.or(r.variable(v, id))
 		if x.shared && r.runsCode(id, op) {
 			if r.lent(v, id) {
 				return one(Scalar)
 			}
-			m |= r.ask(question{othersFact, int32(b), v}).Members
+			out = out.or(r.ask(question{othersFact, int32(b), v}).value)
 		}
 	}
 	if x.anytime {
-		m |= r.ask(question{othersFact, int32(b), v}).Members
+		out = out.or(r.ask(question{othersFact, int32(b), v}).value)
 	}
-	return one(m)
+	return single(out)
 }
 
 // runsCode is whether op runs code that is not its own.
@@ -385,7 +402,7 @@ func (r *run) runsCode(id OpID, op *Op) bool {
 	}
 	for _, a := range op.Args {
 		t := r.typeOf(a, id)
-		if t.Members&Blessed != 0 || t.list != nil && t.list.all()&Blessed != 0 {
+		if t.Members&Blessed != 0 || t.list != nil && t.list.all().Members&Blessed != 0 {
 			return true
 		}
 	}
@@ -396,13 +413,13 @@ func (r *run) runsCode(id OpID, op *Op) bool {
 // not the body that made v, since another call of it may run.
 func (r *run) others(b bodyID, v varID) Type {
 	x := &r.vars[v]
-	var m Members
+	var out value
 	for _, d := range x.defs {
 		if w := r.blocks[r.ops[d].block].body; w != b || b != x.body {
-			m |= r.written(d)
+			out = out.or(r.written(d))
 		}
 	}
-	return one(m)
+	return single(out)
 }
 
 func (r *run) whole(v varID) Type {
@@ -410,27 +427,20 @@ func (r *run) whole(v varID) Type {
 	if len(x.lentBy) > 0 {
 		return one(Scalar)
 	}
-	var m Members
+	var out value
 	for _, d := range x.defs {
-		m |= r.written(d)
+		out = out.or(r.written(d))
 	}
-	return one(m)
+	return single(out)
 }
 
 // scalar is t as the value of one scalar.
-func (r *run) scalar(t Type) Members {
-	if t.list != nil { // the last of them
-		l := t.list
-		if n := len(l.at); l.rest == 0 && l.sure == n && n > 0 {
-			return l.at[n-1]
-		}
-		return l.all() | Undef
+func (r *run) scalar(t Type) value {
+	if t.list != nil {
+		return t.list.last()
 	}
 	if t.Members == Void {
-		return Undef
+		return value{Undef}
 	}
-	return t.Members &^ Void
+	return value{t.Members &^ Void}
 }
-
-// keep is what is left of m after a test that lets only by through.
-func keep(m, by Members) Members { return whole(m & by) }

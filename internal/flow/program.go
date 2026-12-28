@@ -86,10 +86,10 @@ const (
 )
 
 // stands is the variables that a value is another name for, as that of `$c ? $x : $y` is; other is whether it may also
-// be one for a variable that was lent, as `$$r` is.
+// be one for a variable that was lent, as `$$r` is, and glob whether for a glob itself, as `*x` is.
 type stands struct {
-	vars  []varID
-	other bool
+	vars        []varID
+	other, glob bool
 }
 
 // Operand is what an operation works on. A `my` variable is read when the operation runs, so it is one of its own; a
@@ -99,6 +99,8 @@ type Operand struct {
 	op    OpID
 	v     varID
 	fixed *constant
+	// start and end are the bytes of the file that say it. One that the source does not write has those of its operation.
+	start, end int
 }
 
 type operandKind uint8
@@ -146,6 +148,7 @@ type scalar struct {
 	standsFor []varID // a loop variable: the variables it may be another name for
 	elsewhere bool    // and that it may be one for a variable that was lent, by a reference to it
 	overInput bool    // and for an element of @ARGV
+	absent    bool    // and for nothing, where the list ends in the middle of a turn: a list assignment passes it over
 	namedBy   []varID // the loop variables that may be another name for it
 
 	// What finish works out.
@@ -175,6 +178,7 @@ type Program struct {
 	anytime   bool // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
 	ties      bool // it may tie the array or hash that a reference leads to
 	reblesses bool // it may bless what it already has a reference to
+	gotos     bool // it has a goto, which may reach any label
 	input     bool // it may write @ARGV or %ENV, which else hold strings
 }
 
@@ -261,7 +265,7 @@ func (p *Program) lent(v varID, at OpID) bool {
 		return false
 	}
 	first := x.lentBy[0]
-	if x.early || first <= at || p.blocks[p.ops[at].block].body != x.body {
+	if p.gotos || x.early || first <= at || p.blocks[p.ops[at].block].body != x.body {
 		return true
 	}
 	i := sort.Search(len(p.loops), func(i int) bool { return p.loops[i].end > at })

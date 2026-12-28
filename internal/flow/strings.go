@@ -105,9 +105,13 @@ func constantString(s string) bool {
 func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 	switch {
 	case s[0] == '<' && (!strings.HasPrefix(s, "<<") || s == "<<>>"):
-		op := Op{Kind: opBuiltin, Name: "readline", Args: []Operand{l.made(n, one(Glob))}, Context: ctx, Type: one(Str | Undef), runs: runsObject}
+		handle := l.made(n, one(Glob))
+		if of := s[1 : len(s)-1]; strings.HasPrefix(of, "$") && aWord.MatchString(of[1:]) {
+			handle = l.scalarNamed(n, of)
+		}
+		op := Op{Kind: opBuiltin, Name: "readline", Args: []Operand{handle}, Context: ctx, Type: one(Str | Undef), runs: runsObject}
 		if ctx == ListContext {
-			op.Type = Type{list: &list{rest: Str}}
+			op.Type = anyOf(value{Str})
 		}
 		return result(l.emit(n, op))
 	case constantString(s):
@@ -126,7 +130,7 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 	if strings.HasPrefix(s, "<<") {
 		from, to, ok := l.hereBody(l.at+at, s)
 		if !ok { // it is in a string that is parsed by itself
-			return l.notDone(at, n.Span().End, false, ScalarContext)
+			return l.notDone(at, n.Span().End, mention{vars: l.inSight()}, ScalarContext)
 		}
 		if strings.HasSuffix(s, "'") {
 			return l.made(n, one(Str))
@@ -142,7 +146,7 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 	if command {
 		op := Op{Kind: opBuiltin, Name: "readpipe", Args: []Operand{x}, Context: ctx, Type: one(Str | Undef)}
 		if ctx == ListContext {
-			op.Type = Type{list: &list{rest: Str}}
+			op.Type = anyOf(value{Str})
 		}
 		return result(l.emit(n, op))
 	}
@@ -217,11 +221,12 @@ func (l *lowerer) parts(n node, s string, at int) Operand {
 }
 
 var (
-	simpleVariable = regexp.MustCompile(`^(?:\$(?:\{\s*\^?\w+\s*\}|(?:::)?\w+(?:(?:::|')\w+)*|::\w+|[&!@/\\,;.0-9])|@(?:\{\s*\w+\s*\}|(?:::)?\w+(?:::\w+)*))`)
-	arrayName      = regexp.MustCompile(`^@[\w:]`)
-	anIndex        = regexp.MustCompile(`^\[\s*[-$\w]`)
-	inPattern      = regexp.MustCompile(`^\[(?:-?\d+|\$\w+)\]`)
-	quantifier     = regexp.MustCompile(`^\{\s*\d*\s*,?\s*\d*\s*\}`)
+	simpleVariable = regexp.MustCompile(strings.ReplaceAll(
+		`^(?:\$(?:\{\s*\^?W+\s*\}|(?:::)?W+(?:(?:::|')W+)*|::W+|[&!@/\\,;.0-9])|@(?:\{\s*W+\s*\}|(?:::)?W+(?:::W+)*))`, "W", `[\w\p{L}\p{N}]`))
+	arrayName  = regexp.MustCompile(`^@[\w:\p{L}]`)
+	anIndex    = regexp.MustCompile(`^\[\s*[-$\w]`)
+	inPattern  = regexp.MustCompile(`^\[(?:-?\d+|\$\w+)\]`)
+	quantifier = regexp.MustCompile(`^\{\s*\d*\s*,?\s*\d*\s*\}`)
 )
 
 // pieces lowers each variable and block that s interpolates, in order. plain is whether s is nothing but one of them.
@@ -249,7 +254,9 @@ func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand,
 		code := s[i:end]
 		plain = plain && i == 0 && end == len(s)
 		if m := simpleVariable.FindString(code); m == code && code[0] == '$' {
-			out = append(out, l.scalarNamed(n, code))
+			x := l.scalarNamed(n, code)
+			x.start, x.end = at+i, at+end
+			out = append(out, x)
 		} else if m == code {
 			l.aggregate(n, code, ListContext)
 		} else {
@@ -320,6 +327,10 @@ func (l *lowerer) hasArray(s string) bool {
 func (l *lowerer) piece(code string, at int, counted bool, use func(root node) Operand) Operand {
 	src, was := l.src, l.at
 	l.src, l.at = []byte(code), at
+	if l.utf8 {
+		const says = "use utf8;"
+		l.src, l.at = []byte(says+code), at-len(says)
+	}
 	defer func() { l.src, l.at = src, was }()
 	if counted {
 		l.depth++
@@ -330,7 +341,7 @@ func (l *lowerer) piece(code string, at int, counted bool, use func(root node) O
 			return use(s.Root())
 		}
 	}
-	return l.notDone(0, len(l.src), true, ScalarContext)
+	return l.notDone(0, len(l.src), mention{vars: l.inSight(), text: code}, ScalarContext)
 }
 
 // bind lowers `x =~ y`.
@@ -349,6 +360,9 @@ func (l *lowerer) bind(n node, k []node, ctx Context) Operand {
 		m = l.match(p, l.text(p), x, ctx)
 	} else {
 		y := l.expr(p, ScalarContext)
+		if l.evalled {
+			l.evalString(n, VoidContext, y)
+		}
 		m = l.matched(n, []Operand{x, y}, ctx)
 	}
 	if not {
@@ -360,11 +374,11 @@ func (l *lowerer) bind(n node, k []node, ctx Context) Operand {
 // matched is what a match gives: a truth, or what its groups took.
 func (l *lowerer) matched(n node, args []Operand, ctx Context) Operand {
 	op := Op{Kind: opBuiltin, Name: "=~", Args: args, Context: ctx, Type: one(Boolean), runs: runsObject}
-	if l.anytime || strings.Contains(string(l.file), "(?{") || strings.Contains(string(l.file), "(??{") { // a qr// may hold code
+	if l.anytime || l.patterns { // a qr// may hold code
 		op.runs = runsAny
 	}
 	if ctx == ListContext {
-		op.Type = Type{list: &list{rest: Str | Undef}}
+		op.Type = anyOf(value{Str | Undef})
 	}
 	return result(l.emit(n, op))
 }
@@ -377,10 +391,10 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 	at := l.at + n.Span().Start
 	args := []Operand{x}
 	if q.how != "tr" && q.how != "y" && q.open != '\'' {
-		for _, m := range codeInPattern.FindAllStringIndex(q.body, -1) { // runs at any match; it may run no time
+		for _, m := range codeInPattern.FindAllStringIndex(q.body, -1) { // it runs in this match, or in one with a qr// that is kept
 			open := m[1] - 1
 			end := closing(q.body, open)
-			l.maybe(func() {
+			l.inBody(false, false, func() {
 				l.piece(q.body[open+1:end], at+q.at+open+1, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) })
 			})
 		}
@@ -390,6 +404,9 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 		}
 		more, _ := l.pieces(n, body, at+q.at, true)
 		args = append(args, more...)
+		if l.evalled && strings.ContainsAny(body, "$@") {
+			l.evalString(n, VoidContext, more...)
+		}
 	}
 	switch q.how {
 	case "qr":
@@ -416,9 +433,7 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 func (l *lowerer) replaced(n node, q quote, at int) []Operand {
 	switch {
 	case strings.Count(q.flags, "e") > 1:
-		vs := l.inSight()
-		l.input = l.input || !l.quiet
-		l.emit(n, Op{Kind: opNotDone, writes: vs, lends: vs, runs: runsAny})
+		l.evalString(n, VoidContext)
 		return nil
 	case strings.Contains(q.flags, "e"):
 		l.maybe(func() {

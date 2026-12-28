@@ -21,7 +21,9 @@ A file goes through four steps, and `Analyze` (`analyze.go`) runs them.
 4. **Solve** (`loop.go`), with the rule of each kind of operation (`rules.go`).
 
 `values.go` has the types. A `Members` is a set of kinds of values, one bit each, so a union is `|` and a type that
-grows is a superset. The empty set is None: no value arrives. A `Type` is that or a list, with up to 8 positions of
+grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
+wherever it is copied; today that is its `Members`, and what a reference leads to and an object's class will join them
+there. A `Type` is a value or a list of them, with up to 8 positions of
 their own, the last of which may be absent, and a `rest`. `constants.go` works constants out.
 
 ## Operations and operands
@@ -35,7 +37,7 @@ source alone says of its result. It also says what it does to variables:
   operand is an object, or anything;
 - `names`, for a result that is a variable and not a copy of its value, as that of `$c ? $x : $y` is.
 
-An operand is a variable, a constant, or the result of an operation. A variable is read when the operation runs, not
+An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable is read when the operation runs, not
 where it is written: in `$x + ($x = [])` both reads come last. An element is picked first (`opPlace`) and read later.
 
 A test ends a block. `Op.Keep` is what is left of its operand where it holds and where it fails, and each edge knows by
@@ -72,21 +74,44 @@ ways in is asked in each, and the answers are joined. A point that nothing reach
 is not lowered answers the widest type.
 
 `testdata/passing.txt` has the counts and the names of the programs with every type right. The test fails when a program
-is right that is not there, and when one is not right that is. `TestNothingTooNarrow` holds all programs, right or not.
+is right that is not there, and when one is not right that is. It also has how many answers are the widest type: those
+are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` holds all programs, right or not.
+
+`TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
+there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
+`PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering.
+Add what you lower to its lists of parts.
 
 ## Not done yet
 
-`opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable it mentions and
-run anything, and may leave by each jump in its text. A string `eval` may write every variable in sight. So a gap makes
-types wider, never narrower. These are such gaps today: `eval` with a block, `try`, `defer`, `given`, `local`, the
-block of a `sort`, blocks given to a sub, aliases made by `\my $x = ...`, `class` fields, formats, `goto` to an
-expression.
+`opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable that its tokens
+name (all in sight, where code is made from a string), run anything, and leave each loop around it. These are such gaps
+today: `eval` with a block or a string, `try`, `defer`, `given`, `local`, the block of a `sort`, blocks given to a sub,
+aliases made by `\my $x = ...`, `class` fields, formats, `goto` to an expression.
 
 These are lowered, and have a wide type:
 
 - an array, a hash, an element, a package variable: any value, but `@ARGV` and `%ENV` hold strings;
-- a call: any value, and it may write each argument from then on. A sub's parameters have any value;
+- a call: any value, it may write each argument from then on, and it may leave the loops around it. A sub's parameters
+  have any value;
 - a write through a reference: any variable that was lent may have any value.
 
-Nothing is reported. A name imported by a module that could not be read is taken for the builtin of that name. A `last`
-that leaves a sub for a loop of its caller is not followed. `grep -rn shortcut: internal/flow` lists the smaller ones.
+A type is meant to leave out nothing that a run may have. It is known to do so here:
+
+- number literals under `bigint`, `bignum` and `bigrat` are objects, and are taken for numbers;
+- `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
+  one of `builtin` or `Scalar::Util`;
+- a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to.
+
+One more is an assumption. After `use Unread;`, a module that was not read and is asked for nothing by name, a builtin's
+name is taken for the builtin, as the parse does. With `use Unread qw(time)`, `time` is a call of unknown code. Stage 3
+has to make a report that rests on the first a note, as `psc` does today.
+
+For the stages that follow:
+
+- There is no limit on the work. Its cost is variables times blocks: a file with 4,000 of each takes half a minute.
+- `version` and `lent` go by where the operations stand in the text, and not by which are reached.
+- A sub's `return` gives a value for each of three contexts; following it needs a bound on how often a sub is worked out.
+- Nothing is reported yet.
+
+`grep -rn shortcut: internal/flow` lists the smaller ones.

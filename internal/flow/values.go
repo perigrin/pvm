@@ -96,10 +96,23 @@ func (m Members) String() string {
 	return strings.Join(out, " | ")
 }
 
-// Type is the type of one value, a set of members, or of a list of values where list is not nil; Members is empty then.
-// The zero Type is None: no value ever arrives.
+// value is what is known of one scalar, and goes with it wherever it is copied: its members, and nothing else yet.
+type value struct{ Members }
+
+// or is what is known of a scalar that is a or b.
+func (v value) or(w value) value { return value{v.Members | w.Members} }
+
+func (v value) with(m Members) value { return value{v.Members | m} }
+
+// keep is what is left of v after a test that lets only by through.
+func (v value) keep(by Members) value { return value{whole(v.Members & by)} }
+
+func (v value) none() bool { return v.Members == 0 }
+
+// Type is the type of one value, or of a list of values where list is not nil; the value is none then. The zero Type is
+// None: no value ever arrives.
 type Type struct {
-	Members
+	value
 	list *list
 }
 
@@ -110,17 +123,22 @@ const maxPositions = 8
 // list is the type of a list: its first sure positions are always there, the others in at may be absent, and any number
 // of rest may follow; rest is empty where none do. It is not changed once made.
 type list struct {
-	at   []Members
+	at   []value
 	sure int
-	rest Members
+	rest value
 }
 
-func one(m Members) Type { return Type{Members: m} }
+func one(m Members) Type { return single(value{m}) }
+
+func single(v value) Type { return Type{value: v} }
+
+// anyOf is a list of any number of values that are each v.
+func anyOf(v value) Type { return Type{list: &list{rest: v}} }
 
 // anyList is the widest type of a list: any number of values.
-var anyList = Type{list: &list{rest: Scalar}}
+var anyList = anyOf(value{Scalar})
 
-func (t Type) none() bool { return t.list == nil && t.Members == 0 }
+func (t Type) none() bool { return t.list == nil && t.value.none() }
 
 // values is t as a list: one value where it is none, and nothing for Void.
 func (t Type) values() list {
@@ -130,7 +148,7 @@ func (t Type) values() list {
 	case t.Members == Void:
 		return list{}
 	}
-	return list{at: []Members{t.Members &^ Void}, sure: 1}
+	return list{at: []value{{t.Members &^ Void}}, sure: 1}
 }
 
 func (t Type) String() string {
@@ -142,14 +160,14 @@ func (t Type) String() string {
 		l.at = l.at[:len(l.at)-1]
 	}
 	var out []string
-	for i, m := range l.at {
-		s := m.String()
+	for i, v := range l.at {
+		s := v.String()
 		if i >= l.sure {
 			s += "?"
 		}
 		out = append(out, s)
 	}
-	if l.rest != 0 {
+	if !l.rest.none() {
 		out = append(out, l.rest.String()+"...")
 	}
 	return "List[" + strings.Join(out, ", ") + "]"
@@ -157,7 +175,7 @@ func (t Type) String() string {
 
 func same(a, b Type) bool {
 	if a.list == b.list {
-		return a.Members == b.Members
+		return a.value == b.value
 	}
 	return a.list != nil && b.list != nil && a.list.sure == b.list.sure && a.list.rest == b.list.rest && slices.Equal(a.list.at, b.list.at)
 }
@@ -170,7 +188,7 @@ func join(a, b Type) Type {
 	case b.none():
 		return a
 	case a.list == nil && b.list == nil && (a.Members == Void) == (b.Members == Void):
-		return one(a.Members | b.Members)
+		return single(a.or(b.value))
 	}
 	return joinLists(a.values(), b.values()).typ()
 }
@@ -178,9 +196,9 @@ func join(a, b Type) Type {
 // joinLists joins position by position. A position that only one of the lists surely has may be absent.
 func joinLists(a, b list) list {
 	n := max(len(a.at), len(b.at))
-	out := list{at: make([]Members, n), sure: min(a.sure, b.sure), rest: a.rest | b.rest}
+	out := list{at: make([]value, n), sure: min(a.sure, b.sure), rest: a.rest.or(b.rest)}
 	for i := range n {
-		out.at[i] = a.position(i) | b.position(i)
+		out.at[i] = a.position(i).or(b.position(i))
 	}
 	return out.plain()
 }
@@ -193,8 +211,8 @@ func (l list) plain() list {
 	return l
 }
 
-// position is what l has at position i where it is that long, 0 where it never is.
-func (l list) position(i int) Members {
+// position is what l has at position i where it is that long, none where it never is.
+func (l list) position(i int) value {
 	if i < len(l.at) {
 		return l.at[i]
 	}
@@ -202,26 +220,34 @@ func (l list) position(i int) Members {
 }
 
 // take is what position i of l gives: Undef too where the list may end before it.
-func (l list) take(i int) Members {
+func (l list) take(i int) value {
 	if i < l.sure {
 		return l.at[i]
 	}
-	return l.position(i) | Undef
+	return l.position(i).with(Undef)
 }
 
 // all is what any value of l is.
-func (l list) all() Members {
-	m := l.rest
+func (l list) all() value {
+	v := l.rest
 	for _, p := range l.at {
-		m |= p
+		v = v.or(p)
 	}
-	return m
+	return v
+}
+
+// last is what l is as one scalar.
+func (l list) last() value {
+	if n := len(l.at); l.rest.none() && l.sure == n && n > 0 {
+		return l.at[n-1]
+	}
+	return l.all().with(Undef)
 }
 
 func (l list) typ() Type {
 	if len(l.at) > maxPositions {
-		for _, m := range l.at[maxPositions:] {
-			l.rest |= m
+		for _, v := range l.at[maxPositions:] {
+			l.rest = l.rest.or(v)
 		}
 		l.at = l.at[:maxPositions:maxPositions]
 		l.sure = min(l.sure, maxPositions)
@@ -239,8 +265,8 @@ func inARow(parts ...Type) Type {
 			return Type{}
 		}
 		next := p.values()
-		if all.rest != 0 {
-			all.rest |= next.all()
+		if !all.rest.none() {
+			all.rest = all.rest.or(next.all())
 			continue
 		}
 		var longer *list
@@ -267,10 +293,10 @@ func declared(t, element types.Type, ctx Context) Type {
 		case m == 0:
 			return anyList
 		}
-		return Type{list: &list{rest: m}}
+		return anyOf(value{m})
 	}
 	m := members(t)
-	if m&numLeaf != 0 && m&Inf == 0 { // CORE.tpm says Num where perl computes, and what it computes may leave Num
+	if m&numLeaf != 0 { // CORE.tpm says Num where perl computes, and what it computes may leave Num
 		m |= Inf | NaN
 	}
 	if m == 0 {

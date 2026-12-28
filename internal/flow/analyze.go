@@ -51,19 +51,8 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 	if err != nil {
 		return nil, nil, err
 	}
-	p, asked := lower(s.Root(), src, questions, declaredSubs(loaded))
+	p, asked := lower(s.Root(), src, questions, loaded)
 	return p, asked, nil
-}
-
-// declaredSubs is the names of the subs that stand for a builtin in the file.
-func declaredSubs(loaded *load.Result) map[string]bool {
-	subs := map[string]bool{}
-	for _, d := range loaded.Decls {
-		if d.Overrides() {
-			subs["CORE::GLOBAL::"+d.Name] = true
-		}
-	}
-	return subs
 }
 
 // Type is what question i is answered. Where the code around it is not lowered yet it is any value.

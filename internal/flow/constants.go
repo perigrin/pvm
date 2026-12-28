@@ -70,13 +70,13 @@ func (c *constant) members() Members {
 			return True
 		}
 		return False
-	case aString: // a number only where it is what perl prints for one, so that nothing of its text is lost
+	case aString: // a number only where it is what perl prints for it, so that nothing of its text is lost
 		if c.text == "" || strings.Trim(c.text, "-+.e0123456789") != "" {
 			return Str
 		}
 		var err error
-		if n, err = strconv.ParseFloat(c.text, 64); err != nil || printed(n) != c.text {
-			return Str
+		if n, err = strconv.ParseFloat(c.text, 64); err != nil || printed(n) != c.text || strings.Contains(c.text, "e") && math.Abs(n) >= 1 && math.Abs(n) < 1<<64 {
+			return Str // "1e+16" is a whole number of 64 bits for perl, and is printed as one
 		}
 	}
 	switch {
