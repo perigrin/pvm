@@ -78,7 +78,7 @@ A fact is the answer to one `question`: the result of an operation, whether a bl
 block is entered or after an operation, everything it ever has, whether it is out, and the like; `loop.go` lists them. A
 fact is worked out when it is first asked for. Whoever reads one is noted as its
 reader, and is worked out again when it has grown. Facts only grow, so the loop ends, and its order cannot show in the
-types; `TestOrderDoesNotMatter` shuffles it, for random programs too.
+types; `TestOrderDoesNotMatter` shuffles it, for random programs too. The lowest number goes first, which only saves time.
 
 So a rule must be a plain function of what it reads through `r.result`, `r.typeOf`, `r.variable` and `r.reached`, and
 give more when it reads more: also the places, which any value (`Scalar`) does not stand for, as they may not be out. A
@@ -112,6 +112,13 @@ are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` 
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
 `PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering,
 and add what you lower to its lists of parts.
+
+`TestCodeAgainstPerl` does the same for real code: it copies a distribution, puts probes between the statements of a test
+or a module, and runs the tests. It takes some dozens of files of `T1_CORPUS` and `PERL5_CORPUS`, or those that the file
+`PVM_FLOW_FILES` lists. The corpora are their tests' own, so run it where they may write and start what they like.
+
+`TestLessCertainIsNotNarrower` needs no perl: it changes a program so that it may do one thing more, and no type may
+get narrower by that. It finds rules that are not monotone.
 
 ## Not done yet
 

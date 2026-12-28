@@ -25,7 +25,8 @@ var probe = regexp.MustCompile(`(?m)^[ \t]*#\?[ \t]+(\S.*?)[ \t]*$`)
 
 // probes is what perl runs before the program, on its first line. Probe::p writes the type of a value, once for each
 // probe and type. It has the module Unread, which the analysis finds nowhere.
-const probes = `BEGIN { package Probe; use builtin (); no warnings; my %seen; alarm 10;
+const probes = `BEGIN { package Probe; use builtin (); no warnings; my %seen; my $out = \*STDERR;
+if ($ENV{PROBES}) { open my $to, ">>", $ENV{PROBES} =~ m{(.+)}s or die; $out = $to } else { alarm 10 }
 my %plain = qw(ARRAY ArrayRef HASH HashRef CODE CodeRef GLOB GlobRef); my %object = qw(ARRAY Array HASH Hash CODE Code GLOB Glob);
 sub p { my $n = shift; local ($@, $!); my $k;
 if (!defined $_[0]) { $k = 'Undef' }
@@ -36,7 +37,7 @@ $k = !defined $c ? $plain{$t} // 'ScalarRef' : $c eq 'Regexp' && $t eq 'REGEXP' 
 else { my $s = "$_[0]"; my $number = builtin::created_as_number($_[0]);
 $k = $s =~ /\A-?Inf\z/ ? $number ? 'Inf' : 'Str' : $s eq 'NaN' ? $number ? 'NaN' : 'Str'
 : !$number && ($s !~ /\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+][0-9]+)?\z/ || $s + 0 ne $s) ? 'Str' : $s == int $s ? 'Int' : 'Num' }
-print STDERR "\nPROBE $n $k\n" unless $seen{"$n $k"}++ }
+syswrite $out, "\nPROBE $n $k\n" unless $seen{"$n $k"}++ }
 package Unread; our $VERSION = 2; $INC{'Unread.pm'} = 1; my $calls = 0;
 sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time length lc) : $_ } @_) {
 *{"${to}::$name"} = $name =~ /^block/ ? sub (&@) { my $code = shift; my @got = map { eval { $code->($_) } } 1, 2; $got[0] } : sub { $calls++ & 1 ? 'u' : [] } if $name =~ /^\w/ } } } `
@@ -85,7 +86,14 @@ func against(t *testing.T, perl, src string, args ...string) (narrow []string, r
 	cmd := exec.CommandContext(ctx, perl, append([]string{"-Itestdata", file}, args...)...)
 	cmd.Stderr = &out
 	_ = cmd.Run() // a program may die: what it had until then counts
-	for _, m := range regexp.MustCompile(`(?m)^PROBE (\d+) (.*)$`).FindAllStringSubmatch(out.String(), -1) {
+	return leftOut(t, a, src, questions, out.String())
+}
+
+// leftOut is at which questions the type leaves out what perl had, as out, which Probe::p wrote, says it. ran is how many
+// answers are in it.
+func leftOut(t *testing.T, a *Analysis, src string, questions []Question, out string) (narrow []string, ran int) {
+	t.Helper()
+	for _, m := range regexp.MustCompile(`(?m)^PROBE (\d+) (.*)$`).FindAllStringSubmatch(out, -1) {
 		ran++
 		i, _ := strconv.Atoi(m[1])
 		had, err := parseType(m[2])
