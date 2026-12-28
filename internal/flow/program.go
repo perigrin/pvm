@@ -35,7 +35,7 @@ const (
 	opNotDone       Kind = iota // what is not lowered yet: any value, and it may write each variable it mentions
 	opMade                      // a value of a type that the source alone gives, in Op.Type
 	opOperator                  // Op.Name of its operands
-	opBuiltin                   // the builtin Op.Name, as builtinResult or CORE.tpm says
+	opBuiltin                   // the builtin Op.Name, as CORE.tpm says
 	opCall                      // a call of a sub or a method
 	opPlace                     // an element, `$$r`, a package variable: the place is picked here
 	opList                      // its operands in a row

@@ -32,44 +32,53 @@ func newAnalyzeCommand() *cobra.Command {
 			target := args[0]
 			w, errW := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
-			info, err := os.Stat(target)
-			if err != nil {
-				return fmt.Errorf("stat %s: %w", target, err)
-			}
-
 			// Each file is parsed as psc check parses it.
 			c, _ := newChartChecker(target, include, infer.Options{})
 
-			if info.IsDir() {
-				refused := false
-				walkErr := filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
-					if err != nil {
-						return err
-					}
-					if d.IsDir() {
-						return nil
-					}
-					if isPerlFile(path) {
-						err := analyzeFile(w, errW, c, path)
-						if !errors.Is(err, errDiagnostics) {
-							return err
-						}
-						refused = true
-					}
-					return nil
-				})
-				if walkErr == nil && refused {
-					return errDiagnostics
+			refused := false
+			err := perlFiles(target, func(path string) error {
+				err := analyzeFile(w, errW, c, path)
+				if !errors.Is(err, errDiagnostics) {
+					return err
 				}
-				return walkErr
+				refused = true
+				return nil
+			}, nil)
+			if err == nil && refused {
+				return errDiagnostics
 			}
-
-			return analyzeFile(w, errW, c, target)
+			return err
 		},
 	}
 	includeFlag(cmd, &include)
 
 	return cmd
+}
+
+// perlFiles calls do with target, or, where it is a directory, with each Perl file under it, until do gives an error.
+// unread, unless nil, is called with a directory under it that cannot be read, and the others go on; and, for a do that
+// writes, those that hold a tool's own files or a build's are passed over: blib, and each whose name starts with a dot.
+func perlFiles(target string, do func(path string) error, unread func(path string, err error)) error {
+	info, err := os.Stat(target)
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", target, err)
+	}
+	if !info.IsDir() {
+		return do(target)
+	}
+	return filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
+		if err != nil && unread != nil {
+			unread(path, err)
+			return nil
+		}
+		if unread != nil && d.IsDir() && path != target && (d.Name()[0] == '.' || d.Name() == "blib") {
+			return filepath.SkipDir
+		}
+		if err != nil || d.IsDir() || !isPerlFile(path) {
+			return err
+		}
+		return do(path)
+	})
 }
 
 // isPerlFile reports whether the path looks like a Perl source file.

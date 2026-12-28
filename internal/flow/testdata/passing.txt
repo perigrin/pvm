@@ -1,5 +1,5 @@
-types 284 of 420
-widest 156 of 651
+types 292 of 420
+widest 151 of 651
 reports 0
 
 a write replaces what its own name held
@@ -20,6 +20,7 @@ two subs that call each other
 a call that never returns has no value
 a parameter that is only returned is the join of the arguments
 a default is an argument too
+a sub that ends in an if gives its test
 a call gives a list by position, and a scalar by its own rule
 an array returned in scalar context is its count
 lists of different lengths meet position by position
@@ -181,6 +182,8 @@ a write that is followed by a die in a sub
 a counter stays a count
 infinity less infinity
 a copy of a named capture is a key of its own
+a constant sub is its constant
+a truth that is worked out early
 what leads to an element may change unseen
 a method that a module makes
 a value before the arguments that writes one
@@ -196,8 +199,11 @@ positions that differ on two paths
 what an array assignment follows is picked after its right side
 the targets of a list assignment are picked after its right side
 a write to an argument may die
+a sub with nothing in it, or an arm
 a declaration at the end is no last statement
 blessed tells an object from what is none
+use integer gives an Int of anything
+a constant key by whatever name is one place
 a sub has a result for each context
 a string is a number only if perl prints it so
 a write to pos leaves the string alone
@@ -212,6 +218,7 @@ a constant found while the program is compiled
 an argument may be another argument
 a function that perl always has
 a method on a handle by its bareword
+a constant test at the end of a sub
 asking whether a sub is there does not end the program
 a write to a variable of perl's own may die
 filling a hash may die
@@ -283,6 +290,7 @@ a finally runs on both ways
 the step of a for (;;) comes after next and before the test
 a for (;;) without a test ends only by last
 last with a label leaves the outer loop
+vec writes a part of a string
 a pattern made at run time may run code
 a file that is run reaches package variables only
 a loop variable whose place is tied by an earlier turn

@@ -5,6 +5,7 @@ package flow
 
 import (
 	"math"
+	"math/bits"
 	"slices"
 
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -496,11 +497,17 @@ func isKind(name string, class bool) ([2]Members, bool) {
 	k, ok := map[string][2]Members{
 		"ARRAY": {ArrayRef, BlessedArray}, "HASH": {HashRef, BlessedHash}, "CODE": {CodeRef, BlessedCode},
 	}[name]
+	if class && !ok { // of an object alone, but where perl gives the name itself
+		return [2]Members{Blessed, everything}, name != "" && !slices.Contains(perlsKinds, name)
+	}
 	if class {
 		return [2]Members{k[0] | Blessed | refLeaf, ^Members(0)}, ok
 	}
 	return [2]Members{k[0] | k[1] | refLeaf | blessedLeaf, ^(k[0] | k[1])}, ok
 }
+
+// perlsKinds is what `ref` gives of references that are no objects, besides those that isKind knows.
+var perlsKinds = []string{"SCALAR", "REF", "LVALUE", "VSTRING", "GLOB", "FORMAT", "IO", "OBJECT", "Regexp"}
 
 // asNumber is what m's values are as numbers, and object is whether one may be an object with an overload.
 func asNumber(m Members) (n Members, object bool) {
@@ -565,14 +572,17 @@ func operator(r *run, id OpID, op *Op) Type {
 		}
 		return one(Int | r.overloaded(x|y, 0))
 	}
-	switch op.Name { // what `$x++` hands on: a copy
-	case "old++":
-		if x&Undef != 0 {
-			x = x&^Undef | Int
-		}
-		return one(x | r.overloaded(x, 0))
-	case "old--":
-		return one(x | r.overloaded(x, 0))
+	switch op.Name {
+	case "integer neg": // -"abc" is "-abc" there too
+		return one(Int | arithmetic("neg", x, 0, 0) | r.overloaded(x, 0))
+	case "integer +", "integer -", "integer *", "integer /", "integer %":
+		return one(Int | r.overloaded(x|y, 0))
+	case "integer <=>":
+		return one(Int | r.overloaded(x|y, Undef))
+	case "++", "--":
+		return one(stepped(x, op.Name, "prefix") | r.overloaded(x, 0))
+	case "old++", "old--": // what `$x++` hands on: a copy
+		return one(stepped(x, op.Name[len("old"):], "postfix") | r.overloaded(x, 0))
 	}
 	a, _ := asNumber(x)
 	b, _ := asNumber(y)
@@ -580,6 +590,28 @@ func operator(r *run, id OpID, op *Op) Type {
 		a &^= numLeaf // with a right side that is no whole number of 64 bits perl divides as in C
 	}
 	return one(arithmetic(op.Name, x, a, b) | r.overloaded(x|y, 0))
+}
+
+// stepped is what `++` or `--` before or behind an operand gives where it had one of m: for each member what the
+// candidate that takes the least besides it returns. One behind that may return what it takes hands on that itself.
+func stepped(m Members, name, fixity string) (out Members) {
+	for ; m != 0; m &= m - 1 {
+		had := m & -m
+		var takes, gives Members
+		for _, op := range coreSubs().Operators {
+			if op.Name != name || op.Fixity != fixity {
+				continue
+			}
+			if t := members(op.Sig.Params[0].Type); t&had != 0 && (takes == 0 || bits.OnesCount32(uint32(t)) < bits.OnesCount32(uint32(takes))) {
+				takes, gives = t, members(op.Sig.Returns)
+			}
+		}
+		if fixity == "postfix" && gives&had != 0 {
+			gives = had
+		}
+		out |= gives
+	}
+	return out
 }
 
 // negated is what `!` gives of m.
@@ -602,15 +634,6 @@ func arithmetic(name string, x, a, b Members) Members {
 	case "neg":
 		out = a
 		if x&(strLeaf|DualVar) != 0 { // -"abc" is "-abc"
-			out |= Str
-		}
-		return out
-	case "++", "--":
-		out = a
-		if finite(a) {
-			out |= Inf
-		}
-		if name == "++" && x&strLeaf != 0 { // "az" becomes "ba"
 			out |= Str
 		}
 		return out
@@ -671,11 +694,18 @@ func builtin(r *run, id OpID, op *Op) Type {
 		return one(op.Type.Members | r.overloaded(x, 0))
 	}
 	switch op.Name {
-	case "sqrt", "sin", "cos", "exp", "log", "atan2":
-		if len(op.Args) == 2 {
-			x |= r.arg(op, id, 1).Members
+	case "s///r": // a copy, where nothing is replaced
+		return one(Str | x)
+	// shortcut: CORE.tpm says Str of these two, and of chop, by which psc reports; it says the rest too, and they go, once
+	// the old analysis does.
+	case "substr": // past the end there is nothing, and four operands die there
+		if len(op.Args) < 4 {
+			return one(Str | Undef)
 		}
-		return one(op.Type.Members | r.overloaded(x, 0))
+	case "select": // a handle that has no name comes as its glob
+		if len(op.Args) < 4 {
+			return one(Str | GlobRef)
+		}
 	case "readline":
 		if x&Blessed != 0 && r.overloads {
 			return notKnown(r, id, op)
@@ -741,6 +771,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 			}
 			return list{}.typ()
 		}
+		return one(r.keysOf(op) | Undef)
 	case "reverse", "sort", "grep":
 		if op.Context != ListContext && op.Name == "grep" {
 			return one(Int)
@@ -763,6 +794,12 @@ func builtin(r *run, id OpID, op *Op) Type {
 	case "..":
 		return rangeOf(op, x|r.arg(op, id, 1).Members)
 	}
+	if ofNumbers(op.Name) {
+		for i := range op.Args {
+			x |= r.arg(op, id, i).Members
+		}
+		return one(op.Type.Members | r.overloaded(x, 0))
+	}
 	return op.Type
 }
 
@@ -779,12 +816,25 @@ func (r *run) within(op *Op, id OpID) Type {
 	return anyOf(v)
 }
 
-// keysOf is what the keys are of what op's operand picks: strings, but those of a tied hash are what its class says.
+// keysOf is what the keys are of what op's operand picks: the indexes of an array, and the strings of a hash, but those of
+// a tied one are what its class says.
 func (r *run) keysOf(op *Op) Members {
+	var m Members
 	for _, ref := range r.operand(op.Args[0]).refs {
-		if r.tiedAmong(r.targets(&r.ops[ref], ref)) {
+		switch {
+		case r.ops[ref].elem == '@':
+			m |= Int
+		case r.tiedAmong(r.targets(&r.ops[ref], ref)):
 			return Scalar
+		default:
+			m |= Str
 		}
+	}
+	switch {
+	case m != 0:
+		return m
+	case r.tied:
+		return Scalar
 	}
 	return Str
 }
@@ -799,6 +849,12 @@ func (r *run) tiedAmong(to places) bool {
 	return false
 }
 
+// ofNumbers is whether CORE.tpm says that builtin name takes numbers and nothing else: an object may have its own.
+func ofNumbers(name string) bool {
+	sigs := coreSubs().Signatures[name]
+	return len(sigs) == 1 && len(sigs[0].Params) > 0 && !slices.ContainsFunc(sigs[0].Params, func(p types.Param) bool { return p.Type != types.Num })
+}
+
 // rangeOf is what `..` gives between two values that are m together.
 func rangeOf(op *Op, m Members) Type {
 	if op.Context != ListContext {
@@ -810,15 +866,6 @@ func rangeOf(op *Op, m Members) Type {
 	return anyOf(value{Members: Str})
 }
 
-// builtinResult is what perl gives where CORE.tpm lacks it, or says without the values that no number or no success gives.
-// shortcut: it belongs in CORE.tpm; stage 2B puts it there and drops this.
-var builtinResult = map[string]Type{
-	"substr": one(Str | Undef), "vec": one(Num), "exec": one(Int), "hex": one(Num | Inf), "oct": one(Num | Inf), "undef": one(Undef),
-	"split": anyOf(value{Members: Str | Undef}), "readline": one(Str | Undef), "print": one(Boolean | Undef),
-	"defined": one(Boolean), "values": anyList, "shift": one(Scalar), "pop": one(Scalar), "each": anyList, "splice": anyList, "delete": anyList,
-	"keys": anyOf(value{Members: Str}),
-}
-
 // coreSubs is what CORE.tpm says of the builtins.
 func coreSubs() *tpm.Package {
 	core, err := tpm.CORE()
@@ -828,18 +875,20 @@ func coreSubs() *tpm.Package {
 	return core
 }
 
-// builtinDeclared is what builtinResult or else CORE.tpm says a call of builtin name gives in ctx: all of its candidates that answer ctx.
-func builtinDeclared(name string, ctx Context) Type {
-	if t, ok := builtinResult[name]; ok {
-		return t
-	}
+// builtinDeclared is what CORE.tpm says a call of builtin name with args gives in ctx, all of its candidates that may be
+// meant. An argument is types.Unknown where it is no container.
+func builtinDeclared(name string, ctx Context, args ...types.Type) Type {
 	sigs := coreSubs().Signatures[name]
 	at := types.ScalarCtx
 	if ctx == ListContext {
 		at = types.ListCtx
 	}
+	fit := types.Taking(sigs, args, "", at)
+	if len(fit) == 0 { // a list among args may stand for several
+		fit = types.Answering(sigs, at)
+	}
 	t := Type{}
-	for _, i := range types.Answering(sigs, at) {
+	for _, i := range fit {
 		t = join(t, declared(sigs[i].Returns, sigs[i].ReturnElement, ctx))
 	}
 	if t.none() {

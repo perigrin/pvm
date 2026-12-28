@@ -6,7 +6,6 @@ package psc
 import (
 	"bytes"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,11 +35,6 @@ func newCheckCommand() *cobra.Command {
 			target := args[0]
 			errW := cmd.ErrOrStderr()
 
-			info, err := os.Stat(target)
-			if err != nil {
-				return fmt.Errorf("stat %s: %w", target, err)
-			}
-
 			opts := infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
 			c, why := newChartChecker(target, include, opts)
 			c.verbose, _ = cmd.Flags().GetBool("verbose") // the root command's
@@ -49,34 +43,13 @@ func newCheckCommand() *cobra.Command {
 			}
 			var foundDiags bool
 
-			if info.IsDir() {
-				walkErr := filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
-					if err != nil {
-						return err
-					}
-					if d.IsDir() {
-						return nil
-					}
-					if isPerlFile(path) {
-						had, checkErr := checkFile(errW, c, path)
-						if checkErr != nil {
-							return checkErr
-						}
-						if had {
-							foundDiags = true
-						}
-					}
-					return nil
-				})
-				if walkErr != nil {
-					return walkErr
-				}
-			} else {
-				had, checkErr := checkFile(errW, c, target)
-				if checkErr != nil {
-					return checkErr
-				}
-				foundDiags = had
+			err := perlFiles(target, func(path string) error {
+				had, err := checkFile(errW, c, path)
+				foundDiags = foundDiags || had
+				return err
+			}, nil)
+			if err != nil {
+				return err
 			}
 
 			if foundDiags {

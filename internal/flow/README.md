@@ -26,7 +26,8 @@ and no types, so the other files are still analysed.
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
 wherever it is copied: its `Members`, and the places that a reference in it leads to. An object's class will join them
 there. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
-a `rest`. `constants.go` works constants out.
+a `rest`. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
+way, and the other is no part of the program.
 
 ## Operations and operands
 
@@ -87,12 +88,30 @@ difference in order has mostly been a value that was left out so. It must not as
 ## Adding an operation
 
 1. Add a `Kind`, or for an operator or builtin only a name in `operator` or `builtin` (`rules.go`). Most builtins need
-   nothing: what `CORE.tpm` declares is used.
+   nothing: what `CORE.tpm` declares is used. The next section says what may stand in Go.
 2. Emit it in the lowering, with its writes, lends and runs. If it may write a variable and says so nowhere, types come
    out too narrow; when in doubt, say more.
 3. Give it a rule.
 4. Write a program for it in `flow_test.go`, and record what else is right now:
    `go test ./internal/flow -run TestPrograms -update`.
+
+## What is declared, and what is said in Go
+
+`internal/declarations/CORE.tpm` says what a builtin gives in each context and for an array or a hash, which arguments it
+takes whole, and which it writes; and what `++` and `--` give of each kind of operand. A module's own `.tpm` says what a
+true result of its subs proves (`:guard`). This is in Go, for these reasons:
+
+- **It depends on the operand in a way that no declaration can say:** `ref`, `length`, `int`, `abs`, `bless`, `reverse`,
+  `sort`, `grep`, `map`, `s///r`, a slice and `..` in `builtin`; the operators in `operator`, with `use integer`; and
+  that a function may give an object where its operand is one with an overload. Which functions those are is declared:
+  the ones whose parameters are all `Num`.
+- **It is part of the language and no sub:** `return`, `die`, `exit`, `scalar`, `undef`, `defined`, `eval`, `do`,
+  `require`, `tie`, and the places that `shift`, `pop`, `splice`, `values`, `each`, `delete`, `substr` and `vec` give,
+  in `function` and `declaredBuiltin`; what the tests `defined`, `ref`, `isa` and `eq` with the name of a kind prove, in
+  `proof` and `isKind`.
+- **The right declaration changes what `psc` shows today:** `substr` gives undef past the end, `chop` gives it for an
+  empty list, and `select` may give a glob. `CORE.tpm` says `Str` of the three. Each has a `shortcut:` comment, and moves
+  there when `psc` uses this package.
 
 ## The tests
 
@@ -111,7 +130,9 @@ are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` 
 `TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
 `PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering,
-and add what you lower to its lists of parts.
+and add what you lower to its lists of parts. A part that binds a variable or proves something of it has to read it too
+(`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
+fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
 
 `TestCodeAgainstPerl` does the same for real code: it copies a distribution, puts probes between the statements of a test
 or a module, and runs the tests. It takes some dozens of files of `T1_CORPUS` and `PERL5_CORPUS`, or those that the file
@@ -136,7 +157,8 @@ These are lowered, and have a wide type:
 - `goto` to an expression is a call of it, and may reach any label too;
 - where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
   sub may be any code. Where it only uses `*x` as a value, that is so for the variables called `x`;
-- what is sorted by a sub with a name has any value from then on, as that has it as `$a` and `$b`;
+- what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
+  `$b`;
 - what an overload gives to look into, and what `use` gives to a module, is out;
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
@@ -145,12 +167,15 @@ These are lowered, and have a wide type:
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
 
-- number literals under `bigint`, `bignum`, `bigrat` and `bigfloat` are objects, and are taken for numbers;
+- a number or a string as it is written may be an object, where a module that the file uses calls `overload::constant`
+  for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen;
+- `use integer` is seen only in the file, and not where a module turns it on for the file;
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
-- a hash that code outside of the file ties may have keys that are not strings, and they are taken for strings;
-- a handle that code outside of the file ties: what is read from it is taken for text;
+- a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read
+  as one that is not tied;
+- a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose `$x` from the list where the two
   variables were declared side by side, and give one element. It is taken to have both;
 - a module that cannot be seen to do so may weaken a reference that it was given;
@@ -163,9 +188,10 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
-tag, an option or a name that is worked out, so is every builtin whose place a sub can take. One that comes by `use if`
-or by a call of `import` is missed. Nothing is reported yet; stage 3 has to lower a report that rests on the assumption
-to a note, as `psc` does today.
+tag, an option or a name that is worked out, so is every builtin whose place a sub can take. The same holds after a
+bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is, after
+`use if`, and where a `BEGIN` may call an `import`. One that a sub of another file brings by such a call is missed.
+Nothing is reported yet; stage 3 has to lower a report that rests on the assumption to a note, as `psc` does today.
 
 For the stages that follow:
 

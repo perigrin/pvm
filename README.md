@@ -97,11 +97,14 @@ psc parse --format sexpr lib/MyModule.pm
 
 # List the modules each file names
 psc analyze lib/
+
+# Format files where they are; --check only shows what would change
+psc fmt lib/ script.pl
 ```
 
-All three read a file as perl's grammar does. On a syntax error they
+All four read a file as perl's grammar does. On a syntax error they
 say where it is and exit with a failure. `pvm help types` describes
-what `psc check` reports.
+what `psc check` reports, and `pvm help workflows` how to use `psc fmt`.
 
 ## Configuration
 

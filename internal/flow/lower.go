@@ -47,6 +47,12 @@ type lowerer struct {
 	ret     *back // where a return in an eval goes; none where it leaves the sub
 	cur     blockID
 	body    bodyID
+	fixed   map[string]*constant // the subs that only give a constant, by full name; nil where that is not sure
+	bodied  map[string]int       // how many bodies the file gives a sub, by its name; nil until it is asked
+	// perhaps is whether what is lowered may not run, though the variables that it declares stay in scope; skipped are
+	// those of it that stand where a constant says that it does not.
+	perhaps bool
+	skipped []Op
 	// later are the bodies of the subs met so far, lowered once the code around them is, so that the operations of a
 	// block follow each other.
 	later []func()
@@ -67,6 +73,8 @@ type lowerer struct {
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 
+	loaded    *load.Result
+	guards    func(module string) map[string]string
 	subs      map[string]bool // the names of the file's subs and of those its imports that were read put in a builtin's place
 	unread    map[string]bool // the modules whose exports are not known
 	wanted    map[string]bool // the names they are asked for
@@ -75,8 +83,11 @@ type lowerer struct {
 	hinted    bool            // a module may turn signatures on
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
+	numbers   bool            // a number as it is written may be an object, as under `use bigint`
+	strings   bool            // so may a string
 	utf8      bool            // names may have letters beyond ASCII
-	handles   bool            // a class may stand for a handle
+	tying     bool            // a hash or a handle may be tied, and what is done to it is a call
+	computed  bool            // code that runs as the file is compiled may name a sub in a way that is worked out
 	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int             // how many nodes with several readings are open
 	assigned  bool            // the `my` that is lowered now is assigned to at once
@@ -86,20 +97,29 @@ type lowerer struct {
 	deferred  []func()        // what runs where the block that is lowered now is left
 }
 
-// lower writes down the program of root, the parse of src under loaded.
-func lower(file string, root node, src []byte, questions []Question, loaded *load.Result) (*Program, [][]OpID) {
+// lower writes down the program of root, the parse of src under loaded. guards is what the subs of a module prove, as
+// load.Facts has it.
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, guards func(module string) map[string]string) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
 			subs["CORE::GLOBAL::"+d.Name] = true
 		}
 	}
+	unnamed := false
+	if bytes.Contains(src, []byte("CORE::GLOBAL")) {
+		for _, m := range global.FindAllSubmatch(src, -1) {
+			subs["CORE::GLOBAL::"+string(m[1])] = true
+			unnamed = unnamed || len(m[1]) == 0
+		}
+	}
 	for _, u := range loaded.Unread {
 		unread[u.Module] = true
+		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{},
+		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -107,8 +127,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
+	l.tying = has("tie") || has("dbmopen")
 	l.ties = has("tie") && tiesOld.Match(src)
-	l.handles = has("tie") && tiesHandle.Match(src)
+	l.computed = has("BEGIN") && globComputed.Match(src)
+	l.unnamed = l.unnamed || importCalled.Match(src)
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
 	uses := after(src, "use", -1)
@@ -122,15 +144,23 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
+	l.strings = has("constant") && bytes.Contains(src, []byte("overload::constant"))
+	l.numbers = l.strings || has("use") && bigNumbers.Match(src)
+	if l.numbers { // they are imported with it
+		l.wanted["hex"], l.wanted["oct"] = true, true
+	}
 	l.utf8 = has("utf8")
 	l.redirects = has("select") || has("open") && opensOut.Match(src)
 	l.bitwise = holdsForAll(src, uses, bitwise) && !follows(nos, noFeature) &&
 		!slices.ContainsFunc(uses, func(at int) bool { return perlVersion.Match(src[at:]) && !bitwise.Match(src[at:]) })
+	exports := has("import") || has("Exporter") || has("subs")
 	for _, at := range after(src, "sub", -1) {
 		if m := subName.FindSubmatch(src[at:]); m != nil {
 			name := string(m[1])
-			subs[name] = true
-			l.said[name[strings.LastIndex(name, ":")+1:]]++
+			short := name[strings.LastIndex(name, ":")+1:]
+			subs[name], subs[short] = true, true
+			l.said[short]++
+			l.wanted[short] = l.wanted[short] || exports // another package of the file may import it
 		}
 	}
 	for _, at := range after(src, "package", -1) {
@@ -185,12 +215,16 @@ var (
 	noStrict      = regexp.MustCompile(`^\s+strict\b`)
 	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
 	evalsPatterns = regexp.MustCompile(`\buse\s+re\b[^;]*\beval\b`)
+	bigNumbers    = regexp.MustCompile(`\buse\s+big(?:int|num|rat|float)\b|:constant\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	bitwise       = regexp.MustCompile(`^\s+(?:v5\.|5\.0)(?:2[89]|[3-9]\d)`)
 	noFeature     = regexp.MustCompile(`^\s+feature\b`)
-	subName       = regexp.MustCompile(`^\s+([\w:]+)`)
-	tiesHandle    = regexp.MustCompile(`\btie\b[\s(]*(?:\*|\$[{$])`)
-	tiesOld       = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
+	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
+	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
+	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
+	subName      = regexp.MustCompile(`^\s+([\w:]+)`)
+	tiesOld      = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // after is where the first n places end at which src has word as a word of its own, or all of them where n is -1. A
@@ -232,6 +266,34 @@ func (l *lowerer) start(b blockID) {
 	l.cur = b
 	l.blocks[b].start = OpID(len(l.ops))
 	l.blocks[b].end = l.blocks[b].start
+	if len(l.skipped) > 0 && !l.quiet && !l.leftOut(b, map[blockID]bool{}) {
+		for _, op := range l.skipped {
+			l.add(op)
+		}
+		l.skipped = nil
+	}
+}
+
+// leftOut is whether no way that is lowered so far leads to b.
+func (l *lowerer) leftOut(b blockID, seen map[blockID]bool) bool {
+	if l.blocks[b].entry {
+		return false
+	}
+	seen[b] = true
+	for _, e := range l.blocks[b].preds {
+		if !seen[e.from] && !l.leftOut(e.from, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+// mayRun has inside lower what is only run after a test that is in the same scope.
+func (l *lowerer) mayRun(inside func()) {
+	was := l.perhaps
+	l.perhaps = true
+	inside()
+	l.perhaps = was
 }
 
 func (l *lowerer) stop() { l.blocks[l.cur].end = OpID(len(l.ops)) }
@@ -734,8 +796,9 @@ func (l *lowerer) made(n node, t Type) Operand {
 
 // block lowers a block with a scope of its own.
 func (l *lowerer) block(n node, ctx Context, value bool) Operand {
-	scope, pkg := l.scope, l.pkg
-	defer func() { l.scope, l.pkg = scope, pkg }()
+	scope, pkg, perhaps := l.scope, l.pkg, l.perhaps
+	l.perhaps = false
+	defer func() { l.scope, l.pkg, l.perhaps = scope, pkg, perhaps }()
 	return l.statements(n, n.Span().Start, n.Span().End, ctx, value)
 }
 
@@ -802,7 +865,9 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.notDoneNode(n, false, VoidContext)
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_phaser":
 		l.sub(n, true)
+		l.fixedSub(n)
 	case "bare_statement_utilize":
+		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)
 			l.imports(n)
@@ -850,10 +915,20 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 			l.doWhile(n, x, c, how == "KW_UNTIL")
 			start = OpID(len(l.ops)) // it is as many statements as it has
 		} else {
-			l.while(n, label, c, how == "KW_UNTIL", func() { l.expr(x, VoidContext) }, func() {})
+			l.while(n, label, c, how == "KW_UNTIL", func() { l.mayRun(func() { l.expr(x, VoidContext) }) }, func() {})
 		}
 	case "KW_FOR":
-		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() { l.expr(x, VoidContext) }, func() {})
+		var stay []*name // only `$_` ends with the loop
+		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() {
+			outer := l.scope
+			l.mayRun(func() { l.expr(x, VoidContext) })
+			for y := l.scope; y != outer; y = y.next {
+				stay = append(stay, y)
+			}
+		}, func() {})
+		for _, y := range slices.Backward(stay) {
+			l.bring(y.text, y.v)
+		}
 	default:
 		return l.notDoneNode(n, false, ctx)
 	}
@@ -912,6 +987,7 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	} else {
 		l.cond(cond, yes, no)
 	}
+	test := OpID(len(l.ops) - 1)
 	var arms []Operand
 	// The arm's own edge into end is from the block that its value is in.
 	finish := func(x Operand) {
@@ -924,18 +1000,21 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	if body.Symbol() == "mblock" {
 		finish(l.block(body, ctx, value))
 	} else {
-		finish(l.last(body, ctx))
+		l.mayRun(func() { finish(l.last(body, ctx)) })
 	}
 	l.start(no)
 	switch {
 	case rest == node{} || empty(rest):
-		// shortcut: the value of the test, as what is false, or an object; upgrade when a program needs it
-		if x := l.made(n, one(Scalar)); value && ctx == tailContext {
-			l.giveBack(n, true, func(Context) Operand { return x })
-		} else {
-			finish(x)
+		if !value {
+			finish(Operand{})
 			break
 		}
+		if ctx != tailContext {
+			finish(l.tested(n, cond, test, not, ctx))
+			break
+		}
+		x := l.tested(n, cond, test, not, ScalarContext)
+		l.giveBack(n, true, func(Context) Operand { return x })
 		l.jump(end)
 	case rest.Children(0) == 2: // else BLOCK
 		finish(l.block(rest.Child(0, 1), ctx, value))
@@ -948,6 +1027,33 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 		return Operand{}
 	}
 	return l.choice(n, arms, ctx)
+}
+
+// tested is the value of the test cond, whose last operation is test, where it holds or where it fails. shortcut: that of
+// `&&` and `||`, and of what a module's sub or `ref` said, may be anything; upgrade when a program needs it.
+func (l *lowerer) tested(n, cond node, test OpID, holds bool, ctx Context) Operand {
+	left, truly := 1, False
+	if holds {
+		left, truly = 0, True
+	}
+	if c := l.lookAt(cond); c != nil {
+		return Operand{kind: literal, fixed: c}
+	}
+	switch c := down(cond, true); {
+	case is(c, "termunop ::= PERLY_EXCLAMATION_MARK term") || is(c, "term ::= NOTOP listexpr") && !l.isSub("not"):
+		return l.made(n, one(truly))
+	case is(c, "expr ::= expr ANDOP expr", "termbinop ::= term ANDAND term", "expr ::= expr OROP expr", "termbinop ::= term OROR term"):
+		return l.made(n, one(Scalar))
+	}
+	switch op := l.ops[test]; {
+	case op.Kind == opTurns:
+		return l.made(n, one(Int))
+	case op.Keep == truth:
+		return l.arm(n, op.Args[0], ctx, truth[left])
+	case op.Keep == isDefined:
+		return l.made(n, one(truly))
+	}
+	return l.made(n, one(Scalar))
 }
 
 // looping lowers what is inside a loop, whose jumps go where j says, and notes its operations as run many times.
@@ -1141,6 +1247,8 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 			if !x.my {
 				if v := l.global(plainName(x.text), false); v != 0 { // other code finds the values by its name
 					l.Program.vars[v].any, l.Program.vars[v].aliased, l.topics = true, true, true
+				} else {
+					l.topics = l.topics || !aTopic.MatchString(plainName(x.text))
 				}
 			}
 			v := l.declare(x.text, x.at)
@@ -1309,7 +1417,7 @@ func (l *lowerer) inBody(named, early bool, inside func()) bodyID {
 	id := bodyID(len(l.bodies) - 1)
 	l.later = append(l.later, func() {
 		l.src, l.at, l.scope, l.depth, l.pkg = src, at, scope, depth, pkg
-		l.loop, l.assigned, l.ret, l.twofold = nil, false, nil, 0
+		l.loop, l.assigned, l.ret, l.twofold, l.perhaps = nil, false, nil, 0, false
 		l.start(l.entry(id))
 		inside()
 		l.stop()
@@ -1460,7 +1568,7 @@ func leaves(n node) []node {
 // imports notes what the `use` n asks a module for that could not be read: it may take the place of a builtin.
 func (l *lowerer) imports(n node) {
 	list := n.Child(0, n.Children(0)-2)
-	if module := l.text(n.Child(0, 2)); empty(list) || !l.unread[module] || module == "Scalar::Util" || module == "builtin" {
+	if module := l.text(n.Child(0, 2)); empty(list) || !l.unread[module] {
 		return
 	}
 	names, ok := l.words(list)
