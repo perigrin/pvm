@@ -32,7 +32,7 @@ if (!defined $_[0]) { $k = 'Undef' }
 elsif (builtin::is_bool($_[0])) { $k = $_[0] ? 'True' : 'False' }
 elsif (ref \$_[0] eq 'GLOB') { $k = 'Glob' }
 elsif (defined(my $t = builtin::reftype($_[0]))) { my $c = builtin::blessed($_[0]);
-$k = !defined $c ? $plain{$t} // 'ScalarRef' : $c eq 'Regexp' ? 'Regex' : $t eq 'OBJECT' ? 'Object' : 'Blessed[Ref[' . ($object{$t} // 'Scalar') . ']]' }
+$k = !defined $c ? $plain{$t} // 'ScalarRef' : $c eq 'Regexp' && $t eq 'REGEXP' ? 'Regex' : $t eq 'OBJECT' ? 'Object' : 'Blessed[Ref[' . ($object{$t} // 'Scalar') . ']]' }
 else { my $s = "$_[0]"; my $number = builtin::created_as_number($_[0]);
 $k = $s =~ /\A-?Inf\z/ ? $number ? 'Inf' : 'Str' : $s eq 'NaN' ? $number ? 'NaN' : 'Str'
 : !$number && ($s !~ /\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+][0-9]+)?\z/ || $s + 0 ne $s) ? 'Str' : $s == int $s ? 'Int' : 'Num' }
@@ -243,12 +243,28 @@ var (
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)"}
 )
 
+// Perl does not count what is on its stack: an element that is taken out of its array while a loop goes over it, or a
+// sub or a builtin has it as an argument, is a freed scalar there, which perl may use again for any value. The README
+// has that as a known gap, so no program is made that does so: while something borrows elements, nothing inside it takes
+// elements away (removes). Reads and writes of them stay, and so do push and unshift, and outside of that everything.
+var (
+	lender = `(?:[$@](?:main::)?[ab]\b|[$@%](?:main::)?h\b|\$d\b|@_|\bA\b|\bP\b)`
+	// borrows is a part whose inside runs while elements are borrowed, or later, when they may be.
+	borrows = regexp.MustCompile(`\bfor\b[^;{]*` + lender + `|\} [^;})]*` + lender + `|(?:->|[#&]|\b(?:sub|id|two|swap|rec|poke|given|sort))\([^)]*` + lender + `|\$(?:fn|sub|re) = `)
+	// lists is a part that borrows when what is filled in first is an element.
+	lists   = regexp.MustCompile(`\b(?:for|foreach|map|grep|sort|any|all|first|given)\b|[\w#>]\(|, `)
+	lent    = regexp.MustCompile(lender)
+	removes = regexp.MustCompile(`\b(?:shift|pop|splice|undef|delete)\b[ (]*(?:local )?(?:A\b|P\b|[$@%](?:main::)?[abh]\b)|\blocal [$@](?:main::)?[ah]\b|\$#a|\$d = |` +
+		`(?:\bA\b|@[ab]\b|@main::a\b|'main::a'\}|@w#|%h)[^=;{\n]* = `)
+)
+
 // maker makes one random program.
 type maker struct {
 	*rand.Rand
 	exprs, stmts []string
 	labels       []string
 	fresh        int
+	borrowed     bool // elements are, by a part around this one
 }
 
 func randomProgram(r *rand.Rand) string {
@@ -302,6 +318,15 @@ func (m *maker) start() string {
 
 func (m *maker) pick(from []string) string { return from[m.Intn(len(from))] }
 
+// part is one of from that may stand here.
+func (m *maker) part(from []string) string {
+	for {
+		if s := m.pick(from); !m.borrowed || !removes.MatchString(s) {
+			return s
+		}
+	}
+}
+
 var part = regexp.MustCompile(`\b[VPAECJB]\b|\$#a|#`)
 
 // fill puts something in each place of s, nested up to depth deep.
@@ -309,7 +334,11 @@ func (m *maker) fill(s string, depth int) string {
 	m.fresh++
 	own := strconv.Itoa(m.fresh)
 	loop := strings.HasPrefix(s, "L#:")
-	return part.ReplaceAllStringFunc(s, func(p string) string {
+	around := m.borrowed
+	defer func() { m.borrowed = around }()
+	m.borrowed = around || borrows.MatchString(s)
+	return part.ReplaceAllStringFunc(s, func(p string) (out string) {
+		defer func() { m.borrowed = m.borrowed || lists.MatchString(s) && lent.MatchString(out) }()
 		switch p {
 		case "V":
 			return m.pick([]string{"$p", "$q", "$r", "$s"})
@@ -323,7 +352,7 @@ func (m *maker) fill(s string, depth int) string {
 			if depth <= 0 || m.Intn(3) == 0 {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
 			}
-			return m.fill(m.pick(m.exprs), depth-1)
+			return m.fill(m.part(m.exprs), depth-1)
 		case "C":
 			if depth <= 0 {
 				return "c()"
@@ -342,13 +371,12 @@ func (m *maker) fill(s string, depth int) string {
 			m.labels = slices.Concat(labels, []string{"L" + own})
 		}
 		defer func() { m.labels = labels }()
-		out := ""
 		if loop || strings.HasPrefix(s, "do") {
 			out = "exit if $main::n++ > 60;\n"
 		}
 		for range 1 + m.Intn(3) {
 			if depth > 0 {
-				out += m.fill(m.pick(m.stmts), depth-1) + "\n"
+				out += m.fill(m.part(m.stmts), depth-1) + "\n"
 			} else {
 				out += m.fill("V = E;\n", 0)
 			}

@@ -141,9 +141,12 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
 - a module that cannot be seen to do so may weaken a reference that it was given;
-- perl does not count what a list on its stack refers to. Where a loop over a list such as `reverse @x`, or a sub called
-  with `@x`, takes elements out of `@x`, the loop variable or `$_[0]` may be a freed scalar that perl has used again, and
-  have any value. `TestAgainstPerl` finds this now and then (seed 1007015).
+- a loop over a list such as `reverse @x` that takes elements out of `@x`: the loop variable may be a freed scalar that
+  perl has used again, and have any value. This is to stay so, as perl's own documentation warns against such code:
+  perlsyn, "Foreach Loops", and perldiag, "Use of freed value in iteration";
+- a sub that is called with `@x`, takes elements out of `@x` and reads `@_` after that: `$_[0]` may be such a scalar too.
+  Perl does not count what `@_` and its stack refer to. This has no such warning in perl's documentation that we know
+  of. `TestAgainstPerl` makes no program that does either of the two.
 
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
@@ -161,19 +164,19 @@ For the stages that follow:
 
 `maxSteps` limits the work on one file, that of lowering too where it grows faster than the file. Past it
 `Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is about a
-sixteenth of it, and `TestCorpus` fails when one reaches it.
+sixth of it, and `TestCorpus` fails when one reaches it.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
-5.42.0's library that parse (28 December 2026, commit 529c89ab8, 4 CPUs of which 2 were used, nothing else running,
+5.42.0's library that parse (28 December 2026, commit 1f5da4b52, 4 CPUs of which 2 were used, nothing else running,
 fastest of three):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|
-| all files | 3.81 s | 8.39 s | 0.45 |
-| median file | 0.070 ms | 0.100 ms | 0.69 |
-| slowest file | 226 ms (`Pod/Simple/BlackBox.pm`) | 1,195 ms (`unicore/TestNorm.pl`) | 0.19 |
+| all files | 4.67 s | 8.68 s | 0.54 |
+| median file | 0.075 ms | 0.113 ms | 0.66 |
+| slowest file | 508 ms (`Pod/Simple/BlackBox.pm`) | 1,388 ms (`unicore/TestNorm.pl`) | 0.37 |
 
-The target is at most 1.5 for each. Single files may be over it: `BlackBox.pm` takes infer about 83 ms. Lowering is more
-than half of the time. A file with 4,000 variables and 4,000 blocks takes about a second, and `TestMuchWork` has one.
+The target is at most 1.5 for each. Single files may be over it: `BlackBox.pm` takes infer 72 ms. Lowering is about
+half of the time. A file with 4,000 variables and 4,000 blocks takes about a second, and `TestMuchWork` has one.
 
 `grep -rn shortcut: internal/flow` lists the smaller ones.

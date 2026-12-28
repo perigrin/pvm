@@ -62,7 +62,7 @@ type run struct {
 }
 
 const (
-	// maxSteps is how much work a file may take. The most that a file of perl's library takes is about a sixteenth of it.
+	// maxSteps is how much work a file may take. The most that a file of perl's library takes is about a sixth of it.
 	maxSteps = 5_000_000
 	// maxWaiting is how many facts wait for one another before one is left for later, or the stack would grow without end.
 	maxWaiting = 2000
