@@ -1,4 +1,4 @@
-types 115 of 379
+types 117 of 379
 widest 391 of 577
 reports 0
 
@@ -99,10 +99,12 @@ every class can import
 a write that is followed by a die in a sub
 a counter stays a count
 infinity less infinity
+a truth that is worked out early
 what leads to an element may change unseen
 a method that a module makes
 the variable that a change hands on has that change
 blessed tells an object from what is none
+use integer gives an Int of anything
 a string is a number only if perl prints it so
 a write to pos leaves the string alone
 is_bool tells a boolean from a number

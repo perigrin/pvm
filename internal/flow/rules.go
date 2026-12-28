@@ -261,6 +261,10 @@ func operator(r *run, id OpID, op *Op) Type {
 		return one(Int | r.overloaded(x|y, 0))
 	}
 	switch op.Name {
+	case "integer neg": // -"abc" is "-abc" there too
+		return one(Int | arithmetic("neg", x, 0, 0) | r.overloaded(x, 0))
+	case "integer +", "integer -", "integer *", "integer /", "integer %", "integer <=>":
+		return one(Int | r.overloaded(x|y, 0))
 	case "++", "--":
 		return one(stepped(x, op.Name, "prefix") | r.overloaded(x, 0))
 	case "old++", "old--": // what `$x++` hands on: a copy

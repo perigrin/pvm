@@ -136,8 +136,15 @@ func (l *lowerer) choice(n node, arms []Operand, ctx Context) Operand {
 }
 
 func (l *lowerer) operator(n node, name string, args ...Operand) Operand {
-	if c := fold(name, args); c != nil {
+	integers := l.integers()
+	if c := fold(name, args); c != nil && (!integers || name == "!" || name == "." || name == "eq" || name == "ne") {
 		return Operand{kind: literal, fixed: c}
+	}
+	if integers {
+		switch name {
+		case "+", "-", "*", "/", "%", "neg", "<=>":
+			name = "integer " + name
+		}
 	}
 	op := Op{Kind: opOperator, Name: name, Args: args, runs: runsObject}
 	if !l.bitwise {
@@ -310,6 +317,9 @@ func (l *lowerer) leaf(n node, ctx Context) Operand {
 		}
 		return l.made(n, one(Int))
 	case "FUNC0SUB", "UNIOPSUB", "LSTOPSUB", "NOAMP", "PRIVATEREF":
+		if x, ok := l.constantSub(s); ok {
+			return x
+		}
 		return l.call(n, nil, ctx, s)
 	}
 	return l.notDoneNode(n, false, ctx)
@@ -521,6 +531,11 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		return l.call(n, args, ctx, l.text(k[0]))
 	case "term ::= amper", "amper ::= PERLY_AMPERSAND indirob", "amper ::= PRIVATEREF", "term ::= amper PERLY_PAREN_OPEN PERLY_PAREN_CLOSE",
 		"term ::= amper PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "term ::= term ARROW PERLY_AMPERSAND":
+		if rl == "term ::= amper PERLY_PAREN_OPEN PERLY_PAREN_CLOSE" {
+			if x, ok := l.constantSub(l.text(k[0])); ok {
+				return x
+			}
+		}
 		var args []Operand
 		if strings.HasPrefix(rl, "term ::= amper PERLY") {
 			l.callee(k[0])
@@ -644,10 +659,17 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	}
 	x := l.expr(a, ScalarContext)
 	keep, stops := l.testOf(name)
-	test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
-	l.edge(stop, test, uint8(stops))
-	l.edge(on, test, uint8(1-stops))
-	l.stop()
+	switch {
+	case x.kind != literal:
+		test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
+		l.edge(stop, test, uint8(stops))
+		l.edge(on, test, uint8(1-stops))
+		l.stop()
+	case name == "//" || x.fixed.truth() == (stops == 0):
+		l.jump(stop)
+	default:
+		l.jump(on)
+	}
 	l.start(stop)
 	left := l.arm(n, x, ScalarContext, keep[stops])
 	l.jump(end)
@@ -731,6 +753,13 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 		}
 	}
 	x := l.expr(n, ScalarContext)
+	if x.kind == literal { // perl leaves the other way out of the program
+		if !x.fixed.truth() {
+			yes = no
+		}
+		l.jump(yes)
+		return
+	}
 	l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject}), yes, no)
 }
 

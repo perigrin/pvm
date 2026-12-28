@@ -249,6 +249,45 @@ func TestImports(t *testing.T) {
 	})
 }
 
+// TestInteger: `use integer` holds as far as a `my`, and in a sub inside it.
+func TestInteger(t *testing.T) {
+	holds(t, map[string]string{
+		"holds":         "my $x = $ARGV[0];\nuse integer;\nmy ( $p, $q, $n, $c ) = ( $x + 1, 5 / 2, -$x, $x <=> 1 );\n#: $p  Int\n#: $q  Int\n#: $n  Str\n#: $c  Int",
+		"not for all":   "use integer;\nmy ( $p, $q ) = ( 2 ** 0.5, abs 1.5 );\n#: $p  Num | Inf | NaN\n#: $q  Num",
+		"in a block":    "{ use integer; }\nmy $x = 5 / 2;\n#: $x  Num",
+		"given up":      "use integer;\n{ no integer; my $x = 5 / 2;\n#: $x  Num\n}\nmy $x = 5 / 2;\n#: $x  Int",
+		"in a sub":      "use integer;\nsub f { my $x = 5 / 2;\n#: $x  Int\n}\nno integer;",
+		"with an equal": "use integer;\nmy $x = 1.5;\n$x /= 2;\n#: $x  Int",
+		"compares":      "use integer;\nmy $x = 1.5 < 1.7;\n#: $x  True | False",
+	})
+}
+
+// TestConstantSubs: a sub that only gives a constant is that, and what it leaves out is no part of the program.
+func TestConstantSubs(t *testing.T) {
+	holds(t, map[string]string{
+		"one":              "use constant A => 3;\nmy $x = A * 2;\n#: $x  Int",
+		"several":          "use constant { A => 1, 'B' => 'b' };\nmy ( $x, $y ) = ( A + 1, B );\n#: $x  Int\n#: $y  Str",
+		"of another":       "use constant A => 3;\nuse constant B => A << 2;\nmy $x = B / 4;\n#: $x  Int",
+		"a sub":            "sub A :prototype() { 3 }\nsub B :prototype() { A; }\nmy ( $x, $y, $z ) = ( A / 3, B() / 3, main::A + 1 );\n#: $x  Int\n#: $y  Int\n#: $z  Int",
+		"of its package":   "package P;\nuse constant A => 0;\npackage main;\nuse constant A => 1;\nmy $x = 1;\n$x = [] if A;\n#: $x  ArrayRef\n$x = 1 if P::A;\n#: $x  ArrayRef",
+		"of a block":       "package P { use constant A => 0; }\nmy $x = 1;\n$x = [] if P::A;\n#: $x  Int",
+		"in a sub":         "use constant A => 0;\nsub f { my $x = 1;\n$x = [] if A;\n#: $x  Int\n}",
+		"left out":         "use constant A => 0;\nmy $x = 1;\nif (A) { $x = [];\n#: $x  None\n} else { $x = 'a' }\n#: $x  Str",
+		"or":               "use constant A => 0;\nmy $x = 1;\nA and $x = [];\nA || ( $x = 'a' );\n#: $x  Str\nmy $y = A && $x;\n#: $y  Int",
+		"unless":           "my $x = 1;\n$x = [] unless 1;\n#: $x  Int\n$x = 'a' if not 0;\n#: $x  Str",
+		"a loop":           "use constant A => 1;\nmy $x = 1;\nwhile (A) { $x = []; last if $ARGV[0] }\n#: $x  ArrayRef",
+		"a choice":         "use constant A => 0;\nmy $x = A ? 'a' : 1;\n#: $x  Int",
+		"not one, twice":   "use constant A => 0;\nBEGIN { no warnings; *A = sub () { 1 } }\nmy $x = 1;\n$x = [] if A;\n#: $x  Int | ArrayRef",
+		"not one, worked":  "use constant A => $ENV{A};\nmy $x = 1;\n$x = [] if A;\n#: $x  Int | ArrayRef",
+		"not one, a list":  "use constant A => ( 1, 0 );\nmy $x = 1;\n$x = [] if (A)[1];\n#: $x  Int | ArrayRef",
+		"not one, a sub":   "use v5.36;\nsub A () { 0 }\nmy $x = 1;\n$x = [] if A();\n#: $x  Int | ArrayRef",
+		"with no number":   "my $x = 1 <=> 'nan';\n#: $x  Undef",
+		"and with two":     "my ( $x, $y ) = ( 1 <=> 2, 7 % 4 );\n#: $x  Int\n#: $y  Int",
+		"a my left out":    "my $x if 0;\n#: $x  Undef",
+		"left out, a loop": "my $x = 1;\nwhile (0) { $x = [] }\n#: $x  Int",
+	})
+}
+
 // TestAsks: a sub proves what its module declares, by whatever name it is imported.
 func TestAsks(t *testing.T) {
 	either := "my $x = $ARGV[0] ? 1 : [];\n"

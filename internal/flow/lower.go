@@ -37,8 +37,11 @@ type lowerer struct {
 	// file is the whole source, for the here-documents.
 	file []byte
 
-	scope *name
-	loop  *jumps
+	scope  *name
+	pkg    string
+	fixed  map[string]*constant // the subs that only give a constant, by full name; nil where that is not sure
+	bodied map[string]int       // how many bodies the file gives a sub, by its name; nil until it is asked
+	loop   *jumps
 	// placed are the variables of the loops around it that may be another name for a place that has no versions.
 	placed []varID
 	cur    blockID
@@ -81,7 +84,7 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result, gua
 		unread[u.Module] = true
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}}, src: src, file: src, vars: map[int]varID{}, questions: questions,
-		asked: make([][]OpID, len(questions)), loaded: loaded, guards: guards, subs: subs, unread: unread, wanted: map[string]bool{}}
+		pkg: "main", fixed: map[string]*constant{}, asked: make([][]OpID, len(questions)), loaded: loaded, guards: guards, subs: subs, unread: unread, wanted: map[string]bool{}}
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
@@ -576,8 +579,8 @@ func (l *lowerer) made(n node, t Type) Operand {
 
 // block lowers a block with a scope of its own.
 func (l *lowerer) block(n node, ctx Context, value bool) Operand {
-	scope := l.scope
-	defer func() { l.scope = scope }()
+	scope, pkg := l.scope, l.pkg
+	defer func() { l.scope, l.pkg = scope, pkg }()
 	return l.statements(n, n.Span().Start, n.Span().End, ctx, value)
 }
 
@@ -616,14 +619,21 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		if value {
 			return x
 		}
-	case "bare_statement_package_declaration", "bare_statement_class_declaration", "bare_statement_null":
+	case "bare_statement_null":
+	case "bare_statement_package_declaration", "bare_statement_class_declaration":
+		l.pkg = l.text(k[1])
 	case "bare_statement_package_definition", "bare_statement_class_definition":
+		scope, pkg := l.scope, l.pkg
+		l.pkg = l.text(k[1])
 		l.block(k[len(k)-2], VoidContext, false)
+		l.scope, l.pkg = scope, pkg
 	case "bare_statement_field_declaration":
 		l.notDoneNode(n, false, VoidContext)
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_phaser":
 		l.sub(n, true)
+		l.fixedSub(n)
 	case "bare_statement_utilize":
+		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)
 			l.imports(n)
@@ -1014,11 +1024,11 @@ func (l *lowerer) inBody(named, early bool, inside func()) {
 	if l.quiet {
 		return
 	}
-	src, at, scope, depth, placed := l.src, l.at, l.scope, l.depth, l.placed
+	src, at, scope, depth, placed, pkg := l.src, l.at, l.scope, l.depth, l.placed, l.pkg
 	l.bodies = append(l.bodies, body{parent: l.body, named: named, early: early})
 	id := bodyID(len(l.bodies) - 1)
 	l.later = append(l.later, func() {
-		l.src, l.at, l.scope, l.depth, l.placed = src, at, scope, depth, placed
+		l.src, l.at, l.scope, l.depth, l.placed, l.pkg = src, at, scope, depth, placed, pkg
 		l.loop, l.assigned = nil, false
 		l.start(l.entry(id))
 		inside()

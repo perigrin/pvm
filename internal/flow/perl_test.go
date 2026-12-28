@@ -293,6 +293,11 @@ var (
 		{"my $h# = <<H#;\na @{[ V = E ]} V\nH#", "my $h# = <<'H#' . <<~\"I#\";\n@{[ V = [] ]}\nH#\n  @{[ V = {} ]}\n  I#", "eval {\nV = <<H# . 'a';\n@{[ V = [] ]}\nH#\n};",
 			"eval { my $t# = \"a@{[ <<H# ]}\"; 1 };\n@{[ V = E ]}\nH#", "my $t# = \"a@{[ <<H# ]}\";\n@{[ V = E ]}\nH#"},
 		{"format F# =\n@<< @<<\nV = E, V\n.\n$~ = 'F#';\nwrite;", "format G# =\n@*\nV\n.\n$~ = 'G#';\nwrite;"},
+		{"{\nuse integer;\nB}", "V = do { use integer; E + E };", "V = do { use integer; E / E };", "V = do { use integer; -V };", "V = do { use integer; V % E };", "V = do { use integer; V <=> E };",
+			"use integer;\nB\nno integer;", "{\nuse integer;\nV *= E;\nV -= 1.5;\nV = 1.5 < 1.7;\nV += 1.5;\nV++;\n}"},
+		{"use constant N# => E;\nV = N#;", "V = E if N0;", "V = N1 && E;", "V = N0 || E;", "V = N1 || E;", "V = N0 // E;", "V = NU // E;", "V = N0 ? E : E;", "if (N1) {\nB} else {\nB}", "if (!N1 || C) {\nB}",
+			"if (N0) {\nB} elsif (C) {\nB}", "B\nV = N3 / 2;", "V = (N3 << 2) / 4;", "V = (N3 <=> E);", "V = NS;", "L#: while (N1) {\nB}", "until (N1) {\nB}", "my V = E if N0;", "V = E unless NE;",
+			"sub C# :prototype() { N3 % 2 }\nV = E if C#;\nV = C#();", "V = do { E if N0 };", "V = do { if (N1) { E } };", "V = NN <=> 1;", "V = -N3;", "V = E if NS eq 'k';", "V = N3 | 4;", "V = NS | '4';"},
 		{"package P#;", "package P# {\nB}", "our V = E;", "{\nour V;\nB}", "{\nlocal our V = E;\nB}", "$main::g = E;", "local $main::g = E;", "push @main::a, V;", "{\nlocal $_ = E;\nB}"},
 		{"my $o# = K->new(V);\n$o#->set(E);\nV = $o#->get;", "$ref = K->new(\\V);", "${ $ref->get } = E if ref $ref eq 'K' && ref $ref->get eq 'SCALAR';", "V = bless {}, 'K';", "V = V;\nbless V, 'K' if ref V;", "V = V;\nbless V, 'K' if ref V;"},
 		{"eval {\nB 1 };", "eval q{V = E};", "try {\nB} catch ($e) {\nB}", "{\ndefer {\nV = E;\n}\nB}", "eval q{J} if C;"},
@@ -301,6 +306,8 @@ var (
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)",
 		"builtin::reftype(V)", "builtin::reftype(V) eq 'HASH'", "builtin::blessed(V)", "defined builtin::blessed(V)", "builtin::is_bool(V)"}
 )
+
+var constantName = regexp.MustCompile(`\bN[013SENU]\b`)
 
 // maker makes one random program.
 type maker struct {
@@ -329,6 +336,9 @@ func randomProgram(r *rand.Rand) string {
 		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}
 	body := m.fill("B", 3) + m.fill("B", 3)
+	if constantName.MatchString(body) {
+		src += "use constant { N0 => 0, N1 => 1, N3 => 3, NS => 'k', NE => '', NN => 'nan', NU => undef };\n"
+	}
 	if strings.Contains(body, "'O'") {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"
 	}
