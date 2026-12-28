@@ -69,6 +69,8 @@ type Recognizer struct {
 	itemsBuf [][3]int
 	depsBuf  []dep
 	relBuf   []Item
+	// originBuf is settled's: each item's origin and state.
+	originBuf [][2]int
 	// judge is the reduce side (judge.go), nil for a recognizer that judges
 	// no precedence; err is NewJudged's error, which Recognize returns.
 	judge *judgement
@@ -82,6 +84,9 @@ type Recognizer struct {
 	// for the test that Leo crosses one (leo_test.go); leoLinks counts the
 	// memo links leoCrosses walks, for the test that the walk is linear.
 	leoSteps, leoRefused, leoLinks int
+	// settledItems counts the items settled looks at, for the test that a run of refusals does not go through the whole
+	// set for each (judge_test.go).
+	settledItems int
 }
 
 // grammarTables is what New derives from the tables alone. It is built once
