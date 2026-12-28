@@ -308,7 +308,7 @@ func TestFixupUsesResolveLookup(t *testing.T) {
 			held[at] = f() != nil
 			return scope
 		})
-		res := fixupResolver(tab, f, p.Stream, b, scope)
+		res := fixupResolver(tab, f, p.Stream, b, scope, nil)
 		for _, d := range ds {
 			if !held[d.Byte] || f == nil {
 				noForest++

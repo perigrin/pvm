@@ -4,6 +4,7 @@
 package psc
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 
 // document is one parse of an open Perl source file and its analysis: the
 // text and version it parsed, and what psc check reports of it, less a
-// refusal. It is never changed once its owner lands it. What a request is served (owner.view) is a copy whose text may be later
+// refusal. What a request is served (owner.view) is a copy whose text may be later
 // than the parse, of a version that does not parse; edits then leads from
 // one to the other, and a position in text goes through moved.go's methods.
 type document struct {
@@ -28,13 +29,14 @@ type document struct {
 	analysis *infer.NodeFileAnalysis // nil until a version has parsed
 	diags    []infer.Diagnostic
 	// of is the text analysis was made of, and edits each change since, in
-	// order. A document as it lands has neither.
+	// order.
 	of    []byte
 	edits []textEdit
-	// rest is what of the text the analysis did not read, from byte cut on, nil where it read all: it is then the part
-	// before a syntax error (partBefore), in which a loop still open starts at loop, and diags is empty.
-	rest      []byte
-	cut, loop int
+	// rec is how the text was read past a syntax error, nil where it has none. old is then the last version without one,
+	// which answers for the blanked text, nil for none, and kept is what that declares there, placed in of.
+	rec  *recovered
+	old  *document
+	kept []infer.Symbol
 
 	// dir is the directory of a file: uri's path, and why is incRoots'
 	// note on it: why a perl its project names was not resolved.
@@ -60,6 +62,8 @@ type LSPServer struct {
 
 	// What each owner is made with; tests replace them before an open.
 	parseDelay, diagDelay time.Duration
+	recoverLimit          time.Duration // from the start of a parse to the end of its recovery
+	waitLimit             time.Duration // see requestWait
 	clock                 clock
 	// compute parses and analyses one text; see analyze.
 	compute func(ctx context.Context, uri string, text []byte) (*document, error)
@@ -75,6 +79,9 @@ func NewLSPServer() *LSPServer {
 		diagDelay:  diagnosticsDebounce,
 		clock:      realClock{},
 		modules:    load.NewModuleCache(),
+
+		recoverLimit: editorLimit,
+		waitLimit:    requestWait,
 	}
 	s.compute = s.analyze
 	return s
@@ -124,11 +131,11 @@ func (s *LSPServer) snapshot(uri string) *document {
 }
 
 // analyze is source, the editor's buffer and not the file on disk, analysed
-// whole as the document at uri. A file: uri is analysed as psc check analyses
+// as the document at uri. A file: uri is analysed as psc check analyses
 // the file at its path (chartChecker). Any other uri has no directory, and its
-// `use` finds nothing. A text the chart refuses is a *refusedError. The parse
-// does not look at ctx once it runs: an edit that supersedes it only keeps
-// what it finds from landing.
+// `use` finds nothing. A text the chart refuses is a *refusedError. The
+// parse asks ctx all through it and ends with its error, so an edit that
+// supersedes it stops it; what is inferred from the parse does not ask.
 func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*document, error) {
 	doc := &document{}
 	c := &chartChecker{opts: s.Options, indexes: map[string]*infer.NodeProjectIndex{}}
@@ -140,22 +147,50 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 		doc.dir = filepath.Dir(path)
 	}
 	c.cache, c.stop = s.modules, ctx.Err
+	began := c.time()
 	res, refused, diags, err := c.open(path, source)
 	if err != nil {
 		return nil, err
 	}
 	if refused != nil {
-		return nil, &refusedError{diags, func() *document { return c.part(path, source, refused) }}
+		left := s.recoverLimit - c.time().Sub(began)
+		alone := *c // part may run beside rest
+		alone.indexes = map[string]*infer.NodeProjectIndex{}
+		read := func(rec *recovered, err error) (*document, error) {
+			if rec == nil {
+				return nil, cmp.Or(err, error(&refusedError{diags: diags}))
+			}
+			return &document{analysis: rec.analysis, diags: rec.diags, rec: rec, dir: doc.dir, why: doc.why}, nil
+		}
+		return nil, &refusedError{diags,
+			func(old *document) (*document, error) {
+				got, err := read(c.rest(path, source, refused, diags, c.time().Add(left)))
+				if got != nil {
+					got.keep(old, source)
+				}
+				return got, err
+			},
+			sync.OnceValues(func() (*document, error) {
+				rec, err := alone.part(path, source, refused)
+				if rec != nil {
+					rec.first = diags[len(diags)-1]
+					rec.first.Message += uncheckedRest + ", and the outline and the types shown are those of the part before it"
+					rec.diags = diags[:len(diags)-1]
+				}
+				return read(rec, err)
+			})}
 	}
 	doc.analysis, doc.diags = res, diags
 	return doc, nil
 }
 
-// refusedError is that the chart refuses a text, and the diagnostics that say so. part, where it is set, analyses the
-// part before the refusal, and is nil's where none can be read.
+// refusedError is that the chart refuses a text, and the diagnostics that say so. rest, nil once it has failed, reads
+// the text past the refusal; old is the last version read without one, with the text as it is now, nil for none. part
+// reads only what stands before the refusal, once however often it is asked, and beside rest.
 type refusedError struct {
 	diags []infer.Diagnostic
-	part  func() *document
+	rest  func(old *document) (*document, error)
+	part  func() (*document, error)
 }
 
 func (e *refusedError) Error() string { return e.diags[len(e.diags)-1].Message }

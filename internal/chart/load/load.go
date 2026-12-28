@@ -230,6 +230,8 @@ type session struct {
 	res    *Result
 	// cache is what the modules' readings are taken from and kept in, nil for none
 	cache *ModuleCache
+	// stop is asked as the load goes on, nil for one that nothing stops
+	stop *lex.Stop
 	// behind is the session that reads the sources behind .tpm files with no :hint, nil until one is asked for, and
 	// sourced what it has read of them, by module.
 	behind  *session
@@ -400,7 +402,7 @@ func (s *session) load(src []byte) *Result {
 	if err != nil {
 		return s.res
 	}
-	return s.loadFile(buildFile(tab, src))
+	return s.loadFile(buildFile(tab, src, s.stop))
 }
 
 // tables are perly's tables as embedded at build, loaded once per process by recognize.Embedded.
@@ -475,6 +477,7 @@ func (s *session) cut(name string, e *entry) {
 // module is the module's entry, read on first ask, and again where it has not run and is stale: its `.tpm` first, then its
 // source in each directory in order.
 func (s *session) module(name string) *entry {
+	s.stop.Ask()
 	s.ask(ask{module: name})
 	e, ok := s.read[name]
 	switch {
@@ -1038,26 +1041,29 @@ var startup = map[string]string{
 func (r *Result) Parse(tab *grammar.Tables, src []byte) (*forest.Forest, forest.Refusal) {
 	f, ref := forest.Parse(tab, src, r.Scope())
 	if f == nil {
-		return r.retry(tab, src, ref)
+		return r.retry(tab, src, ref, nil)
 	}
 	r.noteGaps(f.Gaps)
 	return f, ref
 }
 
 // Retry is Parse of src, the file r loaded, with the embedded tables, for a caller that has had it refused at ref under
-// r's scope, by forest.Parse: the forest with what an import not read may have brought, or nil where ref stands.
-func (r *Result) Retry(src []byte, ref forest.Refusal) (*forest.Forest, error) {
+// r's scope, by forest.Parse: the forest with what an import not read may have brought, or nil where ref stands. An error
+// stop gives, unless it is nil, ends it with that error, and r is then of no more use.
+func (r *Result) Retry(src []byte, ref forest.Refusal, stop func() error) (f *forest.Forest, err error) {
 	tab, err := recognize.Embedded()
 	if err != nil {
 		return nil, err
 	}
-	f, _ := r.retry(tab, src, ref)
+	st := lex.NewStop(stop)
+	defer st.Caught(&err)
+	f, _ = r.retry(tab, src, ref, st)
 	return f, nil
 }
 
 // retry is Parse from where forest.Parse has refused src at ref.
-func (r *Result) retry(tab *grammar.Tables, src []byte, ref forest.Refusal) (*forest.Forest, forest.Refusal) {
-	f, ref := r.supply(tab, src, ref)
+func (r *Result) retry(tab *grammar.Tables, src []byte, ref forest.Refusal, stop *lex.Stop) (*forest.Forest, forest.Refusal) {
+	f, ref := r.supply(tab, src, ref, stop)
 	if f != nil {
 		r.noteGaps(f.Gaps)
 	} else {
@@ -1078,14 +1084,16 @@ func (r *Result) noteGaps(gaps []forest.Gap) {
 
 // Resolved is forest.Parse of src, the file r loaded, under r's scope, made of the forest the load built, which it writes:
 // File's is no longer as built. It is nil where the caller parses src: the chart or the scope refuses it, src is a UTF-16
-// source or uses a library operator, or it was asked before.
-func (r *Result) Resolved(src []byte) *forest.Forest {
+// source or uses a library operator, or it was asked before. An error stop gives, unless it is nil, ends it with that error.
+func (r *Result) Resolved(src []byte, stop func() error) (f *forest.Forest, err error) {
 	b := r.File
 	if b == nil || b.resolved || b.Forest == nil || b.Pos != nil {
-		return nil
+		return nil, nil
 	}
 	b.resolved = true
-	return forest.Resolved(b.tab, b.Forest, b.Stream, src, r.Scope())
+	st := lex.NewStop(stop)
+	defer st.Caught(&err)
+	return forest.Resolved(b.tab, b.Forest, b.Stream, src, r.Scope(), st), nil
 }
 
 // TermKeyword is whether the word at byte at is a term keyword a module's declaration adds, and Prefixed whether a prefix

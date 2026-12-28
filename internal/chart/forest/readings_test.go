@@ -30,7 +30,7 @@ func builtReadings(t *testing.T, src string) Readings {
 	if err != nil || !c.Accepted() {
 		t.Fatalf("%q: recognition refuses it (%v)", src, err)
 	}
-	return Build(tab, c, l).countReadings(symbol(tab, "fullstmt"))
+	return Build(tab, c, l).countReadings(symbol(tab, "fullstmt"), nil)
 }
 
 // parsedReadings is src's readings as Parse leaves them under scope on the plain lex (Linear), failing the test where
@@ -70,7 +70,7 @@ func TestReadingsCollapse(t *testing.T) {
 			t.Fatalf("%d As: brute force counts %d, the row says %d", c.n, b, c.total)
 		}
 		want := Readings{Statements: 1, Collapsed: c.collapsed, Total: c.total}
-		if got := f.countReadings(stmt); got != want {
+		if got := f.countReadings(stmt, nil); got != want {
 			t.Errorf("%d As: %+v, want %+v", c.n, got, want)
 		}
 	}
@@ -86,7 +86,7 @@ func TestReadingsCollapse(t *testing.T) {
 	if tn <= 0 {
 		t.Fatal("cyclic toy: no T node; the forest dropped the cycle")
 	}
-	if count := cf.counter(); count(cf.Root) != 1 || count(tn) != 0 {
+	if count := cf.counter(nil); count(cf.Root) != 1 || count(tn) != 0 {
 		t.Errorf("cyclic toy: fullstmt %d, then T %d; want 1, then 0 (the shortcut's undercount)", count(cf.Root), count(tn))
 	}
 
@@ -152,8 +152,8 @@ func TestReadingsCountBoundedOnPathologicalInput(t *testing.T) {
 		t.Fatal("no forest")
 	}
 	start := time.Now()
-	got := f.countReadings(symbol(tab, "fullstmt"))
-	top := f.counter()(f.Root)
+	got := f.countReadings(symbol(tab, "fullstmt"), nil)
+	top := f.counter(nil)(f.Root)
 	if d := time.Since(start); d > 10*time.Second {
 		t.Errorf("counting took %v", d)
 	}

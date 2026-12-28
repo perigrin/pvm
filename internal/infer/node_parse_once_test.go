@@ -99,9 +99,10 @@ func TestAnalysisParsesOnce(t *testing.T) {
 		if perr != nil {
 			t.Fatal(perr)
 		}
-		reused = cache.LoadINC(src, inc).Resolved(src) != nil
+		built, _ := cache.LoadINC(src, inc).Resolved(src, nil)
+		reused = built != nil
 		if s == nil {
-			if f, rerr := loaded.Retry(src, ref); rerr != nil {
+			if f, rerr := loaded.Retry(src, ref, nil); rerr != nil {
 				t.Fatal(rerr)
 			} else if f != nil {
 				if s, ref, perr = cst.Parse(src, loaded.Scope()); perr != nil {
@@ -126,7 +127,7 @@ func TestAnalysisParsesOnce(t *testing.T) {
 			t.Errorf("%s: %v; a parse accepts it", name, err)
 			return reused, false
 		}
-		if got.Loaded.Resolved(src) != nil {
+		if f, _ := got.Loaded.Resolved(src, nil); f != nil {
 			t.Errorf("%s: the loader's forest was left unused", name)
 		}
 		if sppfShape(got.SPPF) != sppfShape(s) {

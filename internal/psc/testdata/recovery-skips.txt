@@ -1,4 +1,0 @@
-TestParseDiagnosticsMissingBraceOneTotal
-TestParseDiagnosticsMissingOperandOneDiagnostic
-TestTypeDiagnosticsGatedAtSpanEdges
-TestTypeDiagnosticsGatedOnParseErrors

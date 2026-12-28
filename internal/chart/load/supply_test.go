@@ -27,7 +27,7 @@ func attempt(t *testing.T, prelude, src string) (*Result, bool, []Unread) {
 	f, _ := res.Parse(tab, []byte(full))
 	again := Load([]byte(full))
 	if first, ref := forest.Parse(tab, []byte(full), again.Scope()); first == nil {
-		if g, err := again.Retry([]byte(full), ref); err != nil || (g == nil) != (f == nil) || !reflect.DeepEqual(again.Unread, res.Unread) {
+		if g, err := again.Retry([]byte(full), ref, nil); err != nil || (g == nil) != (f == nil) || !reflect.DeepEqual(again.Unread, res.Unread) {
 			t.Errorf("%s: Retry gives a tree %v, gaps %v, %v; Parse a tree %v, gaps %v", full, g != nil, again.Unread, err, f != nil, res.Unread)
 		}
 	}

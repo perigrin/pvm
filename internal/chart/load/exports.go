@@ -227,9 +227,9 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 	refused := func(ref forest.Refusal) (*Facts, string) {
 		line := 1 + strings.Count(string(f.src[:min(ref.Byte, len(f.src))]), "\n")
 		ref = ref.Mapped(f.pos) // the byte is the file's, as the line is
+		c.replay.store(c)
 		return nil, fmt.Sprintf("the chart refuses %s: %s at line %d (byte %d)", module, ref.Reason, line, ref.Byte)
 	}
-	defer c.replay.store(c)
 	if b.Forest == nil {
 		return refused(b.Refusal)
 	}
@@ -259,6 +259,7 @@ func (s *session) readSource(module string, src []byte, pos []int32) (*Facts, st
 	if facts.uncertain == "" {
 		s.definitions(facts, module, st, sc, top)
 	}
+	c.replay.store(c) // not deferred: a load that is stopped stores nothing
 	return facts, ""
 }
 

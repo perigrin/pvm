@@ -3,6 +3,7 @@
 package psc
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -73,6 +74,19 @@ func TestCheckPastSyntaxError(t *testing.T) {
 		}
 		assert.ElementsMatch(t, want, got, "%q", c.src)
 	}
+}
+
+// TestSyntaxErrorBeforeOthersOfItsPlace: of two errors at one byte, the syntax error comes first, in the editor too.
+func TestSyntaxErrorBeforeOthersOfItsPlace(t *testing.T) {
+	const src = "my $u = undef;\nopen(my $\nprint $u + 1;\n"
+	got := reported(t, recoveryChecker(t, nil), src)
+	require.Len(t, got, 2)
+	assert.Contains(t, got[0], "[syntax]")
+	at := func(s string) string { return strings.SplitN(s, ": ", 2)[0] }
+	assert.Equal(t, at(got[0]), at(got[1]), "control: one place")
+	_, diags := openBroken(t, src)
+	require.Len(t, diags, 2)
+	assert.Equal(t, CodeSyntax, diags[0].Code)
 }
 
 // TestLaterSyntaxErrorIsNote: a second syntax error is a note, and what a repair causes is none.
@@ -151,8 +165,8 @@ func TestRecoveryStopsAtLimit(t *testing.T) {
 	src := "my $x = ;\nmy $z = 1 1;\n" + undefSum
 	reads := 0
 	k.now = func() time.Time { reads++; return time.Unix(int64(reads)*int64(checkLimit/time.Second)*3/5, 0) }
-	assert.Equal(t, []string{alone}, reported(t, k, src), "the time is over after one repair")
-	assert.Equal(t, 3, reads, "the clock is read at the start and before each repair")
+	assert.Equal(t, []string{alone}, reported(t, k, src), "the time is over as the first repair is read")
+	assert.Equal(t, 3, reads, "the clock is read at the start, before each repair and in its read")
 	k.now = func() time.Time { return time.Unix(0, 0) }
 	assert.Len(t, reported(t, k, src), 3, "the time stands still")
 	assert.Equal(t, []string{alone}, reported(t, k, strings.Repeat("my $x = ;\nprint 1;\n", maxRepairs+1)+undefSum))
@@ -161,6 +175,57 @@ func TestRecoveryStopsAtLimit(t *testing.T) {
 	k.now = func() time.Time { reads++; return time.Unix(0, 0) }
 	reported(t, k, undefSum)
 	assert.Equal(t, 1, reads, "a file perl reads costs nothing more")
+}
+
+// TestRecoveryStopsInARead: a deadline that falls anywhere in the read of a repaired text ends that read, the first
+// error alone is then reported, and the next file, read through the same index, is checked in full.
+func TestRecoveryStopsInARead(t *testing.T) {
+	const alone = "main.pl:1:9: error: syntax error: `;` cannot follow `=` here; nothing else in the file was checked [syntax]"
+	k := recoveryChecker(t, nil)
+	src := "my $x = ;\n" + strings.Repeat("$x = $x + 1;\n", 200) + undefSum
+	reads, at := 0, 0
+	k.now = func() time.Time {
+		if reads++; reads >= at && at > 0 {
+			return time.Unix(0, 0).Add(checkLimit + time.Second)
+		}
+		return time.Unix(0, 0)
+	}
+	want := reported(t, k, src)
+	require.Len(t, want, 2)
+	all := reads
+	require.Greater(t, all, 20)
+	for _, n := range []int{3, all / 3, all * 2 / 3, all} {
+		reads, at = 0, n
+		assert.Equal(t, []string{alone}, reported(t, k, src), "over at %d of %d", n, all)
+		assert.Equal(t, n, reads, "of %d", all)
+		at = 0
+		assert.Equal(t, want, reported(t, k, src), "after one over at %d of %d", n, all)
+	}
+}
+
+// TestRecoveryCancelled: what stops the checker ends a recovery as itself, not as a recovery out of time.
+func TestRecoveryCancelled(t *testing.T) {
+	k := recoveryChecker(t, nil)
+	src := []byte("my $x = ;\n" + undefSum)
+	_, refused, _, err := k.open("main.pl", src)
+	require.NoError(t, err)
+	require.NotNil(t, refused)
+	for _, n := range []int{1, 2, 3} { // before the repair, and in its read
+		asked := 0
+		k.stop = func() error {
+			if asked++; asked >= n {
+				return context.Canceled
+			}
+			return nil
+		}
+		rec, err := k.recover("main.pl", src, refused, time.Now().Add(time.Hour))
+		assert.Nil(t, rec)
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.NotErrorIs(t, err, errTooLong)
+		assert.ErrorIs(t, k.stop(), context.Canceled, "the checker's own stop is back")
+		_, err = k.recover("main.pl", src, refused, time.Unix(0, 0))
+		assert.ErrorIs(t, err, context.Canceled, "a cancel is asked for before the time")
+	}
 }
 
 // TestRecoveryOnOddInput: no input makes check panic, whatever breaks it and wherever, and the text of a
@@ -228,7 +293,8 @@ func TestRecoveryOnBrokenFiles(t *testing.T) {
 			continue
 		}
 		broken++
-		rec := k.recover(path, bad, refused, time.Unix(1, 0))
+		rec, err := k.recover(path, bad, refused, time.Unix(1, 0))
+		require.NoError(t, err)
 		if rec == nil {
 			t.Logf("%s cannot be read past byte %d, broken by %q", path, at, text)
 			continue

@@ -46,6 +46,16 @@ lex (`lex.Lex`) and decides no branch point; the zero value, what `Parse` and
 builds it from a file's `use` statements and `BEGIN` blocks, and the forest
 never loads a module.
 
+A caller can end a parse that has begun: the editor does when an edit replaces
+the text, and recovery from a syntax error when its time is over. It gives a `func() error` to `cst.ParseFrom`, `load.ModuleCache`'s
+`LoadUntil` and `FactsUntil`, or `load.Result`'s `Resolved` and `Retry`, or sets
+`infer.NodeProjectIndex.Stop`, which gives it to all of them. Below those it is
+a `*lex.Stop`, in `recognize.Options` or passed on, which every loop that can
+be long takes a step of. Every 256 steps it asks the function, and an error
+ends the parse with that error. What outlives the parse, a `ModuleCache` or a
+`Recognizer`, holds nothing half made, so a step is never taken while one is
+being written. A new loop over tokens, items or nodes takes steps too.
+
 The grammar's tables are generated from `grammar/perly.go` and `CORE.tpm`
 (`make chart-tables`), committed as text and embedded at build, so start-up
 loads data and derives nothing from the grammar. `recognize.Embedded` is the

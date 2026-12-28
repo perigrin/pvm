@@ -12,6 +12,7 @@ import (
 	"tamarou.com/pvm/internal/chart/forest"
 	"tamarou.com/pvm/internal/chart/grammar"
 	"tamarou.com/pvm/internal/chart/lex"
+	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/lexer"
 )
 
@@ -33,7 +34,7 @@ const maxParses = 10
 // left, from the last such import whose block is still open at the word. Where the file is accepted each is a gap at its first such word; else ref stands, and r is as it was.
 // shortcut: only a refusal by scope names its words, so one that an undeclared word's lexing led to (`foo /a b/;`)
 // stands; upgrade if such files turn up.
-func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*forest.Forest, forest.Refusal) {
+func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal, stop *lex.Stop) (*forest.Forest, forest.Refusal) {
 	hints, words, unread, taken := r.Hints, r.words, slices.Clone(r.Unread), map[string]bool{}
 	pos := make([]int, len(r.Unread))
 	for i, u := range r.Unread {
@@ -85,7 +86,7 @@ func (r *Result) supply(tab *grammar.Tables, src []byte, ref forest.Refusal) (*f
 			return nil, ref
 		}
 		var f *forest.Forest
-		if f, next = forest.Parse(tab, src, r.Scope()); f != nil {
+		if f, next = forest.ParseWith(tab, recognize.New(tab, recognize.Options{Stop: stop}), src, r.Scope()); f != nil {
 			r.Unread = unread
 			return f, next
 		}

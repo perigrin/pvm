@@ -220,6 +220,7 @@ type Choices struct {
 	plain   []lexer.Token // plain mode's tokens, where words is nil
 
 	Guess func(at int) lexer.Reading // the reading Path starts the word at byte at with while it is not decided, if set
+	Stop  *Stop                      // what Path asks as it walks, if set
 }
 
 // Point is a branch point on a path: the lattice node where the word's readings part, the byte the word starts at,
@@ -270,6 +271,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 	var pts []Point
 	on := map[int]lexer.Reading{}
 	for n != lexer.End {
+		c.Stop.Step(1)
 		var rs []lexer.Reading
 		r, at := lexer.ReadDefault, c.words.Pos(n)+c.bom
 		for _, x := range []lexer.Reading{lexer.ReadOperator, lexer.ReadList, lexer.ReadBlock} {
@@ -297,6 +299,7 @@ func (c *Choices) Path(dec map[int]lexer.Reading, hints ...Hint) (Path, []Point)
 	if c.bom != 0 {
 		toks = shifted(toks, c.bom)
 	}
+	c.Stop.Ask()
 	class := func(at int) bool { return dec[at] == lexer.ReadList }
 	s, unmapped := mapTokens(c.file, toks, c.tt, nil, false, hints, class)
 	for _, at := range s.unsure {

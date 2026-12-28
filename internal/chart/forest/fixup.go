@@ -65,7 +65,7 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 		}
 		return lexer.ReadDefault
 	}
-	c.Guess = start
+	c.Guess, c.Stop = start, r.Stop()
 	path, points := c.Path(dec, hints...)
 	n := len(hints)
 	var scope Scope
@@ -95,6 +95,7 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 	}
 	var out []Decision
 	for i := 0; ; i++ {
+		r.Stop().Ask()
 		last := i >= len(points)
 		where := math.MaxInt
 		if !last {
@@ -109,7 +110,7 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 			n = m
 			if from >= 0 {
 				c = c.Under(scope.Hints...)
-				c.Guess = start
+				c.Guess, c.Stop = start, r.Stop()
 				maps.DeleteFunc(dec, func(b int, _ lexer.Reading) bool { return b >= from })
 				out = slices.DeleteFunc(out, func(d Decision) bool { return d.Byte >= from })
 				path, points = c.Path(dec, scope.Hints...)
@@ -142,7 +143,7 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 				held = partFrom(tab, r, path.Stream, src, scope)
 			}
 			dec[where] = lexer.ReadDefault
-			if fixupResolver(tab, held, path.Stream, src, scope).keywordClass(k) {
+			if fixupResolver(tab, held, path.Stream, src, scope, r.Stop()).keywordClass(k) {
 				dec[where] = lexer.ReadList
 				path, points = c.Path(dec, scope.Hints...)
 				build()
@@ -168,7 +169,7 @@ func fixupPath(tab *grammar.Tables, r *recognize.Recognizer, c *lex.Choices, src
 			}
 			held = part
 		}
-		rd := fixupResolver(tab, held, path.Stream, src, scope).decide(k)
+		rd := fixupResolver(tab, held, path.Stream, src, scope, r.Stop()).decide(k)
 		dec[where] = rd
 		out = append(out, Decision{Byte: where, Reading: rd})
 		take, taken := lexer.ReadDefault, points[i].Taken
@@ -231,14 +232,14 @@ var fixupParses atomic.Int64
 // it, or over no statement where f is nil. A scope no loader gave is read as a loader's that brought nothing: what it
 // cannot know is taken as absent, so a qualified name nothing declares is no sub, and an import whose prototype is not
 // known has none.
-func fixupResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) *resolver {
+func fixupResolver(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope, stop *lex.Stop) *resolver {
 	if f == nil {
 		f = &Forest{Nodes: make([]Node, 1), Alts: make([]Alt, 1)}
 	}
 	if scope.Loaded == nil {
 		scope.Loaded = &Loaded{}
 	}
-	return newResolver(tab, f, s, src, scope)
+	return newResolver(tab, f, s, src, scope, stop)
 }
 
 // wordToken is the index of s's token starting at byte at, or of the one after it and false where the token map gives it
@@ -379,7 +380,7 @@ func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scop
 	if ds == nil {
 		f, ref = builtFrom(tab, r, p.Stream, p.Unmapped, src, scope)
 	}
-	return resolved(tab, f, p.Stream, ref, src, scope)
+	return resolved(tab, f, p.Stream, ref, src, scope, r.Stop())
 }
 
 // Decide is the fix-up of src, lexed on demand (lex.LexChoices; decoded as Chart's), for a caller that gives the
@@ -387,9 +388,9 @@ func parseDecided(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scop
 // resolved every statement that ends at or before the point's byte, up to the first whose hint has the file lexed again
 // (lex.Stream.Retold). It returns the decided path, the plain lex's where src has no point, and the decisions in byte
 // order.
-func Decide(tab *grammar.Tables, src []byte, decoded bool, at ScopeAt) (lex.Path, []Decision) {
+func Decide(tab *grammar.Tables, src []byte, decoded bool, at ScopeAt, stop *lex.Stop) (lex.Path, []Decision) {
 	c := lex.LexChoices(src, decoded, tab.Tokens)
-	r := recognize.New(tab, recognize.Options{})
+	r := recognize.New(tab, recognize.Options{Stop: stop})
 	if r.Err() != nil {
 		p, _ := c.Path(nil)
 		return p, nil
