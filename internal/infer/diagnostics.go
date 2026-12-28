@@ -8,10 +8,11 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// Severity and Diagnostic are source's, under the names this package's callers know.
+// Severity, Diagnostic and Undeclared are source's, under the names this package's callers know.
 type (
 	Severity   = source.Severity
 	Diagnostic = source.Diagnostic
+	Undeclared = source.Undeclared
 )
 
 const (
@@ -24,6 +25,12 @@ const (
 	CodeCoercionMismatch = source.CodeCoercionMismatch
 	CodeUnknownBuiltin   = source.CodeUnknownBuiltin
 	CodeLossyCoercion    = source.CodeLossyCoercion
+
+	CodeCallArity     = source.CodeCallArity
+	CodeRefScalarSlot = source.CodeRefScalarSlot
+	CodeStrictSubs    = source.CodeStrictSubs // listed in NodeAnalysis.Strict, and never used to rule a reading out
+	CodeStrictVars    = source.CodeStrictVars
+	CodeAmbiguous     = source.CodeAmbiguous
 )
 
 // FormatDiagnostic is source's.
