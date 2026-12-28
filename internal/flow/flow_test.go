@@ -39,6 +39,19 @@ func holds(t *testing.T, tests map[string]string) {
 	}
 }
 
+// TestSteps: what CORE.tpm says of `++` and `--`, before and behind.
+func TestSteps(t *testing.T) {
+	holds(t, map[string]string{
+		"a whole number": "my $x = 1;\nmy $y = $x++;\nmy $z = --$x;\n#: $x  Int | Inf\n#: $y  Int\n#: $z  Int | Inf",
+		"a number":       "my $x = 1.5;\nmy $y = $x--;\nmy $z = ++$x;\n#: $x  Num | Inf\n#: $y  Num\n#: $z  Num | Inf",
+		"a string":       "my $x = 'az';\nmy $y = $x++;\n#: $x  Str\n#: $y  Str\n$x--;\n#: $x  Num | Inf | NaN",
+		"nothing yet":    "my ( $x, $y );\nmy $p = $x++;\nmy $q = $y--;\n#: $x  Int | Inf\n#: $p  Int\n#: $y  Int | Inf\n#: $q  Undef",
+		"a boolean":      "my $x = !!@ARGV;\nmy $y = $x++;\n#: $x  Int | Inf\n#: $y  True | False",
+		"a glob":         "my $x = *STDOUT;\nmy $y = $x++;\n#: $x  Int | Inf\n#: $y  Glob",
+		"an object":      "my $x = bless [];\nmy $y = $x--;\n#: $x  Int | Inf\n#: $y  Blessed[Ref[Array]]",
+	})
+}
+
 func TestCodeInStrings(t *testing.T) {
 	holds(t, map[string]string{
 		"a block in a string writes":      "my $x = 1;\nmy $s = \"a @{[ $x = [] ]}\";\n#: $x  ArrayRef\n#: $s  Str",

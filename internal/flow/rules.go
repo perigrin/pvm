@@ -5,6 +5,7 @@ package flow
 
 import (
 	"math"
+	"math/bits"
 
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/types"
@@ -259,14 +260,11 @@ func operator(r *run, id OpID, op *Op) Type {
 		}
 		return one(Int | r.overloaded(x|y, 0))
 	}
-	switch op.Name { // what `$x++` hands on: a copy
-	case "old++":
-		if x&Undef != 0 {
-			x = x&^Undef | Int
-		}
-		return one(x | r.overloaded(x, 0))
-	case "old--":
-		return one(x | r.overloaded(x, 0))
+	switch op.Name {
+	case "++", "--":
+		return one(stepped(x, op.Name, "prefix") | r.overloaded(x, 0))
+	case "old++", "old--": // what `$x++` hands on: a copy
+		return one(stepped(x, op.Name[len("old"):], "postfix") | r.overloaded(x, 0))
 	}
 	a, _ := asNumber(x)
 	b, _ := asNumber(y)
@@ -274,6 +272,28 @@ func operator(r *run, id OpID, op *Op) Type {
 		a &^= numLeaf // with a right side that is no whole number of 64 bits perl divides as in C
 	}
 	return one(arithmetic(op.Name, x, a, b) | r.overloaded(x|y, 0))
+}
+
+// stepped is what `++` or `--` before or behind an operand gives where it had one of m: for each member what the
+// candidate that takes the least besides it returns. One behind that may return what it takes hands on that itself.
+func stepped(m Members, name, fixity string) (out Members) {
+	for ; m != 0; m &= m - 1 {
+		had := m & -m
+		var takes, gives Members
+		for _, op := range coreSubs().Operators {
+			if op.Name != name || op.Fixity != fixity {
+				continue
+			}
+			if t := members(op.Sig.Params[0].Type); t&had != 0 && (takes == 0 || bits.OnesCount32(uint32(t)) < bits.OnesCount32(uint32(takes))) {
+				takes, gives = t, members(op.Sig.Returns)
+			}
+		}
+		if fixity == "postfix" && gives&had != 0 {
+			gives = had
+		}
+		out |= gives
+	}
+	return out
 }
 
 // negated is what `!` gives of m.
@@ -296,15 +316,6 @@ func arithmetic(name string, x, a, b Members) Members {
 	case "neg":
 		out = a
 		if x&(strLeaf|DualVar) != 0 { // -"abc" is "-abc"
-			out |= Str
-		}
-		return out
-	case "++", "--":
-		out = a
-		if finite(a) {
-			out |= Inf
-		}
-		if name == "++" && x&strLeaf != 0 { // "az" becomes "ba"
 			out |= Str
 		}
 		return out

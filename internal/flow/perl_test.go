@@ -117,7 +117,7 @@ func TestAgainstPerl(t *testing.T) {
 // The parts of a random program. In each, V stands for a variable, E for an expression, C for a test, J for a jump out
 // of a loop around it, B for statements, and # for a number of its own.
 var (
-	literals = strings.Split("1|'abc'|[]|{}|undef|sub { 1 }|1.5|!!0|!!1|''|0|\\1|'10'|*STDOUT|1e20|qr/a/", "|")
+	literals = strings.Split("1|'abc'|[]|{}|undef|sub { 1 }|1.5|!!0|!!1|''|0|\\1|'10'|*STDOUT|1e20|qr/a/|'a9'|'3abc'|9**9**9|-sin(9**9**9)", "|")
 	// expressions and statements are in groups, of which a program uses some.
 	expressions = [][]string{
 		{"V", "V", "(E || E)", "(E // E)", "(E && E)", "(C ? E : E)", "(V = E)", "(V ||= E)", "(V //= E)", "(V &&= E)"},

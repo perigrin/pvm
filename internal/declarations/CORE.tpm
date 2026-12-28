@@ -1235,18 +1235,34 @@ sub -C :prefix :equiv(defined) (Str|Glob *file = $_) Num|Undef;
 
 # Increment and decrement, each prefix and postfix in one level, which `**`
 # is looser than, on an aliased scalar: perl refuses `++1`, "Can't modify
-# constant item in preincrement (++)". The operand is any scalar -- undef, a
-# number, a string, a reference -- measured on 5.42. Prefix `++` gives the
-# new value, a number or a string's magic increment: "aa" becomes "ab", "Az"
-# "Ba", "zz" "aaa", "a9" "b0", while "abc1x" becomes 1 and "9" 10, so the
-# operand's type does not choose between them and Str covers both. Prefix
-# `--` has no string magic: "aa" becomes -1, "inf" Inf and "nan" NaN. The
-# prefix forms give the operand itself, `\(++$x)` aliasing $x. Postfix gives
-# the old value, except that postfix `++` gives 0 for undef where postfix
-# `--` gives undef.
-sub ++ :prefix :tighter(**) :assoc(nonassoc) (Scalar \$x) Str;
-sub -- :prefix :equiv(++) (Scalar \$x) Num|NaN|Inf;
-sub ++ :postfix :equiv(++) (Scalar \$x) Boolean|Str|DualVar|Ref;
+# constant item in preincrement (++)". The operand is any scalar, and its
+# type decides what comes back, measured on 5.42.0 and 5.44.0. The bounds are
+# those of `$x + 1` and `$x - 1`; no step reaches their Inf, the largest
+# double being unchanged by 1. Inf stays Inf and NaN NaN. `++` of a string is
+# a string or a number, by its value: "aa" becomes "ab", "Az" "Ba", "zz"
+# "aaa", "a9" "b0" and "inf" "ing", while "abc1x" becomes 1, "3abc" 4 and ""
+# 1; so Str covers both. `--` has no string magic: "aa" becomes -1, "3abc" 2,
+# "inf" Inf and "nan" NaN. A dualvar goes by its number in both. Any other
+# scalar -- undef, a boolean, a glob, a reference, by its address -- counts
+# as a whole number, unless its class overloads the operator. The prefix
+# forms give the operand itself, `\(++$x)` aliasing $x. The postfix forms
+# hand on what the operand had, whatever it was, but postfix `++` gives 0 for
+# undef, where postfix `--` gives undef.
+multi sub ++ :prefix :tighter(**) :assoc(nonassoc) (Int \$x) Int|Inf;
+multi sub ++ :prefix (Num \$x) Num|Inf;
+multi sub ++ :prefix (Inf \$x) Inf;
+multi sub ++ :prefix (NaN \$x) NaN;
+multi sub ++ :prefix (Str \$x) Str;
+multi sub ++ :prefix (DualVar \$x) Num|Inf|NaN;
+multi sub ++ :prefix (Scalar \$x) Int|Inf;
+multi sub -- :prefix :equiv(++) (Int \$x) Int|Inf;
+multi sub -- :prefix (Num \$x) Num|Inf;
+multi sub -- :prefix (Inf \$x) Inf;
+multi sub -- :prefix (NaN \$x) NaN;
+multi sub -- :prefix (Str|DualVar \$x) Num|Inf|NaN;
+multi sub -- :prefix (Scalar \$x) Int|Inf;
+multi sub ++ :postfix :equiv(++) (Undef \$x) Int;
+multi sub ++ :postfix (Scalar \$x) Scalar;
 sub -- :postfix :equiv(++) (Scalar \$x) Scalar;
 
 # The arrow, left associative, looser than the terms and tighter than `++`,
