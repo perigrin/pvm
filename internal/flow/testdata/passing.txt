@@ -1,5 +1,5 @@
-types 259 of 379
-widest 136 of 577
+types 283 of 419
+widest 154 of 650
 reports 0
 
 a write replaces what its own name held
@@ -261,3 +261,27 @@ an array that a state variable refers to keeps what was put there
 the right side of an or may be a list
 a list after an or may make its elements
 an empty string is an empty pattern
+a call written with & gives a list where a list is wanted
+the code to call may stand in braces
+a list may be repeated a number of times that is not known
+a function of perl may be called by its name alone
+a state array or hash is given its value on the first call only
+SUPER:: may find a method that cannot be read
+next::method may find a method that cannot be read
+exit does not go on
+a write that may be to a tied variable may return
+print of a tied variable calls its FETCH
+a tied variable that is passed on is not read
+s/// that finds nothing calls no STORE
+a STORE may move the element that is written
+a list after one that may end early
+an if in a do gives the variable
+an argument is written after a shift
+tr/// that finds nothing calls STORE
+a return in a try leaves the sub
+a finally runs on both ways
+the step of a for (;;) comes after next and before the test
+a for (;;) without a test ends only by last
+last with a label leaves the outer loop
+a pattern made at run time may run code
+a file that is run reaches package variables only

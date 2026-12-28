@@ -46,7 +46,8 @@ func (r *run) putAll(to places, key keyID, x value) {
 // leak says that outside code has x, and all that it leads to.
 func (r *run) leak(x value) {
 	for i := range x.to.len() {
-		if p := x.to.at(i); p != 0 {
+		if p := x.to.at(i); p != 0 && !r.leaked[p] {
+			r.leaked[p] = true
 			r.give(question{outFact, 0, p}, one(Void))
 		}
 	}

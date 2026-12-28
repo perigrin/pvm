@@ -4823,3 +4823,586 @@ my $ok = 'x' =~ /(x)|y/;
 my ($got) = 'x' =~ '';
 #~ $got  Str | Undef
 ```
+
+## a call written with & gives a list where a list is wanted
+
+```perl
+use v5.44;
+sub f { return ( 1, [] ) }
+my ( $x, $y ) = &f();
+#: $x  Int
+#: $y  ArrayRef
+my $code = \&f;
+my ( $p, $q ) = &$code();
+#: $p  Int
+#: $q  ArrayRef
+my ( $r, $s ) = &{$code}();
+#: $r  Int
+#: $s  ArrayRef
+my $last = &f();
+#: $last  ArrayRef
+```
+
+## the code to call may stand in braces
+
+```perl
+use v5.44;
+my $code = sub ($n) { return $n };
+my $x = &{$code}(1);
+#: $x  Int
+my %by = ( one => sub { return [] } );
+my $y = &{ $by{one} }(1);
+#: $y  ArrayRef
+```
+
+## an escape in a string stands for another character
+
+```perl
+use v5.44;
+my $tab = "\t" eq 't' ? 1 : [];
+#: $tab  ArrayRef
+my $hex = "\x41" eq 'x41' ? 1 : [];
+#~ $hex  Int | ArrayRef
+my $slash = "\\n" eq "\\\n" ? 1 : [];
+#: $slash  ArrayRef
+my $quote = 'it\'s' eq "it's" ? 1 : [];
+#: $quote  Int
+```
+
+## a list may be repeated a number of times that is not known
+
+runs: | 1
+
+```perl
+use v5.44;
+my $many = @ARGV;
+my @row = (0) x $many;
+my $x = $row[0];
+#: $x  Int | Undef
+my @pair = ( 1, [] ) x ( $many + 2 );
+my $y = $pair[1];
+#~ $y  Int | ArrayRef | Undef
+my @word = qw(a b) x 2;
+my $z = $word[3];
+#: $z  Str
+```
+
+## a function of perl may be called by its name alone
+
+```perl
+use v5.44;
+my $n = wait;
+#: $n  Int
+my $next = $n + 1;
+#~ $next  Int | Inf
+my $line = __LINE__;
+#: $line  Int
+```
+
+## a state array or hash is given its value on the first call only
+
+```perl
+use v5.44;
+sub f { my $x = 1; state @s = ( $x = [] ); return $x }
+my $first = f();
+#~ $first  Int | ArrayRef
+my $second = f();
+#~ $second  Int | ArrayRef
+sub g { my $x = 1; state %s = ( a => $x = [] ); return $x }
+g();
+my $again = g();
+#~ $again  Int | ArrayRef
+sub h { state %seen; my $had = $seen{a}; $seen{a} = []; return $had }
+h();
+my $had = h();
+#~ $had  ArrayRef | Undef
+```
+
+## SUPER:: may find a method that cannot be read
+
+runs: int | undef | array | glob
+
+```perl
+use v5.44;
+use Unseen;
+package Kid {
+    our @ISA = 'Unseen';
+    sub new { return bless {}, shift }
+    sub value { my $self = shift; return $self->SUPER::value }
+}
+my $x = Kid->new->value;
+#: $x  Scalar
+```
+
+## next::method may find a method that cannot be read
+
+runs: int | undef | array | glob
+
+```perl
+use v5.44;
+package Kid {
+    use mro 'c3';
+    use parent 'Unseen';
+    sub new { return bless {}, shift }
+    sub value { my $self = shift; return $self->next::method }
+}
+my $x = Kid->new->value;
+#: $x  Scalar
+```
+
+## SUPER:: finds the AUTOLOAD of a class above
+
+```perl
+use v5.44;
+package Base { sub AUTOLOAD { return 7 } sub DESTROY { } }
+package Kid {
+    use parent -norequire, 'Base';
+    sub new { return bless {}, shift }
+    sub m { my $self = shift; return $self->SUPER::m }
+}
+my $x = Kid->new->m;
+#: $x  Int
+```
+
+## exit does not go on
+
+runs: | 1
+
+```perl
+use v5.44;
+my $x = [];
+if (@ARGV) { $x = 1; exit }
+#: $x  ArrayRef
+if ( @ARGV > 1 ) { $x = 1; exit 2 }
+#: $x  ArrayRef
+```
+
+## a tied hash gives what FETCH gives
+
+```perl
+use v5.44;
+package Store {
+    sub TIEHASH { return bless {}, shift }
+    sub FETCH { my ( $self, $key ) = @_; return $self->{$key} }
+    sub STORE { my ( $self, $key, $value ) = @_; $self->{$key} = [$value]; return }
+}
+tie my %h, 'Store';
+$h{a} = 1;
+my $x = $h{a};
+#~ $x  Int | ArrayRef | Undef
+```
+
+## a write that may be to a tied variable may return
+
+```perl
+use v5.44;
+package Refuses {
+    sub TIEHASH { return bless {}, shift }
+    sub FETCH { die "no\n" }
+    sub STORE { die "no\n" }
+}
+tie my %tied, 'Refuses';
+my %plain;
+my $either = @ARGV ? \%tied : \%plain;
+my $x = 1;
+$either->{a} = 2;
+$x = [];
+my $got = $either->{a};
+$x = [$x];
+my $y = $x;
+#: $y  ArrayRef
+```
+
+## a STORE that dies ends the path
+
+runs: | 1
+
+```perl
+use v5.44;
+package Refuses {
+    sub TIEHASH { return bless {}, shift }
+    sub FETCH { return 1 }
+    sub STORE { die "no\n" }
+}
+tie my %h, 'Refuses';
+my $x = 1;
+eval { $h{a} = 2; $x = [] };
+eval { my @l = ( $h{a}, 2 ); $h{a}++; $x = [] };
+#: $x  Int
+```
+
+## print of a tied variable calls its FETCH
+
+```perl
+use v5.44;
+my $x = 1;
+package Tells {
+    sub TIESCALAR { return bless [], shift }
+    sub FETCH { $x = []; return '' }
+}
+tie my $t, 'Tells';
+print $t;
+#~ $x  Int | ArrayRef
+```
+
+## a tied variable that is passed on is not read
+
+runs: | 1
+
+```perl
+use v5.44;
+package Refuses {
+    sub TIEHASH { return bless {}, shift }
+    sub FETCH { die "no\n" }
+    sub STORE { return }
+}
+tie my %h, 'Refuses';
+sub fill { $_[0] = 2; return }
+my ( $x, $y ) = ( 1, 1 );
+fill( $h{a} );
+$x = [];
+for my $each ( $h{a} ) { $each = 2 }
+$y = [];
+#: $x  ArrayRef
+#: $y  ArrayRef
+```
+
+## s/// that finds nothing calls no STORE
+
+runs: | 1
+
+```perl
+use v5.44;
+package Refuses {
+    sub TIESCALAR { return bless [], shift }
+    sub FETCH { return 1 }
+    sub STORE { die "no\n" }
+}
+tie my $t, 'Refuses';
+my $x = 1;
+$t =~ s/a/b/;
+chomp $t;
+$x = [];
+#: $x  ArrayRef
+```
+
+## a STORE may move the element that is written
+
+runs: | 1
+
+```perl
+use v5.44;
+my @kept = ( 1, 2 );
+package Shifts {
+    sub TIEARRAY { return bless [], shift }
+    sub FETCH { return 1 }
+    sub FETCHSIZE { return 2 }
+    sub STORE { unshift @kept, []; return }
+}
+tie my @tied, 'Shifts';
+my $to = @ARGV ? \@tied : \@kept;
+$to->[0] = 'x';
+$to->[0] = 'y';
+my $first = $kept[0];
+#~ $first  Str | ArrayRef | Undef
+```
+
+## a list after one that may end early
+
+runs: | 1
+
+```perl
+use v5.44;
+sub part { return if !@ARGV; my @more = map { {} } 1 .. $ARGV[0]; return ( [], @more ) }
+my @l = ( part(), 'end' );
+#: @l  List[ArrayRef | Str?, HashRef | Str...]
+my $first = shift @l;
+#~ $first  ArrayRef | Str | Undef
+```
+
+## an if in a do gives the variable
+
+runs: | 1
+
+```perl
+use v5.44;
+my @c = (1);
+for ( do { if (@ARGV) { $c[0] } } ) { $_ = [] }
+my $got = $c[0];
+#: $got  ArrayRef | Int
+```
+
+## a class may have a number for a name
+
+runs: | 1
+
+```perl
+use v5.44;
+my $r = [];
+my $q = $r;
+bless $q, @ARGV ? '7' : '0';
+#: $r  Blessed[Ref[Array]]
+my $kind = 'true';
+if ( !ref $r ) { $kind = undef }
+#: $kind  Str | Undef
+```
+
+## a bless into a class that is not known
+
+runs: A
+
+```perl
+use v5.44;
+my $r = [];
+my $q = $r;
+bless $q, $ARGV[0];
+#: $r  Blessed[Ref[Array]]
+```
+
+## an argument is written after a shift
+
+```perl
+use v5.44;
+sub f { my $i = shift; $_[$i] = []; my $got = $_[0]; return $got }
+my $x = 1;
+my $got = f( 1, $x, $x );
+#~ $got  ArrayRef | Int | Undef
+```
+
+## tr/// that finds nothing calls STORE
+
+```perl
+use v5.44;
+my $x = 1;
+package Tells {
+    sub TIESCALAR { return bless [], shift }
+    sub FETCH { return 1 }
+    sub STORE { $x = []; return }
+}
+tie my $t, 'Tells';
+$t =~ tr/a/b/;
+#~ $x  ArrayRef | Int
+```
+
+## a catch has what the variables had where the body died
+
+runs: | 1
+
+```perl
+use v5.44;
+use feature 'try';
+my $x = 1;
+try { $x = []; die "no\n" if @ARGV; $x = 'a' }
+catch ($e) {
+    #: $x  ArrayRef
+    #: $e  Scalar
+}
+#: $x  Str | ArrayRef
+```
+
+## a return in a try leaves the sub
+
+runs: | 1
+
+```perl
+use v5.44;
+use feature 'try';
+sub f { die "no\n" if @ARGV; return }
+sub g {
+    try { f(); return [] }
+    catch ($e) { return 1 }
+    return 'never';
+}
+my $x = g();
+#: $x  ArrayRef | Int
+```
+
+## a finally runs on both ways
+
+runs: | 1
+
+```perl
+use v5.44;
+use feature 'try';
+no warnings 'experimental';
+my ( $x, $seen ) = ( 1, 1 );
+try { die "no\n" if @ARGV; $x = 'a' }
+catch ($e) { $x = [] }
+finally { $seen = $x; $x = {} }
+#: $seen  Str | ArrayRef
+#: $x  HashRef
+```
+
+## a goto back meets what comes before its label
+
+```perl
+use v5.44;
+my ( $n, $x ) = ( 0, 1 );
+AGAIN:
+#: $x  Int | ArrayRef
+if ( $n++ < 1 ) { $x = []; goto AGAIN }
+#~ $x  Int | ArrayRef
+```
+
+## a goto forward passes what it jumps over
+
+runs: | 1
+
+```perl
+use v5.44;
+my $x = 1;
+goto DONE if @ARGV;
+$x = [];
+DONE:
+#: $x  Int | ArrayRef
+```
+
+## the step of a for (;;) comes after next and before the test
+
+```perl
+use v5.44;
+my $x = 1;
+for ( my $i = 0; $i < 3; $x = [], $i++ ) {
+    #: $x  Int | ArrayRef
+    next if $i;
+    $x = 'a';
+}
+#~ $x  Int | ArrayRef
+```
+
+## a for (;;) without a test ends only by last
+
+```perl
+use v5.44;
+my $x = 1;
+for ( ;; ) { $x = []; last }
+#: $x  ArrayRef
+```
+
+## last with a label leaves the outer loop
+
+runs: | 1
+
+```perl
+use v5.44;
+my $x = 1;
+OUTER: while (1) {
+    for my $turn ( 1, 2 ) { $x = []; last OUTER if @ARGV }
+    $x = 'a';
+    last;
+}
+#: $x  Str | ArrayRef
+```
+
+## an lvalue sub gives the variable
+
+runs: | 1
+
+```perl
+use v5.44;
+my ( $x, $y ) = ( 1, 1 );
+sub pick :lvalue { $_[0] ? $x : $y }
+pick( scalar @ARGV ) = [];
+#: $x  Int | ArrayRef
+#: $y  Int | ArrayRef
+```
+
+## vec writes a part of a string
+
+```perl
+use v5.44;
+my $bits = '';
+vec( $bits, 0, 8 ) = 65;
+#: $bits  Str
+my $n = vec( $bits, 0, 8 );
+#: $n  Int
+```
+
+## nomethod stands for an operator that is not overloaded
+
+```perl
+use v5.44;
+my $op = 1;
+package Any { use overload nomethod => sub { $op = $_[3]; return [] } }
+my $x = bless( {}, 'Any' ) + 1;
+#: $x  ArrayRef
+#~ $op  Str | Int
+```
+
+## the code in a format may write
+
+```perl
+use v5.44;
+my $x = 1;
+format STDOUT =
+@<<<
+do { $x = []; 'a' }
+.
+write;
+#~ $x  Int | ArrayRef
+```
+
+## s///ee is a string eval
+
+```perl
+use v5.44;
+my $x    = 1;
+my $code = '$x = []';
+my $s    = 'a';
+$s =~ s/a/$code/ee;
+#: $x  Scalar
+#: $s  Str
+```
+
+## a pattern made at run time may run code
+
+```perl
+use v5.44;
+use re 'eval';
+my $x    = 1;
+my $code = '(?{ $x = [] })';
+my $ok   = 'a' =~ /$code/;
+#: $x  Scalar
+```
+
+## a tied handle calls its class
+
+```perl
+use v5.44;
+use feature 'bareword_filehandles';
+my $got = 1;
+package Handle {
+    sub TIEHANDLE { return bless [], shift }
+    sub PRINT { $got = $_[1]; return 1 }
+    sub READLINE { return [] }
+}
+tie *IN, 'Handle';
+print {*IN} {};
+#~ $got  Int | HashRef
+my $line = <IN>;
+#~ $line  Str | Undef | ArrayRef
+```
+
+## a writer gives the field what it is passed
+
+```perl
+use v5.44;
+use experimental 'class';
+class Box { field $x :reader :writer = 1; }
+my $box = Box->new;
+$box->set_x( [] );
+my $x = $box->x;
+#~ $x  Int | ArrayRef
+```
+
+## a file that is run reaches package variables only
+
+```perl
+use v5.44;
+our $x = 1;
+my $y = 1;
+my $given = do './there-is-no-such-file.pl';
+#: $x  Scalar
+#: $y  Int
+#: $given  Scalar
+```

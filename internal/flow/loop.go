@@ -51,10 +51,13 @@ type fact struct {
 type run struct {
 	*Program
 	facts []fact
-	// index finds the facts about variables. The results come first in facts, by operation, then the blocks.
-	index map[question]factID
+	// index finds the facts about variables: at the slot of a question, or after it, is its fact, and 0 ends the search.
+	// A map took a third of the time. The results come first in facts, by operation, then the blocks.
+	index []factID
 	queue []factID
-	now   factID
+	// leaked is whether a place was leaked, as many are again and again.
+	leaked []bool
+	now    factID
 	// shuffle, where it is set, picks what to work out next, so that a test can show that the order does not matter.
 	shuffle *rand.Rand
 	// steps is the work done, and limit that after which it is given up. depth is how many facts are being worked out.
@@ -73,7 +76,7 @@ func (r *run) gaveUp() bool { return r.steps > r.limit }
 
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, index: map[question]factID{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
+	r := &run{Program: p, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
 	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
@@ -95,13 +98,7 @@ func (r *run) loop() {
 		}
 	}
 	for len(r.queue) > 0 && !r.gaveUp() {
-		i := 0
-		if r.shuffle != nil {
-			i = r.shuffle.Intn(len(r.queue))
-			r.queue[0], r.queue[i] = r.queue[i], r.queue[0]
-		}
-		f := r.queue[0]
-		r.queue = r.queue[1:]
+		f := r.lowest()
 		r.facts[f].queued = false
 		r.workOut(f)
 	}
@@ -123,7 +120,37 @@ func (r *run) push(f factID) {
 	if !r.facts[f].queued {
 		r.facts[f].queued = true
 		r.queue = append(r.queue, f)
+		for i := len(r.queue) - 1; i > 0 && r.queue[i] < r.queue[(i-1)/2]; i = (i - 1) / 2 {
+			r.queue[i], r.queue[(i-1)/2] = r.queue[(i-1)/2], r.queue[i]
+		}
 	}
+}
+
+// lowest takes the lowest fact out of the queue, which is a heap: what comes first in the program mostly has to be known
+// first, and is worked out again less often so. Where the order is shuffled it takes any.
+func (r *run) lowest() factID {
+	last := len(r.queue) - 1
+	i := 0
+	if r.shuffle != nil {
+		i = r.shuffle.Intn(last + 1)
+	}
+	f := r.queue[i]
+	r.queue[i] = r.queue[last]
+	r.queue = r.queue[:last]
+	for r.shuffle == nil {
+		low := i
+		for _, child := range []int{2*i + 1, 2*i + 2} {
+			if child < last && r.queue[child] < r.queue[low] {
+				low = child
+			}
+		}
+		if low == i {
+			break
+		}
+		r.queue[i], r.queue[low] = r.queue[low], r.queue[i]
+		i = low
+	}
+	return f
 }
 
 // workOut joins what f's question has for an answer now with what it had.
@@ -197,13 +224,30 @@ func (r *run) read(f factID) Type {
 func (r *run) ask(q question) Type { return r.read(r.about(q)) }
 
 func (r *run) about(q question) factID {
-	f, ok := r.index[q]
-	if !ok {
-		f = factID(len(r.facts))
+	at := r.slot(q)
+	if r.index[at] == 0 {
+		if 2*(len(r.facts)-len(r.ops)-len(r.blocks)) >= len(r.index) {
+			r.index = make([]factID, 2*len(r.index))
+			for f := len(r.ops) + len(r.blocks); f < len(r.facts); f++ {
+				r.index[r.slot(r.facts[f].question)] = factID(f)
+			}
+			at = r.slot(q)
+		}
+		r.index[at] = factID(len(r.facts))
 		r.facts = append(r.facts, fact{question: q})
-		r.index[q] = f
 	}
-	return f
+	return r.index[at]
+}
+
+// slot is where index has q, or has room for it. The size of index is a power of two.
+func (r *run) slot(q question) int {
+	h := (uint64(uint32(q.v))<<32 | uint64(uint32(q.a))) * 0x9e3779b97f4a7c15
+	h = (h ^ h>>32 ^ uint64(q.about)) * 0x9e3779b97f4a7c15
+	for at := int(h>>32) & (len(r.index) - 1); ; at = (at + 1) & (len(r.index) - 1) {
+		if f := r.index[at]; f == 0 || r.facts[f].question == q {
+			return at
+		}
+	}
 }
 
 func (r *run) result(op OpID) Type    { return r.read(factID(op)) }
