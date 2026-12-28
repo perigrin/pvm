@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,7 @@ func eagerHandler(t *testing.T) (*handler, *bytes.Buffer) {
 	h, out := newTestHandler(t)
 	h.initialized = true
 	h.server.parseDelay, h.server.diagDelay = 0, 0
+	h.server.waitLimit = time.Hour // a slow machine changes nothing
 	t.Cleanup(h.server.Shutdown)
 	return h, out
 }

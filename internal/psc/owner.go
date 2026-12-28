@@ -27,9 +27,10 @@ var parseSlots = make(chan struct{}, max(2, runtime.NumCPU()/2))
 // outside parseSlots, so that no parse waits for one.
 var recoverySlot = make(chan struct{}, 1)
 
-// recoveryWait is how long a request waits for a text to be read past its
-// syntax error, before it is answered from what there is.
-const recoveryWait = 500 * time.Millisecond
+// requestWait is how long a request waits for the text to be parsed and read
+// past a syntax error, before it is answered from the last version that was.
+// Where there is none it waits for the parse, and only then this long.
+const requestWait = 500 * time.Millisecond
 
 // clock makes the owner's timers, so a test can drive them by hand.
 type clock interface {
@@ -78,6 +79,7 @@ type parseResult struct {
 type owner struct {
 	uri                   string
 	parseDelay, diagDelay time.Duration
+	waitLimit             time.Duration
 	compute               func(ctx context.Context, uri string, text []byte) (*document, error)
 	publish               func(doc *document, err error) // may be nil
 
@@ -97,7 +99,7 @@ type owner struct {
 	last                   parseResult // the last result of the current parse or one before
 	snap                   *document   // the last tree that landed; nil before one does
 	waiters                []chan *document
-	waiting, waited        bool // recoveryWait has begun for the waiters, and is over
+	waiting, waited        bool // requestWait has begun for the waiters, and is over
 	parseT, diagT, waitT   timer
 }
 
@@ -109,6 +111,7 @@ func newOwner(s *LSPServer, uri string, version int, text []byte) *owner {
 		uri:        uri,
 		parseDelay: s.parseDelay,
 		diagDelay:  s.diagDelay,
+		waitLimit:  s.waitLimit,
 		compute:    s.compute,
 		publish:    s.publish,
 		ops:        make(chan func()),
@@ -232,19 +235,19 @@ func (o *owner) serve() {
 	stopTimer(o.waitT)
 }
 
-// limitWait begins recoveryWait, unless it has begun: an edit does not
+// limitWait begins requestWait, unless it has begun: an edit does not
 // begin it again.
 func (o *owner) limitWait() {
 	if !o.waiting {
 		o.waiting = true
-		o.waitT.Reset(recoveryWait)
+		o.waitT.Reset(o.waitLimit)
 	}
 }
 
 // recovering is whether the text is being read past its syntax error.
 func (o *owner) recovering() bool { return o.last.gen == o.gen && o.finished != o.gen }
 
-// answerEarly answers the requests that waited recoveryWait: from the last
+// answerEarly answers the requests that waited requestWait: from the last
 // version read further than its syntax error, or else, once that is read,
 // from the part of this one before it.
 func (o *owner) answerEarly() {
@@ -425,7 +428,7 @@ func (o *owner) current() *document {
 			reply <- o.view()
 			return
 		}
-		if o.waiters = append(o.waiters, reply); o.recovering() {
+		if o.waiters = append(o.waiters, reply); !o.nothingRead() || o.recovering() {
 			o.limitWait()
 		}
 	})

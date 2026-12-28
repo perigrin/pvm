@@ -63,6 +63,7 @@ type LSPServer struct {
 	// What each owner is made with; tests replace them before an open.
 	parseDelay, diagDelay time.Duration
 	recoverLimit          time.Duration // from the start of a parse to the end of its recovery
+	waitLimit             time.Duration // see requestWait
 	clock                 clock
 	// compute parses and analyses one text; see analyze.
 	compute func(ctx context.Context, uri string, text []byte) (*document, error)
@@ -80,6 +81,7 @@ func NewLSPServer() *LSPServer {
 		modules:    load.NewModuleCache(),
 
 		recoverLimit: editorLimit,
+		waitLimit:    requestWait,
 	}
 	s.compute = s.analyze
 	return s

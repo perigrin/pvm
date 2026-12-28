@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/types"
 )
@@ -242,7 +243,8 @@ func (d *document) symbols() []infer.Symbol {
 // What old declares in the blanked text stays. Of the errors old reports there and of what is not to be trusted now, all
 // stay while nothing but the blanked text has changed since, so that they do not come and go with each statement that is
 // typed. After a change elsewhere, which may have settled any of them, only one that was found again, before it was
-// withheld, does. A note on an import, which may list names, keeps old's words while there is one.
+// withheld, does. A note on an import, whose list of names would change with
+// each one typed, keeps old's words while that import is not read.
 func (d *document) keep(old *document, source []byte) {
 	if d.old = old; old == nil {
 		return
@@ -253,24 +255,29 @@ func (d *document) keep(old *document, source []byte) {
 			d.kept = append(d.kept, s)
 		}
 	}
-	note := func(g infer.Diagnostic) bool { return g.Code == CodeUnreadImport }
-	is := func(g infer.Diagnostic) func(infer.Diagnostic) bool {
-		return func(o infer.Diagnostic) bool {
-			if note(g) { // it stands at the first name it lists
-				return note(o) && o.Unread.Module == g.Unread.Module
-			}
-			return o.StartByte == g.StartByte && o.Code == g.Code && cmp.Or(o.Kept, o.Message) == cmp.Or(g.Kept, g.Message)
-		}
-	}
 	e, _ := newTextEdit(old.of, source)
 	same := d.rec.only(source, e)
-	still := slices.DeleteFunc(old.diagnostics(), func(g infer.Diagnostic) bool {
-		withheld := note(g) || d.rec.in(int(g.StartByte)) || len(d.rec.out.trusted(source, []infer.Diagnostic{g})) == 0
-		return !(same && withheld) && !slices.ContainsFunc(d.rec.all, is(g))
+	var notes, still []infer.Diagnostic
+	for _, g := range old.diagnostics() {
+		if at := g.Unread; g.Code == CodeUnreadImport {
+			if d.rec.in(at.Pos-1) || slices.ContainsFunc(d.analysis.Loaded.Unread, func(u load.Unread) bool {
+				return u.Pos == at.Pos && u.Module == at.Module
+			}) {
+				notes = append(notes, g)
+			}
+			continue
+		}
+		withheld := d.rec.in(int(g.StartByte)) || len(d.rec.out.trusted(source, []infer.Diagnostic{g})) == 0
+		if same && withheld || slices.ContainsFunc(d.rec.all, func(a infer.Diagnostic) bool {
+			return a.StartByte == g.StartByte && a.Code == g.Code && cmp.Or(a.Kept, a.Message) == cmp.Or(g.Kept, g.Message)
+		}) {
+			still = append(still, g)
+		}
+	}
+	now := slices.DeleteFunc(slices.Clone(d.diags), func(g infer.Diagnostic) bool {
+		return g.Code == CodeUnreadImport && slices.ContainsFunc(notes, func(n infer.Diagnostic) bool { return n.Unread.Pos == g.Unread.Pos })
 	})
-	d.diags = merged(still, slices.DeleteFunc(slices.Clone(d.diags), func(g infer.Diagnostic) bool {
-		return note(g) && slices.ContainsFunc(still, is(g))
-	}))
+	d.diags = byPlace(append(merged(still, now), notes...))
 }
 
 // place is sym where its declaration is in d.text, false if an edit deleted the declaration or touched its name.
@@ -315,19 +322,41 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 	return sp
 }
 
-// diagnostics is what d's analysis reported, placed in d.text, less what is on a line changed since, by
-// messages that name no line.
+// diagnostics is what d's analysis reported, placed in d.text, less what is on a line changed since. A message that names
+// a line says so only while that is its number. The note on an import goes with the line of the import alone: it stands
+// at the first name it lists, or, once that is gone, at the import.
 func (d *document) diagnostics() []infer.Diagnostic {
 	if len(d.edits) == 0 {
 		return slices.Clone(d.diags)
 	}
+	anywhere := func(textEdit, byteSpan) bool { return true }
 	var diags []infer.Diagnostic
 	for _, g := range d.diags {
-		if sp, ok := d.moved(byteSpan{int(g.StartByte), int(g.EndByte)}, untouchedLines); ok {
-			g.StartByte, g.EndByte = uint32(sp.start), uint32(sp.end)
-			g.Message = cmp.Or(g.Kept, g.Message)
-			diags = append(diags, g)
+		at := byteSpan{int(g.StartByte), int(g.EndByte)}
+		sp, ok := d.moved(at, untouchedLines)
+		if g.Code == CodeUnreadImport && g.Unread.Pos > 0 {
+			var use byteSpan
+			use, ok = d.moved(byteSpan{g.Unread.Pos - 1, g.Unread.Pos}, untouchedLines)
+			var there bool
+			if sp, there = d.moved(at, anywhere); !there {
+				sp = use
+			}
 		}
+		if !ok {
+			continue
+		}
+		g.StartByte, g.EndByte = uint32(sp.start), uint32(sp.end)
+		for _, pos := range []*int{&g.Unread.Pos, &g.UndefAt} { // what a message names the line of
+			if *pos == 0 {
+				continue
+			}
+			to, ok := d.moved(byteSpan{*pos - 1, *pos}, anywhere)
+			if !ok || bytes.Count(d.of[:*pos-1], []byte("\n")) != bytes.Count(d.text.Text[:to.start], []byte("\n")) {
+				g.Message = cmp.Or(g.Kept, g.Message)
+			}
+			*pos = to.start + 1
+		}
+		diags = append(diags, g)
 	}
 	return diags
 }

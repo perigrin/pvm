@@ -326,21 +326,62 @@ func TestKeptErrorGoesWithItsCause(t *testing.T) {
 	assert.Contains(t, diags[1].Message, "syntax error")
 }
 
-// TestNoteOnImportKeepsItsWords: the note on an import does not list each name that is typed, and goes with the import.
-func TestNoteOnImportKeepsItsWords(t *testing.T) {
-	k, diags := openBroken(t, "use Nope;\none 'a', 1;\n# here\n")
-	notes := func(diags []lspDiagnostic) (out []string) {
-		for _, d := range diags {
-			if d.Code == CodeUnreadImport {
-				out = append(out, d.Message)
-			}
+// notesOf are the notes on imports among diags, by their words.
+func notesOf(diags []lspDiagnostic) (out []string) {
+	for _, d := range diags {
+		if d.Code == CodeUnreadImport {
+			out = append(out, d.Message)
 		}
-		return out
 	}
-	was := notes(diags)
-	require.Len(t, was, 1)
-	assert.Equal(t, was, notes(k.replace("# here", "{\n    two 'a', 2;\n}\nmy $z = ;")))
-	assert.Empty(t, notes(k.replace("use Nope;", "")))
+	return out
+}
+
+// TestNoteOnImportKeepsItsWords: from the last version without a syntax error to the next, all that is published has the
+// note on an import once and as it was, while that import is still not read.
+func TestNoteOnImportKeepsItsWords(t *testing.T) {
+	const block = "BEGIN { *{'main::' . $y} = 1 }\n"
+	for _, c := range []struct {
+		name, src, old, text string
+		say                  string // in the note
+	}{
+		{"a name is typed", "use Nope;\none 'a', 1;\n# here\n", "# here", "{\n    two 'a', 2;\n}\nmy $z = ;", "`one` is"},
+		{"a name is typed above the others", "use Nope;\n# here\none 'a', 1;\n", "# here", "two 'a', 2;\nmy $z = ;", "`one` is"},
+		{"it stands at the import", "BEGIN { @INC = grep { $_ ne '.' } @INC, $ENV{X} }\nuse Nope;\n# here\n", "# here", "my $z = ;", "line 1: an @INC edit"},
+		{"its line stays", block + "print foo(1);\n# here\n", "# here", "\n\nmy $z = ;", "at line 1,"},
+		{"nothing names it now", "use Nope;\none 'a', 1;\n# here\n", "one 'a', 1;", "my $z = ;", "`one` is"},
+		{"it is in what was blanked", "# here\nuse Nope;\none 'a', 1;\n", "# here", "foo(", "`one` is"},
+		{"it moves", "# here\nuse Nope;\none 'a', 1;\n", "# here", "\n\nmy $z = ;", "`one` is"},
+		{"two of them", "use Nope;\nuse Gone;\nNope::a 'a', 1;\nGone::b 'b', 1;\n# here\n", "# here", "my $z = ;", "Nope::a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, out := eagerHandler(t)
+			k := openIn(t, h, out, c.src)
+			opened := publications(t, out, keptURI)
+			was := notesOf(opened[0].Diagnostics)
+			require.NotEmpty(t, was)
+			require.Contains(t, was[0], c.say)
+			change(t, h, keptURI, 2, strings.Replace(c.src, c.old, c.text, 1))
+			settle(h, keptURI)
+			all := publications(t, out, keptURI)
+			require.Greater(t, len(all), 1)
+			k.text = strings.Replace(c.src, c.old, c.text, 1)
+			for _, p := range all[1:] {
+				assert.Equal(t, was, notesOf(p.Diagnostics))
+			}
+		})
+	}
+
+	// A line it names is not said once it is another, and it goes with its import.
+	k, diags := openBroken(t, "# here\n"+block+"print foo(1);\n")
+	require.Contains(t, notesOf(diags)[0], "at line 2,")
+	moved := notesOf(k.replace("# here", "\n\nmy $z = ;"))
+	require.Len(t, moved, 1)
+	assert.NotContains(t, moved[0], "line")
+	for _, gone := range []string{"", "\n=pod\n\n"} {
+		k, _ = openBroken(t, "use Nope;\none 'a', 1;\n# here\n")
+		require.Len(t, notesOf(k.replace("# here", "my $z = ;")), 1)
+		assert.Empty(t, notesOf(k.replace("use Nope;\n", gone)))
+	}
 }
 
 // TestBrokenImportErrorShownOnce: an error on an import before the syntax error is one, in each thing published.
@@ -496,7 +537,7 @@ func TestRequestWaitsForRecoveryNoLongerThanItsLimit(t *testing.T) {
 		}
 	}
 	until(func() bool { return o.waiting })
-	r.clk.Advance(recoveryWait - time.Millisecond)
+	r.clk.Advance(requestWait - time.Millisecond)
 	o.call(func() { o.parseDelay = time.Hour })
 	assert.Empty(t, got)
 	r.s.change(ownedURI, 2, []byte("!2"))
@@ -515,15 +556,56 @@ func TestRequestWaitsForRecoveryNoLongerThanItsLimit(t *testing.T) {
 	<-reading
 	got = asked(t, r, ownedURI)
 	until(func() bool { return o.waiting })
-	r.clk.Advance(recoveryWait * 3 / 5)
+	r.clk.Advance(requestWait * 3 / 5)
 	o.call(func() { o.parseDelay = time.Hour })
 	r.s.change(ownedURI, 5, []byte("!5"))
 	until(func() bool { return o.version == 5 })
-	r.clk.Advance(recoveryWait * 2 / 5)
+	r.clk.Advance(requestWait * 2 / 5)
 	d := answer(got)
 	assert.Nil(t, d.rec)
 	assert.Equal(t, "!5", string(d.text.Text))
 	assert.Len(t, d.edits, 2)
+}
+
+// TestRequestWaitsForSlowParseNoLongerThanItsLimit: with a version to answer from, half a second is all a request waits,
+// though no parse ends before the next key. Without one it waits for the first parse.
+func TestRequestWaitsForSlowParseNoLongerThanItsLimit(t *testing.T) {
+	r := newRig(t, nil)
+	whole, slow := r.s.compute, make(chan struct{})
+	r.s.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
+		if text[0] == '!' {
+			select {
+			case <-slow:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return whole(ctx, uri, text)
+	}
+	r.s.open(ownedURI, 1, []byte("v1"))
+	require.NotNil(t, r.s.snapshot(ownedURI))
+	r.s.change(ownedURI, 2, []byte("!2"))
+	got := asked(t, r, ownedURI)
+	for v := 3; v < 8; v++ {
+		require.Empty(t, got)
+		r.clk.Advance(requestWait / 5)
+		r.s.change(ownedURI, v, fmt.Appendf(nil, "!%d", v))
+	}
+	select {
+	case d := <-got:
+		assert.GreaterOrEqual(t, len(d.edits), 5, "the first version, moved")
+	case <-time.After(10 * time.Second):
+		t.Fatal("no answer")
+	}
+
+	const other = "file:///other.pl"
+	r.s.open(other, 1, []byte("!"))
+	got = asked(t, r, other)
+	r.clk.Advance(10 * requestWait)
+	r.s.owner(other).call(func() {})
+	assert.Empty(t, got)
+	close(slow)
+	assert.Empty(t, (<-got).edits)
 }
 
 // TestPartServedStays: where the recovery fails after a request was answered from the part before the error, that part
@@ -548,7 +630,7 @@ func TestPartServedStays(t *testing.T) {
 	for begun := false; !begun; {
 		o.call(func() { begun = o.waiting })
 	}
-	clk.Advance(recoveryWait)
+	clk.Advance(s.waitLimit)
 	d := <-got
 	require.True(t, d.rec.part)
 	o.call(func() {
