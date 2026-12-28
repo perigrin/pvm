@@ -26,7 +26,7 @@ type arrayChange int
 const (
 	arrayMoves   arrayChange = iota // elements change place: shift, unshift, splice, assignment
 	arrayShrinks                    // the end goes: pop, `@a = ()`
-	arrayGrows                      // push
+	arrayGrows                      // push: perl does nothing wrong, but a pop beside it may undo it
 	arraySwaps                      // splice of as many as it takes out, which only a loop over copied pointers minds
 	arrayInserts                    // splice that takes nothing out, which only a loop over the array minds
 )
@@ -142,19 +142,18 @@ func (p *loopPass) loop(list cst.SPPFNode, body []cst.SPPFNode, label string) {
 			// what one puts on an end and the other takes off may leave the array as it was
 			(c.op == "push" || c.op == "pop") && ops["push"] && ops["pop"],
 			(c.op == "shift" || c.op == "unshift") && ops["shift"] && ops["unshift"],
-			copied && (c.does == arrayGrows || c.does == arrayInserts || c.op == "unshift"),
+			c.does == arrayGrows,
+			copied && (c.does == arrayInserts || c.op == "unshift"),
 			!copied && c.does == arraySwaps,
 			p.leavesAfter(c, label):
 			continue
 		}
-		severity, does := infer.Warning, "perl then skips elements of the loop or gives one again"
+		does := "perl then skips elements of the loop or gives one again"
 		switch {
 		case copied:
 			does = `perl may then die with "Use of freed value in iteration", or give undef or another value`
 		case c.does == arrayShrinks:
 			does = "the loop then ends before the last elements"
-		case c.does == arrayGrows:
-			severity, does = infer.Info, "the loop also runs over the elements added"
 		}
 		sp := c.n.Span()
 		name := c.array.String()
@@ -162,7 +161,7 @@ func (p *loopPass) loop(list cst.SPPFNode, body []cst.SPPFNode, label string) {
 		if !copied && len(over) == 1 {
 			hint += ", or take the elements with `while (" + name + ") { my $x = shift " + name + "; ... }`"
 		}
-		p.found[c.n.ID()] = infer.Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: severity,
+		p.found[c.n.ID()] = infer.Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: infer.Warning,
 			Code: CodeLoopChangesArray, Message: "this changes `" + c.array.String() + "` while a loop runs over it: " + does,
 			Suggestion: hint}
 	}

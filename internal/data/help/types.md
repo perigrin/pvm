@@ -92,8 +92,8 @@ script.pl:2:5: warning: this changes `@queue` while a loop runs over it: perl th
   hint: loop over a copy, `for my $x (my @copy = @queue)`, or take the elements with `while (@queue) { my $x = shift @queue; ... }`
 ```
 
-After a `pop` the loop ends early, and after a `push` it also runs over
-the new elements, which is a note. In a loop over more than one array, or
+After a `pop` the loop ends early. A `push` onto the array is not
+reported: the loop also runs over the new elements. In a loop over more than one array, or
 over `reverse`, `sort` or `grep` of one, perl may die with "Use of freed
 value in iteration", or give undef or another value. Nothing is reported
 where the loop is always left after the change, nor where `psc check`

@@ -26,7 +26,7 @@ func loopReports(t *testing.T, src string) []string {
 			continue
 		}
 		what := "?"
-		for word, short := range map[string]string{"skips": "skips", "ends before": "short", "the elements added": "more", "freed value": "freed"} {
+		for word, short := range map[string]string{"skips": "skips", "ends before": "short", "freed value": "freed"} {
 			if strings.Contains(d.Message, word) {
 				what = short
 			}
@@ -48,7 +48,7 @@ func TestChangeInLoop(t *testing.T) {
 		{"for my $x (@a) { splice(@a, 0, 1) }", []string{"warning splice(@a, 0, 1) skips"}},
 		{"for my $x (@a) { @a = (1, 2) }", []string{"warning @a = (1, 2) skips"}},
 		{"for my $x (@a) { pop @a }", []string{"warning pop @a short"}},
-		{"for my $x (@a) { push @a, $x }", []string{"info push @a, $x more"}},
+		{"for my $x (@a) { push @a, $x }", nil},
 		{"for my $x (@a, @b) { shift @a }", []string{"warning shift @a freed"}},
 		{"for my $x (@a, @b) { pop @b }", []string{"warning pop @b freed"}},
 		{"for (reverse @a) { splice @a, 0, 1 }", []string{"warning splice @a, 0, 1 freed"}},
@@ -60,7 +60,7 @@ func TestChangeInLoop(t *testing.T) {
 		{"for (@a, @b) { push @a, 1 }", nil},
 		{"for ((), @a) { pop @a }", []string{"warning pop @a freed"}},
 		{"for (@a, ()) { push @a, 1 }", nil},
-		{"for (@a,) { push @a, 1 }", []string{"info push @a, 1 more"}},
+		{"for (@a,) { shift @a }", []string{"warning shift @a skips"}},
 		{"for (reverse @a) { push @a, 1; unshift @a, 2 }", nil},
 		{"for (sort @a) { push @a, 1 }", nil},
 		{"for (@{[@a]}) { shift @a; push @a, 1 }", nil},
@@ -77,7 +77,8 @@ func TestChangeInLoop(t *testing.T) {
 		{"foreach (@a) { shift @a }", []string{"warning shift @a skips"}},
 		{"for $i (@a) { shift @a }", []string{"warning shift @a skips"}},
 		{"for (@$r) { shift @$r }", []string{"warning shift @$r skips"}},
-		{"for ($r->@*) { push @{$r}, 1 }", []string{"info push @{$r}, 1 more"}},
+		{"for ($r->@*) { push @{$r}, 1 }", nil},
+		{"for ($r->@*) { shift @{$r} }", []string{"warning shift @{$r} skips"}},
 		{"for (@$r) { $#{$r} = -1 }", []string{"warning $#{$r} = -1 short"}},
 		{"for (@$r) { shift @$s }", nil},
 		{"for (@$r) { $r = $s; shift @$r }", nil},
@@ -116,6 +117,7 @@ func TestChangeInLoop(t *testing.T) {
 		{"for (@a[0, 1]) { shift @a }", nil},
 		{"for (@a) { push @a }", nil},
 		{"for (@a) { push @a, 1; pop @a }", nil},
+		{"for (@a) { pop @a; push @a, 1 }", nil},
 		{"for (@a) { $i = shift @a; unshift @a, $i }", nil},
 		{"for (;;) { shift @a }", nil},
 		{"for (my $j = 0; $j < @a; $j++) { shift @a }", nil},

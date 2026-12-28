@@ -4,6 +4,10 @@
 # a `-e`/minimal-repro script reimplementing the construct inline), copied
 # verbatim.
 #
+# Where perl warns of nothing though it does the harm, the entry has instead,
+# each after a tab, "program: " and a program that shows the harm, and
+# "prints: " and what perl 5.42.0 prints running it. The test runs it.
+#
 # issue 01a156e4 (narrow undef after ref/defined/blessed guards) removed the
 # entries the narrowing now sees through: a `ref($x)` truthy guard (plain,
 # `&&` short-circuit, `unless ... return`, an if/elsif chain whose earlier
@@ -51,3 +55,6 @@
 # the same fault (a console print failing) the code already defends
 # against, from a non-root account.
 x86_64-linux-thread-multi/Sys/Syslog.pm:562:19: error: call to POSIX::_exit: argument 1 expects Boolean|Int, got Undef|Boolean [coercion-mismatch]	Use of uninitialized value in subroutine entry at /home/perigrin/.local/share/pvm/versions/5.42.0/lib/perl5/5.42.0/x86_64-linux-thread-multi/Sys/Syslog.pm line 562.
+# perl5db.pl's "W" command deletes watch expressions while looping over them,
+# so one that follows a deleted one is skipped: every `$x` should go.
+perl5db.pl:6179:17: warning: this changes `@to_watch` while a loop runs over it: perl then skips elements of the loop or gives one again [loop-changes-array]	program: my @to_watch = ('$x','$x','$y'); my $expr = '$x'; my $i_cnt = 0; foreach (@to_watch) { my $val = $to_watch[$i_cnt]; if ($val eq $expr) { splice(@to_watch, $i_cnt, 1) } $i_cnt++ } print "@to_watch\n";	prints: $x $y
