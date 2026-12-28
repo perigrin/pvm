@@ -1,5 +1,5 @@
-types 258 of 379
-widest 137 of 577
+types 259 of 379
+widest 136 of 577
 reports 0
 
 a write replaces what its own name held
@@ -206,6 +206,7 @@ while tests what readline gives for undef
 two arguments may be one variable
 two elements of a reference to the arguments may be one variable
 an index is a whole number
+a sub called as a method takes anything
 asking whether a sub is there proves nothing
 a constant found while the program is compiled
 an argument may be another argument

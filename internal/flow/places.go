@@ -18,8 +18,10 @@ func (r *run) put(p varID, key keyID, x value) {
 	if x.none() {
 		return
 	}
-	if p == 0 {
+	if p == 0 || r.vars[p].any { // or a STORE gets it
 		r.leak(x)
+	}
+	if p == 0 {
 		return
 	}
 	switch r.vars[p].sigil {
@@ -231,12 +233,15 @@ func (r *run) takenFrom(ref OpID) places {
 	return r.passed(to).minus(to)
 }
 
-// leadsTo is the places that v leads to where it is looked into.
-func (r *run) leadsTo(v value) places {
+// leadsTo is the places that v leads to where it is looked into for elem. A pattern has a scalar, its text.
+func (r *run) leadsTo(v value, elem byte) places {
 	to := v.to
-	if v.anywhere() || v.Members&Blessed != 0 && r.overloads || v.Members&(strLeaf|DualVar|Glob|Undef) != 0 && (!r.strict || v.Members&Glob != 0) {
+	if elem == '$' && v.Members&Regex != 0 {
 		to = to.and(nowhere)
-		if v.Members&(strLeaf|DualVar) != 0 && !r.strict { // the name of any package variable
+	}
+	if v.anywhere() || v.Members&Blessed != 0 && r.overloads || v.Members&^Ref != 0 && (!r.strict || v.Members&Glob != 0) {
+		to = to.and(nowhere)
+		if v.Members&(Str|Boolean|DualVar) != 0 && !r.strict { // the name of any package variable
 			r.openUp()
 		}
 	}
@@ -250,7 +255,7 @@ func (r *run) leads(v varID, b blockID, at OpID) places {
 	if r.vars[x.base].sigil != '$' {
 		return r.vars[x.base].self
 	}
-	return r.leadsTo(r.before(b, at, x.base).value)
+	return r.leadsTo(r.before(b, at, x.base).value, x.kind)
 }
 
 // targets is the arrays and hashes, or for `$$x` the places, that p, the operation id, picks from.
@@ -261,7 +266,7 @@ func (r *run) targets(p *Op, id OpID) places {
 	case p.elem == 0:
 		return nowhere
 	}
-	return r.leadsTo(r.arg(p, id, 0))
+	return r.leadsTo(r.arg(p, id, 0), p.elem)
 }
 
 // elements is what the places to have under key, looked into as kind says.

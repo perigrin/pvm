@@ -4,12 +4,14 @@
 package flow
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/source"
 )
 
 // holds analyses each program and compares its types with its comments.
@@ -383,6 +385,24 @@ func TestEveryWay(t *testing.T) {
 		"a glob as a value":                                 "our ($x, $y, @z) = (1, 1);\n${*x} = [];\n#: $x  Scalar\nmy $g = *z;\npush @$g, [];\n#: $z[0]  Scalar\n#: $y  Int",
 		"the names of a package":                            "our $x = 1;\n$main::{x} = \\[];\n#: $x  Scalar",
 		"%ENV holds strings":                                "$ENV{A} = [];\nmy $x = $ENV{A};\n#: $x  Undef | Str | ArrayRef",
+		"words before a fat comma":                          "my @a;\nmy $x = 5;\npush @a => [];\n#: $a[0]  ArrayRef\nmy @b = ($x => [], foo::bar => 1);\n#: $b[0]  Int\n#: $b[2]  Str\nmy $r = [];\nbless $r => 'K';\n#: $r  Blessed[Ref[Array]]\nmy %h = (-k => {});\n#: $h{-k}  Undef | HashRef",
+		"grep writes what its list made":                    "my @m = grep { $_ = [$_]; 1 } split /,/, 'a,b';\n#: $m[0]  Undef | Str | ArrayRef\nmy @n = sort { $a = {}; 0 } split /,/, 'a,b';\n#: $n[0]  Undef | Str | HashRef\nmy @o = grep { ref } map { $_ } 1, [];\n#: $o[0]  Undef | Int | ArrayRef",
+		"code in a scalar as a method":                      "package O { sub new { return bless {}, shift } sub m { return 7 } }\nmy (%s, $y);\nmy $m = sub { my ($o, $k, $v) = @_; $s{$k} = $v };\nmy $o = O->new;\n$o->$m('a', []);\n#: $s{a}  Undef | ArrayRef\n$o->${\\sub { $y = $_[1] }}({});\n#: $y  Undef | HashRef\nmy $name = 'm';\nmy $x = $o->$name;\n#: $x  Scalar",
+		"a constant holds code":                             "my ($x, $y);\nuse constant CB => sub { $x = $_[0] };\nCB->([]);\n#: $x  Scalar\nuse constant { CD => sub { $y = shift; 1 }, N => 2 };\nCD->({});\n#: $y  Scalar\nuse constant L => [1];\npush @{+L}, {};\nmy $z = L->[1];\n#: $z  Scalar",
+		"a block for a sub that is not read":                "use Unread qw(block_it);\nmy $x = 1;\nmy $e = block_it { $x = []; die 'x' };\n#: $e  Scalar\n#: $x  Int | ArrayRef\nsub f { block_it { return 5 }; return {} }\nmy $z = f();\n#: $z  HashRef | Blessed[Ref[Hash]]\nmy @l = block_it { return [] if $_[0] > 1; 7 } 1;\n#: $l[0]  Scalar",
+		"a block that gives the object of a method":         "package O { sub new { return bless {}, shift } sub mm { return [] } }\nmy $x = 1;\nmy $y = mm { $x = {}; O->new };\n#: $x  Int | HashRef\n#: $y  Scalar",
+		"a BEGIN writes elements":                           "my %l;\nmy (@m, @n, $s);\nBEGIN { $l{a} = []; $m[0] = {}; my $r = \\@n; $r->[1] = []; my $t = \\$s; $$t = [] }\n#: $l{a}  Undef | ArrayRef\n#: $m[0]  Undef | HashRef\n#: $n[1]  Undef | ArrayRef\n#: $s  Undef | ArrayRef\nmy %own = (a => 1);\nBEGIN { $own{a} = [] }\n#: $own{a}  Undef | Int | ArrayRef",
+		"a sub that writes before the my":                   "f();\nmy %l;\nmy (@m, $s);\nsub f { $l{a} = []; $m[0] = {}; my $r = \\$s; $$r = [] }\n#: $l{a}  Undef | ArrayRef\n#: $m[0]  Undef | HashRef\n#: $s  Undef | ArrayRef",
+		"what a handle is made in":                          "pipe(my ($r, $w));\n#: $r  GlobRef\n#: $w  GlobRef\nmy ($p, $q);\npipe(($p, $q));\n#: $q  GlobRef\nopen(my ($f), '<', '/etc/hostname');\n#: $f  GlobRef | Blessed[Ref[Glob]]\nopendir my ($d), '/';\n#: $d  GlobRef\nmy %h;\npipe($h{r}, $h{w});\n#: $h{w}  GlobRef\nuse Socket;\nsocketpair(my $s, my $t, AF_UNIX, SOCK_STREAM, 0);\n#: $t  GlobRef\nsocket(my ($u), AF_UNIX, SOCK_STREAM, 0);\n#: $u  GlobRef",
+		"qw is repeated as a list":                          "my @w = qw(a b) x 2;\n#: $w[3]  Str\n#: $w[4]  Undef\nmy $s = qw(a b) x 2;\n#: $s  Str",
+		"a pattern is a reference to its text":              "my $r = qr/a/;\nmy $x = ${$r};\n#: $x  Scalar\nno strict 'refs';\n'o' =~ /(o)/;\nmy $n = 1;\nmy $y = ${$n};\n#: $y  Scalar",
+		"a goto back over a my":                             "my $n = 0;\nAGAIN:\nmy $x;\nmy (@a, %h);\n#: $x  Undef | ArrayRef\n#: $a[0]  Undef | HashRef\n#: $h{a}  Undef | ArrayRef\nif (!$n++) { $x = []; @a = ({}); $h{a} = []; goto AGAIN }",
+		"a container is made in one of two":                 "my $h = 5;\nmy $n = keys %{($h = undef) || {}};\n#: $h  Undef | HashRef\nmy $e;\npush @{$e || []}, 1;\n#: $e  Undef | ArrayRef\nmy $d;\npush @{$d ||= []}, 1;\n#: $d  ArrayRef",
+		"a backslash between the parts of an s":             "my $x = 'a_b';\nmy $s = $x =~ s\\_\\-\\r;\n#: $s  Str\nmy $m = $x =~ m\\a\\;\n#: $m  True | False",
+		"what is written to pos":                            "my $x = 'abc';\nmy $z;\nfor my $o (pos $x) { $o = '1x'; $z = $o }\n#: $z  Undef | Str\nmy @a = (1, 2);\nfor ($#a) { $_ = '1x'; $z = $_ }\n#: $z  Str",
+		"another name for a my":                             "use feature 'refaliasing';\nno warnings;\n\\my $x = \\my $y;\n$x = [];\n#: $y  Scalar\nmy @a = (1, 2);\n\\my @b = \\@a;\n$b[0] = {};\n#: $a[0]  Scalar",
+		"keys that are not strings":                         "package T { sub TIEHASH { return bless [], shift } sub FIRSTKEY { return [] } sub NEXTKEY { return } sub FETCH { return 1 } }\ntie my %h, 'T';\nmy ($k) = keys %h;\n#: $k  Scalar\nmy $r = \\%h;\nmy ($l, $v) = each %$r;\n#: $l  Scalar\nmy %p = (a => 1);\nmy ($m) = %p{[]};\n#: $m  Undef | Int | ArrayRef\nmy ($o) = keys %p;\n#: $o  Undef | Str",
+		"a tied variable gets a reference":                  "my ($x, $y, $z, $w) = (1, 1, 1, 1);\npackage T { sub TIESCALAR { return bless [], shift } sub TIEHASH { return bless [], shift } sub STORE { ${$_[-1]} = [] } sub FETCH { ${$_[1]} = [] if @_ > 1; return 1 } }\ntie my $t, 'T';\n$t = \\$x;\n#: $x  Scalar\ntie my %h, 'T';\n$h{a} = \\$y;\n#: $y  Scalar\nmy $got = $h{\\$z};\n#: $z  Scalar\nmy @got = @h{\\$w};\n#: $w  Scalar",
 		"what an overload dereferences to":                  "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Scalar",
 	})
 }
@@ -440,6 +460,21 @@ func TestAskAtStatement(t *testing.T) {
 		if got := a.Type(0).String(); got != "Int" {
 			t.Errorf("before %q: $x is %s, want Int", after, got)
 		}
+	}
+}
+
+// TestPanicIsAnError: a fault in the analysis of one file is an error of that file.
+func TestPanicIsAnError(t *testing.T) {
+	src := []byte("push @INC => 1;\n")
+	if _, err := Analyze("program.pl", src, cache, load.INC{}); err != nil {
+		t.Error(err)
+	}
+	was := rules[opMove]
+	defer func() { rules[opMove] = was }()
+	rules[opMove] = func(*run, OpID, *Op) Type { panic("a fault") }
+	var refusal *source.Refusal
+	if a, err := Analyze("program.pl", src, cache, load.INC{}); a != nil || err == nil || errors.As(err, &refusal) {
+		t.Errorf("a rule panics, and Analyze gives %v, %v", a, err)
 	}
 }
 

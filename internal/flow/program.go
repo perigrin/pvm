@@ -223,6 +223,7 @@ type cell struct {
 	defs    []OpID    // the operations that write it by one of its names, in order
 	lentBy  []OpID    // in order
 	early   bool      // lent, or written, where it may be before any of its own body's operations
+	before  bool      // lent, or written, by a named sub, which may be called before the `my`
 	shared  bool      // other names or other code may write it
 	foreign bool      // it is written in a body that is not its own
 	anytime bool      // and such code may run between any two operations
@@ -271,6 +272,7 @@ type Program struct {
 	anytime   bool // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
 	ties      bool // it may tie the array or hash that a reference leads to
 	tiesOne   bool // or a scalar by another name than its own
+	tied      bool // it ties something
 	strangers bool // it runs code that is not in the file, and that may bless what it gets
 	gotos     bool // it has a goto, which may reach any label
 	input     bool // it may write @ARGV or %ENV, which else hold strings
@@ -420,7 +422,8 @@ func (p *Program) finish() {
 			if b != x.body {
 				x.shared, x.foreign = true, true
 				x.anytime = x.anytime || p.bodies[b].early || calledEarly && p.bodies[b].named
-				x.early = x.early || x.body != none && p.namedIn(b, x.body)
+				x.before = x.before || x.body != none && p.namedIn(b, x.body)
+				x.early = x.early || x.before
 			}
 		}
 		for _, v := range op.writes {
@@ -450,6 +453,7 @@ func (p *Program) finish() {
 			x.lentBy = append(x.lentBy, id)
 			x.shared = true
 			x.early = x.early || b != x.body
+			x.before = x.before || b != x.body && x.body != none && p.namedIn(b, x.body)
 		}
 		p.strike(id, op)
 		if op.Kind == opFailed {

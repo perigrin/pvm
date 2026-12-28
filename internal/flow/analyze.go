@@ -6,7 +6,9 @@
 package flow
 
 import (
+	"fmt"
 	"math/rand"
+	"runtime/debug"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/source"
@@ -27,8 +29,15 @@ type Analysis struct {
 	list  []bool
 }
 
-// Analyze analyses src, the file at path. The error is a *source.Refusal where the file does not parse.
-func Analyze(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions ...Question) (*Analysis, error) {
+// Analyze analyses src, the file at path. The error is a *source.Refusal where the file does not parse. A panic, which is
+// a fault of this package, comes back as an error too, with where it was: one file must not end the work on the others,
+// and no type is said of it.
+func Analyze(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions ...Question) (a *Analysis, err error) {
+	defer func() {
+		if fault := recover(); fault != nil {
+			a, err = nil, fmt.Errorf("the flow analysis of %s: %v\n%s", path, fault, debug.Stack())
+		}
+	}()
 	p, asked, err := program(path, src, cache, inc, questions)
 	if err != nil {
 		return nil, err

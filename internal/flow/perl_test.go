@@ -39,7 +39,7 @@ $k = $s =~ /\A-?Inf\z/ ? $number ? 'Inf' : 'Str' : $s eq 'NaN' ? $number ? 'NaN'
 print STDERR "\nPROBE $n $k\n" unless $seen{"$n $k"}++ }
 package Unread; our $VERSION = 2; $INC{'Unread.pm'} = 1; my $calls = 0;
 sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time length lc) : $_ } @_) {
-*{"${to}::$name"} = sub { $calls++ & 1 ? 'u' : [] } if $name =~ /^\w/ } } } `
+*{"${to}::$name"} = $name =~ /^block/ ? sub (&@) { my $code = shift; my @got = map { eval { $code->($_) } } 1, 2; $got[0] } : sub { $calls++ & 1 ? 'u' : [] } if $name =~ /^\w/ } } } `
 
 // probesOf is the questions of the probes in src.
 func probesOf(src string) (questions []Question) {
@@ -57,12 +57,15 @@ func setting(name string, otherwise int64) int64 {
 	return otherwise
 }
 
+// readFrom is where the modules are that programs may load, for the analysis and in PERL5LIB for perl.
+var readFrom load.INC
+
 // against analyses src and runs it with perl, and says at which probes the type leaves out what perl had. ran is how
 // many answers perl gave.
 func against(t *testing.T, perl, src string, args ...string) (narrow []string, ran int) {
 	t.Helper()
 	questions := probesOf(src)
-	a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
+	a, err := Analyze("program.pl", []byte(src), cache, readFrom, questions...)
 	if err != nil {
 		return nil, 0 // the chart refuses some that perl takes; its own tests are about those
 	}
@@ -174,6 +177,8 @@ var (
 			"(sort { 0 } A)[0]", "(grep { C } A)[0]", "(map { $_ } A)[1]", "(map { ($_, E) } A)[1]", "(E, A)[1]", "(A, E)[0]", "(A = (E, V))", "(my @t# = (E, A))[1]"},
 		{"delete $h{k}", "delete $h{l}", "delete $a[0]", "delete $a[-1]", "(%h)[1]", "(values %h)[0]", "(each %h)[1]", "(keys %h)[0]", "(@h{'k', 'l'})[1]", "(@a[1, 0])[0]",
 			"(delete @h{'k', 'l'})[1]", "(%a[0, 1])[1]", "(%h{'l'})[1]"},
+		{"(grep { $_ = E; 1 } split /,/, 'a,b')[0]", "(sort { $a = E; 0 } split /,/, 'a,b')[0]", "K->$sub(E)", "K->${\\sub { V = $_[1]; E }}(E)", "KK->(E)", "KK->(V)",
+			"(qw(a b) x 2)[3]", "('a_b' =~ s\\_\\-\\r)", "(%h{ E })[0]", "scalar(keys %{ (V = undef) || {} })", "push(@{ V || [] }, 1)", "${ qr/a/ }"},
 		{"\\A", "[E, E]", "[A]", "[A, E]->[0]", "[E, E]->[1]", "[E]->[-1]", "{ k => E, l => V }->{k}", "{ %h }", "{ %h, k => E }->{l}", "\\%h", "$d", "$$ref", "$ref->$*", "(\\(A))[0]", "(\\(V, A))[1]"},
 		{"$d->[0][0]", "$d->[1]{k}", "$$d[0]", "$d->[-1]", "$d->@*", "${$d}[1]", "($d->[1]{l} = E)", "($d->[2][1] = E)", "(map { ref $_ eq 'ARRAY' ? @$_ : $_ } @$d)[1]"},
 		{"$sub->(E, V)", "$sub->(P, A)", "($sub->(V, P))[1]", "(id(E, E))[0]", "two(E, V)", "(two(E, V))[0]", "(two(V, P))[1]", "(two(A))[1]", "swap(P, V)", "rec(E, 2)", "sub { shift }->(E, V)",
@@ -187,6 +192,11 @@ var (
 		{"L#: for (V, E) {\nB}", "L#: foreach my V (V, V) {\nB}", "$_ = E for V, V;", "$_ = E for reverse V, V;", "$_ = E for (V, V) x 2;",
 			"$_ = E for grep { C } V, V;", "$_ = E for sort { 0 } V, V;", "L#: for my (V, V) (V, E, V) {\nB}", "$_ = E for map { $_ } V;", "J if C;"},
 		{"my $f# = sub {\nB};\n$f#->();", "$fn = sub { V = E } if C;", "$fn->();", "poke(V);", "f#(V);\nsub f# {\nB}", "sub f# {\nB}\nf#();", "$ref = \\V;\n$$ref = E;", "$ref->$* = E if ref $ref;"},
+		{"push A => E;", "A = (V => E);", "bless V => 'K' if ref V;", "pipe(my ($p#, $q#));\nV = $q#;", "pipe(V, V);", "pipe((V, P));", "my %b#;\nBEGIN { $b#{k} = E }\nV = $b#{k};", "BEGIN { V = E }",
+			"V = b#();\nmy (@b#, $b#);\nsub b# { $b#[0] = E; $b# = E }\nV = $b#[0];\nV = $b#;", "for my $o# (pos(V), V) { $o# = E; V = $o# }"},
+		{"G#:\nmy $g#;\nmy @g#;\nV = $g#;\nV = $g#[0];\n$g# = E;\n$g#[0] = E;\ngoto G# if C && $main::n++ < 60;", "G#:\nmy V;\nB goto G# if C && $main::n++ < 60;"},
+		{"V = block_it { V = E; return E if C; E } V;", "block_it { V = E; die if C; V = E } 1;", "my @l# = block_it { V = $_[0]; E } V, E;\nV = $l#[1];"},
+		{"tie my %t#, 'S';\n$t#{k} = \\V;\nV = $t#{k};\nV = (keys %t#)[0];", "tie my $t#, 'S';\n$t# = \\V;\n($t#, V) = (\\V, E);\nV = $t#;"},
 		{"V .= 'x';", "chop V;", "V++;", "V--;", "V = V++;", "V =~ tr/a/b/;", "vec(V, 0, 8) = 65;", "substr(V, 0, 0) = 'a' if defined V;", "$re = qr/a(?{ V = E })/;", "$re = qr/a(*{ V = E })/;", "'ab' =~ $re;"},
 		{"$_ = E for substr(V, 0, 1);", "$_ = E for vec(V, 0, 8), V;", "L#: for (substr(V, 0, 1), V) {\nB}", "for my $e# (reverse substr(V, 0, 1)) { $e# = E; V = $e# if C; }",
 			"(C ? substr(V, 0, 1) : V) = E;"},
@@ -289,6 +299,15 @@ func randomProgram(r *rand.Rand) string {
 	body := m.fill("B", 3) + m.fill("B", 3)
 	for range m.Intn(3) {
 		body += m.fill("B", 1+m.Intn(2))
+	}
+	if strings.Contains(body, "block_it") {
+		src += "use Unread qw(block_it);\n"
+	}
+	if strings.Contains(body, "KK->") {
+		src += "use constant KK => sub { $_[0] };\n"
+	}
+	if strings.Contains(body, "'S'") {
+		src += "package S { sub TIEHASH { bless [] } sub TIESCALAR { bless [] } sub STORE { ${$_[-1]} = [] if ref $_[-1] eq 'SCALAR' } sub FETCH { ::c() ? [] : 'f' } sub FIRSTKEY { [] } sub NEXTKEY { } }\n"
 	}
 	if strings.Contains(body, "'T'") {
 		src += "package T { sub TIESCALAR { bless [] } sub FETCH { ::c() ? [] : 'f' } sub STORE { } }\n"

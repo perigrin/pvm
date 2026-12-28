@@ -81,6 +81,7 @@ type lowerer struct {
 	assigned  bool            // the `my` that is lowered now is assigned to at once
 	depth     int             // of strings in code in strings
 	leaps     int             // how many jumps were lowered
+	labeled   bool            // a label was, that a goto may go back to
 	deferred  []func()        // what runs where the block that is lowered now is left
 }
 
@@ -121,12 +122,8 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
 	l.utf8 = has("utf8")
 	l.redirects = has("select") || has("open") && opensOut.Match(src)
-	for _, at := range uses {
-		if m := perlVersion.FindSubmatch(src[at:]); m != nil {
-			l.bitwise = len(m[1]) >= 2 && string(m[1]) >= "28" && !follows(nos, noFeature)
-			break
-		}
-	}
+	l.bitwise = holdsForAll(src, uses, bitwise) && !follows(nos, noFeature) &&
+		!slices.ContainsFunc(uses, func(at int) bool { return perlVersion.Match(src[at:]) && !bitwise.Match(src[at:]) })
 	for _, at := range after(src, "sub", -1) {
 		if m := subName.FindSubmatch(src[at:]); m != nil {
 			name := string(m[1])
@@ -139,7 +136,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.packages[string(m[1])] = true
 		}
 	}
-	l.strict = isStrict(src, uses) && !follows(nos, noStrict)
+	l.strict = holdsForAll(src, uses, asksStrict) && !follows(nos, noStrict)
 	l.newCell(cell{body: none, any: true})
 	l.newCell(cell{body: none, any: true}) // manyPlaces
 	l.bodies = append(l.bodies, body{parent: none})
@@ -157,10 +154,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	return l.Program, l.asked
 }
 
-// isStrict is whether a string is no reference anywhere in src: strict comes before anything that may look into one.
-func isStrict(src []byte, uses []int) bool {
+// holdsForAll is whether a `use` that asks matches holds for all of src: it comes before any block and anything that looks into
+// a reference.
+func holdsForAll(src []byte, uses []int, asks *regexp.Regexp) bool {
 	for _, at := range uses {
-		if !asksStrict.Match(src[at:]) {
+		if !asks.Match(src[at:]) {
 			continue
 		}
 		before := src[:at-len("use")]
@@ -186,6 +184,7 @@ var (
 	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
 	evalsPatterns = regexp.MustCompile(`\buse\s+re\b[^;]*\beval\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
+	bitwise       = regexp.MustCompile(`^\s+(?:v5\.|5\.0)(?:2[89]|[3-9]\d)`)
 	noFeature     = regexp.MustCompile(`^\s+feature\b`)
 	subName       = regexp.MustCompile(`^\s+([\w:]+)`)
 	tiesOld       = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
@@ -395,7 +394,7 @@ var (
 	codeIn    = regexp.MustCompile(`[@$]\{|\((?:\?\??|\*)\{`)
 	evals     = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
 	globWrite = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
-	aName     = regexp.MustCompile(`^[&*$@%]?\w`)
+	aName     = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
 	inputs    = regexp.MustCompile(`\b(?:ARGV|ENV)\b`)
 )
 
@@ -747,6 +746,7 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 	switch name {
 	case "labfullstmt":
 		if l.gotos {
+			l.labeled = true
 			b := l.newBlock()
 			l.blocks[b].entry = true
 			l.jump(b)
@@ -1281,7 +1281,7 @@ func (l *lowerer) sub(n node, named bool) varID {
 			if module := l.text(n.Child(0, 2)); l.packages[module] { // one of the file's own has its import here
 				how := map[bool]string{true: "::unimport", false: "::import"}[strings.HasPrefix(l.text(n), "no")]
 				l.call(n, append([]Operand{l.made(n, one(Str))}, args...), VoidContext, module+how)
-			} else if module != "constant" { // which keeps it and may call it, as overload does
+			} else { // which keeps it and may call it, as overload does, or gives it to who does, as constant
 				l.emit(n, Op{Kind: opBuiltin, Name: "use", Args: args, lends: l.lendsOf(l.union(args)), loses: true})
 			}
 		case l.bodies[l.body].code != 0:

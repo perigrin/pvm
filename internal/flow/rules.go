@@ -236,7 +236,7 @@ func (r *run) store(id OpID, op *Op, x value) value {
 	if r.inPart(op) {
 		x = x.with(Str)
 	}
-	if op.onto.other || op.onto.glob {
+	if op.onto.other || op.onto.glob || slices.ContainsFunc(op.writes, func(v varID) bool { return r.vars[v].any }) { // or a STORE gets it
 		r.leak(x)
 	}
 	for _, ref := range op.onto.taken {
@@ -351,6 +351,11 @@ func place(r *run, id OpID, op *Op) Type {
 	case op.in == 0:
 		if x := r.arg(op, id, 0); x.none() {
 			return Type{}
+		}
+	}
+	if op.elem == '{' && r.tied && r.tiedAmong(r.targets(op, id)) { // a FETCH gets the key
+		for _, a := range op.Args {
+			r.leakAll(r.typeOf(a, id))
 		}
 	}
 	t := r.picked(op, id, id)
@@ -728,10 +733,11 @@ func builtin(r *run, id OpID, op *Op) Type {
 		if op.Name == "values" {
 			return r.within(op, id)
 		}
+		return anyOf(value{Members: r.keysOf(op)})
 	case "each":
 		if op.Context == ListContext {
 			if t := r.within(op, id); !t.none() {
-				return list{at: []value{{Members: Str}, t.list.rest}}.typ()
+				return list{at: []value{{Members: r.keysOf(op)}, t.list.rest}}.typ()
 			}
 			return list{}.typ()
 		}
@@ -771,6 +777,26 @@ func (r *run) within(op *Op, id OpID) Type {
 		v.Members = Scalar
 	}
 	return anyOf(v)
+}
+
+// keysOf is what the keys are of what op's operand picks: strings, but those of a tied hash are what its class says.
+func (r *run) keysOf(op *Op) Members {
+	for _, ref := range r.operand(op.Args[0]).refs {
+		if r.tiedAmong(r.targets(&r.ops[ref], ref)) {
+			return Scalar
+		}
+	}
+	return Str
+}
+
+// tiedAmong is whether the program may tie one of the arrays and hashes to.
+func (r *run) tiedAmong(to places) bool {
+	for i := range to.len() {
+		if p := to.at(i); r.ties || p == 0 && r.tied || p != 0 && r.vars[p].any {
+			return true
+		}
+	}
+	return false
 }
 
 // rangeOf is what `..` gives between two values that are m together.

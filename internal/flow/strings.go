@@ -73,7 +73,7 @@ func closing(s string, i int) int {
 	open, end := s[i], pair(s[i])
 	for depth, j := 0, i+1; j < len(s); j++ {
 		switch {
-		case s[j] == '\\':
+		case s[j] == '\\' && open != '\\':
 			j++
 		case s[j] == end:
 			if depth == 0 {

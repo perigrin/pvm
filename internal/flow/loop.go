@@ -647,7 +647,7 @@ func (r *run) after(id OpID, v varID) Type {
 	case x.base != 0:
 		return single(r.pathAfter(id, op, v))
 	}
-	if op.Kind == opDeclare && x.state { // one call finds what the last one wrote
+	if op.Kind == opDeclare && (x.state || x.before) { // one call finds what the last one wrote, or what a sub did before it
 		return r.ask(question{wholeFact, 0, v})
 	}
 	if i, ok := r.twiceIn(v, id); ok {
@@ -670,6 +670,9 @@ func (r *run) after(id OpID, v varID) Type {
 	}
 	if x.anytime {
 		out = out.or(r.ask(question{othersFact, int32(b), v}).value)
+		if len(x.lentBy) > 0 {
+			out = out.or(r.ask(question{heldFact, int32(anyKey), v}).value)
+		}
 	}
 	return single(out)
 }
@@ -695,7 +698,7 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 		for x.base != 0 {
 			x = &r.vars[x.base]
 		}
-		if x.state { // one call finds what the last one wrote
+		if x.state || x.before { // one call finds what the last one wrote, or what was written before
 			return loose
 		}
 		return list{}.typ()
@@ -797,7 +800,7 @@ func (r *run) pathAfter(id OpID, op *Op, v varID) value {
 		}
 		return out
 	}
-	if op.Kind == opDeclare && slices.Contains(op.writes, x.base) && r.vars[x.base].sigil != '$' && !r.vars[x.base].state {
+	if op.Kind == opDeclare && slices.Contains(op.writes, x.base) && r.vars[x.base].sigil != '$' && !r.vars[x.base].state && !r.vars[x.base].before {
 		return value{Members: Undef}
 	}
 	return r.elements(r.leads(v, op.block, id+1), x.kind, x.key)

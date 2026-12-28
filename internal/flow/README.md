@@ -8,7 +8,9 @@ it yet; `internal/infer` does that work today, and this package does not import 
 
 ## The parts
 
-A file goes through four steps, and `Analyze` (`analyze.go`) runs them.
+A file goes through four steps, and `Analyze` (`analyze.go`) runs them. A file that does not parse gives a
+`*source.Refusal`. No input should make this package panic; where one does, `Analyze` gives an error that says where,
+and no types, so the other files are still analysed.
 
 1. **Load and parse**, with `internal/source`, as `psc` does.
 2. **Lower** (`lower.go`, `expressions.go`, `strings.go`). One walk over the tree writes a `Program` down: operations in
@@ -140,6 +142,7 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
+- a hash that code outside of the file ties may have keys that are not strings, and they are taken for strings;
 - a module that cannot be seen to do so may weaken a reference that it was given;
 - a loop over a list such as `reverse @x` that takes elements out of `@x`: the loop variable may be a freed scalar that
   perl has used again, and have any value. This is to stay so, as perl's own documentation warns against such code:
