@@ -662,6 +662,9 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	}
 	x := l.expr(a, ScalarContext)
 	keep, stops := l.testOf(name)
+	if x.kind == literal { // as in cond
+		l.made(a, one(Void))
+	}
 	switch {
 	case x.kind != literal:
 		test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
@@ -760,6 +763,7 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 		if !x.fixed.truth() {
 			yes = no
 		}
+		l.made(n, one(Void)) // a statement is known by its first operation, which has to be on the way that is taken
 		l.jump(yes)
 		return
 	}

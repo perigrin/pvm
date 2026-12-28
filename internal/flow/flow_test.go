@@ -283,6 +283,7 @@ func TestConstantSubs(t *testing.T) {
 		"not one, a sub":   "use v5.36;\nsub A () { 0 }\nmy $x = 1;\n$x = [] if A();\n#: $x  Int | ArrayRef",
 		"with no number":   "my $x = 1 <=> 'nan';\n#: $x  Undef",
 		"and with two":     "my ( $x, $y ) = ( 1 <=> 2, 7 % 4 );\n#: $x  Int\n#: $y  Int",
+		"changed twice":    "my ( $x, $y ) = ( 1, 'a' );\n$x = 0 ? 1 : ( $x &&= $x++ );\n#: $y  Str\n$x = 0 || ( $x &&= $x++ );\n#: $y  Str",
 		"a my left out":    "my $x if 0;\n#: $x  Undef",
 		"left out, a loop": "my $x = 1;\nwhile (0) { $x = [] }\n#: $x  Int",
 	})

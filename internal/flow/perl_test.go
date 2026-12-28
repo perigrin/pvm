@@ -271,6 +271,8 @@ var (
 		{"\\(id(E))", "\\id(E)", "(\\(E, id(E)))[1]", "(\\(id(E), V))[1]", "\\(C ? @main::a : E)", "\\(C ? V : V)", "(\\((E, E) x 2))[1]", "(\\(sort V, V))[0]", "${\\(V)}"},
 		{"(keys(%main::h))[0]", "(keys(@main::a))[0]", "scalar(keys(@main::a))", "scalar(keys(%main::h))", "(each(%main::h))[0]", "scalar(each(@main::a))", "(split(/(x)|b/, 'abaxb'))[1]", "scalar(split(/,/, 'a,b'))",
 			"substr(V, 1, 1)", "substr('ab', 5)", "scalar(readline(STDIN))", "(readline(STDIN))[0]", "exec({'/nonexistent'} 'x')", "vec('abcdefgh', 0, 64)", "hex('f' x 20)"},
+		{"(V + E)", "(V - E)", "(V * E)", "(V / (V || 1))", "(V % (V || 1))", "(V ** V)", "(V <=> E)", "(V cmp E)", "(V & E)", "(V | E)", "(V ^ E)", "~V", "(V << 2)", "(V >> 1)", "(V lt E)", "(V &&= 3)", "+V", "-E", "abs(V)", "int(E)",
+			"(V xor E)", "(V == E)", "(1 < V < 3)", "(V *= 2)", "(V -= V)", "(V /= 2)", "(V %= 3)", "(V **= 2)", "(V |= 1)", "(V .= E)", "(V x= 2)", "(V <<= 1)", "(V ^= V)", "do { use v5.26; V | V }", "do { use v5.26; ~V }"},
 		{"time()", "length(V)", "lc(V)", "lc(E)", "CORE::time()"},
 		{"bless([], 'O')", "bless([], 'O')", "sqrt(V)", "sin(V)", "cos(E)", "exp(V)", "log(V || 2)", "atan2(V, E)", "atan2(E, V)", "(-e V)", "(-s V)", "int(V)", "(V . E)", "(V % 1e20)"},
 		{"eval { V = E; E }", "eval { die if C; V = E }", "eval q{V = E}", "(eval { E } // E)", "eval { C && J; E }"},
