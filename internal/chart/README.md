@@ -47,7 +47,7 @@ builds it from a file's `use` statements and `BEGIN` blocks, and the forest
 never loads a module.
 
 A caller can end a parse that has begun: the editor does when an edit replaces
-the text. It gives a `func() error` to `cst.ParseFrom`, `load.ModuleCache`'s
+the text, and recovery from a syntax error when its time is over. It gives a `func() error` to `cst.ParseFrom`, `load.ModuleCache`'s
 `LoadUntil` and `FactsUntil`, or `load.Result`'s `Resolved` and `Retry`, or sets
 `infer.NodeProjectIndex.Stop`, which gives it to all of them. Below those it is
 a `*lex.Stop`, in `recognize.Options` or passed on, which every loop that can

@@ -5,7 +5,11 @@ package load
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/chart/forest"
+	"tamarou.com/pvm/internal/chart/lex"
 )
 
 var errStopped = errors.New("stopped")
@@ -44,6 +48,11 @@ func TestStoppedLoadLeavesNothing(t *testing.T) {
 					if r, err := fresh.LoadUntil(src, inc, stop); !errors.Is(err, errStopped) || r != nil || *asked != n {
 						t.Fatalf("load %d stopped at %d of %d: %v, asked %d times", i+1, n, *all, err, *asked)
 					}
+					for _, e := range fresh.readings {
+						if r := e.reading; r != nil && r.last.b.Forest != nil && r.settled == nil {
+							t.Fatalf("load %d stopped at %d of %d kept a reading that was not settled", i+1, n, *all)
+						}
+					}
 					sameResult(t, fmt.Sprintf("load %d after a stop at %d of %d", i+1, n, *all), fresh.LoadINC(src, inc), want)
 					// This cache holds the readings of the steps before, so fewer asks may do.
 					stop, _ = stopAt(n)
@@ -54,5 +63,49 @@ func TestStoppedLoadLeavesNothing(t *testing.T) {
 				sameResult(t, fmt.Sprintf("load %d after the stops", i+1), cache.LoadINC(src, inc), want)
 			}
 		})
+	}
+}
+
+// TestEveryEntryAsks: each way into a parse or a load is ended by its stop, those a load goes through on its way too.
+func TestEveryEntryAsks(t *testing.T) {
+	over := func() error { return errStopped }
+	long := strings.Repeat("$x = $x + 1;\n", 100)
+	inc := known(modules(t, map[string]string{"Has.pm": "package Has;\n1;\n"}), perlLib)
+	src := []byte("use Gone;\n" + long + "foo 'a';\n")
+	session := func() *session {
+		s := newSession(inc, func(string) ([]byte, bool) { return nil, false })
+		s.stop = lex.NewStop(over)
+		return s
+	}
+	for name, run := range map[string]func() error{
+		"Retry": func() error {
+			r := LoadINC(src, inc)
+			f, ref := forest.Parse(r.File.tab, src, r.Scope())
+			if f != nil {
+				t.Fatal("the text is not refused")
+			}
+			_, err := r.Retry(src, ref, over)
+			return err
+		},
+		"Resolved": func() error {
+			_, err := LoadINC([]byte(long), inc).Resolved([]byte(long), over)
+			return err
+		},
+		"module": func() (err error) { // found nowhere, so that nothing after it asks
+			s := session()
+			defer s.stop.Caught(&err)
+			s.module("Gone")
+			return nil
+		},
+		"the session behind": func() (err error) {
+			s := session()
+			defer s.stop.Caught(&err)
+			s.source("Has")
+			return nil
+		},
+	} {
+		if err := run(); !errors.Is(err, errStopped) {
+			t.Errorf("%s: %v, want it stopped", name, err)
+		}
 	}
 }

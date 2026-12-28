@@ -33,21 +33,26 @@ func (s *Stop) Step(n int) {
 	}
 }
 
-// Ask asks now: before a piece of work that may be long and takes no steps itself.
+// Ask asks now: before a piece of work that may be long and takes no steps itself. Once it has been given an error it
+// gives that again, without a question, until Caught.
 func (s *Stop) Ask() {
 	if s == nil {
 		return
 	}
 	s.steps = 0
-	if s.err = s.ask(); s.err != nil {
+	if s.err == nil {
+		s.err = s.ask()
+	}
+	if s.err != nil {
 		panic(s)
 	}
 }
 
-// Caught, deferred, puts in err the error the parse was stopped by, if it was; any other panic goes on.
+// Caught, deferred, puts in err the error the parse was stopped by, if it was, and has the Stop ask
+// again; any other panic goes on.
 func (s *Stop) Caught(err *error) {
 	if s != nil && s.err != nil {
 		recover()
-		*err = s.err
+		*err, s.err = s.err, nil
 	}
 }

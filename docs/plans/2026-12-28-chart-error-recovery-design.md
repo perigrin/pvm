@@ -58,7 +58,7 @@ These are the orchestrator's calls, put to perigrin with the proposal except whe
 
 ## 6. The time it may take
 
-A text that is read wrongly can be very slow: a list of words that lost its quote took over two minutes for 1.5 kB (issue a46cedca, 10 seconds since its loop was repaired). So recovery has a limit. Before each repair it stops if the reads so far took more than 2 seconds in the editor, or 10 in `psc check`; a read that has begun is stopped partway too, once it can be (issue 6002a394). Both numbers are the orchestrator's, not put.
+A text that is read wrongly can be very slow: a list of words that lost its quote took over two minutes for 1.5 kB (issue a46cedca, 10 seconds since its loop was repaired). So recovery has a limit. It ends 10 seconds after `psc check` began on the file, or after 2 in the editor, before a repair or partway through the read of one (issue 6002a394). The first read of a file, before any repair, has no limit. Both numbers are the orchestrator's, not put.
 
 ## 7. Built when
 
