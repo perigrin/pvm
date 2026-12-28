@@ -875,6 +875,9 @@ func (w *nodeWalk[N]) callee(name string, pos int) (callee, bool) {
 		return callee{}, false
 	}
 	name = colons(name)
+	if w.opts.Untrusted[bareName(name)] {
+		return callee{}, false
+	}
 	qualified := strings.Contains(name, "::")
 	q := qualify(name, w.pkg)
 	if sym, ok := w.lexicalSub(name, pos); ok {

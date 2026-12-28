@@ -106,6 +106,11 @@ type Options struct {
 	// Index is the project index AnalyzeNode types a call into another
 	// module through; nil for none. Only AnalyzeNode reads it.
 	Index *NodeProjectIndex
+
+	// Untrusted is the names, without sigil or package, that text taken
+	// out of the file may assign or declare. No type is known of what
+	// has one: a variable is any its sigil allows, and a call has none.
+	Untrusted map[string]bool
 }
 
 // satisfies reports whether actual satisfies required under opts.

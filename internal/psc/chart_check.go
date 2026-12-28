@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"tamarou.com/pvm/internal/chart/load"
@@ -37,6 +38,14 @@ type chartChecker struct {
 	cache    *load.ModuleCache // the indexes'
 	verbose  bool              // whether a note that rests on something unread ends with the loader's whole reason
 	stop     func() error      // the indexes'
+	now      func() time.Time  // nil for the real time
+}
+
+func (c *chartChecker) time() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 // newChartChecker is the checker for the files under target, on @INC as incRoots gives it, with why as incRoots'.
@@ -64,8 +73,13 @@ func dollarBracket(version string) string {
 	return fmt.Sprintf("%d.%03d%03d", major, minor, patch)
 }
 
-// analyze is the analysis of the file at path, whose text is source, with its #! line's -I ahead of the run's.
+// analyze is the analysis of the file at path, whose text is source.
 func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnalysis, error) {
+	return c.index(source).AnalyzeSource(path, source)
+}
+
+// index is what analyses a file whose text is source, with its #! line's -I ahead of the run's.
+func (c *chartChecker) index(source []byte) *infer.NodeProjectIndex {
 	inc := c.inc
 	inc.Include = withShebang(source, c.perlPath, inc.Include)
 	key := strings.Join(inc.Include, "\x00")
@@ -75,7 +89,7 @@ func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnaly
 		idx.Options, idx.Cache, idx.Stop = c.opts, c.cache, c.stop
 		c.indexes[key] = idx
 	}
-	return idx.AnalyzeSource(path, source)
+	return idx
 }
 
 // errDiagnostics is what a command returns once it has printed what is wrong with a file.
@@ -94,11 +108,22 @@ func refusalError(w io.Writer, path string, source []byte, err error) error {
 	return errDiagnostics
 }
 
-// check is what psc check reports of the file at path, as found gives it.
+// check is what psc check reports of the file at path: what open does, and past a syntax error what recover can read.
 func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {
+	deadline := c.time().Add(checkLimit)
 	_, refused, diags, err := c.open(path, source)
 	if refused != nil {
-		diags[len(diags)-1].Message += uncheckedRest
+		first := &diags[len(diags)-1]
+		if rec := c.recover(path, source, refused, deadline); rec == nil {
+			first.Message += uncheckedRest
+		} else {
+			first.Message += rec.unchecked(source)
+			diags = slices.DeleteFunc(diags, func(d infer.Diagnostic) bool { // the text repaired says more of an import before it
+				return d.Code != CodeSyntax && slices.ContainsFunc(rec.diags, func(r infer.Diagnostic) bool { return r.StartByte == d.StartByte })
+			})
+			diags = append(diags, rec.diags...)
+			slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+		}
 	}
 	if c.verbose {
 		for i, d := range diags {
@@ -115,7 +140,12 @@ const uncheckedRest = "; nothing else in the file was checked"
 
 // open is the analysis of the file at path, or the chart's refusal of it, and what check reports of it, the refusal last.
 func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis, *infer.NodeRefusal, []infer.Diagnostic, error) {
-	res, err := c.analyze(path, source)
+	return c.read(path, source, &blanked{})
+}
+
+// read is open of the file at path whose text, less b, is source.
+func (c *chartChecker) read(path string, source []byte, b *blanked) (*infer.NodeFileAnalysis, *infer.NodeRefusal, []infer.Diagnostic, error) {
+	res, err := c.index(source).AnalyzeBlanked(path, source, b.names, b.unread)
 	var refused *infer.NodeRefusal
 	switch {
 	case errors.As(err, &refused):
@@ -131,7 +161,11 @@ func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis
 			res.Diagnostics[i].Suggestion = "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"
 		}
 	}
-	diags := append(append(loaderDiagnostics(res, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
+	said := res
+	if b.names != nil {
+		said = b.without(res)
+	}
+	diags := append(append(loaderDiagnostics(said, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
 	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return res, nil, diags, nil
 }
@@ -147,7 +181,6 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 	why, open := refusedAt(r, src)
 	found := "if a sub is missing, " + declaring("foo") + "; syntax that a module adds cannot be declared, and `perl -c` says whether perl accepts the file"
 	if len(r.Undeclared) > 0 {
-		why, open = fmt.Sprintf("nothing declares `%s` before it is used here", r.Undeclared[0]), false
 		found = supplying([]use{{name: r.Undeclared[0], feature: load.FeatureOf(r.Undeclared[0])}})
 	}
 	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
@@ -220,6 +253,9 @@ func mayQuote(l *load.Result, u load.Unread, src []byte) bool {
 // open bracket is named where the code ends, or where it is no block's, which a statement inside does not end.
 // open is whether the code ends with one open.
 func refusedAt(r *infer.NodeRefusal, src []byte) (why string, open bool) {
+	if len(r.Undeclared) > 0 {
+		return fmt.Sprintf("nothing declares `%s` before it is used here", r.Undeclared[0]), false
+	}
 	const unknown = "perl's grammar does not allow what is here"
 	if r.Loaded.File == nil || r.Loaded.File.Stream == nil || r.Loaded.File.Pos != nil {
 		return unknown, false

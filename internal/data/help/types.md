@@ -78,13 +78,23 @@ default:
 
 ## Syntax Errors and Missing Modules
 
-A syntax error is reported where perl stops, and nothing else in that
-file is checked, so an error further down shows only once the first one
-is fixed:
+A syntax error is reported where perl stops. The statement it is in is
+not checked, and the message says which lines that is. The rest of the
+file is checked as if that statement were not there:
 
 ```
-script.pl:3:9: error: syntax error: `;` cannot follow `=` here; nothing else in the file was checked [syntax]
+script.pl:3:9: error: syntax error: `;` cannot follow `=` here; line 3 was not checked [syntax]
+script.pl:7:12: error: left operand of "+": expected Num, got Undef [coercion-mismatch]
 ```
+
+Nothing is reported about a name that the unchecked lines use, because
+what they do to it is not known, nor after a quote or a here-document that
+may have lost its end: the message then says after which line nothing else
+was checked. A missing `}` is taken to stand where the indentation says it
+belongs, and nothing is reported about a name used in that block. A
+second place perl would stop at is a note, since the first error may be
+its cause. Where `psc check` finds no way past the errors, the message
+ends with "nothing else in the file was checked".
 
 A module perl cannot find is an error with perl's own message, "Can't
 locate Foo.pm in @INC", and the rest of the file is still checked.

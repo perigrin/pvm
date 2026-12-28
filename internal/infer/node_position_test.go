@@ -134,3 +134,42 @@ func TestOutlineRedeclared(t *testing.T) {
 		t.Errorf("%v, want %v", got, want)
 	}
 }
+
+// TestUntrustedNames: nothing is known of what has an untrusted name, though the text left gives it a type, and an
+// import handed in counts as one psc cannot read.
+func TestUntrustedNames(t *testing.T) {
+	src := []byte("my $u = undef;\nsub f { undef }\nmy $x = $u + 1;\nmy $y = f() + 1;\nmy $z = undef() + 1;\n")
+	count := func(untrusted map[string]bool) int {
+		a, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeBlanked("x.pl", src, untrusted, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(a.Diagnostics)
+	}
+	if all, less := count(nil), count(map[string]bool{"u": true, "f": true}); all != 3 || less != 1 {
+		t.Errorf("%d diagnostics and %d without the names, want 3 and 1", all, less)
+	}
+	// what its elements hold and its class are forgotten too
+	for _, src := range []string{
+		"my @u = (1, 2); my $x = $u[0];",
+		"my %u = (k => 1); my $x = $u{k};",
+		"package Foo; sub new { bless {}, shift } sub m { 1 } package main; my $u = Foo->new; my $x = $u->m;",
+	} {
+		for want, untrusted := range map[string]map[string]bool{"Int": nil, "Scalar": {"u": true}} {
+			a, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeBlanked("x.pl", []byte(src+" print $x;"), untrusted, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if typ, _ := a.TypeAt(len(src) + 7); typ.String() != want {
+				t.Errorf("%s: %s with %v untrusted, want %s", src, typ, untrusted, want)
+			}
+		}
+	}
+	a, err := infer.NewNodeProjectIndex(load.INC{}).AnalyzeBlanked("x.pl", []byte("foo 'a', 1;\n"), nil, []load.Unread{{Module: "Gone", Package: "main", Anywhere: true, Reason: "blanked"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Undeclared) != 1 || a.Undeclared[0].Name != "foo" {
+		t.Errorf("undeclared %+v, want foo", a.Undeclared)
+	}
+}
