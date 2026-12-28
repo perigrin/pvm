@@ -53,6 +53,8 @@ type Diagnostic struct {
 	Kept string
 	// UndefAt is 1 + the byte where the undef a note rests on is given, where only one path of several gives it, 0 elsewhere.
 	UndefAt int
+	// Names are the names a note on an import is about, each in backticks, "" where it is about the import itself.
+	Names string
 }
 
 // Machine-readable diagnostic code constants.

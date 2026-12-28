@@ -532,10 +532,14 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 		if slices.ContainsFunc(all, func(o use) bool { return o.others }) {
 			others = ", or another import above"
 		}
+		names := ""
+		for _, u := range all {
+			names += "`" + u.name + "`"
+		}
 		msg := fmt.Sprintf("psc cannot tell what %s; %s may come from ", listed(all), them)
 		out = append(out, infer.Diagnostic{StartByte: uint32(u.at), EndByte: uint32(u.at + len(u.name)), Severity: infer.Info,
 			Code: CodeUnreadImport, Message: msg + cause + others, Kept: msg + load.WithoutLine(cause) + others,
-			Suggestion: settles(u.from[0], supplying(all)), Unread: u.from[0]})
+			Suggestion: settles(u.from[0], supplying(all)), Unread: u.from[0], Names: names})
 	}
 	return out
 }

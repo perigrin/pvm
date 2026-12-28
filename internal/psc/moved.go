@@ -244,7 +244,7 @@ func (d *document) symbols() []infer.Symbol {
 // stay while nothing but the blanked text has changed since, so that they do not come and go with each statement that is
 // typed. After a change elsewhere, which may have settled any of them, only one that was found again, before it was
 // withheld, does. A note on an import, whose list of names would change with
-// each one typed, keeps old's words while that import is not read.
+// each one typed, keeps old's words while that import is not read, and no other note names what it does.
 func (d *document) keep(old *document, source []byte) {
 	if d.old = old; old == nil {
 		return
@@ -275,9 +275,16 @@ func (d *document) keep(old *document, source []byte) {
 		}
 	}
 	now := slices.DeleteFunc(slices.Clone(d.diags), func(g infer.Diagnostic) bool {
-		return g.Code == CodeUnreadImport && slices.ContainsFunc(notes, func(n infer.Diagnostic) bool { return n.Unread.Pos == g.Unread.Pos })
+		return g.Code == CodeUnreadImport && slices.ContainsFunc(notes, func(n infer.Diagnostic) bool {
+			return n.Unread.Pos == g.Unread.Pos || slices.ContainsFunc(namesOf(g), func(name string) bool { return slices.Contains(namesOf(n), name) })
+		})
 	})
 	d.diags = byPlace(append(merged(still, now), notes...))
+}
+
+// namesOf are the names g, the note on an import, is about.
+func namesOf(g infer.Diagnostic) []string {
+	return strings.FieldsFunc(g.Names, func(c rune) bool { return c == '`' })
 }
 
 // place is sym where its declaration is in d.text, false if an edit deleted the declaration or touched its name.

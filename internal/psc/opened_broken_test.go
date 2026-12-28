@@ -316,6 +316,13 @@ func TestKeptErrorGoesWithItsCause(t *testing.T) {
 		})
 	}
 
+	// The same words elsewhere are another error.
+	k, _ := openBroken(t, "my $x = undef;\nmy $z = undef;\nprint $x + 1;\nprint $z + 1;\nmy $k = 1;\n")
+	require.Len(t, k.replace("my $k = 1;", "my $k = ;"), 3)
+	left := k.replace("my $x = undef;", "my $x = 5;")
+	require.Len(t, left, 2)
+	assert.Equal(t, "$z", k.in(left[0].Range))
+
 	// Past a quote that lost its end nothing is reported, but what is found there again is no less true than it was.
 	k, diags := openBroken(t, "my $y = 2;\nmy $s = 'a';\nprint undef() + 1;\nprint 'b';\n")
 	require.Len(t, diags, 1)
@@ -371,8 +378,38 @@ func TestNoteOnImportKeepsItsWords(t *testing.T) {
 		})
 	}
 
+	k, _ := openBroken(t, "use Nope;\none 'a', 1;\n# here\n")
+	diags := k.replace("one 'a', 1;", "my $z = ;")
+	require.Len(t, notesOf(diags), 1)
+	assert.Equal(t, CodeUnreadImport, diags[0].Code)
+	assert.Equal(t, 0, diags[0].Range.Start.Line, "nothing it names is left: it stands at the import")
+
+	// Another import below may bring the name too: it is in one note. One that only what is typed now needs
+	// has its own.
+	for _, module := range []string{"Nope", "Gone"} {
+		k, diags = openBroken(t, "use Nope;\none 'a', 1;\n# here\nmy $k = 1;\n")
+		was := notesOf(diags)
+		require.Len(t, was, 1)
+		k.replace("my $k = 1;", "my $k = ;")
+		assert.Equal(t, was, notesOf(k.replace("use Nope;\n", "use Nope;\nuse "+module+";\n")), module)
+		k, _ = openBroken(t, "use Nope;\none 'a', 1;\n# here\nmy $k = 1;\n")
+		k.replace("my $k = 1;", "my $k = ;")
+		now := notesOf(k.replace("# here", "use "+module+";\ntwo 'a', 2;"))
+		require.Len(t, now, 2, module)
+		assert.Equal(t, was[0], now[0])
+		assert.Contains(t, now[1], "`two` is")
+	}
+
+	// The import at the same place may be another module's.
+	k, diags = openBroken(t, "use Nope\n  'a';\none 'a', 1;\nmy $k = 1;\n")
+	require.Contains(t, notesOf(diags)[0], "Nope")
+	k.replace("my $k = 1;", "my $k = ;")
+	gone := notesOf(k.replace("Nope", "Gone"))
+	require.Len(t, gone, 1)
+	assert.Contains(t, gone[0], "Gone")
+
 	// A line it names is not said once it is another, and it goes with its import.
-	k, diags := openBroken(t, "# here\n"+block+"print foo(1);\n")
+	k, diags = openBroken(t, "# here\n"+block+"print foo(1);\n")
 	require.Contains(t, notesOf(diags)[0], "at line 2,")
 	moved := notesOf(k.replace("# here", "\n\nmy $z = ;"))
 	require.Len(t, moved, 1)
@@ -499,8 +536,10 @@ func TestFirstErrorWaitsForThePause(t *testing.T) {
 func asked(t *testing.T, r *rig, uri string) <-chan *document {
 	t.Helper()
 	o, got := r.s.owner(uri), make(chan *document, 1)
+	var before, n int
+	o.call(func() { before = len(o.waiters) })
 	go func() { got <- o.current() }()
-	for n := 0; n == 0; {
+	for n = before; n == before; {
 		o.call(func() { n = len(o.waiters) })
 	}
 	return got
@@ -538,42 +577,42 @@ func TestRequestWaitsForRecoveryNoLongerThanItsLimit(t *testing.T) {
 	}
 	until(func() bool { return o.waiting })
 	r.clk.Advance(requestWait - time.Millisecond)
-	o.call(func() { o.parseDelay = time.Hour })
+	second := asked(t, r, ownedURI)
+	o.call(func() {})
 	assert.Empty(t, got)
-	r.s.change(ownedURI, 2, []byte("!2"))
-	until(func() bool { return o.version == 2 })
-	r.clk.Advance(time.Millisecond)
-	until(func() bool { return o.waited })
-	assert.Empty(t, got, "nothing is read, and the new text is not parsed yet")
-	r.clk.Advance(time.Hour)
+	r.clk.Advance(time.Millisecond) // the second does not begin the wait again
 	assert.True(t, answer(got).rec.part)
-	<-reading
+	assert.True(t, answer(second).rec.part)
+	assert.True(t, r.s.snapshot(ownedURI).rec.part, "it has been waited for, and the clock stands")
 
-	o.call(func() { o.parseDelay = 0 })
-	r.s.change(ownedURI, 3, []byte("v3"))
+	r.s.change(ownedURI, 2, []byte("v2"))
 	require.Nil(t, r.s.snapshot(ownedURI).rec)
-	r.s.change(ownedURI, 4, []byte("!4"))
+	r.s.change(ownedURI, 3, []byte("!3"))
 	<-reading
 	got = asked(t, r, ownedURI)
 	until(func() bool { return o.waiting })
-	r.clk.Advance(requestWait * 3 / 5)
-	o.call(func() { o.parseDelay = time.Hour })
-	r.s.change(ownedURI, 5, []byte("!5"))
-	until(func() bool { return o.version == 5 })
-	r.clk.Advance(requestWait * 2 / 5)
+	r.clk.Advance(requestWait / 5)
+	o.call(func() {})
+	assert.Empty(t, got, "a version was read since: its recovery is waited for")
+	r.s.change(ownedURI, 4, []byte("!4"))
 	d := answer(got)
 	assert.Nil(t, d.rec)
-	assert.Equal(t, "!5", string(d.text.Text))
+	assert.Equal(t, "!3", string(d.text.Text), "a key overtakes the request")
+	assert.Len(t, d.edits, 1)
+	<-reading
+	d = r.s.snapshot(ownedURI) // the clock stands: it waits for no recovery between two keys
+	assert.Equal(t, "!4", string(d.text.Text))
 	assert.Len(t, d.edits, 2)
 }
 
-// TestRequestWaitsForSlowParseNoLongerThanItsLimit: with a version to answer from, half a second is all a request waits,
-// though no parse ends before the next key. Without one it waits for the first parse.
-func TestRequestWaitsForSlowParseNoLongerThanItsLimit(t *testing.T) {
-	r := newRig(t, nil)
+// TestRequestWaitsForTheParse: an outline is asked for once, so in a file without a syntax error it is that of the text
+// of now, however long the parse takes. In one with a syntax error, where key after key ends the parse, a request is
+// answered at the next key.
+func TestRequestWaitsForTheParse(t *testing.T) {
+	r := slowRest(t, func(context.Context) (*document, error) { return nil, &refusedError{} })
 	whole, slow := r.s.compute, make(chan struct{})
 	r.s.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
-		if text[0] == '!' {
+		if bytes.HasSuffix(text, []byte("slow")) {
 			select {
 			case <-slow:
 			case <-ctx.Done():
@@ -585,27 +624,41 @@ func TestRequestWaitsForSlowParseNoLongerThanItsLimit(t *testing.T) {
 	r.s.open(ownedURI, 1, []byte("v1"))
 	require.NotNil(t, r.s.snapshot(ownedURI))
 	r.s.change(ownedURI, 2, []byte("!2"))
+	require.Len(t, r.s.snapshot(ownedURI).edits, 1)
+	r.s.change(ownedURI, 3, []byte("!3 slow"))
 	got := asked(t, r, ownedURI)
-	for v := 3; v < 8; v++ {
-		require.Empty(t, got)
-		r.clk.Advance(requestWait / 5)
-		r.s.change(ownedURI, v, fmt.Appendf(nil, "!%d", v))
-	}
+	r.s.change(ownedURI, 4, []byte("!4 slow"))
 	select {
 	case d := <-got:
-		assert.GreaterOrEqual(t, len(d.edits), 5, "the first version, moved")
+		assert.Equal(t, "!3 slow", string(d.text.Text))
 	case <-time.After(10 * time.Second):
 		t.Fatal("no answer")
 	}
 
-	const other = "file:///other.pl"
-	r.s.open(other, 1, []byte("!"))
-	got = asked(t, r, other)
+	r.s.change(ownedURI, 5, []byte("v5"))
+	require.Empty(t, r.s.snapshot(ownedURI).edits)
+	r.s.change(ownedURI, 6, []byte("v6 slow"))
+	got = asked(t, r, ownedURI)
+	r.s.change(ownedURI, 7, []byte("v7 slow"))
 	r.clk.Advance(10 * requestWait)
-	r.s.owner(other).call(func() {})
+	r.s.owner(ownedURI).call(func() {})
 	assert.Empty(t, got)
 	close(slow)
-	assert.Empty(t, (<-got).edits)
+	d := <-got
+	assert.Equal(t, 7, d.version)
+	assert.Empty(t, d.edits)
+}
+
+// TestLatePartIsNotServed: the part before the error that is read after the recovery ended changes nothing.
+func TestLatePartIsNotServed(t *testing.T) {
+	r := slowRest(t, func(context.Context) (*document, error) {
+		return &document{analysis: &infer.NodeFileAnalysis{}, rec: &recovered{}}, nil
+	})
+	r.s.open(ownedURI, 1, []byte("!1"))
+	require.False(t, r.s.snapshot(ownedURI).rec.part)
+	o := r.s.owner(ownedURI)
+	o.send(parseResult{gen: 1, doc: &document{rec: &recovered{part: true}}, more: true})
+	assert.False(t, r.s.snapshot(ownedURI).rec.part)
 }
 
 // TestPartServedStays: where the recovery fails after a request was answered from the part before the error, that part
@@ -637,7 +690,9 @@ func TestPartServedStays(t *testing.T) {
 		close(fail)
 		assert.Equal(t, 1, o.snap.version) // a write of it now is a race
 	})
-	settle(h, keptURI)
+	for ended := false; !ended; {
+		o.call(func() { ended = o.finished == o.gen })
+	}
 	assert.True(t, s.snapshot(keptURI).rec.part)
 	all := publications(t, out, keptURI)
 	assert.Contains(t, all[len(all)-1].Diagnostics[0].Message, "those of the part before it")

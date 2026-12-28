@@ -27,9 +27,8 @@ var parseSlots = make(chan struct{}, max(2, runtime.NumCPU()/2))
 // outside parseSlots, so that no parse waits for one.
 var recoverySlot = make(chan struct{}, 1)
 
-// requestWait is how long a request waits for the text to be parsed and read
-// past a syntax error, before it is answered from the last version that was.
-// Where there is none it waits for the parse, and only then this long.
+// requestWait is how long a request waits, once the text is parsed, for it to
+// be read past its syntax error, before it is answered from what there is.
 const requestWait = 500 * time.Millisecond
 
 // clock makes the owner's timers, so a test can drive them by hand.
@@ -99,7 +98,8 @@ type owner struct {
 	last                   parseResult // the last result of the current parse or one before
 	snap                   *document   // the last tree that landed; nil before one does
 	waiters                []chan *document
-	waiting, waited        bool // requestWait has begun for the waiters, and is over
+	waiting                bool // requestWait has begun for the waiters
+	waited                 bool // it was over, or an edit came, before the last recovery ended: none is waited for until one does
 	parseT, diagT, waitT   timer
 }
 
@@ -155,9 +155,7 @@ func (o *owner) run() {
 				o.startParse()
 			}
 		case <-o.waitT.C():
-			// An edit since may have begun another parse; the keys of
-			// a fast typist would put the answer off again and again.
-			if o.waited = true; !o.nothingRead() || o.recovering() {
+			if o.waited = true; o.recovering() {
 				o.answerEarly()
 			}
 		case r := <-o.results:
@@ -178,10 +176,8 @@ func (o *owner) run() {
 				if o.diagDue {
 					o.show()
 				}
-				if o.waited {
-					o.answerEarly()
-				} else if len(o.waiters) > 0 {
-					o.limitWait()
+				if len(o.waiters) > 0 {
+					o.awaitRecovery()
 				}
 				break
 			}
@@ -222,7 +218,7 @@ func (o *owner) land() {
 	if o.diagDue {
 		o.show()
 	}
-	o.diagDue = false
+	o.diagDue, o.waited = false, false
 	o.serve()
 }
 
@@ -231,14 +227,16 @@ func (o *owner) serve() {
 	for _, w := range o.waiters {
 		w <- o.view()
 	}
-	o.waiters, o.waiting, o.waited = nil, false, false
+	o.waiters, o.waiting = nil, false
 	stopTimer(o.waitT)
 }
 
-// limitWait begins requestWait, unless it has begun: an edit does not
-// begin it again.
-func (o *owner) limitWait() {
-	if !o.waiting {
+// awaitRecovery begins requestWait for the waiters, unless it has begun, or
+// answers them where it is not to be waited for.
+func (o *owner) awaitRecovery() {
+	if o.waited {
+		o.answerEarly()
+	} else if !o.waiting {
 		o.waiting = true
 		o.waitT.Reset(o.waitLimit)
 	}
@@ -247,7 +245,7 @@ func (o *owner) limitWait() {
 // recovering is whether the text is being read past its syntax error.
 func (o *owner) recovering() bool { return o.last.gen == o.gen && o.finished != o.gen }
 
-// answerEarly answers the requests that waited requestWait: from the last
+// answerEarly answers the requests before the recovery ends: from the last
 // version read further than its syntax error, or else, once that is read,
 // from the part of this one before it.
 func (o *owner) answerEarly() {
@@ -389,6 +387,16 @@ func (o *owner) applyEdit(version int, text []byte) {
 	if version <= o.version {
 		return
 	}
+	if o.recovering() {
+		o.waited = true
+	}
+	if o.last.err != nil || o.last.doc != nil && o.last.doc.rec != nil {
+		// In a file with a syntax error, keys may cancel parse after parse.
+		// What was asked before this one is answered, and asked again after.
+		if !o.nothingRead() {
+			o.serve()
+		}
+	}
 	if e, ok := newTextEdit(o.text.Text, text); ok {
 		for d := o.snap; d != nil; d = d.old {
 			d.edits = append(d.edits, e)
@@ -428,8 +436,8 @@ func (o *owner) current() *document {
 			reply <- o.view()
 			return
 		}
-		if o.waiters = append(o.waiters, reply); !o.nothingRead() || o.recovering() {
-			o.limitWait()
+		if o.waiters = append(o.waiters, reply); o.recovering() {
+			o.awaitRecovery()
 		}
 	})
 	if !ok {
