@@ -39,6 +39,19 @@ func holds(t *testing.T, tests map[string]string) {
 	}
 }
 
+// TestSteps: what CORE.tpm says of `++` and `--`, before and behind.
+func TestSteps(t *testing.T) {
+	holds(t, map[string]string{
+		"a whole number": "my $x = 1;\nmy $y = $x++;\nmy $z = --$x;\n#: $x  Int | Inf\n#: $y  Int\n#: $z  Int | Inf",
+		"a number":       "my $x = 1.5;\nmy $y = $x--;\nmy $z = ++$x;\n#: $x  Num | Inf\n#: $y  Num\n#: $z  Num | Inf",
+		"a string":       "my $x = 'az';\nmy $y = $x++;\n#: $x  Str\n#: $y  Str\n$x--;\n#: $x  Num | Inf | NaN",
+		"nothing yet":    "my ( $x, $y );\nmy $p = $x++;\nmy $q = $y--;\n#: $x  Int | Inf\n#: $p  Int\n#: $y  Int | Inf\n#: $q  Undef",
+		"a boolean":      "my $x = !!@ARGV;\nmy $y = $x++;\n#: $x  Int | Inf\n#: $y  True | False",
+		"a glob":         "my $x = *STDOUT;\nmy $y = $x++;\n#: $x  Int | Inf\n#: $y  Glob",
+		"an object":      "my $x = bless [];\nmy $y = $x--;\n#: $x  Int | Inf\n#: $y  Blessed[Ref[Array]]",
+	})
+}
+
 func TestCodeInStrings(t *testing.T) {
 	holds(t, map[string]string{
 		"a block in a string writes":      "my $x = 1;\nmy $s = \"a @{[ $x = [] ]}\";\n#: $x  ArrayRef\n#: $s  Str",
@@ -231,8 +244,201 @@ func TestImports(t *testing.T) {
 		"not as a test":      "use Unread ':all';\nmy $x = 1;\nif ( not $x ) {\n#: $x  Scalar\n}",
 		"reftype by a tag":   "use Unread ':all';\nuse Scalar::Util;\nmy $x = $ARGV[0] ? 1 : [];\nif ( reftype($x) eq 'ARRAY' ) {\n#: $x  Scalar\n}",
 		"one put together":   "use Unread 'ti' . 'me', 'length';\n" + all,
+		"use re":             "use re 'eval';\nmy $m;\neval q{$m = 1};\n#: $m  Scalar",
+		"for every package":  "BEGIN { no strict 'refs'; *{\"CORE::GLOBAL::time\"} = sub { [] } }\nmy $x = time;\nmy $y = sleep 0;\n#: $x  Scalar\n#: $y  Int",
+		"a worked out name":  "BEGIN { no strict 'refs'; my $n = 'time'; *{\"CORE::GLOBAL::$n\"} = sub { [] } }\nmy $x = time;\n#: $x  Scalar",
+		"from the same file": "BEGIN { package M; $INC{'M.pm'} = 1; require Exporter; our @ISA = 'Exporter'; our @EXPORT = 'time'; sub time { [] } }\nuse M;\nmy $x = time;\nmy $y = sleep 0;\n#: $x  Scalar\n#: $y  Int",
+		"import in BEGIN":    "BEGIN { require Time::gmtime; Time::gmtime->import }\nmy $x = gmtime 0;\n#: $x  Scalar",
+		"use if":             "use if $], 'Unread', 'time';\nmy $x = time;\n#: $x  Scalar",
+		"a method's name":    "sub C::time { [] }\nmy $x = time;\n#: $x  Int",
 		"ref as a test":      "use Unread ':all';\nmy $x = $ARGV[0] ? 1 : [];\nif ( ref $x ) {\n#: $x  Scalar\n}",
 		"blessed as a test":  "use Unread qw(reftype);\nuse Scalar::Util;\nmy $x = $ARGV[0] ? 1 : [];\nif ( reftype($x) eq 'ARRAY' ) {\n#: $x  Scalar\n}",
+	})
+}
+
+// TestInteger: `use integer` holds as far as a `my`, and in a sub inside it.
+func TestInteger(t *testing.T) {
+	holds(t, map[string]string{
+		"holds":         "my $x = $ARGV[0];\nuse integer;\nmy ( $p, $q, $n, $c ) = ( $x + 1, 5 / 2, -$x, $x <=> 1 );\n#: $p  Int\n#: $q  Int\n#: $n  Str\n#: $c  Int",
+		"of an object":  "use integer;\nsub f { my ($x) = @_; my $y = $x <=> 1;\n#: $y  Undef | Int | Blessed[Ref]\n}",
+		"not for all":   "use integer;\nmy ( $p, $q ) = ( 2 ** 0.5, abs 1.5 );\n#: $p  Num | Inf | NaN\n#: $q  Num",
+		"in a block":    "{ use integer; }\nmy $x = 5 / 2;\n#: $x  Num",
+		"given up":      "use integer;\n{ no integer; my $x = 5 / 2;\n#: $x  Num\n}\nmy $x = 5 / 2;\n#: $x  Int",
+		"in a sub":      "use integer;\nsub f { my $x = 5 / 2;\n#: $x  Int\n}\nno integer;",
+		"with an equal": "use integer;\nmy $x = 1.5;\n$x /= 2;\n#: $x  Int",
+		"compares":      "use integer;\nmy $x = 1.5 < 1.7;\n#: $x  True | False",
+	})
+}
+
+// TestConstantSubs: a sub that only gives a constant is that, and what it leaves out is no part of the program.
+func TestConstantSubs(t *testing.T) {
+	holds(t, map[string]string{
+		"one":               "use constant A => 3;\nmy $x = A * 2;\n#: $x  Int",
+		"several":           "use constant { A => 1, 'B' => 'b' };\nmy ( $x, $y ) = ( A + 1, B );\n#: $x  Int\n#: $y  Str",
+		"of another":        "use constant A => 3;\nuse constant B => A << 2;\nmy $x = B / 4;\n#: $x  Int",
+		"a sub":             "sub A :prototype() { 3 }\nsub B :prototype() { A; }\nmy ( $x, $y, $z ) = ( A / 3, B() / 3, main::A + 1 );\n#: $x  Int\n#: $y  Int\n#: $z  Int",
+		"of its package":    "package P;\nuse constant A => 0;\npackage main;\nuse constant A => 1;\nmy $x = 1;\n$x = [] if A;\n#: $x  ArrayRef\n$x = 1 if P::A;\n#: $x  ArrayRef",
+		"of a block":        "package P { use constant A => 0; }\nmy $x = 1;\n$x = [] if P::A;\n#: $x  Int",
+		"in a sub":          "use constant A => 0;\nsub f { my $x = 1;\n$x = [] if A;\n#: $x  Int\n}",
+		"left out":          "use constant A => 0;\nmy $x = 1;\nif (A) { $x = [];\n#: $x  None\n} else { $x = 'a' }\n#: $x  Str",
+		"or":                "use constant A => 0;\nmy $x = 1;\nA and $x = [];\nA || ( $x = 'a' );\n#: $x  Str\nmy $y = A && $x;\n#: $y  Int",
+		"unless":            "my $x = 1;\n$x = [] unless 1;\n#: $x  Int\n$x = 'a' if not 0;\n#: $x  Str",
+		"a loop":            "use constant A => 1;\nmy $x = 1;\nwhile (A) { $x = []; last if $ARGV[0] }\n#: $x  ArrayRef",
+		"a choice":          "use constant A => 0;\nmy $x = A ? 'a' : 1;\n#: $x  Int",
+		"not one, twice":    "use constant A => 0;\nBEGIN { no warnings; *A = sub () { 1 } }\nmy $x = 1;\n$x = [] if A;\n#: $x  Int | ArrayRef",
+		"not one, worked":   "use constant A => $ENV{A};\nmy $x = 1;\n$x = [] if A;\n#: $x  Int | ArrayRef",
+		"not one, a list":   "use constant A => ( 1, 0 );\nmy $x = 1;\n$x = [] if (A)[1];\n#: $x  Int | ArrayRef",
+		"not one, a sub":    "use v5.36;\nsub A () { 0 }\nmy $x = 1;\n$x = [] if A();\n#: $x  Int | ArrayRef",
+		"with no number":    "my $x = 1 <=> 'nan';\n#: $x  Undef",
+		"and with two":      "my ( $x, $y ) = ( 1 <=> 2, 7 % 4 );\n#: $x  Int\n#: $y  Int",
+		"changed twice":     "my ( $x, $y ) = ( 1, 'a' );\n$x = 0 ? 1 : ( $x &&= $x++ );\n#: $y  Str\n$x = 0 || ( $x &&= $x++ );\n#: $y  Str",
+		"one that returns":  "sub A :prototype() { return 1 }\nmy $x = 5;\n#: $x  Int",
+		"one that exits":    "sub usage :prototype() { print STDERR 'a'; exit 1 }\nfor my $i ( 1, 2 ) { my $x = 'a';\n#: $x  Str\n}\nmy $x = 5;\n#: $x  Int",
+		"one that dies":     "sub A :prototype() { die 'a' }\nsub B :prototype() { while (1) { return if $ARGV[0] } }\nmy $x = 5;\n#: $x  Int",
+		"one that jumps":    "for my $i ( 1, 2 ) { sub A :prototype() { last } my $x = 5;\n#: $x  Int\n}\nmy $x = 5;\n#: $x  Int",
+		"not one, BEGIN":    "use constant A => 0;\nBEGIN { no strict 'refs'; my $n = 'A'; *{\"main::$n\"} = sub () { 1 } }\nmy $x = 1;\n$x = [] if A;\n#: $x  Int | ArrayRef",
+		"too big to tell":   "my $x = 1;\n$x = [] if 9007199254740993 != 9007199254740992;\n#: $x  Int | ArrayRef\nmy $y = 1;\n$y = [] if 1000000000000000 . '' eq '1e+15';\n#: $y  Int | ArrayRef",
+		"one of two ways":   "my $x = shift;\nsub ok :prototype() { return 0 if !$x; 1 }\nmy $y = 1;\nif (ok) { } else { $y = [] }\n#: $y  Int | ArrayRef",
+		"one in a loop":     "sub have :prototype() { for my $d ( 1, 2 ) { return 0 if $d == 2 } 1 }\nmy $y = 1;\n$y = [] if !have;\n#: $y  Int | ArrayRef",
+		"one that evals":    "sub have :prototype() { eval { require No::Such; 1 } or return 0; 1 }\nmy $y = 1;\n$y = [] if !have;\n#: $y  Int | ArrayRef",
+		"one that writes":   "my $why;\nsub check :prototype() { $why = 'bad'; 0 }\nif ( !check() ) { my $w = $why;\n#: $w  Undef | Str\n}",
+		"one with more":     "sub A :prototype() { no warnings; 'x'; 3 }\nmy $x = 1;\n$x = [] if !A;\n#: $x  Int",
+		"a my of a test":    "my $x = 'a' if @ARGV;\n@ARGV && ( my $y = 1 );\nmy $f = sub {\n#: $x  Undef | Str\n#: $y  Undef | Int\n};",
+		"a my for a list":   "my $x = 1;\nmy $x = 'a' for @ARGV;\n#: $x  Undef | Str\nmy $f = sub {\n#: $x  Undef | Str\n};",
+		"a my in a closure": "my $x = 'a' if 0;\n1 || ( my $y = 1 );\nmy $z = 1 if 1;\nmy $f = sub {\n#: $x  Undef\n#: $y  Undef\n#: $z  Undef | Int\n};",
+		"a my left out":     "my $x if 0;\n#: $x  Undef",
+		"left out, a loop":  "my $x = 1;\nwhile (0) { $x = [] }\n#: $x  Int",
+	})
+}
+
+// TestObjectConstants: what is written as a number may be an object, and a string too.
+func TestObjectConstants(t *testing.T) {
+	holds(t, map[string]string{
+		"bigint":   "use bigint;\nmy ( $x, $y, $z ) = ( 5, 'a', hex 'ff' );\n#: $x  Scalar\n#: $y  Str\n#: $z  Scalar",
+		"by a tag": "use Math::BigFloat ':constant';\nmy $x = 1.5;\n#: $x  Scalar",
+		"strings":  "BEGIN { require overload; overload::constant( q => sub { [] } ) }\nmy ( $x, $y ) = ( 'a', \"b$ARGV[0]\" );\n#: $x  Scalar\n#: $y  Scalar",
+	})
+}
+
+// TestSort: it gives what it is given, in each of its forms.
+func TestSort(t *testing.T) {
+	names := "my %h = ( ab => 1 );\nmy @a = ( 'x', 'y' );\nsub by { $a cmp $b }\nsub names { @a }\n"
+	holds(t, map[string]string{
+		"keys":            names + "for my $k ( sort keys %h ) {\n#: $k  Str\n}\nmy ($x) = sort( keys %h );\n#: $x  Undef | Str",
+		"after map":       names + "my ($x) = sort map { \"q$_\" } 1, 2;\n#: $x  Undef | Str",
+		"in reverse":      names + "my ($x) = reverse sort keys %h;\n#: $x  Undef | Str",
+		"by a sub":        names + "my ($x) = sort by keys %h;\n#: $x  Undef | Str",
+		"by one in a my":  names + "my $by = \\&by;\nmy ($x) = sort $by keys %h;\n#: $x  Undef | Str",
+		"by a block":      names + "my ($x) = sort { $b cmp $a } keys %h;\n#: $x  Undef | Str",
+		"an array":        names + "my ($x) = sort @a;\n#: $x  Scalar",
+		"a call":          names + "my ($x) = sort( names() );\n#: $x  Scalar\n($x) = sort( names(1), 2 );\n#: $x  Scalar\n($x) = sort +names(1);\n#: $x  Scalar",
+		"by a writer":     "sub by { $a .= 'x'; $a cmp $b }\nmy ($x) = sort by map { $_ + 1 } 1, 2;\n#: $x  Scalar\n($x) = sort { $a =~ s/1/a/; 0 } 1, 2;\n#: $x  Scalar",
+		"by a loop":       "my ( $p, $q ) = ( 5, 26 );\nmy ($x) = sort { s/\\d//g for $a, $b; $a cmp $b } $p, $q;\n#: $x  Scalar",
+		"by a map":        "sub by { map { $_ = \"$_ \" } $a, $b; 1 }\nmy ($x) = sort by 1, 2;\n#: $x  Scalar",
+		"by a list":       "my ($x) = sort { ( $a, $b ) = map { \"$_ \" } $a, $b; $a cmp $b } 1, 2;\n#: $x  Scalar",
+		"by a call":       "sub cut { $_[0] = 'q'; 1 }\nmy ($x) = sort { cut($a) } 1, 2;\n#: $x  Scalar",
+		"by fields":       "my %h;\nmy ($x) = sort { $h{$a} <=> $h{$b} or lc($a) cmp lc $b or $a->[0] <=> $b->[0] } 1, 2;\n#: $x  Undef | Int",
+		"by a reader":     "sub by { $a <= $b || $a == $b }\nmy ($x) = sort by 1, 2;\n#: $x  Undef | Int",
+		"written in turn": "my $q = 'a';\nfor my $k ( sort $q, 1 ) {\n#: $k  Str | Regex\n$q = qr/a/;\n}\nmy $r = 'a';\nfor my $k ( 1, grep { $_ } $r ) {\n#: $k  Str | ArrayRef\n$r = [];\n}",
+		"by, and a star":  names + "my ($x) = sort by *STDOUT;\n#: $x  Undef | Glob",
+		"by, and a paren": names + "my ($x) = sort by ( 3, 1 );\n#: $x  Undef | Int",
+	})
+}
+
+// TestWrittenLater: what is another name for a variable has what that is given before it is read.
+func TestWrittenLater(t *testing.T) {
+	turn := func(list string) string {
+		return "my ( $x, $y ) = ( 1, 2 );\nfor my $e (" + list + ") { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}"
+	}
+	holds(t, map[string]string{
+		"a list in a list": turn("0, ( 4, $x )"),
+		"a do":             "my $x = 1;\nfor my $e ( 0, do { $x } ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
+		"a list repeated":  turn("0, ($x) x 2"),
+		"a my":             "for my $e ( 0, my ( $x, $y ) = ( 1, 2 ) ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
+		"a my twice":       "for my $e ( my ( $x, $x ) = ( 1, 'a' ) ) {\n#: $e  Scalar\n}",
+		"two at a time":    "my ( $x, $y ) = ( 1, 'a' );\nfor my ( $d, $e ) ( 0, $y, 1, $x ) { my $p = $d;\n#: $p  Int\n$x = [];\n}",
+		"undef":            "my $x = 1;\nmy ($p) = ( undef $x, $x = 'q' );\n#: $p  Undef | Str",
+		"a target":         "my ( $x, $y ) = ( 5, 7 );\n( $y, $x ) = ( 1, ( $y = undef ) );\n#: $x  Undef | Int",
+		"formline":         "my ( $x, $y ) = ( [], 7 );\nformline( '^<< @<<', $x, $y );\n#: $x  Str | ArrayRef",
+		"a tied read":      "tie *F, 'T';\nmy $x;\nread F, $x, 1;\n#: $x  Scalar",
+	})
+}
+
+// TestReads: only a read by itself is the test of a `while` for being defined.
+func TestReads(t *testing.T) {
+	holds(t, map[string]string{
+		"by itself":    "while ( my $x = <STDIN> ) {\n#: $x  Str\n}\nmy $x;\nwhile ( ( $x = CORE::readline(STDIN) ) ) { }\n#: $x  Undef",
+		"with //":      "my $x;\nwhile ( $x = <STDIN> // '' ) { }\n#: $x  Str",
+		"with &&":      "my $x = [];\nwhile ( $x = <STDIN> && 0 ) { }\n#: $x  Undef | Str",
+		"with a match": "$_ = [];\nwhile ( <STDIN> =~ /a/ ) {\n#: $_  Scalar\n}\nmy $x = 5;\n#: $x  Int",
+		"with ne":      "my $x = 1;\nwhile ( readline(STDIN) ne 'a' ) { $x = 'a' }\n#: $x  Str",
+	})
+}
+
+// TestTied: what is done to a handle or a hash that may be tied is a call.
+func TestTied(t *testing.T) {
+	tied := "tie *F, 'C';\nmy $f = \\*F;\nmy $x;\n"
+	holds(t, map[string]string{
+		"read":   tied + "$x = <F>;\n#: $x  Scalar\n$x = readline $f;\n#: $x  Scalar\n($x) = <$f>;\n#: $x  Scalar",
+		"others": tied + "$x = close F;\n#: $x  Scalar\n$x = print F 1;\n#: $x  Scalar\n$x = eof(F);\n#: $x  Scalar",
+		"a hash": "tie my %h, 'C';\nmy $x = %h;\n#: $x  Scalar",
+	})
+}
+
+// TestReplacedCopy: `s///r` gives what it was given where nothing is replaced.
+func TestReplacedCopy(t *testing.T) {
+	holds(t, map[string]string{
+		"undef":    "my $u;\nmy $x = $u =~ s/a/b/r;\n#: $x  Undef | Str\nmy $y = $u =~ tr/a/b/r;\n#: $y  Str",
+		"a number": "my $u = 5;\nmy $x = $u =~ s/a/b/r;\n#: $x  Str",
+	})
+}
+
+// TestProofs: what a test shows of its operand where it holds and where it fails.
+func TestProofs(t *testing.T) {
+	any := "my $x = $_[0];\n"
+	holds(t, map[string]string{
+		"isa":             any + "if ( $x isa C ) {\n#: $x  Blessed[Ref]\n} else {\n#: $x  Scalar\n}",
+		"ref eq a class":  any + "if ( ref $x eq 'C' ) {\n#: $x  Blessed[Ref]\n} else {\n#: $x  Scalar\n}",
+		"ref eq a kind":   any + "if ( ref $x eq 'SCALAR' ) {\n#: $x  Scalar\n}",
+		"ref eq nothing":  any + "if ( ref $x eq '' ) {\n#: $x  Scalar\n}",
+		"ne":              "my $x = $_[0] ? [] : 1;\nif ( builtin::reftype($x) ne 'ARRAY' ) {\n#: $x  Int\n} else {\n#: $x  ArrayRef\n}",
+		"a glob":          "my $x = $_[0] ? *STDOUT : 1;\nif ( builtin::reftype( \\$x ) eq 'GLOB' ) {\n#: $x  Glob\n} else {\n#: $x  Int\n}",
+		"unless":          any + "unless ( defined $x ) {\n#: $x  Undef\n}",
+		"and, or":         any + "if ( !defined $x || $x isa C ) {\n#: $x  Undef | Blessed[Ref]\n} elsif ( defined $x and !ref $x ) {\n#: $x  Str | False | DualVar | Glob | Blessed[Ref]\n}",
+		"nothing":         any + "if ( $x == 1 and $x =~ /1/ and length $x ) {\n#: $x  Scalar\n}",
+		"isa of the file": "use v5.36;\nsub A::isa { $_[0] = 5; 1 }\nmy $x = bless [], 'A';\nif ( $x isa A ) {\n#: $x  Scalar\n}",
+		"value where not": "my $x = $_[0] ? [] : 0;\nmy $y = do { if ($x) { 'a' } };\n#: $y  Str",
+		"value of !":      "my $x = $_[0] ? [] : 0;\nmy $y = do { if ( !$x ) { [] } };\n#: $y  False | ArrayRef",
+		"value, unless":   "my $x = $_[0] ? [] : 0;\nmy $y = do { unless ($x) { 'a' } };\n#: $y  Str | ArrayRef",
+		"value, defined":  "my $x = $_[0] ? [] : undef;\nmy $y = do { [] if defined $x };\n#: $y  False | ArrayRef",
+		"value, a list":   "my $y = do { [] if ( my ($x) = @_ ) };\n#: $y  Int | ArrayRef",
+		"value, its own":  "my $x = $_[0] ? {} : 0;\nmy $y = do { ( $x ||= 1 ) unless ref $x };\n#: $y  Scalar",
+		"value, constant": "my $y = do { if (0) { [] } };\n#: $y  Int",
+	})
+}
+
+// TestAsks: a sub proves what its module declares, by whatever name it is imported.
+func TestAsks(t *testing.T) {
+	either := "my $x = $ARGV[0] ? 1 : [];\n"
+	holds(t, map[string]string{
+		"by its full name":  either + "if ( builtin::reftype($x) ) {\n#: $x  ArrayRef\n}\n#: $x  Int | ArrayRef",
+		"imported":          "use Scalar::Util 'reftype';\n" + either + "if ( reftype $x ) {\n#: $x  ArrayRef\n}",
+		"lexically":         "use builtin 'reftype';\nno warnings;\n" + either + "if ( reftype $x ) {\n#: $x  ArrayRef\n}",
+		"by another module": "use Moose;\nmy $x = $ARGV[0] ? 1 : bless [];\nif ( blessed $x ) {\n#: $x  Blessed[Ref[Array]]\n}",
+		"of the file":       "sub reftype { 1 }\n" + either + "if ( reftype($x) ) {\n#: $x  Scalar\n}",
+		"no module's":       either + "if ( Other::reftype($x) ) {\n#: $x  Scalar\n}",
+	})
+}
+
+// TestDeclared: what a builtin is declared to give, by its arguments and its context.
+func TestDeclared(t *testing.T) {
+	holds(t, map[string]string{
+		"keys of a hash":    "my %h;\nmy ($x) = keys %h;\nmy $n = keys %h;\n#: $x  Undef | Str\n#: $n  Int",
+		"keys of an array":  "my @a;\nmy ($x) = keys @a;\n#: $x  Undef | Int",
+		"fields":            "my ($x) = split /,/, 'a';\nmy $n = split /,/, 'a';\n#: $x  Undef | Str\n#: $n  Int",
+		"a part of a text":  "my $x = substr 'ab', 5;\n#: $x  Undef | Str",
+		"a buffer":          "my $x = [];\nmsgrcv 1, $x, 1, 0, 0;\n#: $x  Str | ArrayRef",
+		"a line, and lines": "my $x = readline STDIN;\nmy @y = readline STDIN;\n#: $x  Undef | Str",
 	})
 }
 

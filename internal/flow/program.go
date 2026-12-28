@@ -34,7 +34,7 @@ const (
 	opNotDone       Kind = iota // what is not lowered yet: any value, and it may write each variable it mentions
 	opMade                      // a value of a type that the source alone gives, in Op.Type
 	opOperator                  // Op.Name of its operands
-	opBuiltin                   // the builtin Op.Name, as builtinResult or CORE.tpm says
+	opBuiltin                   // the builtin Op.Name, as CORE.tpm says
 	opCall                      // a call of a sub or a method
 	opPlace                     // an element, `$$r`, a package variable: the place is picked here
 	opList                      // its operands in a row
@@ -42,6 +42,7 @@ const (
 	opTurn                      // what the loop variable Op.Index of Op.Step stands for in this turn
 	opArm                       // what an arm of `?:`, `||` or the like gives, less what the test before it took away
 	opChoice                    // the arms, joined where they meet
+	opNow                       // each value of its first operand, or what one of the variables after it has now
 	opWrite                     // writes its second operand to its first, which is the target
 	opDeclare                   // `my $x`, where nothing is assigned
 	opMakeContainer             // an undef that is looked into becomes a reference of Op.Type

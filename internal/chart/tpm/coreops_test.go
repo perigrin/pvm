@@ -199,8 +199,11 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		"prefix -g": un(S|types.Glob, B|types.Undef), "prefix -k": un(S|types.Glob, B|types.Undef), "prefix -T": un(S|types.Glob, B|types.Undef), "prefix -B": un(S|types.Glob, B|types.Undef),
 		"prefix -M": un(S|types.Glob, N|types.Undef), "prefix -A": un(S|types.Glob, N|types.Undef), "prefix -C": un(S|types.Glob, N|types.Undef),
 
-		"prefix ++": un(types.Scalar, S), "prefix --": un(types.Scalar, N|types.NaN|types.Inf),
-		"postfix ++": un(types.Scalar, B|S|types.DualVar|types.Ref), "postfix --": un(types.Scalar, types.Scalar),
+		"prefix ++ (Int)": un(I, I|types.Inf), "prefix ++ (Num)": un(N, N|types.Inf), "prefix ++ (Inf)": un(types.Inf, types.Inf), "prefix ++ (NaN)": un(types.NaN, types.NaN),
+		"prefix ++ (Str)": un(S, S), "prefix ++ (DualVar)": un(types.DualVar, N|types.Inf|types.NaN), "prefix ++ (Scalar)": un(types.Scalar, I|types.Inf),
+		"prefix -- (Int)": un(I, I|types.Inf), "prefix -- (Num)": un(N, N|types.Inf), "prefix -- (Inf)": un(types.Inf, types.Inf), "prefix -- (NaN)": un(types.NaN, types.NaN),
+		"prefix -- (Str|DualVar)": un(S|types.DualVar, N|types.Inf|types.NaN), "prefix -- (Scalar)": un(types.Scalar, I|types.Inf),
+		"postfix ++ (Undef)": un(types.Undef, I), "postfix ++ (Scalar)": un(types.Scalar, types.Scalar), "postfix --": un(types.Scalar, types.Scalar),
 
 		"infix ^^": bin(A, A, B), "infix ~~": bin(A, A, B),
 		"infix &.": bin(S, S, S), "infix |.": bin(S, S, S), "infix ^.": bin(S, S, S), "prefix ~.": un(S, S),
@@ -234,7 +237,9 @@ func TestCoreOperatorTypesMatchMeasured(t *testing.T) {
 		if op.Multi && op.Sig.Returns&(types.Array|types.Hash) != 0 {
 			key += " (list)"
 		}
-		if op.Multi && op.Sig.Returns == S && op.Sig.Params[len(op.Sig.Params)-1].Type == S {
+		if op.Multi && (op.Name == "++" || op.Name == "--") {
+			key += " (" + op.Sig.Params[0].Type.String() + ")"
+		} else if op.Multi && op.Sig.Returns == S && op.Sig.Params[len(op.Sig.Params)-1].Type == S {
 			key += " (strings)"
 		}
 		if _, dup := got[key]; dup {
@@ -467,27 +472,27 @@ func TestCoreRefgenIsShapeMulti(t *testing.T) {
 // TestCoreDeclaresIncDec: `++` and `--` are each prefix and postfix, in one
 // level perlop's table makes `nonassoc` and puts above `**`, on an aliased
 // scalar: perl refuses `++1`, "Can't modify constant item in preincrement".
-// Measured on 5.42.0, the operand is any scalar: undef, a number, a string,
-// a reference. Prefix `++` gives the new value: a number, or a string's
-// magic increment ("aa" is "ab", "Az" "Ba", "zz" "aaa", "a9" "b0"), Str
-// covering both. Prefix `--` has no string magic: "aa" is -1, and "inf"
-// Inf and "nan" NaN. Postfix gives the old value, but postfix `++` gives 0
-// for undef where postfix `--` gives undef.
+// TestCoreOperatorTypesMatchMeasured has the candidates' types; here are the
+// levels, which the first candidate of each states, and the aliased operand,
+// which each has.
 func TestCoreDeclaresIncDec(t *testing.T) {
-	operand := []types.Param{{Name: "x", Sigil: '$', Type: types.Scalar, Required: true, Alias: true}}
-	want := map[[2]string][]Operator{
-		{"prefix", "++"}: {{Name: "++", Fixity: "prefix", Tighter: []string{"**"}, Assoc: "nonassoc",
-			Sig: types.Signature{Params: operand, Returns: types.Str}}},
-		{"prefix", "--"}: {{Name: "--", Fixity: "prefix", Equiv: []string{"++"},
-			Sig: types.Signature{Params: operand, Returns: types.Num | types.NaN | types.Inf}}},
-		{"postfix", "++"}: {{Name: "++", Fixity: "postfix", Equiv: []string{"++"},
-			Sig: types.Signature{Params: operand, Returns: types.Boolean | types.Str | types.DualVar | types.Ref}}},
-		{"postfix", "--"}: {{Name: "--", Fixity: "postfix", Equiv: []string{"++"},
-			Sig: types.Signature{Params: operand, Returns: types.Scalar}}},
+	want := map[[2]string]Operator{
+		{"prefix", "++"}:  {Tighter: []string{"**"}, Assoc: "nonassoc"},
+		{"prefix", "--"}:  {Equiv: []string{"++"}},
+		{"postfix", "++"}: {Equiv: []string{"++"}},
+		{"postfix", "--"}: {Equiv: []string{"++"}},
 	}
 	for key, w := range want {
-		if got := coreCandidates(t, key[0], key[1]); !reflect.DeepEqual(got, w) {
-			t.Errorf("%s %s:\n got %+v\nwant %+v", key[0], key[1], got, w)
+		for i, got := range coreCandidates(t, key[0], key[1]) {
+			if p := got.Sig.Params; len(p) != 1 || !p[0].Alias || !p[0].Required || p[0].Sigil != '$' {
+				t.Errorf("%s %s: the operand is %+v, want one aliased scalar", key[0], key[1], p)
+			}
+			if i > 0 {
+				w = Operator{}
+			}
+			if got = (Operator{Tighter: got.Tighter, Assoc: got.Assoc, Equiv: got.Equiv}); !reflect.DeepEqual(got, w) {
+				t.Errorf("%s %s, candidate %d:\n got %+v\nwant %+v", key[0], key[1], i, got, w)
+			}
 		}
 	}
 }

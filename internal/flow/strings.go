@@ -115,13 +115,21 @@ func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 			handle = l.scalarNamed(n, of)
 		}
 		op := Op{Kind: opBuiltin, Name: "readline", Args: []Operand{handle}, Context: ctx, Type: one(Str | Undef), runs: runsObject}
-		if ctx == ListContext {
+		switch {
+		case l.tying:
+			op.Type = notKnown(nil, 0, &op)
+		case ctx == ListContext:
 			op.Type = anyOf(value{Str})
 		}
 		return result(l.emit(n, op))
+	case l.strings:
+		return l.unknown(n, ScalarContext)
 	case constantString(s):
 		return Operand{kind: literal, fixed: text(quoted(s).body)}
 	case s[0] >= '0' && s[0] <= '9' || s[0] == '.':
+		if l.numbers {
+			return l.unknown(n, ScalarContext)
+		}
 		if c, ok := literalNumber(s); ok {
 			return Operand{kind: literal, fixed: c}
 		}
