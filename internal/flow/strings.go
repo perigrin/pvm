@@ -468,7 +468,7 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 	case "s":
 		got := l.replaced(n, q, at)
 		if strings.Contains(q.flags, "r") {
-			return result(l.emit(n, Op{Kind: opBuiltin, Name: "s///r", Args: append(args, got...), Type: one(Str), runs: runsObject}))
+			return result(l.emit(n, Op{Kind: opBuiltin, Name: "s///r", Args: append(args, got...), Type: one(Str), runs: runsObject, names: l.operand(x)})) // x itself, where nothing is replaced
 		}
 		l.matched(n, args, ScalarContext)
 		l.writeText(n, x, false)

@@ -412,11 +412,12 @@ func TestTied(t *testing.T) {
 	})
 }
 
-// TestReplacedCopy: `s///r` gives what it was given where nothing is replaced.
+// TestReplacedCopy: `s///r` gives what it was given where nothing is replaced, and not a copy.
 func TestReplacedCopy(t *testing.T) {
 	holds(t, map[string]string{
 		"undef":    "my $u;\nmy $x = $u =~ s/a/b/r;\n#: $x  Undef | Str\nmy $y = $u =~ tr/a/b/r;\n#: $y  Str",
 		"a number": "my $u = 5;\nmy $x = $u =~ s/a/b/r;\n#: $x  Str",
+		"written":  "sub w { $_[0] = [] }\nmy $u = 'c';\nw( $u =~ s/a/b/r );\n#~ $u  Str | ArrayRef\nmy @v = ('c');\n$_ = {} for $v[0] =~ s/a/b/r;\n#: $v[0]  Str | HashRef",
 	})
 }
 
