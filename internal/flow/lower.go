@@ -76,6 +76,7 @@ type lowerer struct {
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
 	utf8      bool            // names may have letters beyond ASCII
+	handles   bool            // a class may stand for a handle
 	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int             // how many nodes with several readings are open
 	assigned  bool            // the `my` that is lowered now is assigned to at once
@@ -107,6 +108,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
 	l.ties = has("tie") && tiesOld.Match(src)
+	l.handles = has("tie") && tiesHandle.Match(src)
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
 	uses := after(src, "use", -1)
@@ -187,6 +189,7 @@ var (
 	bitwise       = regexp.MustCompile(`^\s+(?:v5\.|5\.0)(?:2[89]|[3-9]\d)`)
 	noFeature     = regexp.MustCompile(`^\s+feature\b`)
 	subName       = regexp.MustCompile(`^\s+([\w:]+)`)
+	tiesHandle    = regexp.MustCompile(`\btie\b[\s(]*(?:\*|\$[{$])`)
 	tiesOld       = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 

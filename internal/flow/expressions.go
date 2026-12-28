@@ -961,8 +961,17 @@ func (l *lowerer) choosesList(n node) bool {
 	return mayFold.MatchString(l.text(n.Child(0, 0)))
 }
 
+// renames is whether something in to gets another name for what is there: `\my $x = \$y`.
+func (l *lowerer) renames(to node) bool {
+	parts := split(down(to, true))
+	if len(parts) > 1 {
+		return slices.ContainsFunc(parts, l.renames)
+	}
+	return is(down(to, true), "term ::= REFGEN term") || strings.HasPrefix(l.text(down(to, true)), "my \\")
+}
+
 func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand {
-	if is(down(to, false), "term ::= REFGEN term") || strings.HasPrefix(l.text(to), "my \\") { // another name for what is there
+	if l.renames(to) {
 		x := l.notDoneNode(n, false, ctx)
 		if !l.quiet { // two elements may be one place from now on
 			l.loosened = true
@@ -1208,6 +1217,9 @@ func (l *lowerer) my(n node, how string, what node, ctx Context) Operand {
 			continue
 		}
 		out = append(out, Operand{kind: variable, v: v})
+	}
+	if is(n, "myattrterm ::= KW_MY myterm attrlist") { // a class gets a reference to each, and may tie it
+		l.tied(out)
 	}
 	return l.listOf(n, out, ctx)
 }
@@ -1467,7 +1479,7 @@ func (l *lowerer) slice(n node, k []node, ctx Context) Operand {
 		picked = l.unknownPlace(n, keys, ListContext)
 	}
 	if k[0].Symbol() == "kvslice" || strings.HasPrefix(l.text(of), "%") || strings.HasSuffix(l.text(of), "%") {
-		picked = l.listOf(n, append([]Operand{picked}, keys...), ListContext) // each key as it was given
+		picked = l.listOf(n, append([]Operand{picked, l.made(n, one(Str))}, keys...), ListContext) // each key as it was given, or its text where that is a constant
 	}
 	if ctx == ListContext {
 		return picked
@@ -1546,6 +1558,9 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 			l.call(n, x, ScalarContext, l.text(b))
 		default:
 			l.run(n, 0, l.expr(b, ScalarContext), x, ScalarContext)
+		}
+		if l.copied(x) { // which it may have written
+			op.Args = append(slices.Clip(x), l.unknown(n, ScalarContext))
 		}
 		id := l.emit(n, op)
 		l.anyJump()
@@ -1671,7 +1686,10 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 				if x = undefined; l.plural(args[0]) {
 					x = l.made(n, list{}.typ())
 				}
-				l.write(n, l.expr(args[0], VoidContext), x)
+				target := l.expr(args[0], VoidContext)
+				if l.write(n, target, x); x == undefined { // which it gives back itself
+					undefined = target
+				}
 			}
 			if l.anytime {
 				l.emit(n, Op{Kind: opMade, Type: one(Void), runs: runsPlace}) // what it had may have been the last of an object
@@ -1734,6 +1752,7 @@ func (l *lowerer) tied(args []Operand) {
 // moved lowers a builtin that moves the elements of an array, or takes them away.
 func (l *lowerer) moved(n node, name string, args []node, ctx Context) (Operand, bool) {
 	op := Op{Kind: opMove, Name: name, Context: ctx, Type: Type{}}
+	back := false // whether what it takes out is put back later
 	switch {
 	case len(args) == 0 && l.body == 0:
 		op.Args = []Operand{l.allOf(n, "@ARGV", ListContext)}
@@ -1752,7 +1771,7 @@ func (l *lowerer) moved(n node, name string, args []node, ctx Context) (Operand,
 		if x.kind != resultOf {
 			return Operand{}, false
 		}
-		l.loosened = l.loosened || local && !l.quiet
+		l.loosened, back = l.loosened || local && !l.quiet, local
 		if from := l.ops[x.op]; from.Kind == opBuiltin && from.Name == "[]" || from.Kind == opList { // a slice
 			if x = from.Args[0]; x.kind != resultOf {
 				return Operand{}, false
@@ -1784,6 +1803,9 @@ func (l *lowerer) moved(n node, name string, args []node, ctx Context) (Operand,
 	}
 	if name != "push" && name != "unshift" {
 		op.names, op.lends = stands{taken: from.refs, other: from.other || l.loosened}, l.lendsOf(from)
+		if back {
+			op.names.refs = from.refs
+		}
 	}
 	return result(l.emit(n, op)), true
 }
@@ -1899,7 +1921,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	if len(args) == 0 && len(sig.Params) > 0 && strings.Contains(sig.Params[0].Default, "$_") {
 		op.Args = []Operand{l.topic(n)}
 	}
-	if len(sigs) == 0 && core.Protos[name] == "" { // no builtin that CORE.tpm has
+	onHandle := name == "print" || name == "printf" || name == "say" ||
+		slices.ContainsFunc(sig.Params, func(p types.Param) bool { return p.Sigil == '*' })
+	if len(sigs) == 0 && core.Protos[name] == "" || l.handles && onHandle { // no builtin that CORE.tpm has, or code of a class
 		return l.call(n, op.Args, ctx, name)
 	}
 	switch name {
@@ -1910,6 +1934,10 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		}
 		if len(op.Args) == 4 {
 			l.writeText(n, op.Args[0], true)
+		}
+	case "bless": // which gives back the variable itself
+		if len(op.Args) > 0 {
+			op.names = l.operand(op.Args[0])
 		}
 	case "pos": // what is written to it becomes a number
 		op.names.part = true

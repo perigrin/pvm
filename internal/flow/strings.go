@@ -108,7 +108,7 @@ func constantString(s string) bool {
 func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 	switch {
 	case s[0] == '<' && (!strings.HasPrefix(s, "<<") || s == "<<>>"):
-		if l.isSub("readline") {
+		if l.isSub("readline") || l.handles {
 			return l.call(n, nil, ctx, "")
 		}
 		handle := l.made(n, one(Glob))

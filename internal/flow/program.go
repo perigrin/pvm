@@ -628,7 +628,7 @@ func (p *Program) lent(v varID, at OpID) bool {
 		return false
 	}
 	first := x.lentBy[0]
-	if p.gotos || x.early || first <= at || p.blocks[p.ops[at].block].body != x.body {
+	if p.gotos || x.early || x.state || first <= at || p.blocks[p.ops[at].block].body != x.body {
 		return true
 	}
 	i := sort.Search(len(p.loops), func(i int) bool { return p.loops[i].end > at })

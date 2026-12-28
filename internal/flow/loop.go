@@ -923,9 +923,9 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	if op.unnamed() && r.lent(v, id) && (mine.has(0) || r.out(v)) {
 		return one(Scalar), r.out(v) // what the others wrote there is out too, or else it is to be told
 	}
+	there := r.lent(v, id) || mine != x.self // whether anything can lead to it by now
 	for _, ref := range op.onto.refs {
-		to := r.targets(&r.ops[ref], ref)
-		if r.mayMeet(to, mine) {
+		if to := r.targets(&r.ops[ref], ref); there && r.mayMeet(to, mine) {
 			out = out.or(r.stored(id, op))
 		}
 	}
