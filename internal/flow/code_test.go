@@ -1,6 +1,8 @@
 // ABOUTME: Real code against perl: the scalars around each statement of test files and modules are asked for, and each
 // ABOUTME: value that perl has there while the tests run is one that the type allows. It needs PVM_FLOW_PERL.
 
+//go:build unix
+
 package flow
 
 import (
@@ -247,10 +249,18 @@ func (c *checkout) run(file, out string, args ...string) string {
 	cmd := exec.CommandContext(ctx, c.perl, append(args, "-I"+filepath.Join(c.dir, "probed"), "-I"+c.dir, "-MProbe", file)...)
 	cmd.Dir, cmd.Env = c.dir, append(os.Environ(), "PROBES="+out)
 	cmd.Stderr = &said
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // to end what it started too
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
-	_ = cmd.Run() // a test may fail or die: what it had until then counts
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	end := func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // it, and what it started
+	cmd.Cancel, cmd.WaitDelay = end, time.Second
+	if err := cmd.Start(); err != nil {
+		c.t.Fatal(err)
+	}
+	_ = cmd.Wait() // a test may fail or die: what it had until then counts
+	for late := time.Now().Add(10 * time.Second); end() == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(late) {
+			c.t.Fatalf("%s started something that does not end", file)
+		}
+	}
 	return said.String()
 }
 
