@@ -3,7 +3,7 @@
 
 # Design: `psc fmt`
 
-**Status:** proposed, 2026-12-28. Issue e7b7628a.
+**Status:** accepted, 2026-12-28, by perigrin directly. Issue e7b7628a.
 
 ## 1. Why
 
