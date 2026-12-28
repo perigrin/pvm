@@ -37,12 +37,19 @@ type lowerer struct {
 	// file is the whole source, for the here-documents.
 	file []byte
 
-	scope *name
-	loop  *jumps
+	scope  *name
+	pkg    string
+	fixed  map[string]*constant // the subs that only give a constant, by full name; nil where that is not sure
+	bodied map[string]int       // how many bodies the file gives a sub, by its name; nil until it is asked
+	loop   *jumps
 	// placed are the variables of the loops around it that may be another name for a place that has no versions.
 	placed []varID
 	cur    blockID
 	body   bodyID
+	// perhaps is whether what is lowered may not run, though the variables that it declares stay in scope; skipped are
+	// those of it that stand where a constant says that it does not.
+	perhaps bool
+	skipped []Op
 	// later are the bodies of the subs met so far, lowered once the code around them is, so that the operations of a
 	// block follow each other.
 	later []func()
@@ -52,6 +59,8 @@ type lowerer struct {
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 
+	loaded    *load.Result
+	guards    func(module string) map[string]string
 	subs      map[string]bool // the names of the file's subs and of those its imports that were read put in a builtin's place
 	unread    map[string]bool // the modules whose exports are not known
 	wanted    map[string]bool // the names they are asked for
@@ -59,34 +68,57 @@ type lowerer struct {
 	bitwise   bool            // `|` and its like work on numbers only
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
+	numbers   bool            // a number as it is written may be an object, as under `use bigint`
+	strings   bool            // so may a string
 	utf8      bool            // names may have letters beyond ASCII
+	tying     bool            // an array, a hash or a handle may be tied, and what is done to it is a call
+	sorts     bool            // the comparison of a sort may write what it compares
+	computed  bool            // code that runs as the file is compiled may name a sub in a way that is worked out
 	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int             // how many nodes with several readings are open
 	assigned  bool            // the `my` that is lowered now is assigned to at once
 	depth     int             // of strings in code in strings
 }
 
-// lower writes down the program of root, the parse of src under loaded.
-func lower(root node, src []byte, questions []Question, loaded *load.Result) (*Program, [][]OpID) {
+// lower writes down the program of root, the parse of src under loaded. guards is what the subs of a module prove, as
+// load.Facts has it.
+func lower(root node, src []byte, questions []Question, loaded *load.Result, guards func(module string) map[string]string) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
 			subs["CORE::GLOBAL::"+d.Name] = true
 		}
 	}
+	unnamed := false
+	if bytes.Contains(src, []byte("CORE::GLOBAL")) {
+		for _, m := range global.FindAllSubmatch(src, -1) {
+			subs["CORE::GLOBAL::"+string(m[1])] = true
+			unnamed = unnamed || len(m[1]) == 0
+		}
+	}
 	for _, u := range loaded.Unread {
 		unread[u.Module] = true
+		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}}, src: src, file: src, vars: map[int]varID{}, questions: questions,
-		asked: make([][]OpID, len(questions)), subs: subs, unread: unread, wanted: map[string]bool{}}
+		pkg: "main", fixed: map[string]*constant{}, asked: make([][]OpID, len(questions)), loaded: loaded, guards: guards, subs: subs, unread: unread, wanted: map[string]bool{}, unnamed: unnamed}
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
-	l.ties = has("tie") && tiesOld.Match(src)
+	l.tying = has("tie") || has("dbmopen")
+	l.ties = l.tying && tiesOld.Match(src)
+	l.sorts = has("sort") && (sortsWrite.Match(src) || sortsUse.Match(sortsRead.ReplaceAllLiteral(src, []byte(" "))))
+	l.computed = has("BEGIN") && globComputed.Match(src)
+	l.unnamed = l.unnamed || importCalled.Match(src)
 	l.reblesses = has("bless") && blessesOld.Match(src)
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || codeInPattern.Match(src)
+	l.strings = has("constant") && bytes.Contains(src, []byte("overload::constant"))
+	l.numbers = l.strings || has("use") && bigNumbers.Match(src)
+	if l.numbers { // they are imported with it
+		l.wanted["hex"], l.wanted["oct"] = true, true
+	}
 	l.utf8 = has("utf8")
 	l.redirects = has("select") || has("open") && opensOut.Match(src)
 	for _, at := range after(src, "use", -1) {
@@ -95,9 +127,13 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result) (*P
 			break
 		}
 	}
+	exports := has("import") || has("Exporter") || has("subs")
 	for _, at := range after(src, "sub", -1) {
 		if m := subName.FindSubmatch(src[at:]); m != nil {
-			subs[string(m[1])] = true
+			name := string(m[1])
+			short := name[strings.LastIndex(name, ":")+1:]
+			subs[name], subs[short] = true, true
+			l.wanted[short] = l.wanted[short] || exports // another package of the file may import it
 		}
 	}
 	l.bodies = append(l.bodies, body{parent: none})
@@ -116,10 +152,15 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result) (*P
 var (
 	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
 	evalsPatterns = regexp.MustCompile(`\buse\s+re\b[^;]*\beval\b`)
+	bigNumbers    = regexp.MustCompile(`\buse\s+big(?:int|num|rat|float)\b|:constant\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	noFeature     = regexp.MustCompile(`\bno\s+feature\b`)
-	subName       = regexp.MustCompile(`^\s+([\w:]+)`)
-	tiesOld       = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
+	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
+	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
+	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
+	subName      = regexp.MustCompile(`^\s+([\w:]+)`)
+	tiesOld      = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // after is where the first n places end at which src has word as a word of its own, or all of them where n is -1. A
@@ -164,6 +205,34 @@ func (l *lowerer) start(b blockID) {
 	l.cur = b
 	l.blocks[b].start = OpID(len(l.ops))
 	l.blocks[b].end = l.blocks[b].start
+	if len(l.skipped) > 0 && !l.quiet && !l.leftOut(b, map[blockID]bool{}) {
+		for _, op := range l.skipped {
+			l.add(op)
+		}
+		l.skipped = nil
+	}
+}
+
+// leftOut is whether no way that is lowered so far leads to b.
+func (l *lowerer) leftOut(b blockID, seen map[blockID]bool) bool {
+	if l.blocks[b].entry {
+		return false
+	}
+	seen[b] = true
+	for _, e := range l.blocks[b].preds {
+		if !seen[e.from] && !l.leftOut(e.from, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+// mayRun has inside lower what is only run after a test that is in the same scope.
+func (l *lowerer) mayRun(inside func()) {
+	was := l.perhaps
+	l.perhaps = true
+	inside()
+	l.perhaps = was
 }
 
 func (l *lowerer) stop() { l.blocks[l.cur].end = OpID(len(l.ops)) }
@@ -204,7 +273,7 @@ func (l *lowerer) emit(n node, op Op) OpID {
 }
 
 func (l *lowerer) add(op Op) OpID {
-	if op.Kind != opChoice && op.Kind != opArm {
+	if op.Kind != opChoice && op.Kind != opArm && op.Kind != opNow {
 		op.Args = l.late(op)
 	}
 	op.block = l.cur
@@ -233,18 +302,30 @@ func (l *lowerer) late(op Op) []Operand {
 		if a.kind != resultOf || op.Kind == opWrite && i == 0 {
 			continue
 		}
-		both := []Operand{a}
+		var written []varID
 		for _, v := range l.ops[a.op].names.vars {
 			if slices.ContainsFunc(l.ops[a.op+1:], func(o Op) bool { return o.Kind != opTurn && slices.Contains(o.writes, v) }) {
-				both = append(both, Operand{kind: variable, v: v})
+				written = append(written, v)
 			}
 		}
-		if len(both) > 1 {
+		if len(written) > 0 {
 			args = slices.Clone(args)
-			args[i] = result(l.add(Op{Kind: opChoice, Args: both, Start: op.Start, End: op.End, names: l.operand(a)}))
+			args[i] = l.orNow(a, written, op)
 		}
 	}
 	return args
+}
+
+// orNow is a or what one of vars has now, for op.
+func (l *lowerer) orNow(a Operand, vars []varID, op Op) Operand {
+	if len(vars) == 0 {
+		return a
+	}
+	both := []Operand{a}
+	for _, v := range vars {
+		both = append(both, Operand{kind: variable, v: v})
+	}
+	return result(l.add(Op{Kind: opNow, Args: both, Start: op.Start, End: op.End, names: l.operand(a)}))
 }
 
 // --- nodes ---
@@ -573,8 +654,9 @@ func (l *lowerer) made(n node, t Type) Operand {
 
 // block lowers a block with a scope of its own.
 func (l *lowerer) block(n node, ctx Context, value bool) Operand {
-	scope := l.scope
-	defer func() { l.scope = scope }()
+	scope, pkg, perhaps := l.scope, l.pkg, l.perhaps
+	l.perhaps = false
+	defer func() { l.scope, l.pkg, l.perhaps = scope, pkg, perhaps }()
 	return l.statements(n, n.Span().Start, n.Span().End, ctx, value)
 }
 
@@ -613,14 +695,21 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		if value {
 			return x
 		}
-	case "bare_statement_package_declaration", "bare_statement_class_declaration", "bare_statement_null":
+	case "bare_statement_null":
+	case "bare_statement_package_declaration", "bare_statement_class_declaration":
+		l.pkg = l.text(k[1])
 	case "bare_statement_package_definition", "bare_statement_class_definition":
+		scope, pkg := l.scope, l.pkg
+		l.pkg = l.text(k[1])
 		l.block(k[len(k)-2], VoidContext, false)
+		l.scope, l.pkg = scope, pkg
 	case "bare_statement_field_declaration":
 		l.notDoneNode(n, false, VoidContext)
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_phaser":
 		l.sub(n, true)
+		l.fixedSub(n)
 	case "bare_statement_utilize":
+		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)
 			l.imports(n)
@@ -666,10 +755,20 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 			l.doWhile(n, x, c, how == "KW_UNTIL")
 			start = OpID(len(l.ops)) // it is as many statements as it has
 		} else {
-			l.while(n, label, c, how == "KW_UNTIL", func() { l.expr(x, VoidContext) }, func() {})
+			l.while(n, label, c, how == "KW_UNTIL", func() { l.mayRun(func() { l.expr(x, VoidContext) }) }, func() {})
 		}
 	case "KW_FOR":
-		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() { l.expr(x, VoidContext) }, func() {})
+		var stay []*name // only `$_` ends with the loop
+		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() {
+			outer := l.scope
+			l.mayRun(func() { l.expr(x, VoidContext) })
+			for y := l.scope; y != outer; y = y.next {
+				stay = append(stay, y)
+			}
+		}, func() {})
+		for _, y := range slices.Backward(stay) {
+			l.bring(y.text, y.v)
+		}
 	default:
 		return l.notDoneNode(n, false, ctx)
 	}
@@ -719,6 +818,7 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	} else {
 		l.cond(cond, yes, no)
 	}
+	test := OpID(len(l.ops) - 1)
 	var arms []Operand
 	// The arm's own edge into end is from the block that its value is in.
 	finish := func(x Operand) {
@@ -731,13 +831,16 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	if body.Symbol() == "mblock" {
 		finish(l.block(body, ctx, value))
 	} else {
-		finish(l.expr(body, ctx))
+		l.mayRun(func() { finish(l.expr(body, ctx)) })
 	}
 	l.start(no)
 	switch {
 	case rest == node{} || empty(rest):
-		// shortcut: the value of the test, as any that is no reference but an object; upgrade when a program needs it
-		finish(l.made(n, one(Scalar)))
+		var x Operand
+		if value {
+			x = l.tested(n, cond, test, not, ctx)
+		}
+		finish(x)
 	case rest.Children(0) == 2: // else BLOCK
 		finish(l.block(rest.Child(0, 1), ctx, value))
 	default: // elsif
@@ -749,6 +852,33 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 		return Operand{}
 	}
 	return l.choice(n, arms, ctx)
+}
+
+// tested is the value of the test cond, whose last operation is test, where it holds or where it fails. shortcut: that of
+// `&&` and `||`, and of what a module's sub or `ref` said, may be anything; upgrade when a program needs it.
+func (l *lowerer) tested(n, cond node, test OpID, holds bool, ctx Context) Operand {
+	left, truly := 1, False
+	if holds {
+		left, truly = 0, True
+	}
+	if c := l.lookAt(cond); c != nil {
+		return Operand{kind: literal, fixed: c}
+	}
+	switch c := down(cond, true); {
+	case is(c, "termunop ::= PERLY_EXCLAMATION_MARK term") || is(c, "term ::= NOTOP listexpr") && !l.isSub("not"):
+		return l.made(n, one(truly))
+	case is(c, "expr ::= expr ANDOP expr", "termbinop ::= term ANDAND term", "expr ::= expr OROP expr", "termbinop ::= term OROR term"):
+		return l.made(n, one(Scalar))
+	}
+	switch op := l.ops[test]; {
+	case op.Kind == opTurns:
+		return l.made(n, one(Int))
+	case op.Keep == truth:
+		return l.arm(n, op.Args[0], ctx, truth[left])
+	case op.Keep == isDefined:
+		return l.made(n, one(truly))
+	}
+	return l.made(n, one(Scalar))
 }
 
 // looping lowers what is inside a loop, whose jumps go where j says, and notes its operations as run many times.
@@ -929,6 +1059,12 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 	scope, placed := l.scope, l.placed
 	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
 		l.start(head)
+		items = slices.Clone(items)
+		for i, it := range items { // a turn before may have written what it is another name for
+			if it.kind == resultOf {
+				items[i] = l.orNow(it, l.operand(it).vars, Op{Start: l.at + n.Span().Start, End: l.at + n.Span().End})
+			}
+		}
 		for i, x := range names {
 			v := l.declare(x.text, x.at)
 			if v == none {
@@ -1011,12 +1147,12 @@ func (l *lowerer) inBody(named, early bool, inside func()) {
 	if l.quiet {
 		return
 	}
-	src, at, scope, depth, placed := l.src, l.at, l.scope, l.depth, l.placed
+	src, at, scope, depth, placed, pkg := l.src, l.at, l.scope, l.depth, l.placed, l.pkg
 	l.bodies = append(l.bodies, body{parent: l.body, named: named, early: early})
 	id := bodyID(len(l.bodies) - 1)
 	l.later = append(l.later, func() {
-		l.src, l.at, l.scope, l.depth, l.placed = src, at, scope, depth, placed
-		l.loop, l.assigned = nil, false
+		l.src, l.at, l.scope, l.depth, l.placed, l.pkg = src, at, scope, depth, placed, pkg
+		l.loop, l.assigned, l.perhaps = nil, false, false
 		l.start(l.entry(id))
 		inside()
 		l.stop()
@@ -1082,7 +1218,7 @@ func (l *lowerer) signature(n node) {
 // imports notes what the `use` n asks a module for that could not be read: it may take the place of a builtin.
 func (l *lowerer) imports(n node) {
 	list := n.Child(0, n.Children(0)-2)
-	if module := l.text(n.Child(0, 2)); empty(list) || !l.unread[module] || module == "Scalar::Util" || module == "builtin" {
+	if module := l.text(n.Child(0, 2)); empty(list) || !l.unread[module] {
 		return
 	}
 	names, ok := l.words(list)
@@ -1119,5 +1255,5 @@ func (l *lowerer) words(n node) (words []string, ok bool) {
 
 // isSub is whether a sub may stand in the place of builtin name.
 func (l *lowerer) isSub(name string) bool {
-	return l.subs["CORE::GLOBAL::"+name] || l.wanted[name] || l.unnamed && aWord.MatchString(name) && (name == "glob" || !coreSubs().Strong[name])
+	return l.subs["CORE::GLOBAL::"+name] || (l.wanted[name] || l.unnamed && aWord.MatchString(name)) && (name == "glob" || !coreSubs().Strong[name])
 }

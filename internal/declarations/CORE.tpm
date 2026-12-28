@@ -519,11 +519,13 @@ sub join (Str $separator, List @list) Str;
 # "Experimental keys on scalar is now forbidden", and `keys;` "Not enough
 # arguments" (measured). Its scalar-context value is a count -- with two
 # keys, `my $n = keys %h` is 2, and with three elements, `my $m = keys @a`
-# is 3, each IOK only -- which is not one of the list-context values.
+# is 3, each IOK only -- which is not one of the list-context values: a
+# hash's keys are strings, `created_as_string` of a key 1 too, and an array's
+# its indexes, as IVs (measured on 5.42.0 and 5.44.0).
 multi sub keys (Hash \%h) Int;
 multi sub keys (Array \@a) Int;
-multi sub keys :elements(keys) (Hash \%h) List;
-multi sub keys :elements(keys) (Array \@a) List;
+multi sub keys :elements(keys) (Hash \%h) List[Str];
+multi sub keys :elements(keys) (Array \@a) List[Int];
 # kill takes a LIST, the signal and then the processes, which may be
 # empty: `kill()` compiles (measured). It yields how many processes it
 # signalled, as an IV: kill(0, $$) is 1, kill(0, 999999) 0.
@@ -564,7 +566,7 @@ sub mkdir (Str $dir = $_, Int $mode = 0777) Int;
 # "0 but true" as a PV, semctl's GETVAL of 3 is 3 as an IV, and a removed
 # id undef). The last argument is the call's integer or a buffer IPC_STAT
 # writes into.
-sub msgctl (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
+sub msgctl :writes(arg) (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
 # msgget, semget and shmget yield the id, an IV, which may be 0 (measured:
 # the first IPC_PRIVATE queue was 0), and undef on error (measured: a key
 # with no queue and no IPC_CREAT).
@@ -573,7 +575,7 @@ sub msgget (Int $key, Int $flags) Maybe[Int];
 # not `\$` (measured: "zz" becomes the packed type and "hi"),
 # and, as msgsnd, semop, shmread and shmwrite do, yields 1 or 0 as an IV:
 # an empty queue under IPC_NOWAIT, or a bad id, is 0.
-sub msgrcv (Int $id, Scalar $var, Int $size, Int $type, Int $flags) Int;
+sub msgrcv :writes(var) (Int $id, Scalar $var, Int $size, Int $type, Int $flags) Int;
 # Measured as msgrcv, above.
 sub msgsnd (Int $id, Str $msg, Int $flags) Int;
 # not negates its operand in scalar context (measured: with two elements,
@@ -639,9 +641,10 @@ sub read :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 
 sub readdir (Glob *dh) List;
 # readline reads from ARGV with none (measured: `readline` and
 # `readline(*ARGV)` read the same lines), and yields every remaining line
-# in list context and the next one in scalar context, undef at end of file
-# -- one of the list's values, so List covers both.
-sub readline (Glob *fh = *ARGV) List;
+# in list context and the next one in scalar context, undef at end of file:
+# the list has no undef, so each context is its own candidate, as for each.
+multi sub readline (Glob *fh = *ARGV) Str|Undef;
+multi sub readline (Glob *fh = *ARGV) List[Str];
 # readlink yields a link's target, `$_` with none, or undef for a file
 # that is not a link (measured).
 sub readlink (Str $path = $_) Maybe[Str];
@@ -716,7 +719,7 @@ multi sub select :writes(fh) (FileHandle $fh) Str;
 # -w, while a timeout of "abc" warns it isn't numeric (measured).
 multi sub select ($r, $w, $e, Num|Undef $timeout) List;
 # Measured as msgctl, above.
-sub semctl (Int $id, Int $semnum, Int $cmd, Scalar $arg) Maybe[Str];
+sub semctl :writes(arg) (Int $id, Int $semnum, Int $cmd, Scalar $arg) Maybe[Str];
 # Measured as msgget, above.
 sub semget (Int $key, Int $nsems, Int $flags) Maybe[Int];
 # Measured as msgrcv, above. The operations are a packed string.
@@ -752,12 +755,12 @@ sub setsockopt (Glob *socket, Int $level, Int $optname, Scalar $optval) Maybe[Bo
 # Measured as pop, above.
 sub shift (Array \@array = @_) Scalar;
 # Measured as msgctl, above.
-sub shmctl (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
+sub shmctl :writes(arg) (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
 # Measured as msgget, above.
 sub shmget (Int $key, Int $size, Int $flags) Maybe[Int];
 # Measured as msgrcv, above: shmread reads into the scalar it is given,
 # "q" becoming "hello".
-sub shmread (Int $id, Scalar $var, Int $pos, Int $size) Int;
+sub shmread :writes(var) (Int $id, Scalar $var, Int $pos, Int $size) Int;
 # Measured as msgrcv, above.
 sub shmwrite (Int $id, Str $string, Int $pos, Int $size) Int;
 # shutdown yields 1 as an IV, 0 for a socket not connected and undef for a
@@ -790,7 +793,10 @@ sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = s
 # deparses as `split(' ', $_, 0)`). The string is taken in scalar context:
 # `split /,/, @a` over two elements splits "2". A fourth argument is "Too
 # many arguments for split". In list context it yields the fields, in
-# scalar context their count: `my $n = split /,/, "a,b,c"` is 3 (measured).
+# scalar context their count: `my $n = split /,/, "a,b,c"` is 3 (measured). A
+# field is a string, and a group of the pattern that did not match gives undef
+# between two: `split /(x)|,/, "a,b"` is ("a", undef, "b") (measured on 5.42.0
+# and 5.44.0).
 #
 # `split` is a list operator, which the keyword sweep missed because perl
 # rewrites `split /$x/, $y` into a three-argument form, so it did not
@@ -799,7 +805,7 @@ sub splice :elements(container) (Array \@array, Int $offset = 0, Int $length = s
 #   perl -MO=Deparse,-p -e 'our ($a,$c); my @z = split /,/, $a < 5, 2;'
 #   (my @z = split(/,/, ($a < 5), 2));
 multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) Int;
-multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List;
+multi sub split :listop :strong (Regex $pattern = ' ', Str $string = $_, Int $limit = 0) List[Str|Undef];
 # sprintf takes a format and then the LIST of values it interpolates.
 sub sprintf (Str $format, List @list) Str;
 # Measured as cos, above.
@@ -948,13 +954,14 @@ sub say :strong (FileHandle $fh = select(): List[Str] @args = ($_)) Maybe[Boolea
 
 # exec and system: the slot is the program to run, `exec {'/bin/sh'} @args`
 # or `system $shell "-sh"`, and with it the list may not be empty: `exec
-# {"/bin/echo"};` is a syntax error. exec returns only on failure, false;
+# {"/bin/echo"};` is a syntax error. exec returns only on failure, and then
+# 0, which is no boolean (measured on 5.42.0 and 5.44.0, builtin::is_bool);
 # system returns the wait status, `system "true"` 0, `system "false"` 256
 # and a program that cannot run -1. The slot is optional (perigrin,
 # 2026-10-07): `exec "ls"` and `system "true"` compile, the program taken
 # from the list, so it defaults to the list's first element -- a default
 # naming a parameter declared after it.
-sub exec (Str $program = $args[0]: List[Str] @args) Boolean;
+sub exec (Str $program = $args[0]: List[Str] @args) Int;
 sub system (Str $program = $args[0]: List[Str] @args) Int;
 
 # grep, map and sort keep their own parse (RFC 0001, "Builtins that keep
@@ -1235,18 +1242,34 @@ sub -C :prefix :equiv(defined) (Str|Glob *file = $_) Num|Undef;
 
 # Increment and decrement, each prefix and postfix in one level, which `**`
 # is looser than, on an aliased scalar: perl refuses `++1`, "Can't modify
-# constant item in preincrement (++)". The operand is any scalar -- undef, a
-# number, a string, a reference -- measured on 5.42. Prefix `++` gives the
-# new value, a number or a string's magic increment: "aa" becomes "ab", "Az"
-# "Ba", "zz" "aaa", "a9" "b0", while "abc1x" becomes 1 and "9" 10, so the
-# operand's type does not choose between them and Str covers both. Prefix
-# `--` has no string magic: "aa" becomes -1, "inf" Inf and "nan" NaN. The
-# prefix forms give the operand itself, `\(++$x)` aliasing $x. Postfix gives
-# the old value, except that postfix `++` gives 0 for undef where postfix
-# `--` gives undef.
-sub ++ :prefix :tighter(**) :assoc(nonassoc) (Scalar \$x) Str;
-sub -- :prefix :equiv(++) (Scalar \$x) Num|NaN|Inf;
-sub ++ :postfix :equiv(++) (Scalar \$x) Boolean|Str|DualVar|Ref;
+# constant item in preincrement (++)". The operand is any scalar, and its
+# type decides what comes back, measured on 5.42.0 and 5.44.0. The bounds are
+# those of `$x + 1` and `$x - 1`; no step reaches their Inf, the largest
+# double being unchanged by 1. Inf stays Inf and NaN NaN. `++` of a string is
+# a string or a number, by its value: "aa" becomes "ab", "Az" "Ba", "zz"
+# "aaa", "a9" "b0" and "inf" "ing", while "abc1x" becomes 1, "3abc" 4 and ""
+# 1; so Str covers both. `--` has no string magic: "aa" becomes -1, "3abc" 2,
+# "inf" Inf and "nan" NaN. A dualvar goes by its number in both. Any other
+# scalar -- undef, a boolean, a glob, a reference, by its address -- counts
+# as a whole number, unless its class overloads the operator. The prefix
+# forms give the operand itself, `\(++$x)` aliasing $x. The postfix forms
+# hand on what the operand had, whatever it was, but postfix `++` gives 0 for
+# undef, where postfix `--` gives undef.
+multi sub ++ :prefix :tighter(**) :assoc(nonassoc) (Int \$x) Int|Inf;
+multi sub ++ :prefix (Num \$x) Num|Inf;
+multi sub ++ :prefix (Inf \$x) Inf;
+multi sub ++ :prefix (NaN \$x) NaN;
+multi sub ++ :prefix (Str \$x) Str;
+multi sub ++ :prefix (DualVar \$x) Num|Inf|NaN;
+multi sub ++ :prefix (Scalar \$x) Int|Inf;
+multi sub -- :prefix :equiv(++) (Int \$x) Int|Inf;
+multi sub -- :prefix (Num \$x) Num|Inf;
+multi sub -- :prefix (Inf \$x) Inf;
+multi sub -- :prefix (NaN \$x) NaN;
+multi sub -- :prefix (Str|DualVar \$x) Num|Inf|NaN;
+multi sub -- :prefix (Scalar \$x) Int|Inf;
+multi sub ++ :postfix :equiv(++) (Undef \$x) Int;
+multi sub ++ :postfix (Scalar \$x) Scalar;
 sub -- :postfix :equiv(++) (Scalar \$x) Scalar;
 
 # The arrow, left associative, looser than the terms and tighter than `++`,

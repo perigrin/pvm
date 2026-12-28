@@ -180,6 +180,22 @@ func same(a, b Type) bool {
 	return a.list != nil && b.list != nil && a.list.sure == b.list.sure && a.list.rest == b.list.rest && slices.Equal(a.list.at, b.list.at)
 }
 
+// orEach is t where each of its values may be a v instead.
+func (t Type) orEach(v value) Type {
+	if t.list == nil {
+		return join(t, single(v))
+	}
+	l := *t.list
+	l.at = slices.Clone(l.at)
+	for i := range l.at {
+		l.at[i] = l.at[i].or(v)
+	}
+	if !l.rest.none() {
+		l.rest = l.rest.or(v)
+	}
+	return l.typ()
+}
+
 // join is the type of what is an a or a b.
 func join(a, b Type) Type {
 	switch {

@@ -5,6 +5,8 @@ package flow
 
 import (
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,6 +24,7 @@ const (
 	aString constantKind = iota
 	aNumber
 	aTruth
+	anUndef
 )
 
 func number(n float64) *constant { return &constant{kind: aNumber, number: n, text: printed(n)} }
@@ -65,6 +68,8 @@ func (c *constant) truth() bool {
 func (c *constant) members() Members {
 	n := c.number
 	switch c.kind {
+	case anUndef:
+		return Undef
 	case aTruth:
 		if c.truth() {
 			return True
@@ -95,6 +100,9 @@ func (c *constant) numeric() (float64, bool) {
 	if c.kind != aString {
 		return c.number, true
 	}
+	if strings.EqualFold(c.text, "nan") {
+		return math.NaN(), true
+	}
 	if c.members()&^Num != 0 {
 		return 0, false
 	}
@@ -118,14 +126,32 @@ func literalNumber(s string) (*constant, bool) {
 	return number(n), true
 }
 
+// known is whether c is a number that perl has as this one: from exact up it may have the integer that is written.
+func (c *constant) known() bool {
+	return c.kind != aNumber || !(math.Abs(c.number) >= exact) || math.IsInf(c.number, 0)
+}
+
+// prints is whether c's text is known: a whole number of 16 digits or more is printed with them all or as 1e+15, by
+// how perl has it, up to what an integer has room for.
+func (c *constant) prints() bool {
+	return c.kind != aNumber || !(math.Abs(c.number) >= 1e15 && math.Abs(c.number) < 1<<65)
+}
+
 // exact is the largest whole number up to which this package counts as perl does, which has 64-bit integers too.
 const exact = 1 << 53
 
-// fold is the value of operator name with constant operands, where it is worked out here. shortcut: `<=>`, `cmp`, `x`, %,
-// the bit operators and the builtins are not, and have their declared result, which is wider; stage 2 adds them.
+// fold is the value of operator name with constant operands, where it is worked out here. shortcut: that of a
+// builtin is not, and is any that CORE.tpm allows it; add those that a program needs.
 func fold(name string, args []Operand) *constant {
 	for _, a := range args {
 		if a.kind != literal {
+			return nil
+		}
+		known := a.fixed.known
+		if name == "." || name == "eq" || name == "ne" {
+			known = a.fixed.prints
+		}
+		if !known() {
 			return nil
 		}
 	}
@@ -154,7 +180,38 @@ func fold(name string, args []Operand) *constant {
 		return nil
 	}
 	var n float64
+	bits := x == math.Trunc(x) && y == math.Trunc(y) && x >= 0 && y >= 0 && x < 1<<32 && y < 1<<32 // as any perl has them
 	switch name {
+	case "<=>":
+		switch {
+		case x < y:
+			return number(-1)
+		case x > y:
+			return number(1)
+		case x == y:
+			return number(0)
+		}
+		return &constant{kind: anUndef}
+	case "%", "&", "|", "^", "<<", ">>":
+		if a.kind == aString || args[1].fixed.kind == aString || !bits || name == "%" && y == 0 || name == "<<" && y > 20 || name == ">>" && y > 31 {
+			return nil
+		}
+		i, j := uint64(x), uint64(y)
+		switch name {
+		case "%":
+			i %= j
+		case "&":
+			i &= j
+		case "|":
+			i |= j
+		case "^":
+			i ^= j
+		case "<<":
+			i <<= j
+		case ">>":
+			i >>= j
+		}
+		return number(float64(i))
 	case "==":
 		return truthOf(x == y)
 	case "!=":
@@ -188,4 +245,109 @@ func fold(name string, args []Operand) *constant {
 		return nil
 	}
 	return number(n)
+}
+
+// --- subs that give a constant ---
+
+// pragma notes what `use` or `no` of module, with list, does for the code after it: `integer`, and the subs of `constant`.
+func (l *lowerer) pragma(how, module string, list node) {
+	switch module {
+	case "integer":
+		l.bring(how+" integer", none) // it goes as far as a `my`
+	case "constant":
+		if how != "use" || l.quiet {
+			return
+		}
+		parts := split(down(list, true))
+		all := len(parts) == 1
+		if all {
+			hash := down(parts[0], true)
+			if !is(hash, "anonymous ::= HASHBRACK optexpr PERLY_BRACE_CLOSE") {
+				return
+			}
+			parts = split(hash.Child(0, 1))
+		}
+		for i := 0; i+1 < len(parts) && (all || len(parts) == 2); i += 2 {
+			name := l.text(down(parts[i], true))
+			if constantString(name) {
+				name = quoted(name).body
+			}
+			l.fix(name, l.lookAt(parts[i+1]), 0)
+		}
+	}
+}
+
+// integers is whether `use integer` holds here.
+func (l *lowerer) integers() bool {
+	for x := l.scope; x != nil; x = x.next {
+		if strings.HasSuffix(x.text, " integer") {
+			return x.text == "use integer"
+		}
+	}
+	return false
+}
+
+// noPrototype is a named sub that says it takes nothing.
+var noPrototype = regexp.MustCompile(`^sub\s+([\w:]+)\s*(\(\s*\)|:\s*prototype\(\s*\))\s*\{`)
+
+// fixedSub notes the sub n if it only gives a constant: perl puts that in the place of each call.
+func (l *lowerer) fixedSub(n node) {
+	m := noPrototype.FindStringSubmatch(l.text(n))
+	b := bodyOf(n)
+	if m != nil && b != (node{}) && !l.quiet && (b.Symbol() == "subbody" || strings.Contains(m[2], ":")) { // else `()` is a signature
+		l.fix(m[1], l.lookAt(b), 1)
+	}
+}
+
+// lookAt is the value of n where it is a constant and does nothing else: no write, no call, no way out. Else it is nil.
+func (l *lowerer) lookAt(n node) *constant {
+	scope, quiet, loop, cur := l.scope, l.quiet, l.loop, l.cur
+	ops, blocks, loops := len(l.ops), len(l.blocks), len(l.loops)
+	l.quiet, l.loop = true, nil
+	defer func() { // nothing of it runs here, a 'return' least of all
+		l.scope, l.quiet, l.loop, l.cur = scope, quiet, loop, cur
+		l.ops, l.blocks, l.loops = l.ops[:ops], l.blocks[:blocks], l.loops[:loops]
+	}()
+	var x Operand
+	if strings.HasSuffix(n.Symbol(), "subbody") {
+		x = l.statements(n, 0, 0, ScalarContext, true)
+	} else {
+		x = l.expr(n, ListContext)
+	}
+	does := func(op Op) bool { return op.Kind != opMade }
+	if x.kind != literal || l.cur != cur && l.leftOut(l.cur, map[blockID]bool{}) || slices.ContainsFunc(l.ops[ops:], does) {
+		return nil
+	}
+	return x.fixed
+}
+
+// gives is each place that gives a sub a body.
+var gives = regexp.MustCompile(`\bsub\s+(?:\w+::)*(\w+)|\*(?:\w+::)*(\w+)\s*=[^=~]`)
+
+// fix notes that sub name gives c. mine is how many of the places in gives are this one: a sub with another is not known.
+func (l *lowerer) fix(name string, c *constant, mine int) {
+	if l.bodied == nil {
+		l.bodied = map[string]int{}
+		for _, m := range gives.FindAllSubmatch(l.file, -1) {
+			l.bodied[string(m[1])+string(m[2])]++
+		}
+	}
+	name = l.full(name)
+	if _, ok := l.fixed[name]; ok || l.computed || l.bodied[name[strings.LastIndex(name, ":")+1:]] != mine {
+		c = nil
+	}
+	l.fixed[name] = c
+}
+
+func (l *lowerer) full(name string) string {
+	if !strings.Contains(name, "::") {
+		return l.pkg + "::" + name
+	}
+	return name
+}
+
+// constantSub is the value that calling sub name gives, where it only gives a constant.
+func (l *lowerer) constantSub(name string) (Operand, bool) {
+	c := l.fixed[l.full(name)]
+	return Operand{kind: literal, fixed: c}, c != nil
 }

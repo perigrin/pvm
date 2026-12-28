@@ -215,7 +215,7 @@ func (r *run) typeOf(o Operand, at OpID) Type {
 	// It is read now, and not where its arms met: what was written in between counts.
 	for _, v := range op.names.vars {
 		if r.version(v, op.block, o.op) != r.version(v, r.ops[at].block, at) {
-			t = join(t, single(r.variable(v, at)))
+			t = t.orEach(r.variable(v, at))
 		}
 	}
 	return t
