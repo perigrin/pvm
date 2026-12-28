@@ -551,3 +551,15 @@ pvm released N1 to N4. It held one sentence to be wrong and said that it needs n
 | N9 | blocking | elements | what `\|\|`, `&&` and `//` give may be made without a constant too, if the right side is a list or a choice | answered as proposed: the three fall under "after any other construct", so it may be made or not |
 | own | | lists | nothing said that the right side of `\|\|`, `&&` and `//` may give a list, as in `my @a = $x \|\| (1, 2)` | a row added, with a case |
 | own | | older text | "Future Work" still had an unknown overload give anything, against the ruling that its contract holds | corrected. Notes that called context and lvalues untreated now say what the flow analysis treats |
+
+## The second re-check for Chalk and B::SoN
+
+It released A to F and found nothing broken that it had released. It asked for one fix, and said that the spec is
+ready to build from with it and needs no further look.
+
+| id | class | where | finding | status |
+|---|---|---|---|---|
+| G | blocking | `wantarray` | in the block of a `sort` it is Undef, where the text said that the block leaves it alone. In a sub that `sort` calls, and in code in a pattern, it is False | answered. The author's own check of `sort` for finding A had been wrong. A run of 24 kinds of block added that it is False in the blocks of `List::Util`, and unchanged in `s///e`. perlfunc leaves it open in phase blocks and `DESTROY`, so all three hold there |
+| demo | | patterns | the demo took `=~ ''` for a pattern without groups | corrected in the demo. The spec was right, and has a case now |
+
+With this no finding of either project is open.
