@@ -261,7 +261,7 @@ type Program struct {
 	// until that is worked out.
 	struckAt [4][]blockID
 	struckBy [4]*marks
-	// work is how much finish did, in the steps that maxSteps limits.
+	// work is how much lowering and finish did, in the steps that maxSteps limits.
 	work int
 	*graph
 
@@ -561,16 +561,20 @@ func (p *Program) namedIn(b, of bodyID) bool {
 
 // allNames is s with what the loop variables in it stand for.
 func (p *Program) allNames(s stands) stands {
-	s.vars = p.aliases(s.vars)
+	s.vars, s.taken, s.refs = p.aliases(s.vars), slices.Clip(s.taken), slices.Clip(s.refs)
+	own := len(s.refs)
 	for _, v := range s.vars {
 		f := p.vars[v].standsFor
-		s.taken = append(slices.Clip(s.taken), f.taken...)
+		s.taken = append(s.taken, f.taken...)
+		s.refs = append(s.refs, f.refs...)
 		s.other, s.part = s.other || f.other, s.part || f.part
-		for _, ref := range f.refs {
-			if !slices.Contains(s.refs, ref) {
-				s.refs = append(slices.Clip(s.refs), ref)
-			}
+		if p.work += len(f.refs) + len(f.taken); p.work > maxSteps {
+			break
 		}
+	}
+	if len(s.refs) > own { // then it is a copy
+		slices.Sort(s.refs)
+		s.refs = slices.Compact(s.refs)
 	}
 	return s
 }
@@ -590,14 +594,16 @@ func (p *Program) aliases(vs []varID) []varID {
 	if plain {
 		return vs
 	}
-	out := slices.Clone(vs)
+	out, seen := []varID(nil), map[varID]bool{}
 	add := func(more []varID) {
 		for _, v := range more {
-			if !slices.Contains(out, v) {
+			if p.work++; p.work <= maxSteps && !seen[v] { // past that nobody reads the types
+				seen[v] = true
 				out = append(out, v)
 			}
 		}
 	}
+	add(vs)
 	for i := 0; i < len(out); i++ {
 		add(p.vars[out[i]].standsFor.vars)
 	}

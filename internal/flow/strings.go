@@ -327,13 +327,8 @@ func (l *lowerer) piece1(s string, i int, pattern bool) int {
 
 // hasArray is whether an array has the name of the scalar s, so that a bracket after it in a pattern is an index.
 func (l *lowerer) hasArray(s string) bool {
-	want := "@" + plainName(s)[1:]
-	for x := l.scope; x != nil; x = x.next {
-		if x.text == want {
-			return true
-		}
-	}
-	return false
+	_, ok := l.seek("@" + plainName(s)[1:])
+	return ok
 }
 
 // aSignature is the start of a sub with a signature or, where that is not on, a prototype.

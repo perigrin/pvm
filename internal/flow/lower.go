@@ -17,9 +17,11 @@ type node = cst.SPPFNode
 
 // name is a variable in scope, with the ones seen before it. A package variable hides a `my` of its name with none.
 type name struct {
-	text string
-	v    varID
-	next *name
+	text  string
+	v     varID
+	next  *name
+	depth int   // how many come after it
+	hides *name // the one of the same text
 }
 
 // jumps is where the jumps out of the turn of a loop go, innermost first.
@@ -38,10 +40,13 @@ type lowerer struct {
 	file []byte
 
 	scope *name
-	loop  *jumps
-	ret   *back // where a return in an eval goes; none where it leaves the sub
-	cur   blockID
-	body  bodyID
+	// names is the nearest of each name in scope indexed, which seek moves to where it is asked.
+	names   map[string]*name
+	indexed *name
+	loop    *jumps
+	ret     *back // where a return in an eval goes; none where it leaves the sub
+	cur     blockID
+	body    bodyID
 	// later are the bodies of the subs met so far, lowered once the code around them is, so that the operations of a
 	// block follow each other.
 	later []func()
@@ -79,7 +84,7 @@ type lowerer struct {
 }
 
 // lower writes down the program of root, the parse of src under loaded.
-func lower(name string, root node, src []byte, questions []Question, loaded *load.Result) (*Program, [][]OpID) {
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -92,7 +97,7 @@ func lower(name string, root node, src []byte, questions []Question, loaded *loa
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{},
-		asked: make([][]OpID, len(questions)), subs: subs, unread: unread, wanted: map[string]bool{}}
+		asked: make([][]OpID, len(questions)), names: map[string]*name{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
 	})
@@ -108,8 +113,8 @@ func lower(name string, root node, src []byte, questions []Question, loaded *loa
 	}
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
-	l.open = !strings.HasSuffix(name, ".pl") && !strings.HasSuffix(name, ".t") || len(unread) > 0 || l.anytime
-	l.strangers = !strings.HasSuffix(name, ".pl") && !strings.HasSuffix(name, ".t") || len(unread) > 0 || l.exports
+	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.anytime
+	l.strangers = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.exports
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
@@ -326,10 +331,23 @@ func is(n node, rules ...string) bool {
 
 // seek is the variable that text names in scope, or none where it is hidden, and whether anything there has the name.
 func (l *lowerer) seek(text string) (varID, bool) {
-	for x := l.scope; x != nil; x = x.next {
-		if x.text == text {
-			return x.v, true
+	var on []*name
+	for a, b := l.indexed, l.scope; a != b; { // to where they meet, which is mostly near
+		if b == nil || a != nil && a.depth >= b.depth {
+			l.names[a.text] = a.hides
+			a = a.next
+		} else {
+			on = append(on, b)
+			b = b.next
 		}
+	}
+	for _, x := range slices.Backward(on) {
+		x.hides = l.names[x.text]
+		l.names[x.text] = x
+	}
+	l.indexed = l.scope
+	if x := l.names[text]; x != nil {
+		return x.v, true
 	}
 	return none, false
 }
@@ -346,7 +364,13 @@ func (l *lowerer) find(text string) (varID, bool) {
 	return v, v > 0
 }
 
-func (l *lowerer) bring(text string, v varID) { l.scope = &name{text, v, l.scope} }
+func (l *lowerer) bring(text string, v varID) {
+	x := &name{text: text, v: v, next: l.scope}
+	if l.scope != nil {
+		x.depth = l.scope.depth + 1
+	}
+	l.scope = x
+}
 
 // declare brings the `my` variable text, declared at byte at, into scope.
 func (l *lowerer) declare(text string, at int) varID {
@@ -445,15 +469,14 @@ func (l *lowerer) mentions(n node) mention {
 		m.vars = l.inSight()
 		return m
 	}
-	hidden := map[string]bool{}
-	for x := l.scope; x != nil; x = x.next {
-		if len(x.text) > 1 && named[x.text[1:]] && !hidden[x.text] {
-			hidden[x.text] = true // one that is hidden is not named
-			if x.v > 0 && l.Program.vars[x.v].sigil != '&' {
-				m.vars = append(m.vars, x.v)
+	for name := range named {
+		for _, sigil := range "$@%" {
+			if v, ok := l.seek(string(sigil) + name); ok && v > 0 {
+				m.vars = append(m.vars, v)
 			}
 		}
 	}
+	slices.Sort(m.vars)
 	return m
 }
 
@@ -533,7 +556,8 @@ func (l *lowerer) anyJump() {
 func (l *lowerer) inSight() []varID {
 	var vs []varID
 	seen := map[string]bool{}
-	for x := l.scope; x != nil; x = x.next {
+	for x := l.scope; x != nil && l.work <= maxSteps; x = x.next { // past that nobody reads the types
+		l.work++
 		if !seen[x.text] && x.v > 0 && l.Program.vars[x.v].sigil != '&' {
 			vs = append(vs, x.v)
 		}

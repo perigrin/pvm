@@ -155,7 +155,7 @@ For the stages that follow:
 
 ## Work and time
 
-`maxSteps` limits the work on one file. Past it `Analysis.GaveUp` says so, and every answer is any value. The most that a
+`maxSteps` limits the work on one file, that of lowering too where it grows faster than the file. Past it `Analysis.GaveUp` says so, and every answer is any value. The most that a
 file of perl's library takes is about a sixteenth of it, and `TestCorpus` fails when one reaches it.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl

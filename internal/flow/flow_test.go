@@ -450,12 +450,17 @@ func TestMuchWork(t *testing.T) {
 		gaveUp          bool
 	}{
 		{"variables times blocks", each(4000, "my $v%d = 1;\n") + each(4000, "if (@ARGV) { $v%[1]d = undef }\n") + each(4000, "print $v%d;\n"), "Undef | Int", false},
+		{"variables times evals", each(4000, "my $v%[1]d = 1;\nsub f%[1]d { eval \"$_[0]\"; $v%[1]d }\n"), "Scalar", true},
+		{"loop variables times what they stand for", "my ($v7, @z);\n" + each(4000, "for my $x%[1]d ($v7, @z) { $x%[1]d = %[1]d }\n"), "Scalar", true},
 		{"names times blocks", each(4000, "my $v%[1]d = 1; my $r%[1]d = \\$v%[1]d;\n") + each(4000, "if (@ARGV) { ${$r%[1]d} = 'a' }\n") + each(4000, "print $v%d;\n"), "Scalar", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a, err := Analyze("program.pl", []byte(c.src), cache, load.INC{}, Question{Byte: len(c.src), Expr: "$v7"})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if a.run.steps > 3*maxSteps { // those of the lowering count too
+				t.Errorf("took %d steps", a.run.steps)
 			}
 			if got := a.Type(0).String(); got != c.want || a.GaveUp() != c.gaveUp {
 				t.Errorf("$v7 is %s, gave up %v; want %s, %v", got, a.GaveUp(), c.want, c.gaveUp)
