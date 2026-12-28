@@ -1,0 +1,40 @@
+# Operations(T) contract measurements, perl v5.44.0
+# Every operation Appendix B states a rule for appears here.
+
+## Operations(Num) — contract per value
+VALUE      | v==v      | v-v==0    | v+0==v    | v*1==v    | v/1==v
+--------------------------------------------------------------------------
+Int 42     | ok        | ok        | ok        | ok        | ok
+Num 3.5    | ok        | ok        | ok        | ok        | ok
+"42"       | ok        | ok        | ok        | ok        | ok
+NaN        | VIOLATED  | VIOLATED  | VIOLATED  | VIOLATED  | VIOLATED
+Inf        | ok        | VIOLATED  | ok        | ok        | ok
+
+## Operations(Num) — ordering, which must be a total order on members
+VALUE      | v<v false    | v<=v true    | trichotomy
+--------------------------------------------------------
+Int 42     | ok           | ok           | ok
+Num 3.5    | ok           | ok           | ok
+"42"       | ok           | ok           | ok
+NaN        | ok           | VIOLATED     | VIOLATED
+Inf        | ok           | ok           | ok
+
+## Operations(Str) — contract per value
+VALUE      | v eq v     | v.""eq v    | len(a.b)     | substr id
+--------------------------------------------------------------
+"hello"    | ok         | ok          | ok           | ok
+""         | ok         | ok          | ok           | ok
+"42"       | ok         | ok          | ok           | ok
+Num 3.5    | ok         | ok          | ok           | ok
+
+## Operations(Str) — ordering
+  'a' lt 'b'      : ok
+  'b' gt 'a'      : ok
+  'a' le 'a'      : ok
+  'a' ne 'b'      : ok
+
+## The two operations flagged as SUSPECT by the Appendix A/C scoping
+  substr as LVALUE mutates its target:
+    after substr($s,0,2)='XY', $s = 'XYllo'  -> NOT T-determined
+  division by zero:
+    1/0 DIES  -> partial, so `/` is not total on Num

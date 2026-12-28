@@ -1,11 +1,10 @@
 #!/usr/bin/perl
 # ABOUTME: Executable specification of the coercion judgment `v ⇓^T u`.
 # ABOUTME: Each rule is RUN against perl; the table is measured, not asserted.
-use 5.42.0;
+use v5.44;
 use utf8;
-use Scalar::Util qw(blessed reftype looks_like_number isvstring dualvar);
-use builtin      qw(is_bool);
-no warnings qw(numeric uninitialized experimental::builtin void);
+use warnings FATAL => "all";
+use Scalar::Util qw(dualvar);
 
 binmode STDOUT, ':encoding(UTF-8)';
 
@@ -48,18 +47,38 @@ my @VALUES = (
 # Arity coercions (List/Void/Array=>Scalar) are separate: they need an
 # expression, not a value, so they get their own section below.
 # ---------------------------------------------------------------------------
+# Each coercion is compiled twice: under this file's fatal warnings, where a
+# lossy coercion is REFUSED, and with warnings non-fatal, where it yields the
+# u of (u, ⚠) and warns. The two must agree on which coercions are lossy.
 my %COERCE = (
     Str     => sub { "$_[0]" },
     Num     => sub { 0 + $_[0] },
     Boolean => sub { $_[0] ? !!1 : !!0 },
     Int     => sub { int( 0 + $_[0] ) },
 );
+my %COERCE_NONFATAL = do {
+    use warnings NONFATAL => "all";
+    (
+        Str     => sub { "$_[0]" },
+        Num     => sub { 0 + $_[0] },
+        Boolean => sub { $_[0] ? !!1 : !!0 },
+        Int     => sub { int( 0 + $_[0] ) },
+    );
+};
 
-sub render ($v) {
-    return 'undef' unless defined $v;
-    my $r = ref $v;
-    return "$v" if !$r;
-    return "$r(...)";
+# Returns the rendered u, followed by " ⚠" when the coercion is refused.
+sub measure ( $t, $v ) {
+    my $refused = !eval { $COERCE{$t}->($v); 1 };
+    my $warned  = 0;
+    my $u = do {
+        local $SIG{__WARN__} = sub { $warned = 1 };
+        $COERCE_NONFATAL{$t}->($v);
+    };
+    die "$t: fatal and non-fatal runs disagree" if $refused != $warned;
+    # For Boolean show the MARKED value, not its stringification: !!0
+    # stringifies to '' which is indistinguishable from the empty string.
+    my $shown = $t eq 'Boolean' ? ( $u ? 'true' : 'false' ) : stable($u);
+    return $refused ? "$shown ⚠" : $shown;
 }
 
 # Render a result so the table is STABLE across runs and readable.
@@ -90,8 +109,10 @@ sub stable ($x) {
 
 say "# Appendix A — the coercion judgment, MEASURED against perl $^V";
 say "#";
-say "# Each row is one rule of `v ⇓^T u`. The result column is what perl";
-say "# actually produced, not what the rule was expected to produce.";
+say "# Each row is one rule of `v ⇓^T (u, d)`, measured under";
+say "# `use warnings FATAL => 'all'`. A cell marked ⚠ is REFUSED there; the";
+say "# value shown is the u perl produces with warnings non-fatal. The result";
+say "# column is what perl actually produced, not what the rule expected.";
 say "";
 
 printf "%-11s | %-28s | %-12s | %-12s | %s\n",
@@ -102,12 +123,7 @@ for my $pair (@VALUES) {
     my ( $name, $v ) = @$pair;
     my @out;
     for my $t (qw(Str Num Int Boolean)) {
-        my $r = eval { $COERCE{$t}->($v) };
-        # For Boolean show the MARKED value, not its stringification: !!0
-        # stringifies to '' which is indistinguishable from the empty string.
-        push @out, $@                  ? 'DIES'
-                 : $t ne 'Boolean'     ? stable($r)
-                 : ( $r ? 'true' : 'false' );
+        push @out, measure( $t, $v );
     }
     printf "%-11s | %-28s | %-12s | %-12s | %s\n", $name, @out;
 }

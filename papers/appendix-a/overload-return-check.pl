@@ -1,6 +1,9 @@
-use 5.42.0;
-use Scalar::Util qw(blessed reftype looks_like_number);
-no warnings;
+#!/usr/bin/perl
+# ABOUTME: Measures what perl does when an overload handler returns a value of the wrong type.
+# ABOUTME: Perl applies the ordinary coercion to the result; addresses print as 0xADDR.
+use v5.44;
+use Scalar::Util qw(looks_like_number);
+use warnings FATAL => "all";
 
 package Liar {
     use overload
@@ -12,13 +15,16 @@ package Liar {
 
 my $l = Liar->new;
 
+# Addresses vary per run; print them as placeholders so the output is stable.
+sub stable ($s) { $s =~ s/0x[0-9a-f]+/0xADDR/gr }
+
 say "=== what does perl DO with a handler that returns a ref? ===";
 my $s = "$l";
-printf "  \"\$l\"        -> ref=%-6s value='%s'\n", ( ref($s) || 'none' ), $s;
+printf "  \"\$l\"        -> ref=%-6s value='%s'\n", ( ref($s) || 'none' ), stable($s);
 printf "  is it a Str? %s\n", ( ref($s) ? 'NO' : 'YES -- perl stringified the ref' );
 
 my $n = 0 + $l;
-printf "  0 + \$l      -> ref=%-6s value=%s\n", ( ref($n) || 'none' ), $n;
+printf "  0 + \$l      -> ref=%-6s value=%s\n", ( ref($n) || 'none' ), ( $n =~ /\A[0-9]+\z/ ? '<addr>' : $n );
 printf "  is it a Num? %s\n",
     ( !ref($n) && looks_like_number($n) ? 'YES -- the ref numified to its address' : 'no' );
 

@@ -1,0 +1,171 @@
+=== gives the variable itself ===
+  $x
+  +$x
+  ($x, 1)[0]
+  ($x) x 2
+  @a[0]
+  %a[0]
+  @h{a}
+  %h{a}
+  @a
+  %h
+  do { $x }
+  $x = 5
+  $x += 0
+  $x .= ''
+  $x ||= 1
+  $x //= 1
+  1 ? $x : 0
+  $x || 0
+  $x // 0
+  1 && $x
+  (sub :lvalue { $x })->()
+  bless $r
+  delete $a[0]
+  delete $h{a}
+  delete @h{a}
+  each %h
+  each @a
+  grep { 1 } $x
+  pop @a
+  reverse $x, 1
+  scalar($x)
+  shift @a
+  sort $x
+  splice @a, 0, 1
+  substr $x, 0, 1
+  values %h
+  values @a
+  vec $x, 0, 8
+  ++$x
+  --$x
+  undef $x
+
+=== writes the variable ===
+  ++$x
+  --$x
+  $x++
+  $x--
+  $x =~ s/5/6/
+  $x =~ tr/5/6/
+  chomp $x
+  chop $x
+  read STDIN, $x, 0
+  sysread STDIN, $x, 0
+  substr $x, 0, 1, 'z'
+  undef $x
+
+=== gives a new value, and writes nothing ===
+  -$x
+  !$x
+  ~$x
+  not $x
+  \$x
+  [$x]
+  "$x"
+  $x . ''
+  $x + 0
+  $x | 0
+  $x << 0
+  $x x 2
+  $x == 5
+  $x <=> 1
+  $x lt 1
+  $x cmp 1
+  $x isa X
+  $x xor 0
+  1 .. $x
+  $x =~ /(5)/
+  $x =~ s/5/6/r
+  $x =~ tr/5/6/r
+  <$x>
+  $h{$x}
+  $a[$x]
+  eval { $x }
+  eval '$x'
+  (sub { $x })->()
+  (sub { return $x })->()
+  map { $_ } $x
+  -e $x
+  abs $x
+  all { 1 } $x
+  any { 1 } $x
+  atan2 $x, 1
+  chmod $x, '/none/x'
+  chr $x
+  cos $x
+  crypt $x, 'ab'
+  defined $x
+  evalbytes '$x'
+  exists $h{$x}
+  exp $x
+  fc $x
+  formline $x
+  glob $x
+  gmtime $x
+  hex $x
+  index $x, 5
+  int $x
+  join ',', $x
+  keys %h
+  keys @a
+  lc $x
+  lcfirst $x
+  length $x
+  localtime $x
+  log $x
+  lstat $x
+  mkdir "/none/$x"
+  my $y = $x
+  oct $x
+  open my $fh, '<', $x
+  open my $fh, '<', \$x
+  opendir my $dh, $x
+  ord $x
+  pack 'a', $x
+  pos $x
+  prototype $x
+  push @a, $x
+  quotemeta $x
+  rand $x
+  readlink $x
+  ref $x
+  rename $x, '/none/x'
+  scalar reverse $x
+  rindex $x, 5
+  rmdir $x
+  sin $x
+  split //, $x
+  sprintf '%s', $x
+  sqrt $x
+  srand $x
+  stat $x
+  state $q = $x
+  study $x
+  tied $x
+  times
+  uc $x
+  ucfirst $x
+  umask
+  unlink $x
+  unpack 'a', $x
+  unshift @a, $x
+  utime $x, $x, '/none/x'
+  wantarray
+
+=== documented functions that this script does not call ===
+  __CLASS__ __FILE__ __LINE__ __PACKAGE__ __SUB__ accept alarm bind binmode
+  break caller chdir chown chroot class close closedir connect continue
+  dbmclose dbmopen die dump endgrent endhostent endnetent endprotoent endpwent
+  endservent eof exec exit fcntl field fileno flock fork format getc getgrent
+  getgrgid getgrnam gethostbyaddr gethostbyname gethostent getlogin
+  getnetbyaddr getnetbyname getnetent getpeername getpgrp getppid getpriority
+  getprotobyname getprotobynumber getprotoent getpwent getpwnam getpwuid
+  getservbyname getservbyport getservent getsockname getsockopt goto import
+  ioctl kill last link listen local lock method msgctl msgget msgrcv msgsnd
+  next no our package pipe print printf readdir readline readpipe recv redo
+  require reset rewinddir say seek seekdir select semctl semget semop send
+  setgrent sethostent setnetent setpgrp setpriority setprotoent setpwent
+  setservent setsockopt shmctl shmget shmread shmwrite shutdown sleep socket
+  socketpair symlink syscall sysopen sysseek system syswrite tell telldir tie
+  time truncate untie use wait waitpid warn write
