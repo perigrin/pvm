@@ -305,21 +305,22 @@ func (s side) find(e **editor, path string) (finding, error) {
 	return f, nil
 }
 
-// output is what psc prints for args, and its exit status, -1 where a signal ended it.
-func output(psc string, args ...string) (stdout, stderr string, status int, err error) {
+// output is what psc prints on stderr for args, and its exit status, -1 where a signal ended it. What it prints on stdout
+// goes to out: the tree of a file of 500 KB can take 6 GB.
+func output(out io.Writer, psc string, args ...string) (stderr string, status int, err error) {
 	cmd := exec.Command(psc, args...)
-	var out, errOut strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &errOut
+	var errOut strings.Builder
+	cmd.Stdout, cmd.Stderr = out, &errOut
 	if err := cmd.Start(); err != nil {
-		return "", "", 0, err
+		return "", 0, err
 	}
 	timer := time.AfterFunc(limit, func() { _ = cmd.Process.Kill() })
 	defer timer.Stop()
 	err = cmd.Wait()
 	if exit := new(exec.ExitError); err != nil && !errors.As(err, &exit) {
-		return "", "", 0, err
+		return "", 0, err
 	}
-	return out.String(), errOut.String(), cmd.ProcessState.ExitCode(), nil
+	return errOut.String(), cmd.ProcessState.ExitCode(), nil
 }
 
 // reportShape is a report as psc check prints it, less its path: line, column, severity, message and code.
@@ -330,12 +331,13 @@ const saidSo = "Error: diagnostics found"
 
 // check takes in what psc check reports of the file at path.
 func (f *finding) check(psc string, args []string, path string) error {
-	out, errOut, status, err := output(psc, slices.Concat([]string{"check"}, args, []string{path})...)
+	var out strings.Builder
+	errOut, status, err := output(&out, psc, slices.Concat([]string{"check"}, args, []string{path})...)
 	if err != nil {
 		return err
 	}
 	var odd []string
-	f.Reports, odd = parseReports(out+errOut, path)
+	f.Reports, odd = parseReports(out.String()+errOut, path)
 	if len(odd) > 0 {
 		f.Failed = append(f.Failed, fmt.Sprintf("psc check printed %d lines that are no report, the first %q", len(odd), odd[0]))
 	}
@@ -367,8 +369,9 @@ func parseReports(out, path string) (reports, odd []string) {
 
 // parse takes in the tree that psc parse prints of the file at path, and is whether it refused the file.
 func (f *finding) parse(psc string, args []string, path string) (refused bool, err error) {
-	out, errOut, status, err := output(psc, slices.Concat([]string{"parse"}, args, []string{path})...)
-	f.Tree = crc32.ChecksumIEEE([]byte(out))
+	tree := crc32.NewIEEE()
+	errOut, status, err := output(tree, psc, slices.Concat([]string{"parse"}, args, []string{path})...)
+	f.Tree = tree.Sum32()
 	refused = status == 1 && strings.Contains(errOut, saidSo)
 	if status != 0 && !refused {
 		first, _, _ := strings.Cut(strings.TrimSpace(errOut), "\n")
