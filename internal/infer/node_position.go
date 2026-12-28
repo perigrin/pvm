@@ -158,3 +158,19 @@ func (a *NodeFileAnalysis) Outline() []Symbol {
 		return x.Name == y.Name && x.StartByte == y.StartByte && x.EndByte == y.EndByte
 	})
 }
+
+// NameOf is the variable n names and where the walk found it declared: empty where nothing in the file declares it.
+func (a *NodeFileAnalysis) NameOf(n cst.SPPFNode) (string, cst.Span) {
+	m := a.names[n.ID()]
+	return m.name, m.decl
+}
+
+// Unwrap, Items, Parenthesized and RuleText are how the walk reads a parse's shape, for a pass of its own over it: see
+// unwrap, items, parenthesized and ruleText.
+func Unwrap(n cst.SPPFNode) (cst.SPPFNode, string)        { return shapes.unwrap(n) }
+func Items(n cst.SPPFNode) []cst.SPPFNode                 { return shapes.items(n) }
+func Parenthesized(n cst.SPPFNode) ([]cst.SPPFNode, bool) { return shapes.parenthesized(n) }
+func RuleText(name string) string                         { return ruleText(name) }
+
+// shapes is a walk that walks nothing: unwrap, items and parenthesized read the parse alone.
+var shapes = &nodeWalk[cst.SPPFNode]{}
