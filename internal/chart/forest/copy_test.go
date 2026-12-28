@@ -40,7 +40,7 @@ func TestForestCopySharesNothing(t *testing.T) {
 		before := forestText(tab, orig)
 		judge := func() (string, Readings, bool) {
 			f := orig.Copy()
-			if LibraryOperators(tab, f, s, src, Scope{}) >= 0 || !f.Constrain(prec) || Resolve(tab, f, s, src, Scope{}) >= 0 {
+			if LibraryOperators(tab, f, s, src, Scope{}) >= 0 || !f.Constrain(prec) || Resolve(tab, f, s, src, Scope{}, nil) >= 0 {
 				return "", Readings{}, false
 			}
 			return forestText(tab, f), f.CountReadings(tab), true

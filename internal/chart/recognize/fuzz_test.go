@@ -556,7 +556,13 @@ func TestOracleCatchesExpectedSkew(t *testing.T) {
 // combination and right under the other fifteen is reported, whichever the
 // combination and whether the skew is a transition or Expected, fewer or more.
 func TestOracleCatchesSkewUnderOneOption(t *testing.T) {
-	if n := reflect.TypeOf(Options{}).NumField(); n != 4 {
+	n := 0
+	for _, f := range reflect.VisibleFields(reflect.TypeOf(Options{})) {
+		if f.Type.Kind() == reflect.Bool { // Stop is no switch: it changes no result
+			n++
+		}
+	}
+	if n != 4 {
 		t.Fatalf("Options has %d switches and optionCombos covers 4: extend optionCombos", n)
 	}
 	tab := toyStmt(t)

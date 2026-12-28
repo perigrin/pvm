@@ -233,18 +233,18 @@ func parseStream(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope
 // use utf8 on from byte 0 as perl does.
 func parseStreamAs(tab *grammar.Tables, r *recognize.Recognizer, src []byte, scope Scope, decoded bool) (*Forest, *lex.Stream, Refusal) {
 	f, s, ref := builtStreamAs(tab, r, src, scope, decoded)
-	return resolved(tab, f, s, ref, src, scope)
+	return resolved(tab, f, s, ref, src, scope, r.Stop())
 }
 
 // resolved is f, s's built forest or nil and its refusal ref, resolved under scope and its readings counted.
-func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []byte, scope Scope) (*Forest, *lex.Stream, Refusal) {
+func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []byte, scope Scope, stop *lex.Stop) (*Forest, *lex.Stream, Refusal) {
 	if f == nil {
 		return nil, s, ref
 	}
-	if at, wants := resolveWants(tab, f, s, src, scope); at >= 0 {
+	if at, wants := resolveWants(tab, f, s, src, scope, stop); at >= 0 {
 		return nil, s, Refusal{Byte: at, Reason: "scope", Gaps: f.Gaps, Wants: wants}
 	}
-	f.Readings = f.CountReadings(tab)
+	f.Readings = f.countReadings(grammar.Derived(tab, buildFactsGrammar).fullstmt, stop)
 	return f, s, Refusal{}
 }
 
@@ -252,14 +252,15 @@ func resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, ref Refusal, src []
 // path Parse decides, un-narrowed; nil where scope refuses it, or f cannot say. It is f, which it writes. Its Nodes may
 // hold more that the root does not reach than Parse's. It drops from f what Parse narrows the lattice by: `1 foo 2` has
 // a forest until scope says no library operator is named foo. Where one is, f cannot say: its precedence was judged with
-// the word at every level, and `$x = 1 foo 2` has two readings that Parse's has one of.
-func Resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope) *Forest {
+// the word at every level, and `$x = 1 foo 2` has two readings that Parse's has one of. Where stop ends it, f is left
+// half resolved, and is to be dropped.
+func Resolved(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, scope Scope, stop *lex.Stop) *Forest {
 	r, kept := deadPlugins(tab, s, src, scope)
-	if kept || len(r.dead) > 0 && r.prune(f) >= 0 {
+	if kept || len(r.dead) > 0 && r.prune(f, stop) >= 0 {
 		return nil
 	}
 	f.span(s)
-	f, _, _ = resolved(tab, f, s, Refusal{}, src, scope)
+	f, _, _ = resolved(tab, f, s, Refusal{}, src, scope, stop)
 	return f
 }
 
@@ -326,7 +327,7 @@ func ChartRefusal(tab *grammar.Tables, r *recognize.Recognizer, c *recognize.Cha
 	}
 	rerun := func(l *lex.Lattice[lex.None]) (int, error) {
 		reruns.Add(1)
-		rc, err := recognize.Recognize(recognize.NewNoPrecedence(tab, recognize.Options{}), l)
+		rc, err := recognize.Recognize(recognize.NewNoPrecedence(tab, recognize.Options{Stop: r.Stop()}), l)
 		if err != nil || rc.Accepted() {
 			return -1, err
 		}
@@ -374,6 +375,7 @@ type builder struct {
 	tab      *grammar.Tables
 	g        *forestGrammar
 	c        *recognize.Chart
+	stop     *lex.Stop // c's
 	l        *lex.Lattice[lex.None]
 	inserted []bool
 	// facts is each (symbol, origin, rule) the chart completed, those ending
@@ -526,7 +528,7 @@ func buildAt(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], 
 	n := len(c.Sets)
 	// The placeholders at 0, with room for the file's nodes and alternatives before either slice grows.
 	b := &builder{Forest: Forest{Nodes: make([]Node, 1, 1+nodesPerToken*tokens), Alts: make([]Alt, 1, 1+altsPerToken*tokens)},
-		tab: tab, g: grammar.Derived(tab, buildForestGrammar), c: c, l: l, inserted: make([]bool, n), at: make([]int, n+1), from: make([]int, n+1),
+		tab: tab, g: grammar.Derived(tab, buildForestGrammar), c: c, stop: c.Stop(), l: l, inserted: make([]bool, n), at: make([]int, n+1), from: make([]int, n+1),
 		leafAt: make([]int, len(l.Edges)+1), semiLeaf: map[int]int32{}, prefixes: map[int]int32{},
 	}
 	idx := make([]int32, 2*(n+2+len(l.Edges))) // one block for both, so a build allocates once for them
@@ -550,6 +552,7 @@ func buildAt(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], 
 	}
 	for j, s := range c.Sets { // count each origin's items, then sum the counts into run starts
 		for _, items := range [2][]recognize.Item{s.Items(), slipped[j]} {
+			b.stop.Step(len(items))
 			for _, it := range items {
 				b.from[j-it.Dist+1]++
 			}
@@ -563,8 +566,10 @@ func buildAt(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], 
 	fill := slices.Clone(b.from)
 	b.facts = make([]fact, 0, size)
 	for j, s := range c.Sets {
+		b.stop.Step(1)
 		b.at[j] = len(b.facts)
 		for _, items := range [2][]recognize.Item{s.Items(), slipped[j]} {
+			b.stop.Step(len(items))
 			for _, it := range items {
 				o := j - it.Dist
 				b.items[fill[o]] = placed{int32(j), int32(it.State)}
@@ -577,6 +582,7 @@ func buildAt(tab *grammar.Tables, c *recognize.Chart, l *lex.Lattice[lex.None], 
 		b.leoFacts(j)
 	}
 	b.at[n] = len(b.facts)
+	b.stop.Ask()
 	b.steps += len(b.facts)
 	b.node = make([]int32, len(b.facts))
 	for k, e := range l.Edges {
@@ -640,6 +646,7 @@ func (b *builder) link(at, sym int) int {
 	if b.g.leo[sym] == 0 {
 		return -1 // no Leo item awaits sym, so no memo is made for it
 	}
+	b.stop.Step(1)
 	k := at*b.g.nleo + b.g.leo[sym] - 1
 	if b.memo[k] != 0 {
 		return int(b.memo[k]) - 1
@@ -812,6 +819,8 @@ func (b *builder) split(n int32, r, m int) {
 // records, recognize.Chart.Refused).
 func (b *builder) alt(n int32, r, m, k int, right int32) {
 	b.steps++
+	// shortcut: a growth of Alts asks nothing, up to 0.5 s where there are 5 million; make them in blocks if that is felt.
+	b.stop.Step(1)
 	if right == 0 || right == n {
 		return
 	}

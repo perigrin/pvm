@@ -338,3 +338,17 @@ func TestOperandsHaveBytes(t *testing.T) {
 		}
 	}
 }
+
+// TestAskAtStatement asks at the first byte of a statement, where no blank stands before it.
+func TestAskAtStatement(t *testing.T) {
+	const before = "my $x = 1;"
+	for _, after := range []string{"print 1;", "\nprint 1;", "{ $x = [] }", ""} {
+		a, err := Analyze("program.pl", []byte(before+after), cache, load.INC{}, Question{Byte: len(before), Expr: "$x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := a.Type(0).String(); got != "Int" {
+			t.Errorf("before %q: $x is %s, want Int", after, got)
+		}
+	}
+}

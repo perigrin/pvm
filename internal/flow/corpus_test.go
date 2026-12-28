@@ -82,7 +82,7 @@ func runFile(path string, inc load.INC) (took time.Duration, ok bool, err error)
 		return 0, false, err
 	}
 	loaded := cache.LoadINC(src, inc)
-	s, perr := source.Parse(path, src, loaded)
+	s, perr := source.Parse(path, src, loaded, nil)
 	if perr != nil {
 		return 0, false, nil
 	}

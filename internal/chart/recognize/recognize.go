@@ -35,6 +35,9 @@ type Options struct {
 	NoLeo bool
 	// NoPrune keeps dead items in their sets.
 	NoPrune bool
+	// Stop, unless nil, is asked while an input is recognized. A Recognizer that was stopped is as good as before: what
+	// it had interned and cached is whole.
+	Stop *lex.Stop
 }
 
 // Recognizer recognizes lattices over one grammar's tables. Its intern
@@ -200,6 +203,9 @@ func (g *grammarTables) add(c *classes, ids []int) {
 	c.closes = append(c.closes, closes)
 }
 
+// Stop is the Options' Stop, for what follows a recognition to ask too.
+func (r *Recognizer) Stop() *lex.Stop { return r.opts.Stop }
+
 // New is the judged recognizer over tab in its derived form, NewJudged(tab, nil, opts): perly.y's precedence where
 // tab's rules are perly.y's, nothing otherwise; a failed derivation is returned by Recognize for every input. The
 // grammar-only tables are tab's shared ones; the intern table, cache and counters are the recognizer's own. The
@@ -239,6 +245,9 @@ type Chart struct {
 	// sets and never in them (judge.go); nil until one is kept.
 	refused [][]refusal
 }
+
+// Stop is the recognizer's (Recognizer.Stop), for what reads the chart to ask too.
+func (c *Chart) Stop() *lex.Stop { return c.r.opts.Stop }
 
 // Recognize recognizes l, whose nodes are numbered so that every edge runs
 // forward and whose tokens' set ids index r's tables; it is an error where
@@ -296,6 +305,7 @@ func Recognize[S lex.State[S]](r *Recognizer, l *lex.Lattice[S]) (*Chart, error)
 	}
 	c.Sets[0], c.Interned[0] = r.intern([]Item{{State: 0, Ctx: r.startContext()}})
 	for pos := 1; pos < n; pos++ {
+		r.opts.Stop.Step(1)
 		la, laBits := r.lookahead(out[pos])
 		var key cacheKey
 		// The key names the source set by its id, so it must be interned.
@@ -327,6 +337,7 @@ func Recognize[S lex.State[S]](r *Recognizer, l *lex.Lattice[S]) (*Chart, error)
 			b.la, b.laKey = laBits, lookaheadKey(la, laBits) // the reduce side is judged under every option
 		}
 		b.complete(follows)
+		r.opts.Stop.Step(len(b.items))
 		var recs []refusal
 		if len(b.refused) > 0 {
 			recs = b.settled()
@@ -461,7 +472,9 @@ func (b *builder) scan(e lex.Edge) {
 	cls, id := b.r.class(e.Token.TerminalSet)
 	if src.core != nil {
 		for _, t := range cls.terms[id] {
-			for _, en := range b.r.awaiting(src, t) {
+			ens := b.r.awaiting(src, t)
+			b.r.opts.Stop.Step(len(ens))
+			for _, en := range ens {
 				if it := src.items[en.idx]; !b.r.scanRefused(it.State, it.Ctx, t) {
 					b.add(int(en.target), e.From-it.Dist, it.Ctx)
 				}
@@ -495,6 +508,7 @@ func (b *builder) complete(la bitset) {
 		j = nil
 	}
 	for i := 0; i < len(b.items); i++ {
+		b.r.opts.Stop.Step(1)
 		state, origin, ctx := b.items[i][0], b.items[i][1], b.items[i][2]
 		if origin == b.pos && b.r.tab.States[state].Predicted {
 			continue
@@ -530,7 +544,9 @@ func (b *builder) complete(la bitset) {
 				}
 			}
 			if src.core != nil {
-				for _, en := range b.r.awaiting(src, lhs) {
+				ens := b.r.awaiting(src, lhs)
+				b.r.opts.Stop.Step(len(ens))
+				for _, en := range ens {
 					it := src.items[en.idx]
 					if b.r.predicts(it.State, it.Ctx) != ctx {
 						continue

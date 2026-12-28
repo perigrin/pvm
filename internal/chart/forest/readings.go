@@ -8,6 +8,7 @@ import (
 	"math/bits"
 
 	"tamarou.com/pvm/internal/chart/grammar"
+	"tamarou.com/pvm/internal/chart/lex"
 )
 
 // CollapseAbove is the most readings a statement keeps; one with more collapses (spec §9.4).
@@ -28,9 +29,9 @@ type Readings struct {
 // on perly.y, whose forests are acyclic (forest.go drops a self-loop; TestForestFromChart searches for longer cycles).
 // shortcut: on a toy's cyclic forest a count memoized below a cycle omits that path wherever the node is reached
 // again (pinned by TestReadingsCollapse's cyclic row); count per path if a cyclic forest's readings are ever read.
-func (f *Forest) countReadings(stmt int) Readings {
+func (f *Forest) countReadings(stmt int, stop *lex.Stop) Readings {
 	var r Readings
-	count := f.counter()
+	count := f.counter(stop)
 	seen := make([]bool, len(f.Nodes))
 	seen[f.Root] = true
 	for work := []int32{f.Root}; len(work) > 0; {
@@ -59,7 +60,7 @@ func (f *Forest) countReadings(stmt int) Readings {
 }
 
 // counter is a count of each node's derivations, memoized across calls.
-func (f *Forest) counter() func(n int32) uint64 {
+func (f *Forest) counter(stop *lex.Stop) func(n int32) uint64 {
 	memo := make([]uint64, len(f.Nodes))
 	state := make([]uint8, len(f.Nodes)) // 0 not reached, 1 on the path, 2 counted
 	var count func(n int32) uint64
@@ -73,6 +74,7 @@ func (f *Forest) counter() func(n int32) uint64 {
 		case state[n] == 2:
 			return memo[n]
 		}
+		stop.Step(1)
 		state[n] = 1
 		var sum uint64
 		for x := nd.Alt; x != 0; x = f.Alts[x].Next {
@@ -107,5 +109,5 @@ func mulSat(a, b uint64) uint64 {
 
 // CountReadings is f's Readings over tab's statement symbol, as ParseWith counts them (countReadings).
 func (f *Forest) CountReadings(tab *grammar.Tables) Readings {
-	return f.countReadings(grammar.Derived(tab, buildFactsGrammar).fullstmt)
+	return f.countReadings(grammar.Derived(tab, buildFactsGrammar).fullstmt, nil)
 }

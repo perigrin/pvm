@@ -531,10 +531,10 @@ func seq(n node) node {
 	return n
 }
 
-// answer puts in an opAsk for each question that stands from byte from to before byte to of the text.
+// answer puts in an opAsk for each question from byte from of the text to byte to, where the next statement starts.
 func (l *lowerer) answer(from, to int) {
 	for q := range l.questions {
-		if at := l.questions[q].Byte - l.at; from <= at && at < to && !l.quiet {
+		if at := l.questions[q].Byte - l.at; from <= at && at <= to && !l.quiet {
 			l.asked[q] = append(l.asked[q], l.askAt(l.questions[q]))
 		}
 	}

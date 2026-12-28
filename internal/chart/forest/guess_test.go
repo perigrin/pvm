@@ -109,7 +109,7 @@ func TestGuessChangesNothing(t *testing.T) {
 			s := scope
 			s.Hints = slices.DeleteFunc(slices.Clone(s.Hints), func(h forest.Hint) bool { return h.Pos > at })
 			return s
-		})
+		}, nil)
 		dec, at := map[int]lexer.Reading{}, []int(nil)
 		for _, d := range ds {
 			dec[d.Byte] = d.Reading

@@ -47,7 +47,7 @@ func newAnalysis(p *Program, asked [][]OpID, questions []Question, shuffle *rand
 // program loads, parses and lowers.
 func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions []Question) (*Program, [][]OpID, error) {
 	loaded := cache.LoadINC(src, inc)
-	s, err := source.Parse(path, src, loaded)
+	s, err := source.Parse(path, src, loaded, nil)
 	if err != nil {
 		return nil, nil, err
 	}

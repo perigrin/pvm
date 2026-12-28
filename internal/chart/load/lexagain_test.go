@@ -42,7 +42,7 @@ func lexedAgain(t *testing.T, dir, src string) (again int, res *Result, accepted
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := buildFile(tab, []byte(src))
+	b := buildFile(tab, []byte(src), nil)
 	c := &compiler{s: newSession(INC{Include: []string{dir}}, declarations.DeclarationFile), tab: tab, src: b.src, sc: &fileScope{}}
 	c.take(b)
 	forest.Decide(tab, b.src, false, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
@@ -52,7 +52,7 @@ func lexedAgain(t *testing.T, dir, src string) (again int, res *Result, accepted
 			again++
 		}
 		return scope
-	})
+	}, nil)
 	if statements := len(c.f.uses) + len(c.st.begins); again > statements {
 		t.Errorf("%q: lexed again %d times for %d statements", src, again, statements)
 	}

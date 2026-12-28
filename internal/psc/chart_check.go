@@ -86,9 +86,10 @@ func (c *chartChecker) index(source []byte) *infer.NodeProjectIndex {
 	idx := c.indexes[key]
 	if idx == nil {
 		idx = infer.NewNodeProjectIndex(inc)
-		idx.Options, idx.Cache, idx.Stop = c.opts, c.cache, c.stop
+		idx.Options, idx.Cache = c.opts, c.cache
 		c.indexes[key] = idx
 	}
+	idx.Stop = c.stop // which recover changes
 	return idx
 }
 
@@ -114,7 +115,11 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 	_, refused, diags, err := c.open(path, source)
 	if refused != nil {
 		first := &diags[len(diags)-1]
-		if rec := c.recover(path, source, refused, deadline); rec == nil {
+		rec, stopped := c.recover(path, source, refused, deadline)
+		if stopped != nil && !errors.Is(stopped, errTooLong) {
+			return nil, stopped
+		}
+		if rec == nil {
 			first.Message += uncheckedRest
 		} else {
 			first.Message += rec.unchecked(source)

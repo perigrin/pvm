@@ -28,9 +28,14 @@ type NodeProjectIndex struct {
 	// Cache is what the index's loads read modules through, so that a module many files use is parsed once. The index has
 	// one of its own; indexes on different @INCs may be given the same, before either analyses a file.
 	Cache *load.ModuleCache
-	// Stop, unless nil, is asked once a file is parsed; an error it gives ends the analysis there.
+	// Stop, unless nil, is asked again and again while files are loaded and parsed, on the goroutine that parses; an error
+	// it gives ends the analysis there, and AnalyzeFile and AnalyzeSource give that error. It may be set anew between their
+	// calls. The index and the Cache then hold nothing half read.
 	Stop func() error
-	inc  load.INC
+	// stopped is the error Stop gave in the call now under way, and under how deep in AnalyzeSource and Module that is.
+	stopped error
+	under   int
+	inc     load.INC
 	// modules is each module asked for, by name; files each file analysed, or being analysed, by path, empty without
 	// FollowSource.
 	modules map[string]*nodeModule
@@ -90,20 +95,22 @@ func (idx *NodeProjectIndex) AnalyzeBlanked(path string, src []byte, untrusted m
 	if a, ok := idx.files[path]; ok {
 		return a, nil
 	}
-	loaded := idx.Cache.LoadINC(src, idx.inc)
+	defer idx.enter()()
+	loaded, err := idx.Cache.LoadUntil(src, idx.inc, idx.stop)
+	if err != nil {
+		return nil, err
+	}
 	if len(unread) > 0 {
 		loaded.Unread = slices.Concat(loaded.Unread, unread)
 		slices.SortStableFunc(loaded.Unread, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })
 	}
-	s, err := source.Parse(path, src, loaded)
+	s, err := source.Parse(path, src, loaded, idx.stop)
 	if err != nil {
 		return nil, err
 	}
 	a := &NodeFileAnalysis{NodeAnalysis: &NodeAnalysis{Symbols: NewSymbolTable()}, SPPF: s, Loaded: loaded}
-	if idx.Stop != nil {
-		if err := idx.Stop(); err != nil {
-			return nil, err
-		}
+	if err := idx.stop(); err != nil {
+		return nil, err
 	}
 	if idx.FollowSource {
 		idx.files[path] = a // only a call followed into the file reads it again
@@ -112,6 +119,9 @@ func (idx *NodeProjectIndex) AnalyzeBlanked(path string, src []byte, untrusted m
 	opts := idx.Options
 	opts.Loaded, opts.Index, opts.Untrusted = loaded, idx, untrusted
 	res, err := AnalyzeNode(s.Root(), src, opts)
+	if err == nil {
+		err = idx.stopped // while it read a module that a call reaches
+	}
 	if err != nil {
 		delete(idx.files, path)
 		return nil, err
@@ -120,9 +130,31 @@ func (idx *NodeProjectIndex) AnalyzeBlanked(path string, src []byte, untrusted m
 	return a, nil
 }
 
+// stop asks Stop.
+func (idx *NodeProjectIndex) stop() error {
+	if idx.Stop != nil && idx.stopped == nil {
+		idx.stopped = idx.Stop()
+	}
+	return idx.stopped
+}
+
+// enter begins a call of AnalyzeSource or Module, which what it gives ends. Where the outermost was stopped the index
+// forgets every analysis: one made whole may rest on one that was not.
+func (idx *NodeProjectIndex) enter() func() {
+	idx.under++
+	return func() {
+		if idx.under--; idx.under == 0 && idx.stopped != nil {
+			clear(idx.files)
+			clear(idx.modules)
+			idx.stopped = nil
+		}
+	}
+}
+
 // Module is the analysis of the module name, found on the index's @INC, and false where no entry holds it, it has a
 // .tpm, which declares it in place of its source, or it cannot be analysed.
 func (idx *NodeProjectIndex) Module(name string) (*NodeFileAnalysis, bool) {
+	defer idx.enter()()
 	m := idx.module(name)
 	return m.analysis, m.analysis != nil
 }
@@ -141,7 +173,7 @@ func (idx *NodeProjectIndex) module(name string) *nodeModule {
 	}
 	// ModuleFacts and AnalyzeFile each read the module and everything it uses in a load of their own, and the cache has
 	// each parsed once.
-	m.facts, _, _ = idx.Cache.ModuleFacts(name, idx.inc)
+	m.facts, _, _ = idx.Cache.FactsUntil(name, idx.inc, idx.stop)
 	if m.facts != nil && m.facts.Declared {
 		return m
 	}

@@ -377,7 +377,7 @@ type pipelineStage struct {
 // pipelineStages are ParseWith's stages after the forest, in its order; tests wrap them to see their inputs.
 var pipelineStages = []pipelineStage{
 	{"speed-stage-resolve-over-goparser-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
-		return forest.Resolve(tab, in.f, in.s, in.src, in.scope) < 0
+		return forest.Resolve(tab, in.f, in.s, in.src, in.scope, nil) < 0
 	}},
 	{"speed-stage-readings-over-goparser-aggregate-longlived", func(tab *grammar.Tables, in stageInput) bool {
 		in.f.CountReadings(tab)

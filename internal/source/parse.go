@@ -30,19 +30,23 @@ func (r *Refusal) Error() string {
 }
 
 // Parse is the parse of src, the text of the file at path, under loaded, what the loader found for it. A file the chart
-// refuses is a *Refusal.
-func Parse(path string, src []byte, loaded *load.Result) (*cst.SPPF, error) {
-	s, ref, err := cst.ParseFrom(loaded.Resolved(src), src, loaded.Scope())
+// refuses is a *Refusal. stop, unless nil, is asked as the parse goes on, and an error it gives ends the parse with it.
+func Parse(path string, src []byte, loaded *load.Result, stop func() error) (*cst.SPPF, error) {
+	built, err := loaded.Resolved(src, stop)
+	if err != nil {
+		return nil, err
+	}
+	s, ref, err := cst.ParseFrom(built, src, loaded.Scope(), stop)
 	if err != nil {
 		return nil, err
 	}
 	if s == nil {
-		f, err := loaded.Retry(src, ref)
+		f, err := loaded.Retry(src, ref, stop)
 		if err != nil {
 			return nil, err
 		}
 		if f != nil {
-			if s, _, err = cst.ParseFrom(f, src, loaded.Scope()); err != nil {
+			if s, _, err = cst.ParseFrom(f, src, loaded.Scope(), stop); err != nil {
 				return nil, err
 			}
 		}

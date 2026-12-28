@@ -76,7 +76,7 @@ func heldAt(src []byte, inc INC) (map[int]bool, []forest.Decision) {
 	_, ds := forest.Decide(b.tab, b.src, false, func(at int, p lex.Path, f func() *forest.Forest) forest.Scope {
 		held[at] = f() != nil
 		return c.at(at, p, f)
-	})
+	}, nil)
 	return held, ds
 }
 
@@ -107,7 +107,7 @@ func TestLoaderDecidedPathEqualsParse(t *testing.T) {
 			}
 			files++
 			scope := res.Scope()
-			want, ds := forest.Decide(tab, src, false, func(int, lex.Path, func() *forest.Forest) forest.Scope { return scope })
+			want, ds := forest.Decide(tab, src, false, func(int, lex.Path, func() *forest.Forest) forest.Scope { return scope }, nil)
 			got := pathTokens(res.File.Stream)
 			if !slices.Equal(got, pathTokens(want.Stream)) {
 				t.Errorf("%s: the loader's decided path differs from the fix-up's under its scope", name)

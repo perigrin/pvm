@@ -219,7 +219,7 @@ func (s *session) source(module string) (src *session, got sourceHints) {
 	src = s.behind
 	if src == nil {
 		src = newSession(INC{Version: s.inc.Version, Default: s.inc.Default}, s.decl)
-		src.cache = s.cache
+		src.cache, src.stop = s.cache, s.stop
 		src.behind, src.sourced, src.written = src, map[string]sourceHints{}, s.written
 		if s.cache != nil {
 			src.looks = map[string]string{}
