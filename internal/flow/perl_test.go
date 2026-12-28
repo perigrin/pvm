@@ -199,7 +199,7 @@ var (
 			"my $r# = \\$h{k};\n$h{k} = E;\n$$r# = E;\nV = $h{k};", "$h{l} = E;\nsub { $_[0] = E }->(@h{'k', 'l'});\nV = $h{l};", "my ($x#, $y#) = ({ k => E }, { k => V });\nmy $z# = C ? $x# : $y#;\n$x#->{k} = E;\n$z#->{k} = E;\nV = $x#->{k};\nV = $y#->{k};",
 			"my $x# = [E, E];\nmy $y# = $x#;\n$y#->[0] = E;\nshift @$x#;\nV = $y#->[0];\n$y# = [V];\nV = $x#->[0];", "$a[0] = E;\n$a[c() ? 0 : 1] = E;\nV = $a[0];", "if (ref $h{k}) {\nB} else {\n$ref = \\$h{k};\n$$ref = E;\nV = $h{k};\n}"},
 		{"L#: for (A) {\nB}", "L#: for my V (A, V) {\nB}", "$_ = E for A;", "for my $e# (A) { $e# = E; P = V if C; V = $e#; }", "$_ = E for P, V;", "$_ = E for map { $_ } A;", "$_ = E for grep { C } A;", "for my ($e#, $f#) (A) { V = $f#; $e# = E; }",
-			"for my $e# (P) { P = E; V = $e#; }", "for my $e# (@a[0, 1]) { $e# = E }", "for my $e# (reverse A) { V = $e#; $e# = E }", "J if C;"},
+			"for my $e# (P) { P = E; V = $e#; }", "for my $e# (@a[0, 1]) { $e# = E }", "for my $e# (reverse A) { V = $e#; $e# = E }", "sub { $_[0] = E }->($_) for A;", "for my $e# (A) { poke($e#); substr($e#, 0, 0) = 'a' if C; }", "my @t# = map { poke($_); $_ } A;", "J if C;"},
 		{"$ref = \\P;", "$ref = \\V;", "$$ref = E;", "$$ref = E if ref $ref eq 'SCALAR';", "V = $$ref;", "my $r# = \\A;\n$r#->[0] = E;\nV = $$r#[1];", "my $r# = \\A;\npush @$r#, E;", "V = \\A;", "my $r# = \\%h;\n$r#->{k} = E;\nV = $r#->{l};",
 			"my ($r#, $s#) = \\(V, P);\n$$r# = E;\n$$s# = V;", "my @r# = \\(A);\n${ $r#[0] } = E if @r#;", "my $r# = \\V;\nmy $s# = $r#;\n$$s# = E;"},
 		{"$d = [[E, E], { k => E }, E];", "$d = [V, { k => \\V }];", "$d->[0][1] = E;", "$d->[1]{k} = E;", "$d->[3]{x}[1] = E;", "V = $d->[0][0];", "V = $d->[1]{k};", "V = $d->[3];", "my $z#;\n$z#->{a}[1] = E;\nV = $z#->{a}[0];\nV = $z#->{a}[1];",

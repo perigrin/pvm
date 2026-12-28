@@ -426,7 +426,13 @@ func (p *Program) finish() {
 				p.defines(id, t.list)
 			}
 		}
-		for _, v := range p.aliases(op.lends) {
+		lent := p.allNames(stands{vars: op.lends})
+		for _, ref := range lent.refs { // a loop variable may be an element
+			if in := p.ops[ref].in; in != 0 && !slices.Contains(lent.vars, in) {
+				lent.vars = append(slices.Clip(lent.vars), in)
+			}
+		}
+		for _, v := range lent.vars {
 			x := &p.vars[v]
 			p.handedOn = p.handedOn || x.argsOf != none
 			x.lentBy = append(x.lentBy, id)

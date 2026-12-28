@@ -6,6 +6,7 @@ package flow
 import (
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -335,22 +336,52 @@ func (l *lowerer) hasArray(s string) bool {
 	return false
 }
 
+// aSignature is the start of a sub with a signature or, where that is not on, a prototype.
+var aSignature = regexp.MustCompile(`\bsub\b[^{;]*\(`)
+
+// signatures is whether subs have signatures at byte at of the file, and whether that is known.
+func (l *lowerer) signatures(at int) (on, known bool) {
+	first, all := -1, true // the first `use VERSION`, and whether each of them turns signatures on
+	for _, u := range after(l.file, "use", -1) {
+		if m := perlVersion.FindSubmatch(l.file[u:]); m != nil {
+			minor, _ := strconv.Atoi(string(m[1]))
+			if first < 0 {
+				first = u
+			}
+			on, all = on || minor >= 35, all && minor >= 35
+		}
+	}
+	if len(after(l.file, "signatures", 1)) > 0 || l.hinted {
+		return false, false
+	}
+	if !on {
+		return false, len(l.unread) == 0
+	}
+	return true, all && first < at && !bytes.Contains(l.file[:first], []byte("{"))
+}
+
 // piece parses code, which stands at byte at of the file, by itself, and has use lower it. shortcut: it is parsed with
 // no import in scope, so a call without parentheses may not parse; code that does not is not lowered. counted is
 // whether it is code of the program, which may be inside a string for only so deep.
 func (l *lowerer) piece(code string, at int, counted bool, use func(root node) Operand) Operand {
 	src, was := l.src, l.at
-	l.src, l.at = []byte(code), at
+	says, known := "", true
 	if l.utf8 {
-		const says = "use utf8;"
-		l.src, l.at = []byte(says+code), at-len(says)
+		says = "use utf8;"
 	}
+	if aSignature.MatchString(code) {
+		var on bool
+		if on, known = l.signatures(at); on {
+			says += "use feature 'signatures';"
+		}
+	}
+	l.src, l.at = []byte(says+code), at-len(says)
 	defer func() { l.src, l.at = src, was }()
 	if counted {
 		l.depth++
 		defer func() { l.depth-- }()
 	}
-	if l.depth <= maxDepth {
+	if l.depth <= maxDepth && known {
 		if s, _, err := cst.Parse(l.src, new(load.Result).Scope()); err == nil && s != nil {
 			return use(s.Root())
 		}

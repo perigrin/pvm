@@ -66,6 +66,7 @@ type lowerer struct {
 	wanted    map[string]bool // the names they are asked for
 	unnamed   bool            // one was asked for more than its `use` names
 	bitwise   bool            // `|` and its like work on numbers only
+	hinted    bool            // a module may turn signatures on
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
 	utf8      bool            // names may have letters beyond ASCII
@@ -92,6 +93,9 @@ func lower(name string, root node, src []byte, questions []Question, loaded *loa
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{},
 		asked: make([][]OpID, len(questions)), subs: subs, unread: unread, wanted: map[string]bool{}}
+	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
+		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
+	})
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
