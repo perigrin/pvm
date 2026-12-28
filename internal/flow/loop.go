@@ -665,7 +665,10 @@ func (r *run) failed(op *Op, id OpID, v varID) Type {
 func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 	x := &r.vars[v]
 	if op.Kind == opDeclare {
-		if x.state {
+		for x.base != 0 {
+			x = &r.vars[x.base]
+		}
+		if x.state { // it keeps what an earlier call left
 			return loose
 		}
 		return list{}.typ()

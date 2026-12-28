@@ -209,7 +209,7 @@ var (
 			"sub { $_ = E for @_ }->(A, V);", "sub { &id }->(E);", "sub { shift; $_[0] = E }->(V, P);", "sub { my $x = \\@_; $x->[0] = E }->(P);"},
 		{"my @k# = (E, V);\nmy $k# = sub { push @k#, E if C; 1 };\n$k#->();\nV = $k#[0];", "my @k# = (E, V);\nmy $k# = \\@k#;\nsub { my $r = shift; shift @$r if C; $r->[0] = E if C }->($k#);\nV = $k#[0];", "my @k# = (E, V);\nsub { $_ = E for @_ }->(@k#) if C;\nV = $k#[1];",
 			"my @k# = (E, V);\nsub { my @x = @_; $x[0] = E }->(@k#);\nV = $k#[0];", "my $k# = [E, V];\nV = pop @$k#;\nbless $k#, 'K' if C;\nV = $k#->[0];\nV = $k#;", "(V, @main::a) = (E, V, V);\nV = $main::a[0];"},
-		{"use feature 'state';\nfor (1, 2, 3) {\nstate $k# = E;\nV = $k#;\n$k# = E if C;\n}", "for (1, 2) {\nstate @k# = (E, E);\nV = $k#[0];\n$k#[1] = V;\n}", "eval {\nP = E;\ndie E if C;\nP = E;\n};", "eval {\ndie E if C;\nB 1 } or V = E;", "V = eval { P = E; die if C; V };",
+		{"use feature 'state';\nfor (1, 2, 3) {\nstate $k# = E;\nV = $k#;\n$k# = E if C;\n}", "for (1, 2, 3) {\nstate $k# = [E, [E]];\nV = $k#->[0];\nV = $k#->[1][0] if ref $k#->[1] eq 'ARRAY';\n(V, V) = @$k#;\n$k#->[0] = E;\npush @$k#, E if C;\n}", "sub s# {\nstate $k#;\n$k# //= { k => E };\nV = $k#->{k};\n$k#->{k} = E;\n$k# = { k => E } if C;\nV }\nV = s#();\nV = s#();", "for (1, 2) {\nstate @k# = (E, E);\nV = $k#[0];\n$k#[1] = V;\n}", "eval {\nP = E;\ndie E if C;\nP = E;\n};", "eval {\ndie E if C;\nB 1 } or V = E;", "V = eval { P = E; die if C; V };",
 			"try {\nP = E;\ndie V if C;\nB} catch ($e) {\nV = P;\nB}", "{\nlocal $main::a[0] = E;\nB}", "{\nlocal @main::a = (E, V);\nB}", "{\nlocal $main::h{k} = E;\nB}", "die V if C && C && C;", "A = sort { V = $a; 0 } A;"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
 	}
