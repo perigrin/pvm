@@ -45,7 +45,7 @@ type repair struct {
 	doubted []byteSpan
 	block   byteSpan // for the other two kinds, the block that `}` ends or seems to, up to the code after it
 	line    int      // of writeCloser, the line the block is taken to end on
-	from    int      // where what is code and what is text starts to be in doubt, as unsure says
+	from    int      // where what is code and what is text starts to be in doubt, math.MaxInt for nowhere
 }
 
 func (f repair) start() int { return f.blanked[0].start }
@@ -57,6 +57,7 @@ type recovered struct {
 	analysis *infer.NodeFileAnalysis
 	diags    []infer.Diagnostic
 	repairs  []repair
+	from     int // where nothing is reported any more, math.MaxInt for nowhere
 }
 
 // recover repairs source, which the chart refuses as r says, until it can be read. It is nil where maxRepairs do not do
@@ -83,7 +84,6 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 		if !ok || bytes.Equal(out, text) {
 			return nil
 		}
-		fix.from = unsure(text, r)
 		repairs := append(slices.Clip(rec.repairs), fix)
 		b := blankedText(source, repairs)
 		again := after
@@ -93,7 +93,7 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 				return nil
 			}
 			if refused == nil {
-				return &recovered{res, b.trusted(source, slices.Concat(diags, later, note(b, fix))), repairs}
+				return &recovered{res, b.trusted(source, slices.Concat(diags, later, note(b, fix))), repairs, b.from}
 			}
 			again = refused
 		}
@@ -257,7 +257,15 @@ func mend(src []byte, r *infer.NodeRefusal, wide bool, tried map[int]bool) (text
 	if len(toks) == 0 {
 		return nil, fix, false
 	}
-	at := tokenAt(toks, r.Byte)
+	fix.from = unsure(src, r)
+	sure, refused := fix.from == math.MaxInt, r.Byte
+	for _, h := range hereDocs(src, toks, 0, r.Byte) {
+		i := tokenAt(toks, h.at+1) - 1
+		if h.body.start <= refused && refused < h.body.end && !h.endless && i >= 0 && toks[i].End > h.at {
+			refused = toks[i].Start // its text is read as code, so its opener is what is wrong
+		}
+	}
+	at := tokenAt(toks, refused)
 	open := openFrames(src, toks, at)
 	frames := open.frames
 	if at == len(toks) && open.lost[1] > 0 {
@@ -267,12 +275,13 @@ func mend(src []byte, r *infer.NodeRefusal, wide bool, tried map[int]bool) (text
 		return blank(src, fix), fix, true
 	}
 	if at == len(toks) && len(frames) > 1 && frames[len(frames)-1].block {
-		if text, fix, ok = closeBlock(src, r, toks, frames, tried); ok {
-			return text, fix, true
+		if text, closed, ok := closeBlock(src, r, toks, frames, tried); ok {
+			closed.from = fix.from
+			return text, closed, true
 		}
 	}
 	if at < len(toks) && len(frames) == 1 && string(src[toks[at].Start:toks[at].End]) == "}" {
-		fix = repair{kind: blankCloser, blanked: []byteSpan{{toks[at].Start, toks[at].End}}, block: byteSpan{blockStart(src, toks[at].Start), toks[at].Start}}
+		fix = repair{kind: blankCloser, from: fix.from, blanked: []byteSpan{{toks[at].Start, toks[at].End}}, block: byteSpan{blockStart(src, toks[at].Start), toks[at].Start}}
 		return blank(src, fix), fix, true
 	}
 	inner := innerBlock(frames)
@@ -287,9 +296,9 @@ func mend(src []byte, r *infer.NodeRefusal, wide bool, tried map[int]bool) (text
 		return nil, fix, false
 	}
 	from := toks[first].Start
-	end := statementEnd(src, toks, first, r.Byte)
+	end := statementEnd(src, toks, first, refused)
 	if !wide {
-		end = min(end, shallower(src, toks, from, r.Byte, unsure(src, r) == math.MaxInt))
+		end = min(end, shallower(src, toks, from, refused, sure))
 	}
 	if end <= from {
 		return nil, fix, false
@@ -302,7 +311,19 @@ func mend(src []byte, r *infer.NodeRefusal, wide bool, tried map[int]bool) (text
 			fix.open--
 		}
 	}
-	fix.blanked = append([]byteSpan{{from, end}}, hereBodies(src, from, end)...)
+	fix.blanked = []byteSpan{{from, end}}
+	for _, h := range hereDocs(src, toks, from, end) {
+		if h.body.end > end {
+			fix.blanked = append(fix.blanked, h.body)
+		}
+		if h.endless {
+			fix.from = min(fix.from, h.body.start)
+		}
+	}
+	// a quote with no end holds what follows, unless its line ends as a statement does: its other mark is then missing there
+	if q := toks[len(toks)-1]; q.Kind == lexer.UnknownRest && q.Start < end && !bytes.HasSuffix(bytes.TrimSpace(src[q.Start:nextLine(src, q.Start)]), []byte(";")) {
+		fix.from = min(fix.from, q.Start)
+	}
 	fix.doubted = around(src, toks, frames, from, exits.Match(src[from:end]))
 	text = blank(src, fix)
 	text[from] = ';' // so that what is before it still ends, and a `{` just before it is still a block's
@@ -349,10 +370,13 @@ func shallower(src []byte, toks []lexer.Token, from, at int, sure bool) int {
 	depth, end := column(src, from), from
 	for p := from; p < len(src); {
 		next := nextLine(src, p)
-		if bodies := hereBodies(src, p, next); len(bodies) > 0 {
-			next = bodies[len(bodies)-1].end
+		for _, h := range hereDocs(src, toks, p, next) {
+			if h.endless {
+				return p + len(bytes.TrimRight(src[p:next], " \t\r\n"))
+			}
+			next = max(next, h.body.end)
 		}
-		if i := tokenAt(toks, next) - 1; i >= 0 && toks[i].Kind == lexer.Quote && toks[i].End > next && (sure && toks[i].Start > at || bracketed.Match(src[toks[i].Start:toks[i].End])) {
+		for i := tokenAt(toks, next) - 1; i >= 0 && toks[i].Kind == lexer.Quote && toks[i].End > next && (sure && toks[i].Start > at || bracketed.Match(src[toks[i].Start:toks[i].End])); i = tokenAt(toks, next) - 1 {
 			next = nextLine(src, toks[i].End-1) // the quote is not what is refused, so its lines are its own
 		}
 		q := p + len(src[p:next]) - len(bytes.TrimLeft(src[p:next], " \t\r\n"))
@@ -372,37 +396,50 @@ func shallower(src []byte, toks []lexer.Token, from, at int, sure bool) int {
 	return end
 }
 
-// hereDoc is the start of a here-document.
-var hereDoc = regexp.MustCompile(`<<(~?)(?:\s*"([^"\n]*)"|\s*'([^'\n]*)'|\\?([\pL_][\pL\pN_]*))`)
+// hereOpen is the start of a here-document, also one mistyped: with a character too many, or a quote with no end.
+var hereOpen = regexp.MustCompile(`<[^\s"'$@%&<>=(\[{]?<~?[ \t]*[^\pL\pN_\s$@%&<>=(\[{]??[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|["']?([\pL_][\pL\pN_]*))`)
 
-// hereBodies are the bodies, terminators included, of the here-documents that start in src from from to end, less what
-// of them is in there. They are found in the text, since the tokens after a syntax error may be read wrongly.
-func hereBodies(src []byte, from, end int) []byteSpan {
-	var out []byteSpan
+// hereDoc is a here-document: where it is opened, and its body with the line that ends it. An endless one has no such
+// line, and its body is the rest of the file.
+type hereDoc struct {
+	at      int
+	body    byteSpan
+	endless bool
+}
+
+// hereDocs are the here-documents that start in src from from to end. They are found in the text, since the tokens after
+// a syntax error may be read wrongly; one that is endless must be a token too, so that it is in no string or comment.
+func hereDocs(src []byte, toks []lexer.Token, from, end int) []hereDoc {
+	var out []hereDoc
 	line := 0 // where the next body starts
-	for _, m := range hereDoc.FindAllSubmatchIndex(src[from:end], -1) {
-		line = max(line, nextLine(src, from+m[0]))
+	for _, m := range hereOpen.FindAllSubmatchIndex(src[from:nextLine(src, max(from, end-1))], -1) {
+		if from+m[0] >= end {
+			break
+		}
+		h := hereDoc{at: from + m[0], endless: true}
+		line = max(line, nextLine(src, h.at))
 		var word []byte
-		for g := 4; g < 10; g += 2 {
+		for g := 2; g < 8; g += 2 {
 			if m[g] >= 0 {
 				word = src[from+m[g] : from+m[g+1]]
 			}
 		}
-		for p := line; p < len(src); {
+		indented := bytes.IndexByte(src[h.at:from+m[1]], '~') >= 0
+		p := line
+		for p < len(src) && h.endless {
 			next := nextLine(src, p)
 			l := bytes.TrimRight(src[p:next], "\r\n")
-			if m[3] > m[2] {
+			if indented {
 				l = bytes.TrimLeft(l, " \t")
 			}
-			if bytes.Equal(l, word) {
-				if next > end {
-					out = append(out, byteSpan{max(line, end), next})
-				}
-				line = next
-				break
-			}
+			h.endless = !bytes.Equal(l, word)
 			p = next
 		}
+		if i := tokenAt(toks, h.at); h.endless && (i == len(toks) || toks[i].Start != h.at) {
+			continue
+		}
+		h.body = byteSpan{line, p}
+		out, line = append(out, h), p
 	}
 	return out
 }
@@ -440,19 +477,15 @@ var (
 )
 
 // unsure is where the text of src may be read as code, or code as text, given that r refuses it: from the first quote
-// before that which holds lines of code, since a quote with no end takes the start of the next one for its own, and from
-// after a here-document with no end. It is math.MaxInt where there is neither.
+// before that which holds lines of code, since a quote with no end takes the start of the next one for its own. One
+// between brackets cannot. It is math.MaxInt where there is none.
 func unsure(src []byte, r *infer.NodeRefusal) int {
-	from, toks := math.MaxInt, codeTokens(r)
-	for _, t := range toks {
-		switch {
-		case t.Kind == lexer.Quote && t.Start <= r.Byte && codeLine.Match(src[t.Start:t.End]):
-			return min(from, t.Start)
-		case t.Kind == lexer.HeredocOpen && len(hereBodies(src, t.Start, t.End)) == 0:
-			from = min(from, nextLine(src, t.Start))
+	for _, t := range codeTokens(r) {
+		if text := src[t.Start:t.End]; t.Kind == lexer.Quote && t.Start <= r.Byte && codeLine.Match(text) && !bracketed.Match(text) {
+			return t.Start
 		}
 	}
-	return from
+	return math.MaxInt
 }
 
 // blockStart is where the block that a `}` at byte at seems to close starts: the line above it indented no deeper, and
@@ -572,7 +605,7 @@ type blanked struct {
 	names   map[string]bool // each variable, sub and package it names, without sigil or package
 	unread  []load.Unread   // each import it makes, whose Reason is reasonBlanked
 	imports int             // where the first import or BEGIN block it holds starts, math.MaxInt for none
-	from    int             // where nothing is to be reported any more, likewise
+	from    int             // where nothing is reported any more, likewise
 }
 
 // reasonBlanked is the Reason of an import in the blanked text.
@@ -583,6 +616,7 @@ var (
 	wordIn = regexp.MustCompile(`([$@%&*]\{?|\b(?:sub|method)\s+)?([\pL\pN\pM_]+)`)
 	// quoteIn is a string on one line, and spells what makes a string's text name a sub or a package.
 	quoteIn = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`)
+	notCode = regexp.MustCompile(`(?m)` + quoteIn.String() + `|(?:^|\s)#.*`)
 	spells  = regexp.MustCompile(`\bcan\b|\bISA\b|\b(?:use|no|require|goto|bless)\b|[*&]\{|["']\s*->`)
 	// useIn is a use or no statement, beginIn what else may import or change @INC, packageIn a package statement.
 	useIn     = regexp.MustCompile(`(?m)(?:^|[;{}])[ \t]*(?:use|no)\b\s*(v?[0-9][0-9._]*|[A-Za-z_][\w:]*)?`)
@@ -590,7 +624,7 @@ var (
 	packageIn = regexp.MustCompile(`(?m)(?:^|[;{}])[ \t]*(?:package|class)\s+[A-Za-z_]`)
 	quietIn   = regexp.MustCompile(`\bno\s+warnings\b`)
 	// evalIn is an eval of a string, refIn a reference taken, signedIn a sub with a signature, or what is one with the feature.
-	evalIn   = regexp.MustCompile(`\beval\b\s*(?:[^\s{]|$)`)
+	evalIn   = regexp.MustCompile(`(?:^|[^$@%&*>:\w])eval\b\s*(?:[^\s{]|$)`)
 	refIn    = regexp.MustCompile(`\\\s*(?:(?:my|our|local|state)\s*)?(?:\([^()]*\)|[$@%&]\{?\s*[\pL_][\pL\pN\pM_:]*)`)
 	signedIn = regexp.MustCompile(`\bsub\s+[\pL_][\pL\pN_:]*\s*\([^()]*[\pL_]`)
 	// hintsOnly are the modules whose import only changes how the file is read.
@@ -609,14 +643,21 @@ func blankedText(source []byte, repairs []repair) *blanked {
 			}
 		}
 		if f.kind == blankStatement {
-			for _, s := range f.blanked {
-				b.take(source, s)
+			b.take(source, f.blanked[0])
+			for _, s := range f.blanked[1:] { // text, but for what it interpolates
+				b.add(source[s.start:s.end], false)
 			}
-			for _, m := range refIn.FindAll(source, -1) { // it may write through a reference
+			if packageIn.Match(source[f.start():f.end()]) { // what is after it is read as another package's, and what is before it may call that
+				b.from = 0
+			}
+			for _, m := range refIn.FindAll(code(source), -1) { // it may write through a reference
 				b.add(m, false)
 			}
 		} else {
 			b.take(source, f.block)
+			if m := packageIn.FindIndex(source[f.block.start:f.block.end]); m != nil {
+				b.from = min(b.from, f.block.start+m[0])
+			}
 		}
 	}
 	return b
@@ -646,13 +687,13 @@ func (b *blanked) take(source []byte, s byteSpan) {
 	if quietIn.Match(text) {
 		b.from = min(b.from, s.start)
 	}
-	if packageIn.Match(text) { // what is after it is read as another package's, and what is before it may call that
-		b.from = 0
-	}
-	if evalIn.Match(text) {
+	if evalIn.Match(code(text)) {
 		b.add(source, false)
 	}
 }
+
+// code is text without its comments and its strings on one line.
+func code(text []byte) []byte { return notCode.ReplaceAll(text, []byte(" ")) }
 
 // bare is a name without its sigil and package.
 func bare(name string) string { return name[strings.LastIndexAny(name, sigils+":'")+1:] }
@@ -772,6 +813,14 @@ func (b *blanked) trusted(source []byte, diags []infer.Diagnostic) []infer.Diagn
 
 // unchecked ends the message of the first syntax error: which lines of source were not read, or how a bracket was.
 func (rec *recovered) unchecked(source []byte) string {
+	if rec.from == 0 {
+		return uncheckedRest
+	}
+	last, after := math.MaxInt, "" // the last line of which anything is reported
+	if rec.from < len(source) && len(bytes.TrimSpace(source[nextLine(source, rec.from-1):])) > 0 {
+		last = 1 + bytes.Count(source[:rec.from-1], []byte("\n"))
+		after = fmt.Sprintf("nothing after line %d was", last)
+	}
 	var lines [][2]int
 	part := false
 	for _, f := range rec.repairs {
@@ -780,9 +829,16 @@ func (rec *recovered) unchecked(source []byte) string {
 		}
 		for _, s := range f.blanked {
 			end := s.start + len(bytes.TrimRight(source[s.start:s.end], " \t\r\n"))
-			lines = append(lines, [2]int{1 + bytes.Count(source[:s.start], []byte("\n")), 1 + bytes.Count(source[:end], []byte("\n"))})
+			first := 1 + bytes.Count(source[:s.start], []byte("\n"))
+			if first > last {
+				continue
+			}
+			lines = append(lines, [2]int{first, min(last, 1+bytes.Count(source[:end], []byte("\n")))})
 			part = part || len(bytes.TrimSpace(source[lineStart(source, s.start):s.start])) > 0 || len(bytes.TrimSpace(source[end:nextLine(source, end)])) > 0
 		}
+	}
+	if len(lines) == 0 && after != "" {
+		return "; " + after + " checked"
 	}
 	if len(lines) == 0 {
 		if f := rec.repairs[0]; f.kind == writeCloser {
@@ -818,5 +874,8 @@ func (rec *recovered) unchecked(source []byte) string {
 	if n := len(said); n > 1 {
 		said = []string{strings.Join(said[:n-1], ", ") + " and " + said[n-1]}
 	}
-	return "; " + text + said[0] + verb
+	if after != "" {
+		after = ", and " + after
+	}
+	return "; " + text + said[0] + verb + after
 }

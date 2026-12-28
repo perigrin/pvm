@@ -61,7 +61,7 @@ func TestCheckPastSyntaxError(t *testing.T) {
 		{"sub f {\n    my ($n) = @_;\n    if ($n) {\n        print 1;\n}\n\n" + undefSum, []string{
 			"9:1: error: syntax error: the code ends after `;`, and the `{` opened on line 1 is still open; the rest was checked as if a `}` stood at the end of line 4 [syntax]", "8:9" + wrong}},
 		{"sub f {\n    1;\n}\n}\n" + undefSum, []string{"4:1: error: syntax error: `}` closes nothing: no bracket is open here; the rest was checked as if this `}` were not here [syntax]", "6:9" + wrong}},
-		{"my $x = \"abc;\n" + undefSum + "print \"a b c\";\n", []string{"4:13: error: syntax error: what starts with `\";...` here has no end; line 1 was not checked [syntax]"}}, // the quote may end where it seems to
+		{"my $x = \"abc;\n" + undefSum + "print \"a b c\";\n", []string{"4:13: error: syntax error: what starts with `\";...` here has no end; line 1 was not checked, and nothing after line 1 was [syntax]"}}, // the quote may end where it seems to
 		// a note stays one
 		{"use Dyn;\nmy $x = foo 1, 2;\n" + undefSum, []string{
 			"2:9: info: psc cannot tell what `foo` is; it may come from Dyn, which psc cannot read in full [unread-import]", "4:9" + wrong}},
@@ -130,6 +130,8 @@ func TestBlankedNamesAreNotTrusted(t *testing.T) {
 		"use lib 'x' 1;\nuse Nope;\n",
 		"use feature 'say' 1;\nsay 'a';\n",
 		"use strict 'refs' 1;\nmy $x = nosuch;\n",
+		"use ;\nlength(1, 2);\n",
+		"BEGIN 1 {\n    unshift @INC, 'x';\n}\nuse Nope;\nlength(1, 2);\n",
 		"package Foo 1 1;\nsub new { bless {}, shift }\nmy $x = Foo->new(1);\n",
 		"BEGIN { unshift @INC, 'x' 1 }\nuse Nope;\n",
 		"BEGIN {\n    @INC = 'x';\n    if ($x) {\n        exit(0;\n    }\n}\nuse Nope;\n",
@@ -263,8 +265,26 @@ func TestRepairsAreNotTrusted(t *testing.T) {
 		"print <<EOX;\nlength(\"a\", 1);\n    EOX\nprint 1;\n",
 		"foo(1 1, <<EOX);\nlength(\"a\", 1);\nEOT\nprint 1;\n",
 		"require './test.pl;\nprint 'a';\n# it's length(1,2);\nprint 'b';\nlength(1,2); # don't\n",
+		"is(run(1 1), q{\nlength(1,2);\n}, q{\nlength(1,2);\nundef() + 1;\n});\n",
+		"is(run(1 1), q{\n1;\n}, q{\n2;\n}, q{\nlength(1,2);\nundef() + 1;\n});\n",
+		"my $c = foo(1, q{\nlength(1,2);\nundef() + 1;\n);\n",
+		"my $c = \"\nlength(1,2);\n",
+		"foo(1 1, <<~ EOT);\nlength(1,2);\n  EOT\nprint 1;\n",
+		"print <<~ EOT 1;\nlength(1,2);\nEOT\nprint 1;\n",
+		"print << EOT;\nlength(1,2);\nEOT\nprint 1;\n",
+		"print << EOT;\nas you can see\nlength(1,2);\nEOT\nprint 1;\n",
+		"print <<\"END;\nlength(1,2);\nEND\nprint 1;\n",
+		"print <,<END;\nlength(1,2);\nEND\nprint 1;\n",
+		"print <,<END;\nlength(1,2);\nprint 1;\n",
+		"print <;<END;\nlength(1,2);\nEND\nprint 1;\n",
+		"print <x<'END';\nlength(1,2);\nEND\nprint 1;\n",
+		"print <<\"'END';\nlength(1,2);\nEND\nprint 1;\n",
+		"print <<EOT;\n" + strings.Repeat("some words in a text\n", 40) + "EOTT\nlength(1,2);\n", // read as code, it takes minutes
+		"my $x = undef;\nprint <<EOT 1;\n@{[ $x = 1 ]}\nEOT\n" + sum,
+		"use subs 'length' 1;\nlength(1,2);\n",
 		// a block whose `}` is written
 		"my $x = undef;\nif (1) {\n    my $x = 1;\n" + sum,
+		"my $x = undef;\nfor my $x (1) {\n    1;\n" + sum,
 		"my $x = undef;\nif (1) {\n    $x = 1;\n" + sum,
 		"sub foo($) { 1 }\nif (1) {\n    my sub foo { 1 }\nfoo(1,2);\n",
 		"sub foo($) { 1 }\nif (1) {\n    package B; sub foo { 1 }\nfoo(1,2);\n",
@@ -284,11 +304,8 @@ func TestRepairsAreNotTrusted(t *testing.T) {
 		"use 'v5.36;\nsay 'a';\nsub f($x) { 1 }\nf(1);\n",
 		"use ;\nsay 'a';\nsub f($x) { 1 }\nf(1);\n",
 		"use v5.36 1 1;\nsay 'a';\nsub f($x) { 1 }\nf(1);\n",
-		// a blanked package statement, or one that turns warnings off
-		"sub foo($) { 1 }\npackage B 1 1;\nfoo(1, 2);\n",
 		// a sub defined through its name in a string
 		"sub foo($) { 1 }\n*{\"foo\"} = sub 1 1;\nfoo(1, 2);\n",
-		"no warnings 'x' 1;\nmy $s = 'a' + 1;\n",
 	} {
 		got := reported(t, recoveryChecker(t, nil), src)
 		if assert.Len(t, got, 1, "%q", src) {
@@ -302,6 +319,14 @@ func TestRepairsAreNotTrusted(t *testing.T) {
 		"sub f {\n    if (1) { 1 }\n    if (1) {\n        print 1;\n}\n\nmy $u = undef;\nprint $u + 1;\n",
 		"my $a = 1;\nsub a1 { my $q = \"abc\" + []; }\nmy $c = third(\"abc\" ;\n",
 		"my $a = 1;\nsub a1 { my $q = \"abc\" + []; }\nmy $c = third($abc 1);\n",
+		"my $x = undef;\nprint q{\n1;\n};\nfoo(1 1);\n" + sum, // a quote between brackets is what it seems
+		"print undef() + 1;\nif (1) {\n    package B;\n    sub foo { 1 }\nlength(1,2);\n",
+		"my $x = undef;\nfoo($eval 1);\n" + sum,
+		"my $x = undef;\nfoo(1 1, # eval $y\n    2);\n" + sum,
+		"my $x = undef;\nfoo('eval $y' 1);\n" + sum,
+		"my $x = undef;\nmy $r = \"cost \\$x\";\nfoo(1 1);\n" + sum,
+		"my $x = undef;\nfoo(1 1, 'a <<b c'); # <<d\n" + sum,
+		"print undef() + 1;\nfoo(<<EOT,\npackage B;\nlength(1,2);\n",
 	} {
 		assert.Len(t, reported(t, recoveryChecker(t, nil), src), 2, "%q", src)
 	}
@@ -319,6 +344,13 @@ func TestWhatWasNotChecked(t *testing.T) {
 		{"sub f {\n" + strings.Repeat("    if (1) { 1 }\n", maxRepairs) + "    if (1) {\n        1;\n}\n", "; the rest was checked as if a `}` stood at the end of line 15"},
 		{"if (1) {\n    print 1,\n2;\nprint 3;\n", "; the rest was checked as if a `}` stood at the end of line 3"},                              // between statements
 		{"sub f {\n    if (1) {\nprint 1;\n    }\n}\nif (1) {\n    print 2;\n", "; the rest was checked as if a `}` stood at the end of line 7"}, // the first try is undone
+		{"print <<EOT;\na b c\nEOTT\nprint 1;\n", "; line 1 was not checked, and nothing after line 1 was"},
+		{"print 1;\nmy $x = ;\nprint 1;\nfoo('a',\n    'b', q{\n1;\n);\n", "; lines 2 and 4 to 5 were not checked, and nothing after line 5 was"},
+		{"print <<~ EOT 1;\nlength(1,2);\n  EOT\nprint 1;\n", "; lines 1 to 3 were not checked"},
+		{"if (1) {\n    no warnings;\nmy $s = 'a' + 1;\n", "; nothing after line 1 was checked"},
+		// a blanked package statement, or one that turns warnings off
+		{"sub foo($) { 1 }\npackage B 1 1;\nfoo(1, 2);\n", uncheckedRest},
+		{"no warnings 'x' 1;\nmy $s = 'a' + 1;\n", uncheckedRest},
 		{"my $r = \\'abc';\nsub f {\nreturn substr ${$r, 0, 1;\n}\nprint 1;\n", "; line 3 was not checked"},
 	} {
 		got := reported(t, recoveryChecker(t, nil), c.src)

@@ -88,8 +88,9 @@ script.pl:7:12: error: left operand of "+": expected Num, got Undef [coercion-mi
 ```
 
 Nothing is reported about a name that the unchecked lines use, because
-what they do to it is not known, nor after a quote that may have lost its
-end. A missing `}` is taken to stand where the indentation says it
+what they do to it is not known, nor after a quote or a here-document that
+may have lost its end: the message then says after which line nothing was
+checked. A missing `}` is taken to stand where the indentation says it
 belongs, and nothing is reported about a name used in that block. A
 second place perl would stop at is a note, since the first error may be
 its cause. Where `psc check` finds no way past the errors, the message
