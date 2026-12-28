@@ -145,7 +145,7 @@ These are lowered, and have a wide type:
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
 
-- number literals under `bigint`, `bignum` and `bigrat` are objects, and are taken for numbers;
+- number literals under `bigint`, `bignum`, `bigrat` and `bigfloat` are objects, and are taken for numbers;
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;

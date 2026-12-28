@@ -1495,5 +1495,5 @@ func (l *lowerer) words(n node) (words []string, ok bool) {
 
 // isSub is whether a sub may stand in the place of builtin name.
 func (l *lowerer) isSub(name string) bool {
-	return l.subs["CORE::GLOBAL::"+name] || l.wanted[name] || l.unnamed && aWord.MatchString(name) && (name == "glob" || !coreSubs().Strong[name])
+	return l.subs["CORE::GLOBAL::"+name] || (l.wanted[name] || l.unnamed && aWord.MatchString(name)) && (name == "glob" || !coreSubs().Strong[name])
 }
