@@ -54,6 +54,7 @@ func (b *builder) open(at, sym int, made map[[2]int]int32) int32 {
 		x := work[0]
 		work = work[1:]
 		for _, it := range b.c.Sets[at].Items() {
+			b.stop.Step(1)
 			for _, i := range b.tab.States[it.State].Items {
 				item := b.tab.Items[i]
 				rule := b.tab.Rules[item.Rule]

@@ -251,7 +251,7 @@ type factSite struct {
 // false for a grammar resolve leaves alone, which has none.
 func subjectSites(tab *grammar.Tables, f *Forest, s *lex.Stream, src []byte, path string, scope Scope) (protos map[string]string, out []factSite, hedges []parseoracle.SubjectCallSite, ok bool) {
 	protos = map[string]string{}
-	r := newResolver(tab, f, s, src, scope)
+	r := newResolver(tab, f, s, src, scope, nil)
 	if r == nil {
 		return protos, nil, nil, false
 	}

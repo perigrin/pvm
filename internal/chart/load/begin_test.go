@@ -394,7 +394,7 @@ func TestLoaderSkippedBeginListed(t *testing.T) {
 					got[i] = []string{fmt.Sprintf("%s\t0\tthe chart refuses the file, so no BEGIN block is read", files[i].key)}
 					continue
 				}
-				for _, blk := range b.statements(scan(src), false).begins {
+				for _, blk := range b.statements(scan(src), false, nil).begins {
 					if len(blk.skip) > 0 && blk.what == "" {
 						got[i] = append(got[i], fmt.Sprintf("%s\t%d\t%s", files[i].key, blk.line, strings.Join(blk.skip, "; ")))
 					}

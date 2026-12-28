@@ -4,8 +4,10 @@
 package cst
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/forest"
@@ -58,3 +60,12 @@ func TestParseIsTheConsumerEntry(t *testing.T) {
 
 // scoped is a source whose readings an import the loader reads changes.
 const scoped = "use Scalar::Util qw(blessed); blessed $x, 1;"
+
+// TestParseFromAsks: ParseFrom ends with the error stop gives.
+func TestParseFromAsks(t *testing.T) {
+	over := errors.New("over")
+	s, _, err := ParseFrom(nil, []byte(strings.Repeat("$x = $x + 1;\n", 100)), forest.Scope{}, func() error { return over })
+	if s != nil || err != over {
+		t.Errorf("%v, %v; want the error alone", s, err)
+	}
+}

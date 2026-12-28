@@ -209,6 +209,33 @@ var cacheCases = []cacheCase{
 		{"P.pm": "-"}}},
 }
 
+// applyStep writes what a step of a cacheCase changes: a module's source, "-" for a module that goes, the perl's version or -I.
+func applyStep(t *testing.T, dir string, files map[string]string, inc INC) INC {
+	t.Helper()
+	for name, src := range files {
+		var err error
+		switch {
+		case name == "version":
+			inc.Version = src
+		case name == "-I":
+			inc.Include, inc.Default = nil, []string{dir, perlLib}
+			if src != "" {
+				inc.Include, inc.Default = []string{dir}, []string{perlLib}
+			}
+		case src == "-":
+			err = os.Remove(filepath.Join(dir, name))
+		default:
+			if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err == nil {
+				err = os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return inc
+}
+
 // TestModuleCacheMatchesUncached: a load with a cache gives what one without it gives, whatever has changed of the
 // modules since the readings held were made, and of the files of the corpora, one cache through them all.
 func TestModuleCacheMatchesUncached(t *testing.T) {
@@ -218,27 +245,7 @@ func TestModuleCacheMatchesUncached(t *testing.T) {
 			inc := known(dir, perlLib)
 			inc.Cwd, inc.Version = dir, "5.042000"
 			for i, files := range c.steps {
-				for name, src := range files {
-					var err error
-					switch {
-					case name == "version":
-						inc.Version = src
-					case name == "-I":
-						inc.Include, inc.Default = nil, []string{dir, perlLib}
-						if src != "" {
-							inc.Include, inc.Default = []string{dir}, []string{perlLib}
-						}
-					case src == "-":
-						err = os.Remove(filepath.Join(dir, name))
-					default:
-						if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err == nil {
-							err = os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644)
-						}
-					}
-					if err != nil {
-						t.Fatal(err)
-					}
-				}
+				inc = applyStep(t, dir, files, inc)
 				sameResult(t, fmt.Sprintf("load %d", i+1), cache.LoadINC([]byte(c.src), inc), LoadINC([]byte(c.src), inc))
 				for module := range files {
 					module = strings.ReplaceAll(strings.TrimSuffix(module, ".pm"), "/", "::")
@@ -471,7 +478,7 @@ func TestModuleCacheHoldsForestAsBuilt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		built := buildAs(tab, []byte(key.src), lex.Path{Stream: held.last.b.Stream}, true).Forest
+		built := buildAs(tab, []byte(key.src), lex.Path{Stream: held.last.b.Stream}, true, nil).Forest
 		if !slices.Equal(built.Nodes, held.last.b.Forest.Nodes) || !slices.Equal(built.Alts, held.last.b.Forest.Alts) || held.last.b.Forest.Gaps != nil {
 			t.Error("the forest held is not the one built")
 		}
@@ -663,7 +670,7 @@ func holdsOnePath(t *testing.T, line string) {
 				live[i] = max(live[i], liveHeap()-base)
 			}
 			return scope
-		})
+		}, nil)
 		if held[i] == 0 || asked < lines {
 			t.Fatalf("%d lines: a reading of %d bytes held and %d questions asked, want one for each line", lines, held[i], asked)
 		}

@@ -51,12 +51,12 @@ func Build(src []byte) *File {
 	if err != nil {
 		return &File{src: src, Refusal: forest.Refusal{Reason: err.Error()}}
 	}
-	return buildFile(tab, src)
+	return buildFile(tab, src, nil)
 }
 
 // buildFile is buildAs over the plain lex of src decoded as perl reads it, un-narrowed, with Pos set where it was UTF-16
 // and a refusal's byte the file's.
-func buildFile(tab *grammar.Tables, src []byte) *File {
+func buildFile(tab *grammar.Tables, src []byte, stop *lex.Stop) *File {
 	dec, pos, bad := lex.Decode(src)
 	if bad >= 0 {
 		return &File{src: src, tab: tab, Refusal: forest.Refusal{Byte: bad, Reason: "lex-unmapped"}}
@@ -66,7 +66,8 @@ func buildFile(tab *grammar.Tables, src []byte) *File {
 		lexFile = lex.LexDecoded
 	}
 	s, unmapped := lexFile(dec, tab.Tokens)
-	out := buildAs(tab, dec, lex.Path{Stream: s, Unmapped: unmapped}, false)
+	stop.Ask()
+	out := buildAs(tab, dec, lex.Path{Stream: s, Unmapped: unmapped}, false, stop)
 	out.Pos, out.Refusal = pos, out.Refusal.Mapped(pos)
 	return out
 }
@@ -74,9 +75,9 @@ func buildFile(tab *grammar.Tables, src []byte) *File {
 // buildAs is the forest of p, a path of src's lattice (the plain lex's, or the one the loader decided), over tab:
 // un-narrowed, or, where narrowed, narrowed to an empty scope, which is all the scope of a module the loader parses
 // holds.
-func buildAs(tab *grammar.Tables, src []byte, p lex.Path, narrowed bool) *File {
+func buildAs(tab *grammar.Tables, src []byte, p lex.Path, narrowed bool, stop *lex.Stop) *File {
 	out := &File{src: src, tab: tab}
-	r := recognize.New(tab, recognize.Options{})
+	r := recognize.New(tab, recognize.Options{Stop: stop})
 	if err := r.Err(); err != nil {
 		out.Refusal = forest.Refusal{Reason: err.Error()}
 		return out
@@ -470,7 +471,7 @@ func (st *statements) onlyHints(n int32) bool {
 // statements reads f's use statements and BEGIN blocks from the forest: it keeps the scanner's uses that the forest
 // holds as use statements, and reads each BEGIN block's statements as statements. Of a file the chart refuses it reads
 // those that end before the byte it dies at, inside a block or sub still open there too, and marks the rest refused.
-func (b *File) statements(f *file, loaded bool) *statements {
+func (b *File) statements(f *file, loaded bool, stop *lex.Stop) *statements {
 	tab, fo := b.tab, b.Forest
 	if fo == nil {
 		if fo = b.prefix; fo == nil { // the recognizer failed: no statement is held
@@ -481,7 +482,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 	barestmt, utilize, subStmt, sigStmt := id("barestmt"), id("bare_statement_utilize"), id("bare_statement_sub_traditional"), id("bare_statement_sub_signature")
 	star := id("star")
 	r := &forestReader{tab: tab, f: fo, s: b.Stream, src: b.src, file: f, facts: &Facts{Protos: map[string]string{}}, globs: map[int]int{}}
-	r.must = mandatory(fo, func(sym int32) bool { return sym == subStmt || sym == sigStmt })
+	r.must = mandatory(fo, func(sym int32) bool { return sym == subStmt || sym == sigStmt }, stop)
 	r.layout()
 
 	// scan's token index by byte, and the package in force at each.
@@ -533,6 +534,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 			}
 		}
 		for x := fo.Nodes[n].Alt; x != 0; x = fo.Alts[x].Next {
+			stop.Step(1)
 			for _, k := range [2]int32{fo.Alts[x].Left, fo.Alts[x].Right} {
 				if k != 0 && !seen[k] {
 					seen[k] = true
@@ -571,6 +573,7 @@ func (b *File) statements(f *file, loaded bool) *statements {
 		spans[span(fo, n)] = true
 	}
 	sure := certain(fo, fo.Root, func(n int32) bool {
+		stop.Step(1)
 		return (fo.Nodes[n].Sym == subStmt || fo.Nodes[n].Sym == sigStmt) && spans[span(fo, n)]
 	})
 	for _, n := range begins {
@@ -2117,7 +2120,7 @@ func (c *compiler) read(p lex.Path) {
 		c.took(last)
 		return
 	}
-	b := buildAs(c.tab, c.src, p, c.narrowed)
+	b := buildAs(c.tab, c.src, p, c.narrowed, c.s.stop)
 	c.replay.parsed()
 	if c.module == "" {
 		b.Pos, b.Refusal = c.pos, b.Refusal.Mapped(c.pos) // the file Load reads reports the file's bytes, as Build's does
@@ -2136,7 +2139,8 @@ type build struct {
 func (c *compiler) take(b *File) {
 	f := scanAs(c.src, b.Stream, c.pos != nil)
 	f.pos = c.pos
-	c.took(build{b, f, b.statements(f, c.module != "")})
+	c.s.stop.Ask()
+	c.took(build{b, f, b.statements(f, c.module != "", c.s.stop)})
 }
 
 // took makes p the path read, with the statements in it still to resolve, those ending after done. What the cache may
@@ -2189,6 +2193,7 @@ func (c *compiler) resolve(limit int) {
 
 // run resolves x.
 func (c *compiler) run(x pending) {
+	c.s.stop.Ask()
 	g, m := len(c.sc.unread), c.sc.mayMake()
 	c.done = x.end
 	x.resolve()

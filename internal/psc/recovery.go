@@ -6,6 +6,7 @@ package psc
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -18,11 +19,14 @@ import (
 	"tamarou.com/pvm/internal/lexer"
 )
 
-// The limits of one recovery: the repairs tried, and the time after which psc check begins no further one.
+// The limits of one recovery: the repairs tried, and the time after which psc check ends it, in a read too.
 const (
 	maxRepairs = 12
 	checkLimit = 10 * time.Second
 )
+
+// errTooLong is what a recovery past its deadline ends with.
+var errTooLong = errors.New("the recovery from a syntax error took too long")
 
 // repairKind is what a repair does to the text.
 type repairKind int
@@ -61,8 +65,21 @@ type recovered struct {
 }
 
 // recover repairs source, which the chart refuses as r says, until it can be read. It is nil where maxRepairs do not do
-// it or deadline has passed.
-func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal, deadline time.Time) *recovered {
+// it. The error is errTooLong once deadline has passed, and otherwise what c.stop ended a read with.
+func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal, deadline time.Time) (*recovered, error) {
+	was := c.stop
+	defer func() { c.stop = was }()
+	c.stop = func() error {
+		if was != nil {
+			if err := was(); err != nil {
+				return err
+			}
+		}
+		if c.time().After(deadline) {
+			return errTooLong
+		}
+		return nil
+	}
 	rec := &recovered{}
 	var later []infer.Diagnostic
 	text, wide, tried, own := source, false, map[int]bool{}, codeTokens(r)
@@ -77,12 +94,12 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 			Message: "this may be another syntax error: " + why}}
 	}
 	for range maxRepairs {
-		if c.time().After(deadline) {
-			return nil
+		if err := c.stop(); err != nil {
+			return nil, err
 		}
 		out, fix, ok := mend(text, r, own, wide, tried)
 		if !ok || bytes.Equal(out, text) {
-			return nil
+			return nil, nil
 		}
 		repairs := append(slices.Clip(rec.repairs), fix)
 		b := blankedText(source, repairs)
@@ -90,10 +107,10 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 		if !wide || !bytes.Equal(out, narrow) {
 			res, refused, diags, err := c.read(path, out, b)
 			if err != nil {
-				return nil
+				return nil, err
 			}
 			if refused == nil {
-				return &recovered{res, b.trusted(source, slices.Concat(diags, later, note(b, fix))), repairs, b.from}
+				return &recovered{res, b.trusted(source, slices.Concat(diags, later, note(b, fix))), repairs, b.from}, nil
 			}
 			again = refused
 		}
@@ -106,7 +123,7 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 		later = append(later, note(b, fix)...)
 		text, r, wide, rec.repairs = out, again, false, repairs
 	}
-	return nil
+	return nil, nil
 }
 
 // past is whether fix got the text past r, the refusal it was made for. The text is refused again at toks[at], in the

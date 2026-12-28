@@ -139,25 +139,51 @@ func TestKeptMessageNamesNoLine(t *testing.T) {
 	}
 }
 
-// cancelledAfter is a context cancelled once it has said n times that it is not.
-type cancelledAfter struct {
+// askedParse is a parse's context that counts how often it is asked, and calls then when it is asked the at-th time.
+type askedParse struct {
 	context.Context
-	n int
+	asked, at int
+	then      func()
 }
 
-func (c *cancelledAfter) Err() error {
-	if c.n--; c.n < 0 {
-		return context.Canceled
+func (c *askedParse) Err() error {
+	if c.asked++; c.asked == c.at {
+		c.then()
 	}
-	return nil
+	return c.Context.Err()
 }
 
-// TestSupersededAnalysisStopsAfterParse: an analysis an edit makes useless while it parses does not go on to infer.
-func TestSupersededAnalysisStopsAfterParse(t *testing.T) {
-	_, err := NewLSPServer().analyze(&cancelledAfter{context.Background(), 0}, "untitled:x.pl", []byte("my $x = 1;\n"))
-	require.ErrorIs(t, err, context.Canceled)
-	_, err = NewLSPServer().analyze(&cancelledAfter{context.Background(), 1}, "untitled:x.pl", []byte("my $x = 1;\n"))
+// TestOldParseStopsPartway: an edit that comes while the text before it is parsed ends that parse at its next ask,
+// however much of it is left, and the text after the edit is analysed whole.
+func TestOldParseStopsPartway(t *testing.T) {
+	const uri = "untitled:x.pl"
+	old := []byte(strings.Repeat("$x = $x + 1;\n", 300))
+	whole := &askedParse{Context: context.Background()}
+	_, err := NewLSPServer().analyze(whole, uri, old)
 	require.NoError(t, err)
+	for _, at := range []int{1, whole.asked / 3, whole.asked * 2 / 3, whole.asked} {
+		s := NewLSPServer()
+		s.parseDelay, s.diagDelay = 0, 0
+		ended := make(chan error, 1)
+		c := &askedParse{at: at, then: func() { s.change(uri, 2, []byte("my $new = 1;\n")) }}
+		s.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
+			if string(text) != string(old) {
+				return s.analyze(ctx, uri, text)
+			}
+			c.Context = ctx
+			doc, err := s.analyze(c, uri, text)
+			ended <- err
+			return doc, err
+		}
+		s.open(uri, 1, old)
+		require.ErrorIs(t, <-ended, context.Canceled)
+		assert.Equal(t, at, c.asked, "of %d", whole.asked)
+		doc := s.snapshot(uri)
+		require.NotNil(t, doc.analysis)
+		assert.Equal(t, "my $new = 1;\n", string(doc.of))
+		s.Shutdown()
+	}
+	assert.Greater(t, whole.asked, 50, "a parse asks all through it")
 }
 
 const keptSource = "my $foo = 1;\nsub greet {\n    my $in = 'a';\n    return $in;\n}\nmy $bad = 'abc' + 1;\nprint $foo;\ngreet(2);\n"

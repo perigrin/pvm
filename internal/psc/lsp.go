@@ -126,9 +126,9 @@ func (s *LSPServer) snapshot(uri string) *document {
 // analyze is source, the editor's buffer and not the file on disk, analysed
 // whole as the document at uri. A file: uri is analysed as psc check analyses
 // the file at its path (chartChecker). Any other uri has no directory, and its
-// `use` finds nothing. A text the chart refuses is a *refusedError. The parse
-// does not look at ctx once it runs: an edit that supersedes it only keeps
-// what it finds from landing.
+// `use` finds nothing. A text the chart refuses is a *refusedError. The
+// parse asks ctx all through it and ends with its error, so an edit that
+// supersedes it stops it; what is inferred from the parse does not ask.
 func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*document, error) {
 	doc := &document{}
 	c := &chartChecker{opts: s.Options, indexes: map[string]*infer.NodeProjectIndex{}}

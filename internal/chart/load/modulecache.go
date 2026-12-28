@@ -60,17 +60,36 @@ func NewModuleCache() *ModuleCache {
 
 // LoadINC is the package's LoadINC with the modules' readings taken from c and kept in it.
 func (c *ModuleCache) LoadINC(src []byte, inc INC) *Result {
+	r, _ := c.LoadUntil(src, inc, nil)
+	return r
+}
+
+// LoadUntil is LoadINC, ended with the error stop gives as soon as it gives one; a nil stop never does. What c then holds
+// is whole: a module's reading is kept once it is made.
+func (c *ModuleCache) LoadUntil(src []byte, inc INC, stop func() error) (r *Result, err error) {
 	s := newSession(inc, declarations.DeclarationFile)
-	s.cache = c
-	return s.loadFile(Build(src))
+	s.cache, s.stop = c, lex.NewStop(stop)
+	defer s.stop.Caught(&err)
+	tab, err := s.tables()
+	if err != nil {
+		return s.loadFile(Build(src)), nil // which says so
+	}
+	return s.loadFile(buildFile(tab, src, s.stop)), nil
 }
 
 // ModuleFacts is the package's ModuleFacts with the modules' readings taken from c and kept in it; a nil c holds none.
 func (c *ModuleCache) ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
+	f, reason, _ = c.FactsUntil(module, inc, nil)
+	return f, reason, f != nil
+}
+
+// FactsUntil is ModuleFacts, ended with the error stop gives as LoadUntil is.
+func (c *ModuleCache) FactsUntil(module string, inc INC, stop func() error) (f *Facts, reason string, err error) {
 	s := newSession(inc, declarations.DeclarationFile)
-	s.cache = c
+	s.cache, s.stop = c, lex.NewStop(stop)
+	defer s.stop.Caught(&err)
 	e := s.module(module)
-	return e.facts, e.reason, e.facts != nil
+	return e.facts, e.reason, nil
 }
 
 func (c *ModuleCache) get(key readingKey) *cached {
@@ -316,7 +335,7 @@ func (c *compiler) decide() []forest.Decision {
 		r.same = true
 		return nil
 	}
-	p, ds := forest.Decide(c.tab, c.src, c.pos != nil, c.at)
+	p, ds := forest.Decide(c.tab, c.src, c.pos != nil, c.at, c.s.stop)
 	c.finish(p)
 	return ds
 }
@@ -345,7 +364,7 @@ func (c *compiler) goOn(i, at int) []forest.Decision {
 			return c.answer(at)
 		}
 		return c.at(at, p, f)
-	})
+	}, c.s.stop)
 	if at == endOfPath {
 		c.read(p)
 		c.resume(math.MaxInt)
@@ -446,7 +465,7 @@ func (r *replay) decided(c *compiler) {
 func (c *compiler) settle() (facts *Facts, at int) {
 	scope, r := c.sc.scope(), c.replay
 	if r == nil {
-		if at = forest.Resolve(c.tab, c.b.Forest, c.b.Stream, c.f.src, scope); at >= 0 {
+		if at = forest.Resolve(c.tab, c.b.Forest, c.b.Stream, c.f.src, scope, c.s.stop); at >= 0 {
 			return nil, at
 		}
 		return c.facts(), -1
@@ -460,7 +479,7 @@ func (c *compiler) settle() (facts *Facts, at int) {
 		fo := *c.b.Forest
 		fo.Nodes, fo.Alts, fo.Gaps = slices.Clone(fo.Nodes), slices.Clone(fo.Alts), slices.Clone(fo.Gaps)
 		h = &settled{scope: scope, forest: &fo}
-		h.at = forest.Resolve(c.tab, h.forest, c.b.Stream, c.f.src, scope)
+		h.at = forest.Resolve(c.tab, h.forest, c.b.Stream, c.f.src, scope, c.s.stop)
 	}
 	c.over(h.forest)
 	r.made.settled = h
@@ -500,7 +519,7 @@ func (c *compiler) over(fo *forest.Forest) {
 
 // facts are the module's, read from its resolved forest.
 func (c *compiler) facts() *Facts {
-	facts := readForest(c.tab, c.b.Forest, c.b.Stream, c.f)
+	facts := readForest(c.tab, c.b.Forest, c.b.Stream, c.f, c.s.stop)
 	if facts.uncertain != "" {
 		facts.Opaque = true
 	}
