@@ -125,6 +125,17 @@ func literalNumber(s string) (*constant, bool) {
 	return number(n), true
 }
 
+// known is whether c is a number that perl has as this one: from exact up it may have the integer that is written.
+func (c *constant) known() bool {
+	return c.kind != aNumber || !(math.Abs(c.number) >= exact) || math.IsInf(c.number, 0)
+}
+
+// prints is whether c's text is known: a whole number of 16 digits or more is printed with them all or as 1e+15, by
+// how perl has it, up to what an integer has room for.
+func (c *constant) prints() bool {
+	return c.kind != aNumber || !(math.Abs(c.number) >= 1e15 && math.Abs(c.number) < 1<<65)
+}
+
 // exact is the largest whole number up to which this package counts as perl does, which has 64-bit integers too.
 const exact = 1 << 53
 
@@ -133,6 +144,13 @@ const exact = 1 << 53
 func fold(name string, args []Operand) *constant {
 	for _, a := range args {
 		if a.kind != literal {
+			return nil
+		}
+		known := a.fixed.known
+		if name == "." || name == "eq" || name == "ne" {
+			known = a.fixed.prints
+		}
+		if !known() {
 			return nil
 		}
 	}
@@ -282,9 +300,13 @@ func (l *lowerer) fixedSub(n node) {
 
 // lookAt is the value of n where it is a constant, and else nil.
 func (l *lowerer) lookAt(n node) *constant {
-	scope, quiet := l.scope, l.quiet
-	l.quiet = true
-	defer func() { l.scope, l.quiet = scope, quiet }()
+	scope, quiet, loop, cur := l.scope, l.quiet, l.loop, l.cur
+	ops, blocks, loops := len(l.ops), len(l.blocks), len(l.loops)
+	l.quiet, l.loop = true, nil
+	defer func() { // nothing of it runs here, a 'return' least of all
+		l.scope, l.quiet, l.loop, l.cur = scope, quiet, loop, cur
+		l.ops, l.blocks, l.loops = l.ops[:ops], l.blocks[:blocks], l.loops[:loops]
+	}()
 	var x Operand
 	if strings.HasSuffix(n.Symbol(), "subbody") {
 		x = l.statements(n, 0, 0, ScalarContext, true)
@@ -309,7 +331,7 @@ func (l *lowerer) fix(name string, c *constant, mine int) {
 		}
 	}
 	name = l.full(name)
-	if _, ok := l.fixed[name]; ok || l.bodied[name[strings.LastIndex(name, ":")+1:]] != mine {
+	if _, ok := l.fixed[name]; ok || l.computed || l.bodied[name[strings.LastIndex(name, ":")+1:]] != mine {
 		c = nil
 	}
 	l.fixed[name] = c

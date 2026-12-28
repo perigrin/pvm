@@ -13,8 +13,6 @@ import (
 
 var (
 	aWord = regexp.MustCompile(`^[\w\p{L}\p{N}]+$`)
-	// readsOne is what perl puts a `defined` around as the test of a `while`.
-	readsOne = regexp.MustCompile(`^(?:<|(?:CORE::)?(?:readline|readdir|glob|each)\b)`)
 )
 
 const everything = ^Members(0)
@@ -204,6 +202,9 @@ func (l *lowerer) topic(n node) Operand { return l.scalarNamed(n, "$_") }
 func (l *lowerer) aggregate(n node, text string, ctx Context) Operand {
 	text = plainName(text)
 	if ctx == ScalarContext {
+		if text[0] == '%' && l.tying { // what its class says
+			return l.unknown(n, ctx)
+		}
 		return l.made(n, one(Int))
 	}
 	return l.place(n, l.container(text), nil, ListContext, strings.HasSuffix(text, "_"))
@@ -387,7 +388,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		if c := down(k[2], false); !is(c, "term ::= BAREWORD") && c.Symbol() != "BAREWORD" {
 			l.expr(c, ScalarContext)
 		}
-		return result(l.emit(n, Op{Kind: opCall, Name: "isa", Args: []Operand{x}, runs: runsAny, Type: one(Boolean)}))
+		return result(l.emit(n, Op{Kind: opCall, Name: "isa", Args: []Operand{x}, runs: runsAny, Type: one(Boolean), lends: l.givenToIsa(x)}))
 	case "termbinop ::= term MULOP term":
 		if l.text(k[1]) == "x" && ctx == ListContext && is(down(k[0], false), "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE") {
 			items := l.exprs(k[0])
@@ -520,6 +521,11 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		name, block, args := l.text(k[0]), k[len(k)/2], k[len(k)-1]
 		if len(k) == 5 {
 			args = k[3]
+			if at := block.Span().End; name == "sort" && wordly(l.text(block)) && at < len(l.src) && l.src[at] == '(' { // sort(f(1), 2) sorts what f gives
+				all := split(down(args, false))
+				x := l.call(n, l.exprs(all[0]), ListContext, l.text(block))
+				return l.sorted(n, append([]Operand{x}, l.each2(all[1:])...), ctx)
+			}
 		}
 		return l.withBlock(n, name, block, args, ctx)
 	case "listop ::= LSTOPSUB startanonsub block optlistexpr", "listop ::= BLKLSTOP block listexpr":
@@ -792,7 +798,7 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 		}
 		return l.expr(arg, ScalarContext), keep, true
 	}
-	if is(n, "termrelop ::= term NCRELOP term") { // `isa`
+	if is(n, "termrelop ::= term NCRELOP term") && !l.subs["isa"] { // `isa`
 		x := l.expr(n, ScalarContext)
 		return l.ops[x.op].Args[0], [2]Members{Blessed, everything}, true
 	}
@@ -876,15 +882,34 @@ func (l *lowerer) guard(name string) string {
 	return kind
 }
 
+// reads is whether n is a read and nothing else: what perl puts a `defined` around as the test of a `while`.
+func (l *lowerer) reads(n node) bool {
+	n = down(n, true)
+	name := l.text(n)
+	switch {
+	case n.Readings() > 1:
+		return false
+	case n.Readings() == 1 && n.Children(0) > 1:
+		if !is(n, "term ::= UNIOP term", "listop ::= LSTOP optlistexpr", "term ::= FUNC1 PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE",
+			"listop ::= FUNC PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE", "term ::= FUNC1 PERLY_PAREN_OPEN PERLY_PAREN_CLOSE") {
+			return false
+		}
+		name = l.text(kids(n, 0)[0])
+	case strings.HasPrefix(name, "<"):
+		return !strings.HasPrefix(name, "<<") || name == "<<>>"
+	}
+	return slices.Contains([]string{"readline", "readdir", "glob", "each"}, strings.TrimPrefix(name, "CORE::"))
+}
+
 // whileCond is cond for the test of a `while`, to which perl adds a `defined` where it reads a handle.
 func (l *lowerer) whileCond(n node, yes, no blockID) {
 	n = down(n, true)
 	read := n
 	assigns := is(n, "termbinop ::= term ASSIGNOP term") && l.text(n.Child(0, 1)) == "=" && !l.plural(n.Child(0, 0))
 	if assigns {
-		read = down(n.Child(0, 2), false)
+		read = n.Child(0, 2)
 	}
-	if !readsOne.MatchString(l.text(read)) || strings.HasPrefix(l.text(read), "<<") {
+	if !l.reads(read) {
 		l.cond(n, yes, no)
 		return
 	}
@@ -1322,14 +1347,11 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 		return l.each(n, name, l.exprs(args), func() Operand { return l.block(b, listIf(name == "map"), true) }, ctx)
 	case name == "sort":
 		x := l.exprs(args)
-		over := l.union(x)
 		// shortcut: $a and $b stand for the values in it, so they may all be written; stage 2 follows it
 		if isBlock {
 			l.notDoneNode(b, true, VoidContext)
 		}
-		id := l.emit(n, Op{Kind: opBuiltin, Name: name, Context: ctx, Args: x, Type: builtinDeclared(name, ctx, types.List), runs: runsAny, names: over, lends: over.vars})
-		l.anyJump()
-		return result(id)
+		return l.sorted(n, x, ctx)
 	case isBlock:
 		l.block(b, ScalarContext, true)
 	case b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD"):
@@ -1340,6 +1362,22 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 		l.printed(n)
 	}
 	return x
+}
+
+// sorted is what `sort` gives of x, where it may run code of the program.
+func (l *lowerer) sorted(n node, x []Operand, ctx Context) Operand {
+	over := l.union(x)
+	id := l.emit(n, Op{Kind: opBuiltin, Name: "sort", Context: ctx, Args: x, Type: builtinDeclared("sort", ctx, types.List), runs: runsAny, names: over, lends: over.vars})
+	l.anyJump()
+	return result(id)
+}
+
+// givenToIsa is what `x isa C` hands to an `isa` of the program, which may write it.
+func (l *lowerer) givenToIsa(x Operand) []varID {
+	if l.subs["isa"] {
+		return l.operand(x).vars
+	}
+	return nil
 }
 
 // printed notes a write to a handle, which may be open on a variable that was lent.
@@ -1516,6 +1554,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	sigs := core.Signatures[name]
 	var sig types.Signature
 	for _, s := range sigs {
+		if len(s.Params) > 0 && s.Params[0].Sigil == '&' { // with a block it is lowered by withBlock
+			continue
+		}
 		if sig.Params == nil || len(s.Params) >= len(args) && len(sig.Params) < len(args) {
 			sig = s
 		}
@@ -1548,6 +1589,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		picked = append(picked, x)
 	}
 	op.Args = picked
+	if l.tying && (sig.Invocant != nil || slices.ContainsFunc(sig.Params, func(p types.Param) bool { return p.Sigil == '*' })) {
+		op.Type = notKnown(nil, 0, &op) // the handle may be tied, and this a call of its class
+	}
 	if len(args) == 0 && len(sig.Params) > 0 && strings.Contains(sig.Params[0].Default, "$_") {
 		op.Args = []Operand{l.topic(n)}
 	}

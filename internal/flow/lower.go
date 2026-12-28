@@ -71,6 +71,8 @@ type lowerer struct {
 	numbers   bool            // a number as it is written may be an object, as under `use bigint`
 	strings   bool            // so may a string
 	utf8      bool            // names may have letters beyond ASCII
+	tying     bool            // an array, a hash or a handle may be tied, and what is done to it is a call
+	computed  bool            // code that runs as the file is compiled may name a sub in a way that is worked out
 	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int             // how many nodes with several readings are open
 	assigned  bool            // the `my` that is lowered now is assigned to at once
@@ -86,15 +88,25 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result, gua
 			subs["CORE::GLOBAL::"+d.Name] = true
 		}
 	}
+	unnamed := false
+	if bytes.Contains(src, []byte("CORE::GLOBAL")) {
+		for _, m := range global.FindAllSubmatch(src, -1) {
+			subs["CORE::GLOBAL::"+string(m[1])] = true
+			unnamed = unnamed || len(m[1]) == 0
+		}
+	}
 	for _, u := range loaded.Unread {
 		unread[u.Module] = true
+		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}}, src: src, file: src, vars: map[int]varID{}, questions: questions,
-		pkg: "main", fixed: map[string]*constant{}, asked: make([][]OpID, len(questions)), loaded: loaded, guards: guards, subs: subs, unread: unread, wanted: map[string]bool{}}
+		pkg: "main", fixed: map[string]*constant{}, asked: make([][]OpID, len(questions)), loaded: loaded, guards: guards, subs: subs, unread: unread, wanted: map[string]bool{}, unnamed: unnamed}
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
-	l.ties = has("tie") && tiesOld.Match(src)
+	l.tying = has("tie")
+	l.ties = l.tying && tiesOld.Match(src)
+	l.computed = has("BEGIN") && globComputed.Match(src)
 	l.reblesses = has("bless") && blessesOld.Match(src)
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
@@ -112,9 +124,13 @@ func lower(root node, src []byte, questions []Question, loaded *load.Result, gua
 			break
 		}
 	}
+	exports := has("import") || has("Exporter") || has("subs")
 	for _, at := range after(src, "sub", -1) {
 		if m := subName.FindSubmatch(src[at:]); m != nil {
-			subs[string(m[1])] = true
+			name := string(m[1])
+			short := name[strings.LastIndex(name, ":")+1:]
+			subs[name], subs[short] = true, true
+			l.wanted[short] = l.wanted[short] || exports // another package of the file may import it
 		}
 	}
 	l.bodies = append(l.bodies, body{parent: none})
@@ -136,8 +152,11 @@ var (
 	bigNumbers    = regexp.MustCompile(`\buse\s+big(?:int|num|rat|float)\b|:constant\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	noFeature     = regexp.MustCompile(`\bno\s+feature\b`)
-	subName       = regexp.MustCompile(`^\s+([\w:]+)`)
-	tiesOld       = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
+	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
+	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
+	subName      = regexp.MustCompile(`^\s+([\w:]+)`)
+	tiesOld      = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // after is where the first n places end at which src has word as a word of its own, or all of them where n is -1. A
@@ -1024,6 +1043,17 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 	scope, placed := l.scope, l.placed
 	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
 		l.start(head)
+		items = slices.Clone(items)
+		for i, it := range items { // a variable that `reverse` or `sort` handed on may have been written in a turn before
+			if it.kind != resultOf || l.ops[it.op].Kind != opBuiltin || len(l.operand(it).vars) == 0 {
+				continue
+			}
+			args := []Operand{it}
+			for _, v := range l.operand(it).vars {
+				args = append(args, Operand{kind: variable, v: v})
+			}
+			items[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "reverse", Context: ListContext, Args: args, names: l.operand(it)}))
+		}
 		for i, x := range names {
 			v := l.declare(x.text, x.at)
 			if v == none {
@@ -1214,5 +1244,5 @@ func (l *lowerer) words(n node) (words []string, ok bool) {
 
 // isSub is whether a sub may stand in the place of builtin name.
 func (l *lowerer) isSub(name string) bool {
-	return l.subs["CORE::GLOBAL::"+name] || l.wanted[name] || l.unnamed && aWord.MatchString(name) && (name == "glob" || !coreSubs().Strong[name])
+	return l.subs["CORE::GLOBAL::"+name] || (l.wanted[name] || l.unnamed && aWord.MatchString(name)) && (name == "glob" || !coreSubs().Strong[name])
 }

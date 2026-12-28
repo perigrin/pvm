@@ -73,8 +73,9 @@ takes whole, and which it writes; and what `++` and `--` give of each kind of op
 true result of its subs proves (`:guard`). This is in Go, for these reasons:
 
 - **It depends on the operand in a way that no declaration can say:** `ref`, `length`, `int`, `abs`, `bless`, `reverse`,
-  `sort`, `grep`, `map`, a slice and `..` in `builtin`; the operators in `operator`, with `use integer`; and that a
-  function of a number may give an object where its operand is one with an overload.
+  `sort`, `grep`, `map`, `s///r`, a slice and `..` in `builtin`; the operators in `operator`, with `use integer`; and
+  that a function may give an object where its operand is one with an overload. Which functions those are is declared:
+  the ones whose parameters are all `Num`.
 - **It is part of the language and no sub:** `return`, `die`, `exit`, `scalar`, `undef`, `defined`, `eval`, `do`,
   `require`, `tie`, and the places that `shift`, `pop`, `splice`, `values`, `each`, `delete`, `substr` and `vec` give,
   in `function` and `declaredBuiltin`; what the tests `defined`, `ref`, `isa` and `eq` with the name of a kind prove, in
@@ -125,12 +126,15 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   statement writes to the variable, as `'a' =~ /a(?{ $x = [] })/` does (`late`);
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
+- a handle, an array or a hash that a module ties, where the file itself has no `tie`, is read as one that is not tied;
+- a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to.
 
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
-tag, an option or a name that is worked out, so is every builtin whose place a sub can take. One that comes by `use if`
-or by a call of `import` is missed. Nothing is reported yet; stage 3 has to lower a report that rests on the assumption
+tag, an option or a name that is worked out, so is every builtin whose place a sub can take. The same holds after a
+bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is. One that
+comes by `use if` or by a call of `import` is missed. Nothing is reported yet; stage 3 has to lower a report that rests on the assumption
 to a note, as `psc` does today.
 
 For the stages that follow:

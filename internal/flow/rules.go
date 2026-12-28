@@ -387,11 +387,8 @@ func builtin(r *run, id OpID, op *Op) Type {
 		return one(op.Type.Members | r.overloaded(x, 0))
 	}
 	switch op.Name {
-	case "sqrt", "sin", "cos", "exp", "log", "atan2":
-		if len(op.Args) == 2 {
-			x |= r.arg(op, id, 1).Members
-		}
-		return one(op.Type.Members | r.overloaded(x, 0))
+	case "s///r": // a copy, where nothing is replaced
+		return one(Str | x)
 	// shortcut: CORE.tpm says Str of these two, and of chop, by which psc reports; it says the rest too, and they go, once
 	// the old analysis does.
 	case "substr": // past the end there is nothing, and four operands die there
@@ -464,7 +461,19 @@ func builtin(r *run, id OpID, op *Op) Type {
 	case "..":
 		return rangeOf(op, x|r.arg(op, id, 1).Members)
 	}
+	if ofNumbers(op.Name) {
+		for i := range op.Args {
+			x |= r.arg(op, id, i).Members
+		}
+		return one(op.Type.Members | r.overloaded(x, 0))
+	}
 	return op.Type
+}
+
+// ofNumbers is whether CORE.tpm says that builtin name takes numbers and nothing else: an object may have its own.
+func ofNumbers(name string) bool {
+	sigs := coreSubs().Signatures[name]
+	return len(sigs) == 1 && len(sigs[0].Params) > 0 && !slices.ContainsFunc(sigs[0].Params, func(p types.Param) bool { return p.Type != types.Num })
 }
 
 // rangeOf is what `..` gives between two values that are m together.
