@@ -302,21 +302,35 @@ func (l *lowerer) returns(n node, args []node) {
 	l.leave()
 }
 
-// eval lowers a block that catches a die: then it gives nothing, and what it wrote is there. after lowers what comes
-// before that, if anything.
-func (l *lowerer) eval(n, block node, ctx Context) Operand {
-	in, failed, end := l.newBlock(), l.newBlock(), l.newBlock()
-	l.either(in, failed)
+// caught starts code that something catches where it dies. What it gives starts what runs then, once that code has gone
+// on elsewhere.
+func (l *lowerer) caught(n node) func() {
+	from, in, failed := l.cur, l.newBlock(), l.newBlock()
+	l.jump(in)
 	l.start(in)
 	first := len(l.ops)
+	return func() {
+		l.blocks[failed].preds = []edge{{from: from, test: none}}
+		l.start(failed)
+		id := l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+		l.blocks[failed].preds[0].test = id // it is only there if something may die
+	}
+}
+
+// dies notes a point where code is left that something may catch.
+func (l *lowerer) dies(n node) { l.emit(n, Op{Kind: opBuiltin, Name: "die", Type: one(Void)}) }
+
+// eval lowers a block that catches a die: then it gives nothing.
+func (l *lowerer) eval(n, block node, ctx Context) Operand {
+	end := l.newBlock()
+	fails := l.caught(n)
 	around := l.ret
 	r := &back{ctx: ctx, end: end}
 	l.ret = r
 	x := l.arm(n, l.block(block, ctx, true), ctx, everything)
 	l.jump(end)
 	l.ret = around
-	l.start(failed)
-	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+	fails()
 	y := l.arm(n, l.nothing(n, ctx), ctx, everything)
 	l.jump(end)
 	l.start(end)
@@ -325,14 +339,11 @@ func (l *lowerer) eval(n, block node, ctx Context) Operand {
 
 // try lowers `try`, `catch` and `finally`. A return in it leaves the sub.
 func (l *lowerer) try(n node, k []node, ctx Context, value bool) {
-	in, failed, end := l.newBlock(), l.newBlock(), l.newBlock()
-	l.either(in, failed)
-	l.start(in)
-	first := len(l.ops)
+	end := l.newBlock()
+	fails := l.caught(n)
 	l.block(k[1], ctx, value)
 	l.jump(end)
-	l.start(failed)
-	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+	fails()
 	scope := l.scope
 	for _, c := range leaves(k[4]) {
 		if c.Symbol() != "PERLY_DOLLAR" {

@@ -160,7 +160,7 @@ func TestLists(t *testing.T) {
 // TestNotDone: what is not lowered yet has the widest type, and may have written what it names.
 func TestNotDone(t *testing.T) {
 	holds(t, map[string]string{
-		"an eval block":                        "my ( $x, $y ) = ( 1, 1 );\nmy $got = eval { $x = [] };\n#: $x  Int | ArrayRef\n#: $y  Int\n#: $got  Undef | Int | ArrayRef",
+		"an eval block":                        "my ( $x, $y ) = ( 1, 1 );\nmy $got = eval { $x = [] };\n#: $x  ArrayRef\n#: $y  Int\n#: $got  ArrayRef",
 		"an eval string":                       "my ( $x, $y ) = ( 1, 1 );\neval $ARGV[0];\n#: $x  Scalar\n#: $y  Scalar",
 		"an element is there before a default": "my @l = ( 1, 2 );\n$l[3] //= $l[-1];\n#: $l[3]  Undef",
 		"an element is there before a sum":     "my @l = ( 1, 'a' );\nmy $x;\n$l[3] .= $x = $l[-1];\n#: $x  Undef",
@@ -185,7 +185,55 @@ func TestJumps(t *testing.T) {
 		"an s///ee that leaves":       "my ( $x, $s ) = ( 1, 'last' );\nwhile (1) { $s =~ s/(last)/$1/ee }\n#: $x  Scalar",
 		"a call that leaves":          "my $x = 1;\nsub f { no warnings; last }\nwhile (1) { $x = []; f(); $x = {} }\n#: $x  ArrayRef",
 		"a goto back":                 "my ( $x, $n ) = ( 1, 0 );\nmy $r = \\my $y;\nL: if ($n) { $x = 2; $$r = [];\n#: $x  Int | ArrayRef\n}\n$r = \\$x;\n$n++;\ngoto L if $n < 2;",
-		"a goto to a label":           "my $x = 1;\nif ( $ARGV[0] ) { $x = []; goto L }\n$x = {};\nL: my $y = $x;\n#: $y  Undef | Int | ArrayRef | HashRef",
+		"a goto out of a sub":         "my $x = 1;\nno warnings;\nsub f { $x = []; goto L }\nf();\n$x = {};\nL: my $y = $x;\n#: $y  Undef | Int | ArrayRef",
+		"a goto that is computed":     "my $x = 1;\nif ( $ARGV[0] ) { $x = []; goto( ('L')[0] ) }\n$x = {};\nL: my $y = $x;\n#: $y  Undef | Int | ArrayRef | HashRef",
+		"a goto to a label":           "my $x = 1;\nif ( $ARGV[0] ) { $x = []; goto L }\n$x = {};\nL: my $y = $x;\n#: $y  ArrayRef | HashRef",
+	})
+}
+
+// TestDying: what catches a die finds what was written up to each point that may die, and nothing else.
+func TestDying(t *testing.T) {
+	holds(t, map[string]string{
+		"nothing dies":            "my $x = 1;\neval { $x = 'a'; $x = [] };\n#: $x  ArrayRef",
+		"between two writes":      "my $x = 1;\neval { $x = 'a'; die if @ARGV; $x = [] };\n#: $x  Str | ArrayRef",
+		"it writes and dies":      "my $x = 1;\nsub f { $x = {}; die if @ARGV; $x = 'a' }\neval { $x = []; f() };\n#: $x  Str | ArrayRef | HashRef",
+		"one inside another":      "my $x = 1;\neval { eval { $x = 'a'; die }; $x = []; die };\n#: $x  ArrayRef",
+		"a reference that is one": "my $x = 1;\nmy $r = [1];\nmy $s = @ARGV ? [1] : 1;\neval { $x = 'a'; my $l = [@$r]; $x = []; $l = [@$s]; $x = {} };\n#: $x  ArrayRef | HashRef",
+		"a value that is none":    "my $x = 1;\neval { $x = {}; my $y = ( @ARGV ? 1 : [] )->[0]; $x = [] };\n#: $x  ArrayRef | HashRef",
+		"a read-only value":       "my $x = 1;\nfor my $e (1) { eval { $x = []; $e = 2; $x = {} } }\n#: $x  ArrayRef | HashRef",
+		"a handler":               "my $x = 1;\nlocal $SIG{ALRM} = sub { die };\neval { $x = {}; $x = []; 1 };\n#: $x  Int | ArrayRef | HashRef",
+		"a warning":               "use warnings FATAL => 'all';\nmy $x = 1;\neval { $x = 'a'; my $h = { $ARGV[0] => 1 }; $x = [] };\n#: $x  Str | ArrayRef",
+		"a jump to no label":      "my $x = 1;\nno warnings;\neval { $x = 'a'; next if @ARGV; $x = [] };\n#: $x  Str | ArrayRef",
+		"a yada":                  "my $x = 1;\neval { $x = 'a'; ...; $x = [] };\n#: $x  Str",
+		"asking makes a scalar":   "my ( $x, $y );\nmy $d = defined $$x;\n#: $x  ScalarRef\neval { my $z = $$y };\n#: $y  Undef | ScalarRef",
+		"what a call proves":      "my $f = @ARGV ? sub { 1 } : undef;\n$f->( my $x = $f );\n#: $f  CodeRef\n#: $x  Undef | CodeRef",
+		"and does not":            "my $f = sub { 1 };\n$f->( $f = undef );\n#: $f  None",
+	})
+}
+
+// TestLocal: what a package variable had is there again after the scope, whatever way that is left.
+func TestLocal(t *testing.T) {
+	holds(t, map[string]string{
+		"to the end":             "our $g = 1;\n{ local $g = [];\n#: $g  ArrayRef\nlocal $g;\n#: $g  Undef\n}\n#: $g  Int",
+		"of itself":              "our $g = 1;\n{ local $g = $g;\n#: $g  Int\n}",
+		"by a die":               "our $g = 1;\neval { local $g = []; die if @ARGV; $g = {} };\n#: $g  Int",
+		"seen by a sub":          "our $g = 1;\nmy $x;\nsub f { $x = $g }\n{ local $g = []; f() }\n#: $x  Undef | Int | ArrayRef\n#: $g  Int",
+		"by last":                "our $g = 1;\n{ local $g = []; last if @ARGV; }\n#: $g  Undef | Int | ArrayRef",
+		"by return in an eval":   "our $g = 1;\neval { local $g = []; return };\n#: $g  Undef | Int | ArrayRef",
+		"by last out of a call":  "our $g = 1;\nno warnings;\nsub f { last }\n{ local $g = []; f() }\n#: $g  Undef | Int | ArrayRef",
+		"only perhaps":           "our $g = 1;\n{ local $g = [] if @ARGV;\n#: $g  Undef | Int | ArrayRef\n}",
+		"written by a reference": "our $g = 1;\nmy $r = \\$g;\n{ local $g = 'a'; $$r = [] }\n#: $g  Undef | Str | ArrayRef",
+	})
+}
+
+// TestCalled: a call runs the subs that it leads to, and no other.
+func TestCalled(t *testing.T) {
+	holds(t, map[string]string{
+		"another":              "my $x = 1;\nsub f { 1 }\nmy $g = sub { $x = [] };\nf();\n#: $x  Int\n$g->();\n#: $x  Int | ArrayRef",
+		"by another":           "my $x = 1;\nsub f { g() }\nsub g { $x = [] }\nf();\n#: $x  Int | ArrayRef",
+		"one that it is given": "my $x = 1;\nsub f { $_[0]->() }\nf(sub { $x = [] });\n#: $x  Int | ArrayRef",
+		"no jump out of it":    "my $x = 1;\nsub f { 1 }\nfor (1) { $x = []; f(); $x = {} }\n#: $x  HashRef",
+		"what is pushed":       "my @l = 1;\nfor my $x (@l) { push @l, [] if @l < 3;\n#: $x  Int | ArrayRef\n}",
 	})
 }
 
@@ -560,7 +608,7 @@ func TestValues(t *testing.T) {
 		"a default takes no list":              "my ( $x, $y ) = ( 0, 'b' );\nmy @l = ( [], [] );\n( $x ||= $y ) = @l;\n#: $x  Int",
 		"a choice that perl makes":             "my ( $x, $y ) = ( 'a', 'b' );\nmy @l;\n( not(1) ? $x : $y ) = @l;\n#: $y  Scalar",
 		"a defer":                              "use feature qw(defer try);\nno warnings;\nmy ( $x, $y ) = 1;\n{ defer { $y = $x; $x = [] } $x = 'a' }\n#: $x  ArrayRef\n#: $y  Str",
-		"a defer after a die":                  "use feature qw(defer try);\nno warnings;\nmy ( $x, $y ) = 1;\neval { defer { $y = $x } $x = []; die if $ARGV[0]; $x = {} };\n#: $y  Undef | Int | ArrayRef | HashRef",
+		"a defer after a die":                  "use feature qw(defer try);\nno warnings;\nmy ( $x, $y ) = 1;\neval { defer { $y = $x } $x = []; die if $ARGV[0]; $x = {} };\n#: $y  ArrayRef | HashRef",
 		"two defers":                           "use feature qw(defer try);\nno warnings;\nmy $x = 1;\n{ defer { $x = [] } defer { $x = {} } }\n#: $x  ArrayRef",
 		"a defer and a jump":                   "use feature qw(defer try);\nno warnings;\nmy $x = 1;\nfor ( 1, 2 ) { defer { $x = [] } last }\n#: $x  Scalar",
 		"a defer in a do":                      "use feature qw(defer try);\nno warnings;\nmy $x = 1;\nmy $y = do { defer { $x = [] } 'a' };\n#: $y  Str\n#: $x  ArrayRef",
@@ -638,13 +686,13 @@ func TestEveryWay(t *testing.T) {
 // TestGapsName: a gap finds the names in it, however they are written.
 func TestGapsName(t *testing.T) {
 	holds(t, map[string]string{
-		"in a here-document":          "my $x = 1;\neval { print <<A };\n@{[ $x = [] ]}\nA\n#: $x  Int | ArrayRef",
+		"in a here-document":          "my $x = 1;\neval { print <<A };\n@{[ $x = [] ]}\nA\n#: $x  ArrayRef",
 		"a sub in it called before":   "my $x = 1;\nf();\n#: $x  Int | ArrayRef\neval { sub f { $x = [] } };",
 		"an input in a here-document": "eval { print <<A };\n@{[ $ENV{A} = [] ]}\nA\nmy $x = $ENV{A};\n#: $x  Undef | Str | ArrayRef",
 		"an input in one in a string": "eval { my $z = \"a@{[ <<A ]}\"; 1 };\n@{[ $ENV{A} = [] ]}\nA\nmy $x = $ENV{A};\n#: $x  Undef | Str",
 		"an input in one in a code":   "my $z = <<B;\n@{[ <<A ]}\n@{[ $ENV{A} = [] ]}\nA\nB\nmy $x = $ENV{A};\n#: $x  Undef | Str | ArrayRef",
-		"after a comment":             "my ( $x, $y ) = ( 1, 1 );\neval { $ # c\n x = [] };\n#: $x  Int | ArrayRef\n#: $y  Int",
-		"not of ASCII":                "use utf8;\nmy ( $é, $y ) = ( 1, 1 );\neval { $é = [] };\n#: $é  Int | ArrayRef\n#: $y  Int",
+		"after a comment":             "my ( $x, $y ) = ( 1, 1 );\neval { $ # c\n x = [] };\n#: $x  ArrayRef\n#: $y  Int",
+		"not of ASCII":                "use utf8;\nmy ( $é, $y ) = ( 1, 1 );\neval { $é = [] };\n#: $é  ArrayRef\n#: $y  Int",
 		"in a string, not of ASCII":   "use utf8;\nmy ( $é, $y ) = ( 1, 1 );\nmy $s = \"@{[ $é = [] ]}\";\n#: $é  ArrayRef\n#: $y  Int",
 		"a string eval in it":         "my $x = 1;\neval { eval $ARGV[0] };\n#: $x  Scalar",
 		"an s///ee in it":             "my $x = 1;\neval { s/a/$ARGV[0]/ee };\n#: $x  Scalar",

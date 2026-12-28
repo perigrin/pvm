@@ -27,6 +27,7 @@ const (
 	stirredFact              // v: the array; whether anything writes it but the sub that made it, by its name
 	outFact                  // v: the place; whether outside code can reach it
 	blessedFact              // v: the place; whether something blesses it
+	ranFact                  // a: the body; the subs that run while it does
 	openFact                 // whether outside code runs at all
 	argsFact                 // a: the sub; the list of its arguments, of every call
 	givenFact                // a: the sub; a reference to each place that stands among them
@@ -282,7 +283,9 @@ func (r *run) answer(q question) Type {
 	case struckFact:
 		return r.struck(OpID(q.a), q.v)
 	case othersFact:
-		return r.others(bodyID(q.a), q.v)
+		return r.others(bodyID(q.a), q.v, nowhere)
+	case ranFact:
+		return single(r.ran(bodyID(q.a)))
 	case duringFact:
 		return r.during(r.twice[q.v][q.a], q.v)
 	case handsFact:
@@ -326,8 +329,16 @@ func (r *run) taken(e edge) bool {
 		return true
 	}
 	op := &r.ops[e.test]
-	if op.Kind == opCall {
+	switch op.Kind {
+	case opCall:
+		if e.arm == strays {
+			return r.Program.strays || r.ranBy(e.test, op).has(0)
+		}
 		return !r.result(e.test).none()
+	case opFailed:
+		some := false
+		r.deaths(op, func(OpID) bool { some = true; return false })
+		return some
 	}
 	t := r.typeOf(op.Args[0], e.test)
 	if op.Kind == opTurns {
@@ -680,7 +691,7 @@ func (r *run) after(id OpID, v varID) Type {
 		return Type{}
 	}
 	if op.Kind == opFailed {
-		return r.failed(op, id, v)
+		return r.failed(op, v)
 	}
 	names := func(ref OpID) bool { return r.ops[ref].cell == v }
 	if op.Kind == opMakeContainer && x.base != 0 && !slices.ContainsFunc(op.onto.refs, names) {
@@ -725,18 +736,134 @@ func (r *run) after(id OpID, v varID) Type {
 	return single(out.or(r.between(b, v)))
 }
 
-// failed is what v has where the operations of op stopped at any of them: what any of them left.
-func (r *run) failed(op *Op, id OpID, v varID) Type {
+// failed is what v has where the operations of op stopped at one that dies: what it had there, and what that one left.
+func (r *run) failed(op *Op, v varID) Type {
 	x := &r.vars[v]
-	out := r.before(op.block, id, v)
-	s := span{OpID(op.Index), OpID(op.Step)}
-	if x.sigil == '@' {
-		return loose
+	var out Type
+	last := OpID(none) // the one after it, to which nothing between may have been new
+	r.deaths(op, func(d OpID) bool {
+		b := r.ops[d].block
+		if last == none || r.ops[last].block != b || r.named(v, d, last) {
+			if x.sigil == '$' && x.base == 0 {
+				out = join(out, single(r.variable(v, d)))
+			} else {
+				out = join(out, r.before(b, d, v))
+			}
+		}
+		last = d
+		if !r.named(v, d, d+1) {
+			return true
+		}
+		switch t, _ := r.hit(d, v); {
+		case x.sigil == '@':
+			out = loose
+		case x.base != 0:
+			out = join(out, single(r.elements(r.leads(v, b, d), x.kind, x.key)))
+		case lastIn(x.defs, d, d+1) == d:
+			out = join(out, r.ask(question{afterFact, int32(d), v}))
+		default:
+			out = join(out, t)
+		}
+		return true
+	})
+	return out
+}
+
+// named is whether an operation from from to before to may write v, by its name or another, whatever they turn out to do.
+func (r *run) named(v varID, from, to OpID) bool {
+	x := &r.vars[v]
+	return lastIn(x.defs, from, to) != none || (x.shared || x.base != 0) && lastIn(*x.strikes, from, to) != none
+}
+
+// deaths calls each with the operations at which those of op, an opFailed, may stop, from the last on, until it says no.
+// What dies in an eval among them stops there.
+func (r *run) deaths(op *Op, each func(OpID) bool) {
+	for d := OpID(op.Step) - 1; d >= OpID(op.Index); d-- {
+		if x := &r.ops[d]; x.Kind == opFailed {
+			d = OpID(x.Index)
+		} else if r.mayDie(d, x) && !each(d) {
+			return
+		}
 	}
-	if x.base != 0 {
-		return single(out.or(r.elements(r.leads(v, op.block, id+1), x.kind, x.key)))
+}
+
+// renamed is whether v may be another name for a place, which may be read-only.
+func (r *run) renamed(v varID) bool {
+	x := &r.vars[v]
+	return x.any || x.aliased || x.standsFor.some() || slices.ContainsFunc(x.defs, func(d OpID) bool { return r.ops[d].Kind == opTurn })
+}
+
+// mayDie is whether operation id may die, or a handler while it runs. What only copies does not, nor a write to a variable
+// by a name that is no other's.
+func (r *run) mayDie(id OpID, op *Op) bool {
+	if op.Kind == opAsk || !r.reached(op.block) {
+		return false
 	}
-	return single(out.or(r.during(s, v).value))
+	if r.anytime || r.strangers || r.opened() {
+		return true
+	}
+	leadsThere := func(o Operand, kind Members) bool {
+		for _, k := range kinds {
+			if kind&k.plain == k.plain && !r.overloads {
+				kind |= k.blessed
+			}
+		}
+		return r.scalar(r.typeOf(o, id)).Members&^kind == 0
+	}
+	switch op.Kind {
+	case opArm, opChoice, opList, opTake, opTurns, opDeclare, opReturn:
+		return false
+	case opTest:
+		return op.Keep[1] == 0 || r.runsCode(id, op)
+	case opMade:
+		m := op.Type.Members
+		if op.Type.list != nil {
+			m = op.Type.list.all().Members
+		}
+		return op.runs != runsNothing || m&^(Undef|Boolean|Str|Void) != 0
+	case opNew:
+		switch op.Name {
+		case "[", "sub":
+			return false
+		case "{": // which perl may warn of
+			t := r.listOf(op.Args[0], id)
+			if t.none() {
+				return false
+			}
+			l := t.values()
+			for i := 0; i < len(l.at); i += 2 {
+				if l.at[i].Members&^Str != 0 {
+					return true
+				}
+			}
+			return len(l.at) != l.sure || l.sure%2 != 0 || !l.rest.none()
+		}
+	case opWrite:
+		if op.Args[0].kind == variable {
+			return r.renamed(op.Args[0].v)
+		}
+	case opMakeContainer:
+		if o := op.Args[0]; o.kind == variable && !r.renamed(o.v) {
+			kind := op.Type.Members
+			if op.Step == 1 {
+				kind |= Undef
+			}
+			return !leadsThere(o, kind)
+		}
+	case opPlace:
+		if (op.elem == '[' || op.elem == '{') && op.key == anyKey {
+			return true
+		}
+		if op.in != 0 {
+			return false
+		}
+		if kind := map[byte]Members{'$': ScalarRef, '@': ArrayRef, '[': ArrayRef, '%': HashRef, '{': HashRef}[op.elem]; kind != 0 {
+			return !leadsThere(op.Args[0], kind)
+		}
+	case opBuiltin:
+		return op.Name != "defined" && op.Name != "ref" && op.Name != "wantarray"
+	}
+	return true
 }
 
 // arrayAfter is the list of the array v once operation id has run.
@@ -883,7 +1010,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	}
 	b := r.blocks[op.block].body
 	if op.Kind == opFailed {
-		return r.failed(op, id, v), false
+		return r.failed(op, v), false
 	}
 	if x.base != 0 {
 		return r.hitPath(id, op, v)
@@ -915,20 +1042,31 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	var out value
 	mine := r.standing(v)
 	if runs {
-		out = r.ask(question{othersFact, int32(b), v}).value
+		by := nowhere
+		if op.Kind == opCall && !x.anytime {
+			by = r.ranBy(id, op)
+		}
+		if !by.has(0) {
+			out = r.others(b, v, by).value
+		} else {
+			out = r.ask(question{othersFact, int32(b), v}).value
+		}
 		if r.lent(v, id) {
 			out = out.or(r.ask(question{heldFact, int32(anyKey), v}).value)
 		}
 		if mine != x.self {
 			out = out.or(r.elements(mine, '$', 0))
 		}
-		return single(out), true
+		return single(out), by.has(0)
 	}
 	if op.unnamed() && r.lent(v, id) && (mine.has(0) || r.out(v)) {
 		return one(Scalar), r.out(v) // what the others wrote there is out too, or else it is to be told
 	}
 	there := r.lent(v, id) || mine != x.self // whether anything can lead to it by now
 	for _, ref := range op.onto.refs {
+		if op.Kind == opMove && op.Name == "push" { // which leaves the elements that are there
+			break
+		}
 		if to := r.targets(&r.ops[ref], ref); there && r.mayMeet(to, mine) {
 			out = out.or(r.stored(id, op))
 		}
@@ -1067,13 +1205,46 @@ func (r *run) runsCode(id OpID, op *Op) bool {
 	return false
 }
 
-// others is what may be written to v by other code while b's own runs: by every body but b, and by b too where it is
-// not the body that made v, since another call of it may run.
-func (r *run) others(b bodyID, v varID) Type {
+// ran is the subs that run while body b does, or anywhere where it may be any code.
+func (r *run) ran(b bodyID) value {
+	var to places
+	for _, id := range r.bodies[b].runs {
+		if to = to.and(r.ranBy(id, &r.ops[id])); to.has(0) || to.len() > maxPlaces {
+			return value{Members: CodeRef, to: nowhere}
+		}
+	}
+	if to == "" {
+		return value{}
+	}
+	return value{Members: CodeRef, to: to}
+}
+
+// ranBy is the subs that run while operation id does, which runs code.
+func (r *run) ranBy(id OpID, op *Op) places {
+	if !r.reached(op.block) || !r.runsCode(id, op) {
+		return ""
+	}
+	if op.Kind != opCall || r.anytime {
+		return nowhere
+	}
+	bodies, other := r.bodiesOf(r.codeOf(id, op))
+	if other {
+		return nowhere
+	}
+	var out places
+	for _, b := range bodies {
+		out = out.and(placeOf(r.bodies[b].code)).and(r.ask(question{ranFact, int32(b), 0}).to)
+	}
+	return out
+}
+
+// others is what may be written to v by the subs by while b's own code runs: by every body but b where that is anywhere,
+// and by b too where it is not the body that made v, since another call of it may run.
+func (r *run) others(b bodyID, v varID, by places) Type {
 	x := &r.vars[v]
 	var out value
 	for _, d := range x.defs {
-		if w := r.blocks[r.ops[d].block].body; r.ops[d].Kind != opFailed && (w != b || b != x.body) {
+		if w := r.blocks[r.ops[d].block].body; r.ops[d].Kind != opFailed && (w != b || b != x.body) && (by.has(0) || by.has(r.bodies[w].code)) {
 			out = out.or(r.written(d))
 		}
 	}

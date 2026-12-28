@@ -129,19 +129,24 @@ func notDone(r *run, id OpID, op *Op) Type {
 }
 
 // call is what the subs that a call may run give. Each hears of its arguments, and one that is not known gets them.
-func call(r *run, id OpID, op *Op) Type {
-	args := op.Args
-	var code value
+// codeOf is the code that op, the opCall id, calls.
+func (r *run) codeOf(id OpID, op *Op) value {
 	switch {
 	case op.code != 0:
-		code = value{Members: CodeRef, to: r.vars[op.code].self}
+		return value{Members: CodeRef, to: r.vars[op.code].self}
 	case op.Index == 1:
-		if code = r.arg(op, id, 0); code.none() {
-			return Type{}
-		}
+		return r.arg(op, id, 0)
+	}
+	return value{Members: CodeRef}
+}
+
+func call(r *run, id OpID, op *Op) Type {
+	args, code := op.Args, r.codeOf(id, op)
+	if code.none() {
+		return Type{}
+	}
+	if op.code == 0 && op.Index == 1 {
 		args = args[1:]
-	default:
-		code = value{Members: CodeRef}
 	}
 	given := make([]Type, len(args))
 	var to places

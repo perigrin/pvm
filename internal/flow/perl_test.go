@@ -471,6 +471,17 @@ var (
 		{"V = E if 9007199254740993 != 9007199254740992;", "V = E if 1000000000000000 . '' eq '1e+15';", "V = E unless 1e15 + 1 eq '1e+15';", "V = E if 9223372036854775807 == 9223372036854775806;"},
 		{"tie *F#, 'T';\nV = <F#>;", "tie *F#, 'T';\nV = E while V = <F#>;", "tie *F#, 'T';\nV = close(F#);", "tie *F#, 'T';\nV = (print F# E);", "tie *F#, 'T';\nV = eof(F#);", "tie my %h#, 'T';\nV = %h#;", "tie my %h#, 'T';\nV = E if %h#;"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
+		{"our $u# = E;\n{\nlocal $u# = E;\nB\nV = $u#;\n}\nV = $u#;", "our $u# = E;\neval {\nlocal $u# = E;\nV = $u#;\nB\ndie if C;\n};\nV = $u#;",
+			"our $u# = E;\nsub u# { V = $u# }\nfor (1, 2) {\nlocal $u# = $u#;\nV = $u#;\n$u# = E if C;\nu#();\nlast if C;\n}\nV = $u#;", "our $u# = E;\n{\nlocal $u#;\nV = $u#;\nlocal $u# = E;\nV = $u#;\n}\nV = $u#;",
+			"our $u# = E;\nmy $v# = \\$u#;\n{\nlocal $u# = E;\n$$v# = E;\n}\nV = $u#;", "our $u# = E;\nV = do { local $u# = E; $u# };\nV = $u#;", "our $u# = E;\nsub u# { local $u# = E; return $u# if C; E }\nV = u#();\nV = $u#;",
+			"our $u# = E;\nV = eval { local $u# = E; return $u# if C; die if C; $u# };\nV = $u#;", "our $u# = E;\n{\nlocal $u# = E if C;\nV = $u#;\n}\nV = $u#;", "our $u# = E;\nsub u# { $u# = E }\n{\nlocal $u# = E;\nu#();\nV = $u#;\n}\nV = $u#;"},
+		{"my $x# = E;\neval {\n$x# = E;\nmy $t# = OP;\n$x# = E;\nV = $x#;\n1 };\n? $x#", "my $x# = E;\neval {\n$x# = E;\nOP;\n$x# = E;\nOP;\n$x# = E if C;\n1 };\n? $x#", "my $x# = E;\ntry {\n$x# = E;\nOP if C;\n$x# = E;\n} catch ($e) {\n? $x#\n}\n? $x#",
+			"my $x# = E;\nfor my $t# (E, 1) {\neval { $x# = E; $t# = E; $x# = E };\n? $x#\n}", "my $x# = E;\neval { eval { $x# = E; OP; $x# = E }; $x# = E if C; OP };\n? $x#", "my $x# = E;\neval { $x# = [E, $x#]; $x# = { a => $x# }; $x# = \\$x#; 1 };\n? $x#",
+			"my @x# = E;\neval { @x# = (E, E); OP; $x#[0] = E; OP; push @x#, E };\n? $x#[0]\n? $x#[1]", "eval {\nV->();\n? W\nB};", "eval {\nV->isa('X');\n? W\nV = E;\n};\n? W", "eval {\n$h{k}->(E);\n? $h{k}\n&{$h{k}}(V);\n? $h{k}\n};",
+			"eval {\nV->(V = E);\n? W\n};", "my $t#;\nV = defined $$t# ? 1 : 0;\nV = $t#;", "my $t#;\neval { V = ref $$t#; V = E };\nV = $t#;\n? $p\n? $q\n? $r\n? $s"},
+		{"for my $e# (A) {\npush A, E if $main::n++ < 60;\n? $e#\nV = $e#;\n}", "my $y# = E;\nmy $z# = sub { $y# = E };\nif (defined $y#) {\nid(E);\n? $y#\n$z#->() if C;\n? $y#\n}", "my $y# = E;\nsub y# { $y# = E if C }\nsub z# { y#() if C; 1 }\n$y# = E;\ntwo(E, V);\n? $y#\nz#();\n? $y#",
+			"my $y# = E;\nsub y# { $_[0]->() if ref $_[0] }\n$y# = E;\ny#(E);\n? $y#\ny#(sub { $y# = E });\n? $y#", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\nst#();\nV = E;\n}\n? $p\n? $q\n? $r\n? $s\nsub st# { last if C }", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\n}\n? $p\n? $q\n? $r\n? $s"},
+		{"sub g# { my $t# = E; goto M# if C; $t# = E; goto N# if C; $t# = E;\nM#:\n? $t#\n$t# = [$t#] if C;\nN#: $t# }\nV = g#();", "eval {\nV = E;\ngoto M# if C;\nB};\nV = E;\nM#:\n? $p\n? $q\nV = E;", "V = E;\nM#:\n? $p\n? $q\nif (C && $main::n++ < 60) { V = E; goto M# }"},
 		// ways to reach a place that is not named: each writes, and is read after
 		{"sub n# { $_ = E if C }\nn#() for V, A;", "sub n# { $_ = E }\nfor (V) {\nn#();\nV = $_;\n}", "sub n# { chop; tr/a/b/ }\nn#() for V;", "$_ = V;\nsub n# { $_ = E }\nn#();\nV = $_;", "sub n# { $_ = E }\nn#() for values %h;",
 			"for (P) {\n$fn->();\nmy $n# = sub { $_ = E };\n$n#->();\n}", "our $j#;\nsub n# { $j# = E }\nfor $j# (V, A) { n#() }", "{\nlocal *_ = \\V;\n$_ = E;\n}", "my @t# = map { sub { $_ = E }->(); $_ } A;\nV = $t#[0];"},
@@ -513,6 +524,9 @@ var (
 )
 var constantName = regexp.MustCompile(`\bN[013SENU]\b`)
 
+// dying is what may die, in an eval of the statements above.
+var dying = strings.Split("die|@{V}|%{V}|${V}|${id(E)}|@{id(E)}|id(E)->[0]|V->[0]|V->{k}|(V = E)|sqrt(V)|V % V|V->()|(V . 'a')|$sub->(V, E)|c()|sort(@{V})|[@{V}]|$ref->$*|push(@{V}, 1)|(P = E)|(local $_ = E)", "|")
+
 // maker makes one random program.
 type maker struct {
 	*rand.Rand
@@ -537,13 +551,16 @@ func randomProgram(r *rand.Rand) string {
 	src := "use v5.40; no warnings; " + m.pick([]string{"no strict 'refs'; ", ""}) + "use feature qw(try defer keyword_any keyword_all bareword_filehandles);\n" +
 		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
 		"sub id { $_[0] } sub poke { $_[0] = c() ? [] : 'k' if c() } sub by { $a cmp $b } sub lst { (c() ? {} : 'l', $_[0]) } my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n" +
-		"sub two { ($_[1], $_[0]) } use List::Util (); sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
+		"sub two { ($_[1], $_[0]) } sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
 	if m.Intn(3) == 0 {
 		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}
 	body := m.fill("B", 3) + m.fill("B", 3)
 	for range m.Intn(3) {
 		body += m.fill("B", 1+m.Intn(2))
+	}
+	if strings.Contains(body, "List::Util") { // a module that is read may bless, or set a handler
+		src += "use List::Util ();\n"
 	}
 	if strings.Contains(body, "block_it") {
 		src += "use Unread qw(block_it);\n"
@@ -594,7 +611,7 @@ func (m *maker) part(from []string) string {
 	}
 }
 
-var part = regexp.MustCompile(`\b[VWPAECJB]\b|\$#a|#|(?m:^\? )`)
+var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP)\b|\$#a|#|(?m:^\? )`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
@@ -625,6 +642,8 @@ func (m *maker) fill(s string, depth int) string {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
 			}
 			return m.fill(m.part(m.exprs), depth-1)
+		case "OP":
+			return m.fill(m.part(dying), 0)
 		case "C":
 			if depth <= 0 {
 				return "c()"

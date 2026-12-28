@@ -92,7 +92,12 @@ type lowerer struct {
 	arms      int             // how many nodes with several readings are open
 	assigned  bool            // the `my` that is lowered now is assigned to at once
 	depth     int             // of strings in code in strings
+	own       node            // a `local` that is a statement of its own
 	leaps     int             // how many jumps were lowered
+	callLeaps int             // and how many calls that may be one
+	labels    []target        // each label
+	gone      []target        // and each goto that names one
+	jumped    map[int]bool    // where a goto stands, and whether it says where it goes
 	labeled   bool            // a label was, that a goto may go back to
 	deferred  []func()        // what runs where the block that is lowered now is left
 }
@@ -120,13 +125,13 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
-		asked: make([][]OpID, len(questions)), names: map[string]*name{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
+		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
 	})
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
-	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
+	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD") || has("PROPAGATE") || has("sigtrap")
 	l.tying = has("tie") || has("dbmopen")
 	l.ties = has("tie") && tiesOld.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
@@ -181,6 +186,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.settleSubs()
+	l.joinLabels(len(after(src, "goto", -1)))
 	l.open = l.open || l.globs
 	l.finish()
 	return l.Program, l.asked
@@ -567,7 +573,7 @@ func (l *lowerer) notDone(start, end int, m mention, ctx Context) Operand {
 			l.asked[q] = append(l.asked[q], id)
 		}
 	}
-	l.anyJump()
+	l.anyJump(none)
 	return result(id)
 }
 
@@ -597,20 +603,26 @@ func (l *lowerer) evalString(n node, ctx Context, x ...Operand) Operand {
 	l.globs = l.globs || !l.quiet
 	l.topics = true
 	id := l.emit(n, Op{Kind: opNotDone, Name: "eval", Args: x, Context: ctx, writes: vs, lends: vs, runs: runsAny})
-	l.anyJump()
+	l.anyJump(none)
 	return result(id)
 }
 
-// anyJump notes that what was just done, by code that is not followed, may leave each loop around it, or go on.
-func (l *lowerer) anyJump() {
+// anyJump notes that what was just done, by code that is not followed or by the call that it is given, may leave each loop
+// around it, or go on.
+func (l *lowerer) anyJump(call OpID) {
 	if l.quiet || l.loop == nil {
+		l.strays = l.strays || !l.quiet && call == none
 		return
 	}
-	l.leaps++
+	if call == none {
+		l.leaps++
+	} else {
+		l.callLeaps++
+	}
 	on := l.newBlock()
 	for j := l.loop; j != nil; j = j.outer {
 		for _, b := range []blockID{j.next, j.last, j.redone} {
-			l.edge(b, none, 0)
+			l.edge(b, call, strays)
 		}
 	}
 	l.jump(on)
@@ -680,20 +692,17 @@ func (l *lowerer) statements(n node, from, to int, ctx Context, value bool) Oper
 // leaving starts code that runs what lowers where it is left, however that is. What it gives ends the code and lowers
 // that.
 func (l *lowerer) leaving(n node, what func()) func() {
-	in, failed := l.newBlock(), l.newBlock()
-	l.either(in, failed)
-	l.start(in)
-	first, leaps := len(l.ops), l.leaps
+	fails, leaps := l.caught(n), l.leaps+l.callLeaps
 	return func() {
 		end := l.newBlock()
 		l.jump(end)
-		l.start(failed)
-		l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+		fails()
 		l.jump(end)
 		l.start(end)
 		from := len(l.ops)
-		leaps = l.leaps - leaps
+		leaps = l.leaps + l.callLeaps - leaps
 		what()
+		l.dies(n) // goes on, where it was left so
 		if leaps == 0 || l.quiet {
 			return
 		}
@@ -815,9 +824,11 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 			l.labeled = true
 			b := l.newBlock()
 			l.blocks[b].entry = true
+			l.labels = append(l.labels, target{l.text(k[0]), b})
 			l.jump(b)
 			l.start(b)
 		}
+		l.answer(k[0].Span().End, k[2].Span().Start)
 		return l.statement(k[2], l.text(k[0]), ctx, value)
 	case "bare_statement_expression":
 		return l.expressionStatement(k[0], label, ctx, value)
@@ -873,6 +884,7 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 			l.imports(n)
 		}
 	case "bare_statement_yadayada":
+		l.dies(n)
 		l.leave()
 	case "bare_statement_format": // a sub that a `write` calls
 		l.inBody(true, false, func() { l.notDoneNode(n, true, VoidContext) })
@@ -904,6 +916,14 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 	start := OpID(len(l.ops))
 	defer func() { l.changedTwice(start) }()
 	if n.Symbol() != "sideff" || n.Children(0) == 1 {
+		if x := down(n, false); l.arms == 0 && !l.perhaps && ctx != tailContext { // nothing around it says whether it runs
+			if is(x, "termbinop ::= term ASSIGNOP term") && l.text(x.Child(0, 1)) == "=" {
+				x = down(x.Child(0, 0), false)
+			}
+			if is(x, "term ::= KW_LOCAL term") {
+				l.own = x
+			}
+		}
 		return l.last(n, ctx)
 	}
 	x, how, c := n.Child(0, 0), n.Child(0, 1).Symbol(), n.Child(0, 2)
@@ -1308,8 +1328,10 @@ func (l *lowerer) overInput(items []Operand) bool {
 // jumpOut lowers last, next, redo and goto.
 func (l *lowerer) jumpOut(n node, how, label string) {
 	l.leaps++
+	l.dies(n) // where there is no such label or loop
 	if how == "goto" || how == "dump" {
-		l.leave() // a label it may reach is entered from outside
+		l.gone = append(l.gone, target{label, l.cur})
+		l.leave() // a label it may reach is entered from outside, or joinLabels says from where
 		return
 	}
 	for j := l.loop; j != nil; j = j.outer {
@@ -1320,8 +1342,39 @@ func (l *lowerer) jumpOut(n node, how, label string) {
 		l.start(l.newBlock())
 		return
 	}
-	// shortcut: it leaves the sub for a loop of a caller, which perl warns of; that loop's end does not hear of it
+	l.strays = true // it leaves the sub for a loop of a caller, which perl warns of
 	l.leave()
+}
+
+// target is a label and the block that starts at it, or that goes to it.
+type target struct {
+	label string
+	block blockID
+}
+
+// joinLabels has a label entered from the gotos that name it, where each goto of the program is known and those are in the
+// sub of the label. all is how many gotos the source has.
+func (l *lowerer) joinLabels(all int) {
+	for _, plain := range l.jumped {
+		if !plain {
+			return
+		}
+	}
+	if len(l.jumped) != all {
+		return
+	}
+	for _, to := range l.labels {
+		b := &l.blocks[to.block]
+		if slices.ContainsFunc(l.gone, func(from target) bool { return from.label == to.label && l.blocks[from.block].body != b.body }) {
+			continue
+		}
+		b.entry = false
+		for _, from := range l.gone {
+			if from.label == to.label {
+				b.preds = append(b.preds, edge{from: from.block, test: none})
+			}
+		}
+	}
 }
 
 // --- subs ---

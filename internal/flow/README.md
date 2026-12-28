@@ -70,6 +70,13 @@ An operand is a variable, a constant, or the result of an operation, and has the
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
 (`opPlace`) and read later.
 
+A call runs the subs that its operand leads to, and those that they call: `ranFact` has them for each sub. Only what
+these write is written by it, unless one of them runs code that is not known.
+
+What an `eval`, a `try` or a scope with a `defer` or a `local` does where it is left by a `die` starts with an `opFailed`.
+It has what the variables have at each operation of the code before it that may die. `mayDie` (`loop.go`) names those
+that do not, and takes any other to.
+
 A test ends a block. `Op.Keep` is what is left of its operand where it holds and where it fails, and each edge knows by
 which arm it leaves.
 
@@ -154,7 +161,11 @@ These are lowered, and have a wide type:
   call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
   variables and named subs are such;
 - after a jump out of a block with a `defer`, or a `try` with a `finally`, what these write has any value;
-- `goto` to an expression is a call of it, and may reach any label too;
+- `goto` to an expression is a call of it, and may reach any label too. Where the file has one, or a `goto` that is not
+  lowered, each variable has at each label what it ever has; and so at a label that a `goto` in another sub names;
+- a package variable has what it ever has, wherever it is read, where the file has a `local` of it in a list, in an
+  expression or behind a test, one whose scope a `last`, `next`, `goto` or a `return` in an `eval` leaves, or one while
+  something has a reference to it. The same holds for each `local` where the file loads a module;
 - where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
   sub may be any code. Where it only uses `*x` as a value, that is so for the variables called `x`;
 - what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
