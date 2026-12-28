@@ -149,7 +149,7 @@ func (a *NodeFileAnalysis) DefinitionAt(off int) (Symbol, bool) {
 func (a *NodeFileAnalysis) Outline() []Symbol {
 	syms := slices.DeleteFunc(append(a.Symbols.AllSymbols(), a.Symbols.replaced...), func(s Symbol) bool { return s.EndByte == 0 })
 	for i := range syms {
-		syms[i].Name = cmp.Or(syms[i].written, syms[i].Name)
+		syms[i].Name = strings.TrimSuffix(cmp.Or(syms[i].written, syms[i].Name), pendingMark) // `my $x = my $x` keeps one
 	}
 	slices.SortFunc(syms, func(x, y Symbol) int {
 		return cmp.Or(cmp.Compare(x.StartByte, y.StartByte), cmp.Compare(x.EndByte, y.EndByte), cmp.Compare(x.Name, y.Name))
