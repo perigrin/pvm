@@ -667,10 +667,8 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 			what     string
 			was, now []string
 		}
-		lists := []list{{"the outline", old.Outline, now.Outline}, {"the editor's reports", old.Sent, now.Sent}}
-		if len(lost)+len(added) == 0 {
-			lists = append(lists, list{"the order of the reports", inOrder(old.Reports), inOrder(now.Reports)})
-		}
+		lists := []list{{"the outline", old.Outline, now.Outline}, {"the editor's reports", old.Sent, now.Sent},
+			{"the order of the reports", inOrder(old.Reports, now.Reports), inOrder(now.Reports, old.Reports)}}
 		for _, c := range lists {
 			if slices.Equal(c.was, []string{unsure}) || slices.Equal(c.now, []string{unsure}) {
 				unsettled++
@@ -713,11 +711,18 @@ func compareAll(w io.Writer, sides []side, files []string, found [][]finding, m 
 	return status
 }
 
-// inOrder is reports less what two may differ in and be one.
-func inOrder(reports []string) []string {
+// inOrder is those of reports that others has too, less what two may differ in and be one.
+func inOrder(reports, others []string) []string {
+	left := map[string]int{}
+	for _, r := range others {
+		left[unworded(r)]++
+	}
 	var out []string
 	for _, r := range reports {
-		out = append(out, unworded(r))
+		if r = unworded(r); left[r] > 0 {
+			left[r]--
+			out = append(out, r)
+		}
 	}
 	return out
 }

@@ -107,13 +107,17 @@ func TestCompare(t *testing.T) {
 		"definition gone":    {func(f *finding) { set(f.Definition, "", "1:1-1:2") }, "! " + bad + ": the definition is gone at "},
 		"definition another": {func(f *finding) { f.Definition[2] = "9:9-9:9" }, "! " + bad + ": the definition is another at 1 places"},
 		"order":              {func(f *finding) { slices.Reverse(f.Reports) }, "! " + bad + ": the order of the reports: another"},
-		"outline":            {func(f *finding) { f.Outline = f.Outline[1:] }, "! " + bad + ": the outline: another"},
-		"range":              {func(f *finding) { f.Sent[1] = strings.Replace(f.Sent[1], `"end":{"line":0`, `"end":{"line":7`, 1) }, "! " + bad + ": the editor's reports: another"},
-		"tree":               {func(f *finding) { f.Tree++ }, "! " + bad + ": psc parse prints another tree"},
-		"hint gone":          {func(f *finding) { f.Reports[0] += "\n  hint: x" }, "~ " + bad + ":1:"},
-		"type":               {func(f *finding) { f.Reports[0] = strings.Replace(f.Reports[0], "got Str", "got Any", 1) }, "~ " + bad + ":1:"},
-		"added":              {func(f *finding) { f.Reports = nil }, "+ " + bad + ":1:"},
-		"failed":             {func(f *finding) { f.Failed = []string{"it crashed"} }, "failed: " + bad + ": OLD: it crashed"},
+		"order beside a lost report": {func(f *finding) {
+			slices.Reverse(f.Reports)
+			f.Reports = append(f.Reports, "9:9: error: something else [type-mismatch]")
+		}, "! " + bad + ": the order of the reports: another"},
+		"outline":   {func(f *finding) { f.Outline = f.Outline[1:] }, "! " + bad + ": the outline: another"},
+		"range":     {func(f *finding) { f.Sent[1] = strings.Replace(f.Sent[1], `"end":{"line":0`, `"end":{"line":7`, 1) }, "! " + bad + ": the editor's reports: another"},
+		"tree":      {func(f *finding) { f.Tree++ }, "! " + bad + ": psc parse prints another tree"},
+		"hint gone": {func(f *finding) { f.Reports[0] += "\n  hint: x" }, "~ " + bad + ":1:"},
+		"type":      {func(f *finding) { f.Reports[0] = strings.Replace(f.Reports[0], "got Str", "got Any", 1) }, "~ " + bad + ":1:"},
+		"added":     {func(f *finding) { f.Reports = nil }, "+ " + bad + ":1:"},
+		"failed":    {func(f *finding) { f.Failed = []string{"it crashed"} }, "failed: " + bad + ": OLD: it crashed"},
 	} {
 		out, status := differ(c.change)
 		if want := min(1, len(c.want)); status != want || !strings.Contains("\n"+out, "\n"+c.want) {
