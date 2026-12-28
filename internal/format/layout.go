@@ -19,6 +19,7 @@ type lines struct {
 	breaks []bool // whether a line ends in it
 	fixed  []bool // whether it stays as it is
 	body   []bool // whether a here-document is still to come: its body starts at the next line end, so none may be added
+	wide   []bool // of an opening bracket: whether a line ends before its mate
 	kept   []span // the stretches between #<<< and #>>>
 }
 
@@ -57,7 +58,7 @@ func (l *lines) keeps(at int) bool {
 // plan decides which gaps end a line.
 func (p *program) plan() *lines {
 	n := len(p.toks)
-	l := &lines{breaks: make([]bool, n+1), fixed: make([]bool, n+1), body: make([]bool, n+1), kept: p.keep()}
+	l := &lines{breaks: make([]bool, n+1), fixed: make([]bool, n+1), body: make([]bool, n+1), wide: make([]bool, n), kept: p.keep()}
 	for i, last := 0, -1; i <= n; i++ {
 		for _, t := range p.before(i) {
 			if t.Kind == lexer.HeredocBody && last >= 0 {
@@ -86,8 +87,8 @@ func (p *program) plan() *lines {
 			l.breaks[i] = l.breaks[i] || r.Kind == lexer.Comment || strings.Contains(p.textOf(r), "\n")
 			l.fixed[i] = l.fixed[i] || !lexer.IsTrivia(r.Kind) && r.Kind != lexer.HeredocBody
 		}
-		l.fixed[i] = l.fixed[i] || t.sym == "FORMRBRACK" || i > 0 && (t.frozen > 0 && t.frozen == p.toks[i-1].frozen ||
-			l.keeps(p.raw[t.raw].Start) && l.keeps(p.raw[p.toks[i-1].raw].Start))
+		l.fixed[i] = l.fixed[i] || t.sym == "FORMRBRACK" || t.frozen > 0 ||
+			i > 0 && l.keeps(p.raw[t.raw].Start) && l.keeps(p.raw[p.toks[i-1].raw].Start)
 		if !l.fixed[i] && i > 0 {
 			long := t.head >= 0 && ends > upTo[t.head]
 			switch {
@@ -110,6 +111,7 @@ func (p *program) plan() *lines {
 		case t.closes:
 			open = open[:len(open)-1]
 			o := p.toks[top.at]
+			l.wide[top.at] = top.broken
 			if top.broken && i > top.at+1 && o.kind == block {
 				for _, j := range []int{top.at + 1, i} {
 					l.breaks[j] = l.breaks[j] || !l.fixed[j] && !l.body[j]
@@ -152,9 +154,6 @@ type printer struct {
 
 // render is p laid out.
 func (p *program) render() []byte {
-	if p.whole {
-		return p.src
-	}
 	w := &printer{program: p, lines: p.plan(), eol: "\n", levels: []level{{open: -1}}}
 	if i := bytes.IndexByte(p.src, '\n'); i > 0 && p.src[i-1] == '\r' {
 		w.eol = "\r\n"
@@ -162,20 +161,21 @@ func (p *program) render() []byte {
 	if len(p.raw) > 0 {
 		w.bom, _ = w.out.Write(p.src[:p.raw[0].Start])
 	}
-	shift := 0 // of the statement with several readings around the token
+	shifts := make(map[int]int) // how far each piece with several readings moves
 	for i, t := range p.toks {
 		if w.fixed[i] {
-			w.verbatim(i, shift)
+			w.verbatim(i, shifts[t.frozen])
 		} else {
 			w.gap(i)
 		}
 		if t.starts || w.startsItem(i) {
 			w.top().item = w.line
 		}
-		if t.starts && t.frozen > 0 && (i == 0 || p.toks[i-1].frozen != t.frozen) {
-			shift = 0
-			if at := p.raw[t.raw].Start; w.breaks[i] && len(bytes.TrimSpace(p.src[bytes.LastIndexByte(p.src[:at], '\n')+1:at])) == 0 {
-				shift = w.line - column(p.src, at)
+		if i+1 < len(p.toks) {
+			if next := p.toks[i+1].frozen; next > 0 {
+				if _, ok := shifts[next]; !ok {
+					shifts[next] = start(w.out.Bytes(), w.out.Len()) - start(p.src, p.raw[t.raw].Start)
+				}
 			}
 		}
 		w.out.WriteString(t.text)
@@ -348,13 +348,15 @@ func (w *printer) comment(i int, r lexer.Token, col int, own bool, next func(at,
 	w.out.WriteString(text)
 }
 
-// verbatim writes what stands before token i as it is, with each line indented by shift more columns than it was.
+// verbatim writes what stands before token i as it is, with each line of a piece with several readings indented by shift
+// more columns than it was, in spaces.
 func (w *printer) verbatim(i, shift int) {
 	gap := w.before(i)
+	piece := i < len(w.toks) && w.toks[i].frozen > 0
 	for k, r := range gap {
 		text := w.textOf(r)
 		at := strings.LastIndexByte(text, '\n') + 1
-		if r.Kind == lexer.Whitespace && shift != 0 && (at > 0 || w.atStart()) && !w.keeps(r.Start) && !w.stays(gap[k+1:]) {
+		if piece && r.Kind == lexer.Whitespace && (at > 0 || w.atStart()) && !w.keeps(r.Start) && !w.stays(gap[k+1:]) {
 			text = text[:at] + strings.Repeat(" ", max(0, width(text[at:], 0)+shift))
 		}
 		w.out.WriteString(text)

@@ -42,8 +42,6 @@ type program struct {
 	raw  []lexer.Token
 	tree *cst.SPPF
 	toks []token
-	// whole is whether a choice between readings stands in no statement, so that nothing may move
-	whole bool
 }
 
 // read is src as psc reads it, or why it cannot be formatted.

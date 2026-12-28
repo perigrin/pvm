@@ -230,7 +230,7 @@ func corpusFile(t *testing.T, path, src string, r *rand.Rand, shook *int) bool {
 // shaken is p's source with other blanks between the tokens of a line, or a line end, at random. A here-document's
 // opener, and what stays as it is, keep theirs.
 func shaken(p *program, r *rand.Rand) string {
-	if p.whole || len(p.toks) == 0 {
+	if len(p.toks) == 0 {
 		return string(p.src)
 	}
 	l := p.plan()

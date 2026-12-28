@@ -1,11 +1,12 @@
 // ABOUTME: The tokens of a program with what the layout needs to know of each, read off the tree around them.
-// ABOUTME: A statement with several readings is marked, since only its indentation may change.
+// ABOUTME: What has several readings is marked, since only its indentation may change.
 
 package format
 
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -39,15 +40,15 @@ type token struct {
 	bare   bool    // of a block's {: whether the block is a statement of its own
 	head   int     // of a block's {: the token its condition starts at, -1 for none
 	do     bool    // of a block's {: whether it is a do's
-	frozen int     // the statement with several readings it stands in, 0 for none
+	loose  bool    // of a .. or ...: whether a side of it is more than one token, or a pattern
+	frozen int     // the piece with several readings that the gap before it lies in, 0 for none
 }
 
 // walker reads the tokens off a tree.
 type walker struct {
 	p     *program
-	stmts []bool     // the statements around the node, and whether each has several readings
 	spans []cst.Span // the tokens' bytes
-	last  int        // the last frozen statement
+	last  int        // the last frozen piece
 	open  []int      // the brackets open
 	err   error
 }
@@ -113,19 +114,8 @@ func (w *walker) walk(n cst.SPPFNode, above []place) {
 		return
 	}
 	first, name := len(p.toks), n.Symbol()
-	if name == "fullstmt" {
-		w.stmts = append(w.stmts, false)
-	}
-	if readings > 1 {
-		// The other readings have the same tokens, and nothing between them is touched.
-		if len(w.stmts) == 0 {
-			p.whole = true
-		} else {
-			w.stmts[len(w.stmts)-1] = true
-		}
-	}
 	above = append(above, place{rule: name, head: -1})
-	here := &above[len(above)-1]
+	here, dots := &above[len(above)-1], -1
 	for i := range n.Children(0) {
 		here.at = i
 		c, at := n.Child(0, i), len(p.toks)
@@ -133,19 +123,56 @@ func (w *walker) walk(n cst.SPPFNode, above []place) {
 		if sym := c.Symbol(); strings.HasPrefix(sym, "KW_") && c.Readings() == 0 && (here.head < 0 || sym == "KW_CATCH") {
 			here.head = at
 		}
+		if sym := c.Symbol(); sym == "DOTDOT" {
+			dots = at
+		}
+	}
+	if dots >= 0 {
+		p.toks[dots].loose = dots-first != 1 || len(p.toks)-dots != 2 || p.toks[first].sym == "PMFUNC" || p.toks[dots+1].sym == "PMFUNC"
 	}
 	if len(p.toks) > first && (name == "fullstmt" || name == "barestmt") {
 		p.toks[first].starts = true
 	}
-	if name == "fullstmt" {
-		if w.stmts[len(w.stmts)-1] {
-			w.last++
-			for i := first; i < len(p.toks); i++ {
-				p.toks[i].frozen = w.last
+	if readings > 1 {
+		w.freeze(n, first)
+	}
+}
+
+// freeze marks the gaps between the tokens from first on, those of n, which has several readings. The readings have the
+// same tokens, and nothing between them is touched, but inside a block that is in every reading.
+func (w *walker) freeze(n cst.SPPFNode, first int) {
+	w.last++
+	free := blocks(n)
+	for i := first + 1; i < len(w.p.toks); i++ {
+		in := false
+		for _, b := range free {
+			in = in || b.Start <= w.spans[i-1].Start && w.spans[i].End <= b.End
+		}
+		if !in {
+			w.p.toks[i].frozen = w.last
+		}
+	}
+}
+
+// blocks is the outermost blocks of statements that are in every reading of n.
+func blocks(n cst.SPPFNode) map[cst.ID]cst.Span {
+	var out map[cst.ID]cst.Span
+	for r := range n.Readings() {
+		in := map[cst.ID]cst.Span{}
+		for i := range n.Children(r) {
+			c := n.Child(r, i)
+			if codeBlocks[c.Symbol()] {
+				in[c.ID()] = c.Span()
+			} else {
+				maps.Copy(in, blocks(c))
 			}
 		}
-		w.stmts = w.stmts[:len(w.stmts)-1]
+		if out == nil {
+			out = in
+		}
+		maps.DeleteFunc(out, func(id cst.ID, _ cst.Span) bool { _, ok := in[id]; return !ok })
 	}
+	return out
 }
 
 // leaf adds the token of symbol sym at sp.

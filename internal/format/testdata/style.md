@@ -325,7 +325,7 @@ $size = $big ? 10 : 1;
 print "-" x 10;
 ```
 
-## But not of `->`, `++`, `--`, `**` and `..`
+## But not of `->`, `++`, `--`, `**` and a short `..`
 
 ```perl before
 $x -> go;
@@ -341,6 +341,22 @@ $i++;
 --$i;
 $n = 2**8;
 @n = (1..10);
+```
+
+## `..` has spaces where a side is more than one token, or a pattern
+
+```perl before
+@n = (0..$n-1, 0 .. $#list, 'a' .. 'z');
+for (-1..1) { go($_) }
+print if /a/../b/;
+print if /a/.../b/;
+```
+
+```perl after
+@n = (0 .. $n - 1, 0..$#list, 'a'..'z');
+for (-1 .. 1) { go($_) }
+print if /a/ .. /b/;
+print if /a/ ... /b/;
 ```
 
 ## Nor after `!`, `\`, `~` and a sign
@@ -487,6 +503,28 @@ my %colour = (
     red   => 1,
     green => 2, # not blue
 );
+```
+
+## So does a table laid out by hand, in a list over several lines
+
+```perl before
+my @tests = (
+  [ '%5s',   'a',   1 ],
+  [ '%-10s', 'abc', 22 ],
+);
+my @one = (1,  2,   3);
+go(sub { stop(1,   2) },
+  3);
+```
+
+```perl after
+my @tests = (
+    ['%5s',   'a',   1],
+    ['%-10s', 'abc', 22],
+);
+my @one = (1, 2, 3);
+go(sub { stop(1, 2) },
+    3);
 ```
 
 # Blank lines and comments
@@ -738,23 +776,48 @@ if ($x) {
 }
 ```
 
-## A statement with several readings moves as a whole
+## What has several readings, but not what stands around it
+
+Perl's grammar can read `quote` after `return` as a function, or as a filehandle, as after `print`. So those lines stay,
+and move as a whole to their indentation, with spaces for the tabs before a line.
 
 ```perl before
-use Unknown;
-if ($x) {
-  go( $x,
-      1 ) if defined &other && $x;
-  go( $x );
+sub go {
+  if( defined  &other && ! $x ) {
+→return quote( $x,
+→→$y||1 ) ;
+  }
 }
 ```
 
 ```perl after
-use Unknown;
-if ($x) {
-    go( $x,
-        1 ) if defined &other && $x;
-    go($x);
+sub go {
+    if (defined &other && !$x) {
+        return quote( $x,
+                $y||1 );
+    }
+}
+```
+
+## Nor a block inside it, where the readings agree on the block
+
+```perl before
+sub go {
+  return quote( 1,
+     sub {
+       stop( );
+     }, sub { },
+     2 );
+}
+```
+
+```perl after
+sub go {
+    return quote( 1,
+       sub {
+           stop();
+       }, sub {},
+       2 );
 }
 ```
 

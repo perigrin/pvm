@@ -5,6 +5,7 @@ package format
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 )
 
@@ -19,7 +20,7 @@ func (t token) prefix() bool {
 }
 
 // blank is how many blanks stand between token i-1 and token i where both are on one line.
-func (p *program) blank(i int) int {
+func (p *printer) blank(i int) int {
 	a, b := p.toks[i-1], p.toks[i]
 	// was is the blanks the author wrote, by column, since a tab may be among them
 	from, to := p.raw[a.raw].End, p.raw[b.raw].Start
@@ -38,6 +39,8 @@ func (p *program) blank(i int) int {
 		return p.inside(i - 1)
 	case b.closes:
 		return p.inside(b.mate)
+	case a.text == "," && p.table():
+		return max(1, was) // shortcut: as above, a table laid out by hand
 	case a.text == "," || a.text == ";":
 		return 1
 	case a.sym == "ARROW" || b.sym == "ARROW":
@@ -61,6 +64,19 @@ func (p *program) blank(i int) int {
 	return 1
 }
 
+// table is whether the next token stands in a list over several lines.
+func (p *printer) table() bool {
+	for _, l := range slices.Backward(p.levels) {
+		if l.open < 0 || p.toks[l.open].kind == block {
+			break
+		}
+		if p.wide[l.open] {
+			return true
+		}
+	}
+	return false
+}
+
 // unknown is whether t is a word nothing gives a meaning.
 func (t token) unknown() bool { return t.sym == "BAREWORD" && t.rule == "term" }
 
@@ -70,7 +86,7 @@ func (t token) operator() bool {
 }
 
 // tight is whether t is an operator with no blanks around it.
-func tight(t token) bool { return t.sym == "POWOP" || t.sym == "DOTDOT" }
+func tight(t token) bool { return t.sym == "POWOP" || t.sym == "DOTDOT" && !t.loose }
 
 // joined is 0 where a and b stay two tokens with nothing between them, and otherwise the blanks there were, at most 1.
 func joined(a, b token, was int) int {
