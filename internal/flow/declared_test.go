@@ -20,12 +20,12 @@ import (
 
 // notCalled is each module whose subs the test does not call, and why.
 var notCalled = map[string]string{
-	"CORE": "TestCallsAgainstPerl calls the builtins", "Config": "has variables, and subs that print",
+	"CORE":         "TestCallsAgainstPerl calls the builtins",
 	"Archive::Tar": "methods, and files", "Class::Struct": "makes classes", "Exporter": "installs names", "File::Spec": "methods", "File::Spec::Unix": "methods",
-	"File::Copy": "files", "File::Find": "files", "File::Path": "files", "File::Temp": "files", "Storable": "files", "SDBM_File": "files",
+	"File::Copy": "files", "File::Find": "walks directories: TestDeclaredCalls", "File::Path": "files", "File::Temp": "files", "SDBM_File": "files",
 	"ExtUtils::MakeMaker": "files", "ExtUtils::Manifest": "files", "FileHandle": "methods", "IO::File": "methods", "IO::Handle": "methods",
 	"IO::Select": "methods", "IO::Socket": "methods, and the network", "IO::Socket::IP": "methods, and the network", "HTTP::Tiny": "the network", "Net::Ping": "the network",
-	"DynaLoader": "loads libraries", "XSLoader": "loads libraries", "Term::ReadLine": "a terminal", "Tie::Hash": "methods", "Locale::Maketext::Simple": "its import makes its subs: TestDeclaredCalls",
+	"XSLoader": "loads libraries", "Term::ReadLine": "a terminal", "Tie::Hash": "methods", "Locale::Maketext::Simple": "its import makes its subs: TestDeclaredCalls",
 	"Moose": "is no part of perl", "Moose::Role": "is no part of perl", "Mojolicious::Lite": "is no part of perl", "Future::AsyncAwait": "is no part of perl",
 }
 
@@ -38,7 +38,39 @@ var notSafe = strings.Fields(`
 	POSIX::tcsendbreak POSIX::tcdrain POSIX::tcflow POSIX::tcflush POSIX::execl POSIX::printf POSIX::perror Cwd::chdir Test::More::BAIL_OUT Test::More::skip
 	Test::More::todo_skip Time::HiRes::sleep Time::HiRes::usleep Time::HiRes::nanosleep Time::HiRes::clock_nanosleep Time::HiRes::alarm Time::HiRes::ualarm
 	Time::HiRes::setitimer Time::HiRes::utime Getopt::Long::HelpMessage Getopt::Long::VersionMessage Socket::getaddrinfo Socket::getnameinfo
-	Socket::inet_aton Socket::inet_pton`)
+	Socket::inet_aton Config::config_vars DynaLoader::bootstrap DynaLoader::bootstrap_inherit DynaLoader::dl_load_file DynaLoader::dl_find_symbol
+	DynaLoader::dl_install_xsub DynaLoader::dl_unload_file Storable::store Storable::nstore Storable::lock_store Storable::lock_nstore Storable::store_fd
+	Storable::nstore_fd Storable::retrieve Storable::lock_retrieve Storable::retrieve_fd Storable::fd_retrieve Storable::file_magic`)
+
+// working is arguments that a sub takes that dies of most others.
+var working = map[string][][]string{
+	"Encode::bytes2str": {{"'UTF-8'", "'abc'"}}, "Encode::str2bytes": {{"'UTF-8'", "'abc'"}}, "Encode::decode": {{"'UTF-8'", "'abc'"}}, "Encode::encode": {{"'UTF-8'", "'abc'"}},
+	"Encode::from_to":   {{"my $s = 'abc'", "'UTF-8'", "'latin1'"}, {"my $s = \"\\xff\"", "'UTF-8'", "'latin1'", "Encode::FB_QUIET()"}},
+	"Encode::perlio_ok": {{"'UTF-8'"}}, "Compress::Raw::Zlib::adler32": {{"'abc'"}}, "Compress::Raw::Zlib::crc32": {{"'abc'"}}, "Getopt::Long::Configure": {{"'default'"}},
+	"Symbol::delete_package": {{"'Nope'"}}, "POSIX::assert": {{"1"}}, "POSIX::log": {{"2"}}, "POSIX::setpayload": {{"my $p", "1"}}, "POSIX::setpayloadsig": {{"my $p", "1"}},
+	"POSIX::sigpending": {{"POSIX::SigSet->new"}},
+	"Socket::inet_ntoa": {{"'abcd'"}}, "Socket::inet_ntop": {{"Socket::AF_INET()", "'abcd'"}, {"Socket::AF_INET6()", "'a' x 16"}},
+	"Socket::inet_pton":    {{"Socket::AF_INET()", "'127.0.0.1'"}, {"Socket::AF_INET6()", "'::1'"}},
+	"Socket::pack_ip_mreq": {{"'abcd'", "'efgh'"}}, "Socket::pack_ip_mreq_source": {{"'abcd'", "'efgh'", "'ijkl'"}}, "Socket::pack_ipv6_mreq": {{"'a' x 16", "1"}},
+	"Socket::pack_sockaddr_in": {{"80", "'abcd'"}}, "Socket::pack_sockaddr_in6": {{"80", "'a' x 16", "1", "2"}},
+	"Socket::sockaddr_in":     {{"80", "'abcd'"}, {"Socket::pack_sockaddr_in(80, 'abcd')"}},
+	"Socket::sockaddr_in6":    {{"80", "'a' x 16"}, {"Socket::pack_sockaddr_in6(80, 'a' x 16)"}},
+	"Socket::sockaddr_un":     {{"'/a'"}, {"Socket::pack_sockaddr_un('/a')"}},
+	"Socket::sockaddr_family": {{"Socket::pack_sockaddr_un('/a')"}},
+	"Socket::unpack_ip_mreq":  {{"Socket::pack_ip_mreq('abcd', 'efgh')"}}, "Socket::unpack_ip_mreq_source": {{"Socket::pack_ip_mreq_source('abcd', 'efgh', 'ijkl')"}},
+	"Socket::unpack_ipv6_mreq": {{"Socket::pack_ipv6_mreq('a' x 16, 1)"}}, "Socket::unpack_sockaddr_in": {{"Socket::pack_sockaddr_in(80, 'abcd')"}},
+	"Socket::unpack_sockaddr_in6": {{"Socket::pack_sockaddr_in6(80, 'a' x 16)"}}, "Socket::unpack_sockaddr_un": {{"Socket::pack_sockaddr_un('/a')"}},
+	"Storable::freeze": {{"[1]"}}, "Storable::nfreeze": {{"[1]"}},
+	"Getopt::Long::GetOptionsFromArray": {{"['--a']", "'a'", "\\my $a"}, {"['--b']", "'a'", "\\my $a"}}, "Getopt::Long::GetOptionsFromString": {{"'--a x'", "'a'", "\\my $a"}, {"'--b'", "'a'", "\\my $a"}},
+	"Storable::thaw": {{"Storable::freeze([1])"}, {"Storable::freeze(\\1)"}}, "Storable::read_magic": {{"Storable::freeze([1])"}, {"Storable::nfreeze({ a => 1 })", "0"}},
+	"Storable::dclone":   {{"[1]"}, {"\\'a'"}},
+	"Test::More::eq_set": {{"[1, 2]", "[2, 1]"}, {"[1]", "[2]"}}, "Test::More::subtest": {{"'a'", "sub { Test::More::ok(1) }"}, {"'a'", "sub { Test::More::ok(0) }"}},
+	"DynaLoader::dl_findfile": {{"'-L/lib'", "'-lc'"}, {"'/bin/sh'"}},
+	"Time::Local::timegm":     localTime, "Time::Local::timelocal": localTime, "Time::Local::timegm_nocheck": localTime, "Time::Local::timelocal_nocheck": localTime,
+	"Time::Local::timegm_modern": localTime, "Time::Local::timelocal_modern": localTime, "Time::Local::timegm_posix": localTime, "Time::Local::timelocal_posix": localTime,
+}
+
+var localTime = [][]string{{"1", "2", "3", "4", "5", "2001"}, {"1.5", "2", "3", "4", "5", "101"}}
 
 // given is what a parameter of a type is called with, odd what any is.
 var given = []struct {
@@ -52,7 +84,7 @@ var given = []struct {
 	{types.GlobRef, []string{"$fh", "\\*STDIN"}}, {types.Glob, []string{"*STDIN"}}, {types.BlessedRef, []string{"$obj", "$fh"}}, {types.Regex, []string{"qr/a/"}},
 }
 
-var odd = []string{"undef", "''", "'abc'", "0", "-1", "2.5", "9**9**9", "-sin(9**9**9)", "[]", "{}", "\\1", "$obj", "$ov", "$fh", "!!0", "1e20", "$!", `"\x{100}"`, "18446744073709551615"}
+var odd = []string{"undef", "''", "'abc'", "0", "-1", "2.5", "9**9**9", "-sin(9**9**9)", "[]", "{}", "\\1", "$obj", "$ov", "$fh", "!!0", "1e20", "$!", `"\x{100}"`, "18446744073709551615", "*STDOUT"}
 
 // argument is one that a parameter of type t takes.
 func argument(r *rand.Rand, t types.Type) string {
@@ -68,14 +100,42 @@ func argument(r *rand.Rand, t types.Type) string {
 	return from[r.Intn(len(from))]
 }
 
-// callsOf is some calls of a sub with the candidates sigs: what it declares to take, one odd value among it, and too few.
-func callsOf(r *rand.Rand, sigs []types.Signature, count int) []string {
+// callsOf is some calls of a sub with the candidates sigs: what it declares to take, one odd value among it, and too few;
+// and with undef, a false one and a glob in the place of each argument.
+func callsOf(r *rand.Rand, sigs []types.Signature, count int, works [][]string) []string {
 	calls := map[string]bool{}
+	add := func(args []string) { calls[strings.Join(args, ", ")] = true }
+	each := func(args []string) {
+		add(args)
+		for i := range args {
+			for _, x := range []string{"undef", "!!0", "*STDOUT"} {
+				with := slices.Clone(args)
+				with[i] = x
+				add(with)
+			}
+		}
+	}
+	for _, args := range works {
+		each(args)
+	}
 	for _, sig := range sigs {
 		if len(sig.Params) == 0 {
 			calls[""] = true
 			continue
 		}
+		var all []string
+		for _, p := range sig.Params {
+			switch {
+			case p.Sigil == '&':
+				all = append(all, argument(r, types.CodeRef))
+			case p.Slurpy():
+				add(all) // a constant may be declared so
+				all = append(all, argument(r, p.Element))
+			default:
+				all = append(all, argument(r, p.Type))
+			}
+		}
+		each(all)
 		for range count {
 			var args []string
 			for _, p := range sig.Params {
@@ -90,11 +150,11 @@ func callsOf(r *rand.Rand, sigs []types.Signature, count int) []string {
 					args = append(args, argument(r, p.Type))
 				}
 			}
-			calls[strings.Join(args, ", ")] = true
+			add(args)
 			if len(args) > 0 {
-				calls[strings.Join(args[1:], ", ")] = true
+				add(args[1:])
 				args[r.Intn(len(args))] = odd[r.Intn(len(odd))]
-				calls[strings.Join(args, ", ")] = true
+				add(args)
 			}
 		}
 	}
@@ -124,7 +184,7 @@ func TestDeclaredAgainstPerl(t *testing.T) {
 				continue
 			}
 			answers, wrong := 0, 0
-			for _, args := range callsOf(r, sigs, count) {
+			for _, args := range callsOf(r, sigs, count, working[sub]) {
 				call := sub + "(" + args + ")"
 				src := fmt.Sprintf(declaredStart, module) + "eval { my $x = " + call + ";\n#? $x\n1 };\neval { my @l = (" + call + ", [7]);\n#? $l[0]\n#? $l[1]\n#? $l[-2]\n#? $#l\n1 };\n"
 				for _, perl := range strings.Split(perls, ":") {
@@ -136,7 +196,7 @@ func TestDeclaredAgainstPerl(t *testing.T) {
 				}
 			}
 			if answers == 0 {
-				t.Logf("%s gives nothing", sub)
+				t.Errorf("%s gives nothing: name arguments that it takes in working", sub)
 			}
 		}
 	})
@@ -176,8 +236,11 @@ func TestDeclaredCalls(t *testing.T) {
 		"an import of a module": "use POSIX qw(isatty);\nmy $x = isatty(0);\n#: $x  Undef | True | False",
 		"a test of nothing":     "use Test::More;\nmy $u;\nmy $x = is($u, 2);\n#: $x  Int | False",
 		"none in a list":        "use Encode;\nmy %h = (enc => find_encoding('nope'), b => 1);\nmy $x = find_encoding('nope');\n#: $h{enc}  Undef | Str | Blessed[Ref]\n#: $x  Undef | Blessed[Ref]",
+		"a glob comes back":     "use Symbol;\nmy $x = qualify(*STDOUT);\n#: $x  Str | Glob | Ref\nmy $y = qualify('x');\n#: $y  Str | Glob | Ref",
 		"no value":              "use Scalar::Util ();\nmy $r = [];\nmy @l = (Scalar::Util::unweaken($r), 2);\n#: $l[0]  Int\nmy $x = Scalar::Util::unweaken($r);\n#: $x  Undef",
 		"a list of numbers":     "use POSIX ();\nmy ($x) = POSIX::strtol('a', 1);\n#: $x  Undef | Int",
+		"a walk of nothing":     "use File::Find;\nmy @l = (find(sub { }), 2);\n#: $l[0]  Undef | Int | False\nmy $x = find(sub { });\n#: $x  Undef | True | False",
+		"a walk":                "use File::Find;\nmy @l = (finddepth(sub { }, '/dev/null'), [2]);\n#: $l[0]  Undef | True | False | ArrayRef",
 		"a word that is no one": "use Locale::Maketext::Simple;\nmy $x = loc();\n#: $x  Undef | Str",
 	})
 }
@@ -193,6 +256,10 @@ func TestRenamedLists(t *testing.T) {
 		"a sub":                   start + "sub f { 1 }\n\\&f = sub { 'g' };\nmy $c = f();\n#: $c  Scalar",
 		"a sub in a variable":     start + "sub f { 1 }\nmy $r = sub { 'g' };\n\\&f = $r;\nmy ($c, $d) = (f(), (\\&f)->());\n#: $c  Scalar\n#: $d  Scalar",
 		"a sub in a list":         start + "sub f { 1 }\nmy $x;\n(\\$x, \\&f) = (\\2, sub { 'g' });\nmy $c = f();\n#: $c  Scalar",
+		"a lexical sub":           start + "no feature 'signatures';\nmy sub f { 1 }\n\\&f = sub { 'g' };\nmy $c = f();\n#: $c  Scalar",
+		"a lexical sub in a list": start + "no feature 'signatures';\nmy sub f { 1 }\nmy $x;\n(\\$x, \\&f) = (\\2, sub { 'g' });\nmy $c = f();\n#: $c  Scalar",
+		"a lexical sub in a loop": start + "no feature 'signatures';\nmy sub f { 1 }\nmy $c;\nfor \\&f (sub { 'g' }) {\n$c = f();\n#: $c  Scalar\n}",
+		"a sub in a loop":         start + "sub f { 1 }\nmy $c;\nfor \\&f (sub { 'g' }) {\n$c = f();\n#: $c  Scalar\n}",
 		"a sub in a lexical name": start + "use feature 'lexical_subs';\nmy sub f { 1 }\n\\&f = sub { 'g' };\nmy $c = f();\n#: $c  Scalar",
 	})
 }

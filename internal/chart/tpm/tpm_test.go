@@ -63,6 +63,7 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 // which takes sub to 2944 and multi sub to 399. `++` and `--` say what each operand gives, which takes sub to 2941 and
 // multi sub to 414. readline forks on context, which takes sub to 2940 and multi sub to 416. builtin.tpm's
 // refaddr has two forms, which takes multi sub to 418.
+// File::Find forks on context and qualify of Symbol.tpm gives a glob back, which takes sub to 2925 and multi sub to 454.
 func TestTPMStatementCounts(t *testing.T) {
 	got := map[string]int{}
 	for name, src := range shipped(t) {
@@ -74,7 +75,7 @@ func TestTPMStatementCounts(t *testing.T) {
 			got[s.Form]++
 		}
 	}
-	want := map[string]int{"sub": 2927, "multi sub": 449, "package": 56, "our": 27}
+	want := map[string]int{"sub": 2925, "multi sub": 454, "package": 56, "our": 27}
 	if !maps.Equal(got, want) {
 		t.Errorf("statement counts %v, want %v", got, want)
 	}

@@ -6,7 +6,10 @@ package File::Find;
 # first argument is a callback or an options hashref, the rest the
 # directories to walk). Both call _find_opt, whose first statement is
 # `return unless @_`: measured on 5.42.0, find(sub{}) with no
-# directories to walk returns undef in scalar context, and a normal
-# walk leaves a false Boolean (""), not a true one.
-sub find :export (List @args) Boolean|Undef;
-sub finddepth :export (List @args) Boolean|Undef;
+# directories to walk returns undef in scalar context and an empty
+# list in list context, and a normal walk leaves a false Boolean (""),
+# not a true one.
+multi sub find :export (List @args) List[Boolean];
+multi sub find :export (List @args) Boolean|Undef;
+multi sub finddepth :export (List @args) List[Boolean];
+multi sub finddepth :export (List @args) Boolean|Undef;
