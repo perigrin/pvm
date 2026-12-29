@@ -89,6 +89,14 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On where a type changes: "there's a bidirectional tension in flow type analysis … types come from what was put in them *until* they encounter a
   need to be coerced to a new type … then they carry that new type" (2026-12-29). So `my $n = $ARGV[0]` is `Str | Undef` until something
   needs a number, and a parameter is a Num because the call is where that need is met
+- On where a coercion runs: "we want to coerce as early as possible but not any earlier than that"; "The coercion happens as optimistically as
+  necessary based on GCM"; "For psc the placement is where the type violation provides the best information to the developer …" (2026-12-29)
+- On what psc says: "This also forgets that Str is wider than Num … line 7: area() wants a Num for $w, but $1 is Str or Undef and there is no type
+  guard" (2026-12-29)
+- On explicit coercions: "I'd argue that 0+$x shouldn't warn because we are adding the addition identity *to* the supertype to get the subtype …
+  same for 1*$x"; "The empty string is the Concat identity value …"; "!!0^^$x I think can simply be shorted to !!$x" (2026-12-29)
+- On whether `+` is associative: "This is where I think perl and Perl *should* differ … Perl wants it to be associative but perl models decimals
+  with floats as the representation and so you end up inheriting float errors" (2026-12-29)
 - On whether `*` gives an Int where both operands are Ints: "The keep vs Drop is a T2 concern … in Perl Int :> Num so they're equivalent …
   if the representations are different in some target then the T2 functor is responsible for figuring out that mapping" (2026-12-29)
 - On whether the design may assume that code it cannot read leaves the variables it is
