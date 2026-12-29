@@ -466,7 +466,7 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 // lose has out all that op lends and is given: outside code gets it.
 func (r *run) lose(id OpID, op *Op) {
 	r.openUp()
-	r.give(question{blessedFact, 0, 0}, one(Void))
+	r.blessed(1, 0)
 	for _, a := range op.Args {
 		r.leakAll(r.typeOf(a, id))
 		r.leak(value{to: r.placesOf(r.operand(a))})

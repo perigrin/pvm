@@ -401,7 +401,7 @@ var (
 		{"L#: for (V, E) {\nB}", "L#: foreach my V (V, V) {\nB}", "$_ = E for V, V;", "$_ = E for reverse V, V;", "$_ = E for (V, V) x 2;",
 			"$_ = E for grep { C } V, V;", "$_ = E for sort { 0 } V, V;", "L#: for my (V, V) (V, E, V) {\nB}", "$_ = E for map { $_ } V;", "J if C;"},
 		{"my $f# = sub {\nB};\n$f#->();", "$fn = sub { V = E } if C;", "$fn->();", "poke(V);", "f#(V);\nsub f# {\nB}", "sub f# {\nB}\nf#();", "$ref = \\V;\n$$ref = E;", "$ref->$* = E if ref $ref;"},
-		{"push A => E;", "A = (V => E);", "bless V => 'K' if ref V;", "pipe(my ($p#, $q#));\nV = $q#;", "pipe(V, V);", "pipe((V, P));", "my %b#;\nBEGIN { $b#{k} = E }\nV = $b#{k};", "BEGIN { V = E }",
+		{"push A => E;", "A = (V => E);", "bless V => 'K' if ref V;", "{\nmy $t# = V;\nif (!defined builtin::blessed($t#)) {\nmy @t# = ($t#);\nbless V => 'K' if ref V;\n? $t#\n? $t#[0]\n}\n}", "pipe(my ($p#, $q#));\nV = $q#;", "pipe(V, V);", "pipe((V, P));", "my %b#;\nBEGIN { $b#{k} = E }\nV = $b#{k};", "BEGIN { V = E }",
 			"V = b#();\nmy (@b#, $b#);\nsub b# { $b#[0] = E; $b# = E }\nV = $b#[0];\nV = $b#;", "for my $o# (pos(V), V) { $o# = E; V = $o# }"},
 		{"G#:\nmy $g#;\nmy @g#;\nV = $g#;\nV = $g#[0];\n$g# = E;\n$g#[0] = E;\ngoto G# if C && $main::n++ < 60;", "G#:\nmy V;\nB goto G# if C && $main::n++ < 60;"},
 		{"V = block_it { V = E; return E if C; E } V;", "block_it { V = E; die if C; V = E } 1;", "my @l# = block_it { V = $_[0]; E } V, E;\nV = $l#[1];"},

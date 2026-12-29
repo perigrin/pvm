@@ -69,13 +69,47 @@ func (r *run) shared(v value) value {
 	blessed := v.anywhere()
 	for i := range v.to.len() {
 		p := v.to.at(i)
-		blessed = blessed || !r.ask(question{blessedFact, 0, p}).none() || r.out(p) && (r.strangers || !r.ask(question{blessedFact, 0, 0}).none())
+		blessed = blessed || r.blesses(0, p)
 	}
+	return r.asBlessed(v, blessed)
+}
+
+// blessed notes that p is, by what runs now; again is 1 where a test of it may have come before, and else 0.
+func (r *run) blessed(again int32, p varID) {
+	for a := range again + 1 {
+		r.give(question{blessedFact, a, p}, one(Void))
+	}
+}
+
+// blesses is whether something blesses p, or with again, something that a test of it may have come before.
+func (r *run) blesses(again int32, p varID) bool {
+	return !r.ask(question{blessedFact, again, p}).none() || r.out(p) && (r.strangers || !r.ask(question{blessedFact, again, 0}).none())
+}
+
+// proved is v, which a test has just kept keep of, with what it is once another reference to the same place has it
+// blessed: that is no write to what was tested.
+func (r *run) proved(v value, keep Members) value {
+	v = v.keep(keep)
+	if keep&Blessed == Blessed || v.Members&leading == 0 {
+		return v
+	}
+	blessed := v.anywhere() && (r.strangers || !r.ask(question{blessedFact, 1, 0}).none())
+	for i := range v.to.len() {
+		blessed = blessed || r.blesses(1, v.to.at(i))
+	}
+	if !blessed {
+		return v
+	}
+	return r.asBlessed(v, true)
+}
+
+// asBlessed is v with what its references are if they may be blessed, or tied.
+func (r *run) asBlessed(v value, blessed bool) value {
 	for _, k := range kinds {
 		switch {
 		case v.Members&k.plain != k.plain:
 		case r.ties && k.plain&(ArrayRef|HashRef) != 0:
-			return value{Members: Ref, to: v.to}
+			v.Members |= Ref
 		case blessed:
 			v.Members |= k.blessed
 		}
@@ -193,7 +227,7 @@ func call(r *run, id OpID, op *Op) Type {
 		r.leak(value{to: to})
 		r.leak(code)
 		r.openUp()
-		r.give(question{blessedFact, 0, 0}, one(Void))
+		r.blessed(1, 0)
 		if op.Type.none() {
 			out = notKnown(r, id, op)
 		} else {
@@ -781,11 +815,15 @@ func builtin(r *run, id OpID, op *Op) Type {
 			m |= Blessed
 		}
 		v := r.arg(op, id, 0)
+		again := int32(1)
+		if a := op.Args[0]; a.kind == resultOf && r.ops[a.op].Kind == opNew && (r.ops[a.op].Name == "[" || r.ops[a.op].Name == "{") { // nothing else has it yet
+			again = 0
+		}
 		if v.anywhere() {
-			r.give(question{blessedFact, 0, 0}, one(Void))
+			r.blessed(again, 0)
 		}
 		for i := range v.to.len() {
-			r.give(question{blessedFact, 0, v.to.at(i)}, one(Void))
+			r.blessed(again, v.to.at(i))
 		}
 		if r.anytime { // a DESTROY gets it
 			r.leak(v)

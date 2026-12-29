@@ -27,7 +27,7 @@ const (
 	heldFact                 // a: the key, v: the place; what was put there other than by the name of a variable
 	stirredFact              // v: the array; whether anything writes it but the sub that made it, by its name
 	outFact                  // v: the place; whether outside code can reach it
-	blessedFact              // v: the place; whether something blesses it
+	blessedFact              // v: the place; whether something blesses it. a: 1 for what may do so after a test of it
 	ranFact                  // a: the body; the subs that run while it does
 	openFact                 // whether outside code runs at all
 	wantedFact               // a: the sub; what `wantarray` says in it, by each of its calls
@@ -678,7 +678,7 @@ func (r *run) entry(b blockID, v varID) Type {
 		if e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) {
 			keep := r.ops[e.test].Keep[e.arm]
 			if t.list == nil {
-				t.value = t.keep(keep).or(r.between(x.body, v)) // which a test proves nothing of
+				t.value = r.proved(t.value, keep).or(r.between(x.body, v)) // which a test proves nothing of
 			} else {
 				t = t.list.keepAt(r.ops[r.ops[e.test].Args[0].op].index, keep)
 			}

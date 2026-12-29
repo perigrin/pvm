@@ -194,6 +194,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a number or a string as it is written may be an object, where a module that the file uses calls `overload::constant`
   for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen;
 - `use integer` is seen only in the file, and not where a module turns it on for the file;
+- a value that a test shows to be no object may be one all the same where something blesses what it leads to, unless that
+  is `bless {}` or `bless []`: which comes first is not looked at;
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;

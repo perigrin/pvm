@@ -263,6 +263,21 @@ func TestWanted(t *testing.T) {
 	})
 }
 
+// TestBlessedLater: that a value is no object holds until another reference to it is blessed.
+func TestBlessedLater(t *testing.T) {
+	const not = "if ( defined builtin::blessed($r) ) { } else {\n"
+	holds(t, map[string]string{
+		"a copy":              "my $r = sub { 1 };\n" + not + "my $q = $r;\nbless $r, 'K';\n#: $q  CodeRef | Blessed[Ref[Code]]\n}",
+		"what was tested":     "my $r = sub { 1 };\nmy $q = $r;\n" + not + "bless $q, 'K';\n#: $r  CodeRef | Blessed[Ref[Code]]\n}",
+		"an element":          "my $r = [];\n" + not + "my $h = [$r];\nbless $r, 'K';\n#: $h->[0]  Undef | ArrayRef | Blessed[Ref[Array]]\n}",
+		"by outside code":     "use Unread;\nmy $r = [];\nUnread->f( [$r] );\n" + not + "Unread->g;\n#: $r  ArrayRef | Blessed[Ref[Array]]\n}",
+		"one reference":       "my $x;\nmy $r = \\$x;\n" + not + "bless \\$x, 'K';\n#: $r  ScalarRef | Blessed[Ref[Scalar]] | Blessed[Ref[Glob]]\n}",
+		"where some are tied": "use Tie::Scalar;\nmy $r = $ARGV[0] ? 1 : [];\nmy $q = $r;\n" + not + "bless $q, 'K' if ref $q;\n#: $r  Int | Ref\n}\ntie $ARGV[1]->[0], 'Tie::StdScalar';",
+		"never":               "my $r = [];\n" + not + "#: $r  ArrayRef\n}",
+		"as it is made":       "my $r = $ARGV[0] ? [] : bless [], 'K';\n" + not + "#: $r  ArrayRef\n}",
+	})
+}
+
 // TestPositions: a list keeps its positions, and a hash its keys, where they are known.
 func TestPositions(t *testing.T) {
 	holds(t, map[string]string{
