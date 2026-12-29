@@ -652,6 +652,7 @@ func TestEveryWay(t *testing.T) {
 		"a prototype that gives the topic last":                                   "sub two :prototype($_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Scalar",
 		"a prototype that may be left without it":                                 "sub two :prototype($;_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
 		"a prototype with one left out before it":                                 "sub two :prototype($;$_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
+		"a call by a reference is a list":                                         "use Scalar::Util ();\nsub c { $_[0] }\nmy $f = sub { return sub { 1 } if c(@ARGV); return };\nmy $q = Scalar::Util::refaddr( sub { return sub { 1 } if c(@ARGV); return }->() );\n#: $q  Undef | Int\n$q = Scalar::Util::refaddr( scalar $f->() );\n#: $q  Undef | Int",
 		"a word before its sub":                                                   "no strict;\nmy $x = later;\nsub later { [] }\n#: $x  Scalar",
 		"a word and an AUTOLOAD":                                                  "no strict;\nour $AUTOLOAD;\nsub AUTOLOAD { [] }\nmy $x = later || 1;\n#: $x  Str | DualVar | Glob | Ref",
 		"a word in a body before its sub":                                         "no strict;\nsub g { my $x = later; $x }\nsub later { [] }\nmy $y = g();\n#: $y  Scalar",
