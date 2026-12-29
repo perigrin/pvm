@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"tamarou.com/pvm/internal/chart/load"
 )
 
 // afterK is a program where `$1` is a Str before what, which has a match whose pattern leaves it Undef.
@@ -167,4 +169,73 @@ func TestWhatAMatchLeaves(t *testing.T) {
 		tests[name] = src
 	}
 	holds(t, tests)
+}
+
+func TestCleanNumbers(t *testing.T) {
+	// $x is '007', and nobody knows: what looks_like_number or a pattern proves of it is that it converts without a warning.
+	const start, some = "use Scalar::Util 'looks_like_number';\nno warnings;\nmy $x = @ARGV ? '007' : join '', '00', 7;\n", "\n#: $x  "
+	tests := map[string]string{}
+	for test, want := range map[string]string{
+		"looks_like_number($x)":                "Clean",
+		"looks_like_number $x":                 "Clean",
+		"!!looks_like_number($x)":              "Clean",
+		"Scalar::Util::looks_like_number($x)":  "Clean",
+		"$x =~ /^[0-9]+$/":                     "Clean",
+		"$x =~ /^[0-7]+$/":                     "Clean",
+		"$x =~ /^\\d+$/a":                      "Clean",
+		"$x =~ /^\\d+$/aa":                     "Clean",
+		"$x =~ /^\\d+$/":                       "Str",
+		"$x =~ /^\\d+$/am":                     "Str",
+		"$x =~ /^\\d+/a":                       "Str",
+		"$x =~ /\\d+$/a":                       "Str",
+		"$x =~ /^\\d*$/a":                      "Str",
+		"$x =~ /^\\d?$|7/a":                    "Str",
+		"$x =~ /^\\d*\\d$/a":                   "Clean",
+		"$x =~ /^\\d{0,3}$/a":                  "Str",
+		"$x =~ /^\\d{3}$/a":                    "Clean",
+		"$x =~ /\\A[+-]?\\d+(?:\\.\\d+)?\\z/a": "Clean",
+		"$x =~ /\\A-?\\d+(\\.\\d+)?\\Z/a":      "Clean",
+		"$x =~ /^(\\d+)$/a":                    "Clean",
+		"$x =~ /^ \\d+ $/ax":                   "Clean",
+		"$x =~ /^(\\d+)|a$/a":                  "Str",
+		"$x =~ /^[0-9a]+$/":                    "Str",
+		"$x =~ /^.+$/":                         "Str",
+		"$x =~ m{^[0-9]+$}":                    "Clean",
+		"!($x !~ /^[0-9]+$/)":                  "Clean",
+		"defined $x && looks_like_number($x)":  "Clean",
+		"$x =~ /a/ || looks_like_number($x)":   "Str",
+	} {
+		tests[test] = start + "if (" + test + ") {" + some + want + "\n1;\n}"
+	}
+	for _, g := range []struct{ pattern, want string }{
+		{`/h(\d+)w/a`, "Clean"}, {`/h(\d+)w/`, "Str"}, {`/h([0-9]+)w/`, "Clean"}, {`/h(\d*)w/a`, "Str"}, {`/h(\d+)?w/a`, "Undef | Clean"}, {`/h(?<n>\d+)w/a`, "Clean"},
+		{`/h(.+)w/`, "Str"}, {`/h(-?\d+(?:\.\d+)?)w/a`, "Clean"}, {`/h( \d+ )w/ax`, "Clean"}, {`/h( \d+)w|h(\d+)w/a`, "Undef | Str"}, {`/(?^:h(\d+))w/a`, "Str"}, {`/h(\d+|0)w/a`, "Str"},
+	} {
+		tests[g.pattern] = "'h007w' =~ " + g.pattern + " or die;\n#: $1  " + g.want
+	}
+	for name, src := range map[string]string{
+		"what is no number":         "my $n = @ARGV;\n$x = [] if $n;\n$x = undef if $n > 1;\n$x = 5 if !$n;\nif (looks_like_number($x)) {\n#: $x  Clean\n1;\n} else {\n#: $x  Undef | Str | ArrayRef\n1;\n}",
+		"a copy":                    "if (looks_like_number($x)) {\nmy $y = $x;\n#: $y  Clean\nmy @l = ($x);\n#: $l[0]  Clean\n$x .= 'a';\n#: $x  Str\n}",
+		"where paths meet":          "if (@ARGV) { die if !looks_like_number($x) } else { die if $x !~ /^[0-9]+$/ }\n#: $x  Clean\nif (@ARGV) { $x = 'a' }\n#: $x  Str",
+		"a sub of the program":      "sub P::looks_like_number { 1 }\npackage P;\nif (P::looks_like_number($x)) {\n#: $x  Str\n1;\n}",
+		"what a number makes of it": "die if !looks_like_number($x);\nmy $y = $x * 2;\nmy $z = -$x;\nmy $s = \"$x\";\n#: $y  Num | Inf | NaN\n#: $s  Str",
+		"the groups of a list":      "for my $line ('h=2;w=3', 'h=007;w=4') {\nmy ($h, $w) = $line =~ /h=(\\d+);w=(\\d+)/a or next;\n#: $h  Clean\n#: $w  Clean\n}",
+	} {
+		tests[name] = start + src
+	}
+	holds(t, tests)
+}
+
+// TestGroupsOfModule: a file that other code loads starts with what that code has matched.
+func TestGroupsOfModule(t *testing.T) {
+	src := "my $x = $1;\n"
+	for file, want := range map[string]string{"a.pl": "Undef", "A.pm": "Undef | Str"} {
+		a, err := Analyze(file, []byte(src), cache, load.INC{}, Question{Byte: len(src), Expr: "$x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := a.Type(0).String(); got != want {
+			t.Errorf("%s: $1 is %s, want %s", file, got, want)
+		}
+	}
 }

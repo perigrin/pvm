@@ -713,7 +713,7 @@ func (r *run) outside(e blockID, v varID) Type {
 		return single(r.elements(r.leads(v, e, r.blocks[e].start), x.kind, x.key))
 	}
 	if x.group > 0 {
-		if b == 0 && len(r.blocks[e].preds) == 0 && !r.gotos { // the first of the program
+		if b == 0 && len(r.blocks[e].preds) == 0 && !r.gotos && !r.required { // the first of the program
 			return one(Undef)
 		}
 		return one(maybeText)

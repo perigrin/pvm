@@ -36,7 +36,8 @@ elsif (defined(my $t = builtin::reftype($_[0]))) { my $c = builtin::blessed($_[0
 $k = !defined $c ? $plain{$t} // 'ScalarRef' : $c eq 'Regexp' && $t eq 'REGEXP' ? 'Regex' : $t eq 'OBJECT' ? 'Object' : 'Blessed[Ref[' . ($object{$t} // 'Scalar') . ']]' }
 else { my $s = "$_[0]"; my $number = builtin::created_as_number($_[0]);
 $k = $s =~ /\A-?Inf\z/ ? $number ? 'Inf' : 'Str' : $s eq 'NaN' ? $number ? 'NaN' : 'Str'
-: !$number && ($s !~ /\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+][0-9]+)?\z/ || $s + 0 ne $s) ? 'Str' : $s == int $s ? 'Int' : 'Num' }
+: !$number && ($s !~ /\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+][0-9]+)?\z/ || $s + 0 ne $s) ? 'Str' : $s == int $s ? 'Int' : 'Num';
+if ($k eq 'Str') { use warnings FATAL => 'numeric'; $k = 'Clean' if eval { my $x = "$s"; my $y = $x + 0; 1 } } }
 syswrite $out, "\nPROBE $n $k\n" unless $seen{"$n $k"}++ }
 package Unread; our $VERSION = 2; $INC{'Unread.pm'} = 1; my $calls = 0;
 sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time length lc) : $_ } @_) {
@@ -355,7 +356,7 @@ func held(t *testing.T, perls, src string) {
 // The parts of a random program. In each, V stands for a variable, W for the one last put for a V, P for an element, A for an array, E for an
 // expression, C for a test, J for a jump out of a loop around it, B for statements, # for a number of its own, and a ? that starts a line for a probe.
 var (
-	literals = strings.Split("1|'abc'|[]|{}|undef|sub { 1 }|1.5|!!0|!!1|''|0|\\1|'10'|*STDOUT|1e20|qr/a/|'a9'|'3abc'|9**9**9|-sin(9**9**9)", "|")
+	literals = strings.Split("1|'abc'|[]|{}|undef|sub { 1 }|1.5|!!0|!!1|''|0|\\1|'10'|*STDOUT|1e20|qr/a/|'a9'|'3abc'|'007'|9**9**9|-sin(9**9**9)", "|")
 	// expressions and statements are in groups, of which a program uses some.
 	expressions = [][]string{
 		{"V", "V", "(E || E)", "(E // E)", "(E && E)", "(C ? E : E)", "(V = E)", "(V ||= E)", "(V //= E)", "(V &&= E)"},
@@ -488,6 +489,10 @@ var (
 			"while (defined(V = shift @main::a)) {\n? W\n}", "for (; V = each %main::h;) {\n? W\n}\n? W", "while (V = (each @main::a) . 'a') {\n? W\nlast;\n}", "open my $f#, '<', \\\"a\\n0\\n\";\nmy ($t#) = <$f#>;\n? $t#\nV = <$f#>;"},
 		{"V = E if 9007199254740993 != 9007199254740992;", "V = E if 1000000000000000 . '' eq '1e+15';", "V = E unless 1e15 + 1 eq '1e+15';", "V = E if 9223372036854775807 == 9223372036854775806;"},
 		{"tie *F#, 'T';\nV = <F#>;", "tie *F#, 'T';\nV = E while V = <F#>;", "tie *F#, 'T';\nV = close(F#);", "tie *F#, 'T';\nV = (print F# E);", "tie *F#, 'T';\nV = eof(F#);", "tie my %h#, 'T';\nV = %h#;", "tie my %h#, 'T';\nV = E if %h#;"},
+		// what a test proves of a string that reads as a number
+		{"if (Scalar::Util::looks_like_number(V)) {\n? W\nB} else {\n? W\n}\n? W", "if (V =~ /^[0-9]+$/) {\n? W\nW .= 'a' if C;\n? W\n} else {\n? W\n}\n? W", "if (V =~ /^-?\\d+(\\.\\d+)?$/a) {\n? W\n? $1\nB}\n? W", "V = $1 if V =~ /(\\d+)/a;\n? W", "my ($k#, $l#) = V =~ /(\\d)(\\d+)?/a or V = E;\n? $k#\n? $l#",
+			"V = 7 unless Scalar::Util::looks_like_number(W);\n? W", "V = '007';\nV = W;\nif (Scalar::Util::looks_like_number(W) && C) {\nV = W;\n? W\n}\n? W", "V = ' 3';\nV = 'x' if W =~ /^\\d+$/a || !Scalar::Util::looks_like_number(W);\n? W", "@a = (V, E);\nif (Scalar::Util::looks_like_number($a[0])) {\n? $a[0]\nV = $a[0];\n? W\n}\n? $a[0]",
+			"V = join '', grep { Scalar::Util::looks_like_number($_) } V, E;", "my @k# = map { /^(\\d+)$/a ? $1 : 0 } V, '012';\n? $k#[0]\n? $k#[1]"},
 		// subs that only read what they are given, or nearly: a probe in one would be another use of it
 		{"sub ar# { my ($x, $y) = @_; return $x * $y + 1 }\nV = ar#(V, E);\nV = ar#(E, P);", "sub ar# ($x, $y = E) { ($x - 1) . ($y == 1) }\nV = ar#(V);\nV = ar#(E, V);", "sub ar# ($x, $y //= E) { $x ** 2 + abs($y) }\nV = ar#(V, E);", "sub ar# { my $x = shift; my $y = shift // E; return $x + $y }\nV = ar#(V, V);\nV = ar#(E);",
 			"sub ar# { my ($x) = @_; return $x % 7 + 1.5 * $x }\nV = ar#(V);", "sub ar# { my ($x) = @_; my $y = 0 + $x; return C ? $x : $y }\nV = ar#(V);", "sub ar# { my ($x) = @_; return abs($x) . ($x <=> 2) }\nsub ot# { my ($x, $y) = @_; return ar#($x) + $x . $y }\nV = ot#(V, E);", "sub ar# { my ($x) = @_; $x - 1 }\nsub ot# { my ($x) = @_; ar#($x); $x }\nV = ot#(V);",

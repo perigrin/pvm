@@ -1014,8 +1014,13 @@ func (l *lowerer) asks(n node) (name string, keep [2]Members, arg node, ok bool)
 	case "ref":
 		return name, isRef, arg, !l.isSub(l.text(k[0]))
 	}
+	base := name[strings.LastIndex(name, ":")+1:]
+	// shortcut: Scalar::Util's .tpm cannot say this, as internal/chart/tpm knows no `:guard(number)`; upgrade when it does.
+	if from := l.from(name); base == "looks_like_number" && len(from) > 0 && !slices.ContainsFunc(from, func(f *load.Facts) bool { return !f.Declared || len(f.Signatures[base]) == 0 }) {
+		return base, isNumber, arg, true
+	}
 	keep, ok = map[string][2]Members{"object": isObject, "ref": {Ref, everything}, "bool": isBoolean}[l.guard(name)]
-	return name[strings.LastIndex(name, ":")+1:], keep, arg, ok
+	return base, keep, arg, ok
 }
 
 // guard is what the module that sub name comes from declares that a true result proves of its argument: "object", "ref"

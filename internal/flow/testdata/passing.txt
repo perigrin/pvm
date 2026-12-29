@@ -1,5 +1,5 @@
-types 328 of 445
-widest 144 of 701
+types 331 of 445
+widest 140 of 701
 reports 0
 
 a write replaces what its own name held
@@ -329,4 +329,7 @@ a group that is to match no times is passed over
 a verb may end the match before a group
 a list that a match gives has all its groups, if it gave any
 a match of many turns gives the first ones too
+looks_like_number leaves a Str that reads as a number a Str
+looks_like_number tells what is no number at all
+a pattern that only a number matches proves the variable defined
 a sub that coerces its parameter itself takes whatever is passed

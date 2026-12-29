@@ -562,6 +562,17 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) matching {
 		}
 		return m
 	}
+	if known && matchesNumbers(q) && !l.quiet {
+		sets := won
+		won = func() {
+			on := l.newBlock()
+			l.edge(on, l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: isNumber}), 0)
+			l.stop()
+			if l.start(on); sets != nil {
+				sets()
+			}
+		}
+	}
 	switch every := strings.Contains(q.flags, "g"); {
 	case known && len(groups) == 0 && !every:
 		t = one(Int)

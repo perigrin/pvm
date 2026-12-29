@@ -26,7 +26,9 @@ and no types, so the other files are still analysed.
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
 wherever it is copied: its `Members`, and the places that a reference in it leads to. An object's class will join them
 there. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
-a `rest`. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
+a `rest`. One member is written like another: `Clean` is a `Str` that converts to a number without a warning, as
+`looks_like_number`, a pattern that only a number matches, or a group of digits has shown. It is lost where paths meet
+and one of them did not show it. Types do not say it; the reports are to ask for it. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
 way, and the other is no part of the program.
 
 ## Operations and operands
@@ -125,8 +127,9 @@ as "0 but true", and so may a `DualVar`; what the call does is not declared, so 
   the ones whose parameters are all `Num`.
 - **It is part of the language and no sub:** `return`, `die`, `exit`, `scalar`, `undef`, `defined`, `eval`, `do`,
   `require`, `tie`, and the places that `shift`, `pop`, `splice`, `values`, `each`, `delete`, `substr` and `vec` give,
-  in `function` and `declaredBuiltin`; what the tests `defined`, `ref`, `isa` and `eq` with the name of a kind prove, in
+  in `function` and `declaredBuiltin`; what a match proves of the string and of its groups (`groups.go`); what the tests `defined`, `ref`, `isa` and `eq` with the name of a kind prove, in
   `proof` and `isKind`.
+- **`:guard` has no word for it:** that `looks_like_number` proves a number that converts without a warning (`asks`).
 - **The right declaration changes what `psc` shows today:** `substr` gives undef past the end, `chop` gives it for an
   empty list, and `select` may give a glob. `CORE.tpm` says `Str` of the three. Each has a `shortcut:` comment, and moves
   there when `psc` uses this package.

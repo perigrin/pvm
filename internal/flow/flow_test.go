@@ -14,7 +14,8 @@ import (
 	"tamarou.com/pvm/internal/source"
 )
 
-// holds analyses each program and compares its types with its comments.
+// holds analyses each program and compares its types with its comments. A string that is known to convert to a number
+// without a warning is Clean there.
 func holds(t *testing.T, tests map[string]string) {
 	t.Helper()
 	for name, src := range tests {
@@ -48,7 +49,11 @@ func holds(t *testing.T, tests map[string]string) {
 				t.Fatal(err)
 			}
 			for i, w := range want {
-				if got := a.Type(i).String(); got != w {
+				got := a.Type(i).String()
+				if a.Type(i).Members&(strLeaf|cleanLeaf) == cleanLeaf {
+					got = strings.Replace(got, "Str", "Clean", 1)
+				}
+				if got != w {
 					t.Errorf("%d: %s is %s, want %s", i, questions[i].Expr, got, w)
 				}
 			}

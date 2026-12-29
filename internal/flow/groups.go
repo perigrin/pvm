@@ -23,10 +23,13 @@ var (
 	// flagsAsUsed changes the flags of the patterns after it.
 	flagsAsUsed = regexp.MustCompile(`\buse\s+re\b[^;]*/`)
 	// notRead is what turns the text of a pattern into another.
-	notRead    = regexp.MustCompile(`\\[QULFlu]`)
-	aRepeat    = regexp.MustCompile(`^\{\s*(\d*)\s*(?:,\s*\d*\s*)?\}`)
-	someFlags  = regexp.MustCompile(`^\?(\^?[a-z]*)(?:-([a-z]*))?([:)])`)
-	aNamed     = regexp.MustCompile(`^\?(?:P?<\w|')`)
+	notRead   = regexp.MustCompile(`\\[QULFlu]`)
+	aRepeat   = regexp.MustCompile(`^\{\s*(\d*)\s*(?:,\s*\d*\s*)?\}`)
+	someFlags = regexp.MustCompile(`^\?(\^?[a-z]*)(?:-([a-z]*))?([:)])`)
+	aNamed    = regexp.MustCompile(`^\?(?:P?<\w|')`)
+	groupName = regexp.MustCompile(`^\?(?:P?<\w+>|'\w+')`)
+	// resets changes the flags `a` and `m` in a part of the pattern.
+	resets     = regexp.MustCompile(`\(\?(?:\^|[a-z]*[adlum])[a-z]*[-:)]|\(\?[a-z]*-[a-z]*[adlum]`)
 	looksAside = regexp.MustCompile(`^\?<?[=!]`)
 )
 
@@ -52,12 +55,14 @@ func (l *lowerer) groupNames(src []byte, questions []Question) {
 // groupsOf is what the groups have once the pattern q has matched, by their numbers, and whether that is known.
 func groupsOf(q quote) (groups []Members, known bool) {
 	s := q.body
+	ascii := strings.Contains(q.flags, "a") && !resets.MatchString(s) // or a \d is a digit of any script
 	// Behind a backslash a delimiter that means something in a pattern still means it: `m|a\|b|`.
 	if s == "" || notRead.MatchString(s) || strings.IndexByte("|?*+.^$#", q.open) >= 0 && strings.Contains(s, "\\"+string(q.open)) {
 		return nil, false
 	}
 	type level struct {
 		first, own int  // the first of the groups in it, and how many are it itself
+		at         int  // where its text starts
 		looks, bar bool // whether it only looks at what is there, and whether it has arms
 		x, n       bool // the flags
 	}
@@ -84,7 +89,7 @@ func groupsOf(q quote) (groups []Members, known bool) {
 	}
 	passed := func(from int) {
 		for i := from; i < len(groups); i++ {
-			groups[i] = maybeText
+			groups[i] |= Undef
 		}
 	}
 	for i := skip(0); i < len(s); i = skip(i) {
@@ -104,7 +109,7 @@ func groupsOf(q quote) (groups []Members, known bool) {
 			i++
 		case '(':
 			i++
-			next := level{first: len(groups), x: top.x, n: top.n}
+			next := level{first: len(groups), at: i, x: top.x, n: top.n}
 			switch rest := s[i:]; {
 			case strings.HasPrefix(rest, "*"):
 				return nil, false
@@ -136,6 +141,9 @@ func groupsOf(q quote) (groups []Members, known bool) {
 		case ')':
 			if len(in) == 1 {
 				return nil, false
+			}
+			if top.own > 0 && numberText(groupName.ReplaceAllString(s[top.at:i], ""), ascii, top.x) {
+				groups[top.first] = Clean
 			}
 			in = in[:len(in)-1]
 			i = skip(i + 1)
@@ -178,6 +186,39 @@ func classEnd(s string, i int) int {
 		}
 	}
 	return len(s)
+}
+
+// A number in the text of a pattern: an optional sign, digits, and an optional point with digits after it.
+const (
+	aDigit   = `(?:\[[0-9]-[0-9]\]|\\d)`
+	fewer    = `(?:` + aDigit + `(?:(?:[*+?]|\{[0-9]+(?:,[0-9]*)?\})[+?]?)?)*`
+	digits   = fewer + aDigit + `(?:(?:\+|\{[1-9][0-9]*(?:,[0-9]*)?\})[+?]?)?` + fewer
+	fraction = `(?:\\\.|\[\.\])` + digits
+	numerals = `(?:(?:\[(?:\+\\?-|\\?-\\?\+|\\\+-|-|\+)\]|\\[+-]|-)\??)?` + digits + `(?:` + fraction + `|\((?:\?:)?` + fraction + `\)\??)?`
+)
+
+var (
+	onlyNumber = regexp.MustCompile(`^` + numerals + `$`)
+	allNumber  = regexp.MustCompile(`^(?:\^|\\A)(?:` + numerals + `|\((?:\?:|\?<\w+>)?` + numerals + `\))(?:\$|\\[zZ])$`)
+)
+
+// numberText is whether what s matches, a pattern or a part of one, is a number in digits and nothing else.
+func numberText(s string, ascii, blanks bool) bool {
+	return onlyNumber.MatchString(unspaced(s, blanks)) && (ascii || !strings.Contains(s, `\d`))
+}
+
+// matchesNumbers is whether only a number matches the pattern q.
+func matchesNumbers(q quote) bool {
+	return !strings.Contains(q.flags, "m") && allNumber.MatchString(unspaced(q.body, strings.Contains(q.flags, "x"))) &&
+		(strings.Contains(q.flags, "a") || !strings.Contains(q.body, `\d`))
+}
+
+// unspaced is s without the blanks that count for nothing. One with a comment stays, and is no number then.
+func unspaced(s string, blanks bool) string {
+	if blanks && !strings.ContainsAny(s, `#`) && !strings.Contains(s, `\ `) {
+		return strings.Join(strings.Fields(s), "")
+	}
+	return s
 }
 
 // tookAll is the list that groups are once a match has set them.
@@ -253,6 +294,9 @@ func (r *run) group(id OpID, op *Op, v varID) Type {
 		return single(x)
 	case opPutBack:
 		t := r.before(blockID(op.Index), OpID(op.Step), v)
+		if t.none() && r.gotos { // it came in by a label
+			return one(maybeText)
+		}
 		if r.repeats && !t.none() { // an empty pattern may have used the one that set them
 			t.value = t.with(maybeText)
 		}

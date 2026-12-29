@@ -500,6 +500,9 @@ var (
 	truth     = [2]Members{^(Undef | False), ^(True | Ref) | Blessed}
 	isDefined = [2]Members{^Undef, Undef}
 	isRef     = [2]Members{Ref, ^Ref | Blessed} // `ref` gives a class, and "0" is false
+	// isNumber is what looks_like_number proves, and a pattern that only a number matches. A string stays one, and converts
+	// without a warning.
+	isNumber  = [2]Members{^(Undef | False | strLeaf | Glob | refLeaf | ScalarRef | ArrayRef | HashRef | CodeRef), ^(Num | Inf | NaN)}
 	isObject  = [2]Members{Blessed, ^Regex}
 	isBoolean = [2]Members{Boolean, ^Boolean}
 )
@@ -528,7 +531,7 @@ func asNumber(m Members) (n Members, object bool) {
 	if m&(Undef|Boolean|Glob|Ref) != 0 {
 		n |= Int
 	}
-	if m&(strLeaf|DualVar) != 0 {
+	if m&(strLeaf|cleanLeaf|DualVar) != 0 {
 		n |= Num | Inf | NaN
 	}
 	return whole(n), m&Blessed != 0
@@ -646,7 +649,7 @@ func arithmetic(name string, x, a, b Members) Members {
 	switch name {
 	case "neg":
 		out = a
-		if x&(strLeaf|DualVar) != 0 { // -"abc" is "-abc"
+		if x&(strLeaf|cleanLeaf|DualVar) != 0 { // -"abc" is "-abc"
 			out |= Str
 		}
 		return out
@@ -887,7 +890,7 @@ func rangeOf(op *Op, m Members) Type {
 	if op.Context != ListContext {
 		return one(Str | False)
 	}
-	if m&(strLeaf|DualVar|Undef|False|Ref|Glob) == 0 {
+	if m&(strLeaf|cleanLeaf|DualVar|Undef|False|Ref|Glob) == 0 {
 		return anyOf(value{Members: Int})
 	}
 	return anyOf(value{Members: Str})

@@ -305,6 +305,7 @@ type Program struct {
 	strangers bool // it runs code that is not in the file, and that may bless what it gets
 	keyed     bool // it may tie a hash, which is given a key as it is
 	coded     bool // it has a pattern with code in it, where $_ is what is matched
+	required  bool // it is a module, which other code loads
 	repeats   bool // an empty pattern may match with the one before it, and set its groups
 	gotos     bool // it has a goto, which may reach any label
 	input     bool // it may write @ARGV or %ENV, which else hold strings

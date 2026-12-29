@@ -149,7 +149,8 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
 	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.anytime
-	l.strangers = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.exports
+	l.required = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t")
+	l.strangers = l.required || len(unread) > 0 || l.exports
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
