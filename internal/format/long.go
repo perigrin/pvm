@@ -209,7 +209,7 @@ func (w *printer) pairs(starts []int, end int) (done bool) {
 func (s *stretch) blocks() (done bool) {
 	for i := s.first; i < s.end; i++ {
 		t := s.toks[i]
-		if t.kind == block && !s.inside[i-s.first] && t.mate < s.end && (t.bare || t.head >= 0 || t.do && s.toks[t.mate+1].rule == "sideff" || t.rule != "block" && t.rule != "mblock") {
+		if t.kind == block && !s.inside[i-s.first] && t.mate < s.end && (t.bare || t.head >= 0 || t.do && t.mate+1 < s.end && s.toks[t.mate+1].rule == "sideff" || t.rule != "block" && t.rule != "mblock") {
 			done = s.spread(i, false) || done
 		}
 	}

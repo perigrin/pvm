@@ -65,6 +65,7 @@ func TestLongLines(t *testing.T) {
 		"ok(scalar(grep({ $_ eq \"out-msg\" } @lines, @others)), 'the message');\n",
 		"print defined $n ? $n  : \"none\",\n    \"\\n\";\nmy $x = $y  ? $step . $clean . $more :\n 1;\n",
 		"if ($x) { go($first, $second); stop(); } else { do { go($first) } while $x && $second; }\n",
+		"do { go($first, $second, $third); stop($first) }",
 		"my %h = (one => [1, 2, 3], two => { three => 4, four => sub { return $_[0] || 5 } });\n",
 	} {
 		steady(t, src)
