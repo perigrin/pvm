@@ -7,6 +7,9 @@ import "slices"
 
 // give joins t to what the fact about q has. Others put it there, so it is there whether anybody asks or not.
 func (r *run) give(q question, t Type) {
+	if r.asking && (q.about == outFact || q.about == openFact) {
+		return
+	}
 	f := r.about(q)
 	if r.grow(f, t) && q.about == outFact {
 		r.push(f) // what it holds is out now

@@ -76,7 +76,7 @@ A write is seen though nobody asks for it. The rule of every operation is worked
 elsewhere it hands over itself (`give`, `put`, `leak`). The one other fact that hands something over is `outFact`, by
 which all that a place leads to is out with it: the loop starts it for each place that outside code finds by name, and
 `leak` for the others. A new fact whose answer has an effect on others has to be started there too.
-`TestAskingDoesNotMatter` compares a question alone with all questions and all facts.
+`TestAskingDoesNotMatter` compares a question alone with all questions and all facts, and the program with and without them.
 
 A sub has one body for all of its calls: `argsFact` and `givenFact` join what they give, `returnFact` what it gives
 back in each context. So recursion needs no bound. `wantedFact` is what the calls want of it, by which `wantarray` is
@@ -125,7 +125,18 @@ A fact is the answer to one `question`: the result of an operation, whether a bl
 block is entered or after an operation, everything it ever has, whether it is out, and the like; `loop.go` lists them. A
 fact is worked out when it is first asked for. Whoever reads one is noted as its
 reader, and is worked out again when it has grown. Facts only grow, so the loop ends, and its order cannot show in the
-types; `TestOrderDoesNotMatter` shuffles it, for random programs too. The lowest number goes first, which only saves time.
+types; `TestOrderDoesNotMatter` shuffles it, for random programs too. The lowest number goes first, which saves time.
+
+**One limit does show.** A value that may lead to more than 30 places (`maxPlaces`) may lead anywhere, and has all of them
+out. When it gets there depends on the order of the work. Of the 1457 files of perl 5.42.0's library 69 reach it, and 3 of
+those have other printed types, of 5 to 11 operations each, in another order. No type is narrower than without the limit
+(`TestLimitIsNotNarrower`). `psc` has one order: by the number of the fact, and facts are numbered as they are asked for,
+places and operations as the source is lowered. **None of these may come from the order of a Go map**, or two runs of one
+file give different types; `TestTwoRunsAreTheSame` checks that.
+
+The questions come last: `loop` works the program out first, and what is only asked after it gives outside code nothing to
+reach. So a type is the same whoever asks for others. The exceptions are a question that itself calls a sub, one with `ref`
+beside a module that is not read, which may have brought another, and one about a parameter that is typed by its use, as above.
 
 So a rule must be a plain function of what it reads through `r.result`, `r.typeOf`, `r.variable` and `r.reached`, and
 give more when it reads more: also the places, which any value (`Scalar`) does not stand for, as they may not be out. A
@@ -253,7 +264,7 @@ These are lowered, and have a wide type:
   Perl gives its true value there, which is an `Int` too;
 - a slice keeps the positions of its keys where all are constants, and one that is deleted keeps none;
 - a string with `\N`, `\c`, `\U` and the like, or with an escape for a character that is not ASCII, is any string;
-- a value that may lead to more than 30 places may lead anywhere, and lists keep 8 positions.
+- a value that may lead to more than 30 places may lead anywhere (see "Facts"), and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
 

@@ -200,6 +200,48 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	}
 }
 
+// TestTwoRunsAreTheSame: the numbers of the places and the order of the work are those of the source, and of no Go map.
+// Where a value reaches maxPlaces, the types depend on them.
+func TestTwoRunsAreTheSame(t *testing.T) {
+	twice := func(name, src string, questions []Question) {
+		var runs [2][]string
+		for i := range runs {
+			p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+			if err != nil {
+				return // of random ones some do not parse
+			}
+			p.most = 3
+			a := newAnalysis(p, asked, questions, nil)
+			for _, f := range a.run.facts {
+				v := f.typ.values().all()
+				runs[i] = append(runs[i], fmt.Sprint(f.question, " is ", f.typ, " at ", v.to.all(), " of ", v.is.all()))
+			}
+		}
+		for i := range min(len(runs[0]), len(runs[1])) {
+			if a, b := runs[0][i], runs[1][i]; a != b {
+				t.Errorf("%s: fact %d: %s, and the second time %s\n%s", name, i, a, b, src)
+				return
+			}
+		}
+		if len(runs[0]) != len(runs[1]) {
+			t.Errorf("%s: %d facts, and the second time %d\n%s", name, len(runs[0]), len(runs[1]), src)
+		}
+	}
+	for _, p := range allPrograms(t) {
+		twice(p.name, p.src, p.questions)
+	}
+	for i := range setting("PVM_FLOW_PROGRAMS", 150) / 3 {
+		seed := setting("PVM_FLOW_SEED", 1) + i
+		src := randomProgram(rand.New(rand.NewSource(seed)))
+		twice(fmt.Sprintf("seed %d", seed), src, probesOf(src))
+	}
+	src, err := os.ReadFile("../psc/testdata/latency/edit5k.pl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice("edit5k.pl", string(src), nil)
+}
+
 // TestAskingDoesNotMatter: a type is the same whoever asks for others. An answer with one question alone is not narrower
 // than with all of them and with every fact asked for, or something is only seen because somebody asks.
 func TestAskingDoesNotMatter(t *testing.T) {
@@ -208,8 +250,26 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		if err != nil {
 			return // TestPrograms says so, and of random ones some do not parse
 		}
-		p.most = math.MaxInt // or a value with too many places gives them out, where somebody asks for it
 		all := newAnalysis(p, asked, questions, nil)
+		own := func(a *Analysis) (out []string) { // what each operation gives that is no question
+			for i, op := range a.run.ops {
+				if !op.looks {
+					out = append(out, fmt.Sprintf("%s of %q: %s", op.Name, src[min(op.Start, len(src)):min(op.End, len(src))], a.run.facts[i].typ))
+				}
+			}
+			return out
+		}
+		q, _, err := program("program.pl", []byte(src), cache, load.INC{}, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if a, b := own(newAnalysis(q, nil, nil, nil)), own(all); !slices.Equal(a, b) {
+			i := 0
+			for i < min(len(a), len(b)) && a[i] == b[i] {
+				i++
+			}
+			t.Errorf("%s: %d operations, and %d with questions; at %d %v, and %v\n%s", name, len(a), len(b), i, a[i:min(i+1, len(a))], b[i:min(i+1, len(b))], src)
+		}
 		all.run.askAll()
 		for i, q := range questions {
 			if !some(i) {
@@ -219,7 +279,6 @@ func TestAskingDoesNotMatter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
-			p.most = math.MaxInt
 			one := newAnalysis(p, asked, []Question{q}, nil)
 			if want, got := all.Type(i), one.Type(0); !within(want, got) {
 				t.Errorf("%s: line %d: %s is %s, and %s where all is asked for\n%s", name, 1+strings.Count(src[:q.Byte], "\n"), q.Expr, got, want, src)
@@ -238,6 +297,73 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		})
 		alone(fmt.Sprintf("seed %d", seed), src, questions, func(int) bool { return r.Intn(5) == 0 })
 	}
+}
+
+// TestLimitIsNotNarrower: maxPlaces only makes types wider. Where a value reaches it depends on the order of the work and
+// on what is asked, so the types may differ among themselves, but each has all that the one without the limit has.
+func TestLimitIsNotNarrower(t *testing.T) {
+	cut := 0
+	limited := func(name, src string, questions []Question, most int) {
+		solved := func(questions []Question, most int, seed int64, everything bool) *Analysis {
+			p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+			if err != nil {
+				return nil
+			}
+			p.most = most
+			var shuffle *rand.Rand
+			if seed > 0 {
+				shuffle = rand.New(rand.NewSource(seed))
+			}
+			a := newAnalysis(p, asked, questions, shuffle)
+			if everything {
+				a.run.askAll()
+			}
+			return a
+		}
+		free := solved(questions, math.MaxInt, 0, true)
+		if free == nil {
+			return // of random ones some do not parse
+		}
+		wider := func(i, at int, how string, a *Analysis) {
+			if want, got := free.Type(i), a.Type(at); !within(want, got) {
+				t.Errorf("%s, %s, no more than %d places: %s is %s, and %s without the limit\n%s", name, how, most, questions[i].Expr, got, want, src)
+			}
+		}
+		for seed := range int64(4) {
+			a := solved(questions, most, seed, seed == 3)
+			if slices.ContainsFunc(a.run.facts, func(f fact) bool { to := f.typ.values().all().to; return to.len() > 1 && to.at(1) == manyPlaces }) {
+				cut++
+			}
+			for i := range questions {
+				wider(i, i, fmt.Sprintf("order %d", seed), a)
+			}
+		}
+		for i := 0; i < len(questions); i += max(1, len(questions)/4) {
+			wider(i, 0, "asked alone", solved(questions[i:i+1], most, 0, false))
+		}
+	}
+	for n := maxPlaces - 2; n <= maxPlaces+2; n++ { // near the limit as it is
+		src := "my @all;\n"
+		for i := range n {
+			src += fmt.Sprintf("my $r%d = [1];\npush @all, $r%d;\n", i, i)
+		}
+		src += "my $x = $all[@ARGV];\n$x->[0] = {};\nbless $x, 'A' if @ARGV;\nmy $y = $r0->[0];\nmy $z = $r7;\n"
+		var questions []Question
+		for _, x := range []string{"$y", "$z", "$r1->[0]", "$x"} {
+			questions = append(questions, Question{Byte: len(src), Expr: x})
+		}
+		limited(fmt.Sprintf("%d places", n), src, questions, maxPlaces)
+	}
+	for i := range setting("PVM_FLOW_PROGRAMS", 150) / 3 {
+		seed := setting("PVM_FLOW_SEED", 1) + i
+		r := rand.New(rand.NewSource(seed))
+		src := randomProgram(r)
+		limited(fmt.Sprintf("seed %d", seed), src, probesOf(src), 1+r.Intn(4)) // which such a program reaches
+	}
+	if cut < 20 {
+		t.Errorf("only %d runs reached the limit", cut)
+	}
+	t.Logf("%d runs reached the limit", cut)
 }
 
 // TestLessCertainIsNotNarrower: a program that may do one thing more than another has no narrower type anywhere. If one
@@ -357,7 +483,7 @@ func (r *run) askAll() {
 			r.start(r.about(q))
 		}
 	}
-	r.loop()
+	r.empty()
 }
 
 // said is t with one way to say what it leads to: anywhere has each place that is out.

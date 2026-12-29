@@ -61,6 +61,9 @@ type run struct {
 	// leaked is whether a place was leaked, as many are again and again.
 	leaked []bool
 	now    factID
+	// asking is whether all that the program does is worked out, and what is left is only asked. That writes nothing, so
+	// it gives outside code nothing to reach.
+	asking bool
 	// shuffle, where it is set, picks what to work out next, so that a test can show that the order does not matter.
 	shuffle *rand.Rand
 	// steps is the work done, and limit that after which it is given up. depth is how many facts are being worked out.
@@ -91,15 +94,29 @@ func solve(p *Program, shuffle *rand.Rand) *run {
 	return r
 }
 
+// loop works out the program first and then the questions. So these change nothing of it: who asks more, or in another
+// place, has the same types.
 func (r *run) loop() {
 	for i := range r.ops {
-		r.start(factID(i))
+		if !r.ops[i].looks {
+			r.start(factID(i))
+		}
 	}
 	for v := range r.vars { // what is out has all that it leads to out, and its answer is what says so
 		if x := &r.vars[v]; x.named() || x.topic && r.topics {
 			r.start(r.about(question{outFact, 0, varID(v)}))
 		}
 	}
+	r.empty()
+	r.asking = true
+	for i := range r.ops {
+		r.start(factID(i))
+	}
+	r.empty()
+}
+
+// empty works out all that waits.
+func (r *run) empty() {
 	for len(r.queue) > 0 && !r.gaveUp() {
 		f := r.lowest()
 		r.facts[f].queued = false

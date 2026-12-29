@@ -10,7 +10,13 @@ func TestMethods(t *testing.T) {
 		"package Dog { our @ISA = 'Animal'; sub bark { return [] } }\npackage Cat { our @ISA = 'Animal'; sub purr { return {} } sub eat { return ['fish'] } }\n"
 	const above = "package Top { sub new { return bless [], shift } sub m { return 1 } }\npackage Left { use parent -norequire, 'Top' }\n" +
 		"package Right { use parent -norequire, 'Top'; sub m { return [] } }\n"
+	// perl takes `is $x, 1` for a call of a sub that code it has run declared, and else for one of a method of $x.
+	const unseen = "BEGIN { eval 'sub is { return $ARGV[0] } sub like { return [] }' }\n"
 	holds(t, map[string]string{
+		"a sub of unread code, with a my":     unseen + "my $x = 'a';\nis $x, 1, 'a name';\nmy $y = [];\n#: $y  ArrayRef",
+		"a sub of unread code, with an our":   unseen + "our $x = 1;\nis $main::x, 1;\nmy $y = {};\n#: $y  HashRef",
+		"a sub of unread code, with $@":       unseen + "eval { die \"no\\n\" };\nlike $@, qr/^no/, 'dies';\nmy $y = 1;\n#: $y  Int",
+		"what a sub of unread code gives":     unseen + "my $x = 'a';\nmy $y = like $x, qr/^no/;\n#: $y  Scalar",
 		"an inherited constructor":            animals + "package main;\nmy ($d, $c) = (Dog->new, Cat->new);\nmy ($x, $y) = ($d->eat, $c->eat);\n#: $x  Int\n#: $y  ArrayRef\nmy $z = eval { $d->purr };\n#: $z  Undef",
 		"one of two classes":                  animals + "package main;\nmy $p = @ARGV ? Dog->new : Cat->new;\nmy $x = $p->eat;\n#: $x  Int | ArrayRef\nif ($p->can('bark')) {\nmy $y = $p->eat;\n#: $y  Int\n} else {\nmy $y = $p->eat;\n#: $y  ArrayRef\n}",
 		"a class in a variable":               animals + "package main;\nmy $class = 'Dog';\nmy $x = $class->new->bark;\n#: $x  ArrayRef\n$class = 'Cat';\n$x = $class->new->purr;\n#: $x  HashRef",
@@ -25,6 +31,7 @@ func TestMethods(t *testing.T) {
 		"a method of a class by its name":     above + "package Kid { use parent -norequire, 'Right'; sub m { return 'x' } }\nmy $k = Kid->new;\nmy ($x, $y) = ($k->Top::m, $k->Right::m);\n#: $x  Int\n#: $y  ArrayRef",
 		"AUTOLOAD stands in":                  "package A { our $AUTOLOAD; sub new { return bless {}, shift } sub AUTOLOAD { return [] } sub DESTROY { } sub m { return 1 } }\nmy ($x, $y) = (A->new->m, A->new->n);\n#: $x  Int | ArrayRef\n#: $y  ArrayRef",
 		"what is above is written as it runs": "package A { sub new { return bless {}, shift } sub m { return 1 } }\npackage B { sub m { return [] } }\npackage C { our @ISA = ('A') }\nmy $c = C->new;\nmy $x = $c->m;\n#~ $x  Int | ArrayRef\n@C::ISA = ('B');\nmy $y = $c->m;\n#: $y  Int | ArrayRef\nmy $n = 0;\neval { C->new; $n = {} };\n#~ $n  Int | HashRef",
+		"above in two steps":                  "package A { sub m { return 1 } }\npackage B { sub m { return [] } }\n@C::ISA = ('A') if @ARGV;\npush @C::ISA, 'B';\nmy $x = C->m;\n#: $x  Int | ArrayRef",
 		"pushed to what is above":             "package A { sub new { return bless {}, shift } }\npackage B { sub m { return [] } }\npackage C { our @ISA; push @ISA, 'A', 'B' }\nmy $x = C->new->m;\n#: $x  ArrayRef",
 		"above by a reference":                "package A { sub m { return 1 } }\npackage B { sub m { return [] } }\npackage C { our @ISA = ('A') }\nmy $r = \\@C::ISA;\n$r->[0] = 'B';\nmy $x = C->m;\n#: $x  Int | ArrayRef",
 		"a name that is worked out":           "package A { sub m { return 1 } sub n { return [] } }\nmy $x = 0;\nfor my $n ('m', 'n') { $x = A->$n }\n#: $x  Scalar",

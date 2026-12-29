@@ -203,7 +203,7 @@ func (v value) of(m Members) value {
 	if m&leading != 0 {
 		out.to = v.to
 	}
-	if m&naming != 0 && v.Members&naming != 0 {
+	if says := naming | asNumbers; m&says != 0 && v.Members&says != 0 { // of a number too, or a join would say that it may name any
 		out.is = v.is
 	}
 	return out
