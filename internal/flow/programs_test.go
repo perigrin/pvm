@@ -79,6 +79,22 @@ func allPrograms(t *testing.T) []sample {
 	return ps
 }
 
+// program loads, parses and lowers.
+func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions []Question) (*Program, [][]OpID, error) {
+	loaded := cache.LoadINC(src, inc)
+	s, err := source.Parse(path, src, loaded, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, asked := lower(path, s.Root(), src, questions, loaded, func(module string) *load.Facts {
+		if f, _, ok := cache.ModuleFacts(module, inc); ok {
+			return f
+		}
+		return &load.Facts{}
+	}, nil)
+	return p, asked, nil
+}
+
 // TestPrograms holds the counts to what is recorded: a change that makes one better or worse has to say so.
 func TestPrograms(t *testing.T) {
 	var passing []string

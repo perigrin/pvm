@@ -3,24 +3,26 @@
 
 # internal/flow
 
-It finds what values each variable and expression of a Perl file may have, at each point of the file. `psc` does not use
-it yet; `internal/infer` does that work today, and this package does not import it.
+It finds what values each variable and expression of a Perl file may have, at each point of the file, and reports what is
+wrong there. `psc` does not use it yet; `internal/infer` does that work today, and this package does not import it.
 
 ## The parts
 
-A file goes through four steps, and `Analyze` (`analyze.go`) runs them. A file that does not parse gives a
+A file goes through five steps, and `Analyze` (`analyze.go`) runs them. A file that does not parse gives a
 `*source.Refusal`. No input should make this package panic; where one does, `Analyze` gives an error that says where,
 and no types, so the other files are still analysed.
 
 1. **Load and parse**, with `internal/source`, as `psc` does.
-2. **Lower** (`lower.go`, `expressions.go`, `strings.go`). One walk over the tree writes a `Program` down: operations in
+2. **Compile** (`compile.go`). One walk over the tree in the order of the text, as perl compiles it, reports what perl
+   then refuses. See [Reports](#reports).
+3. **Lower** (`lower.go`, `expressions.go`, `strings.go`). One walk over the tree writes a `Program` down: operations in
    blocks, with edges between the blocks. The tree is not looked at again. Subs are lowered after the code around them.
    Code in a string, a here-document or a pattern is parsed by itself and lowered where it stands. Where a node has
    several readings, `readings` drops those that a declaration rules out; what stays is lowered side by side, as arms
    of which nobody knows the one that is taken. `pick.go` has the names of places, and `eval`, `try` and `return`.
-3. **Finish** (`program.go`, `graph.go`): for each place, which operations may write it by any of its names, and from
+4. **Finish** (`program.go`, `graph.go`): for each place, which operations may write it by any of its names, and from
    where on other code may have a name for it; for the blocks, where versions meet.
-4. **Solve** (`loop.go`), with the rule of each kind of operation (`rules.go`) and what places hold (`places.go`).
+5. **Solve** (`loop.go`), with the rule of each kind of operation (`rules.go`) and what places hold (`places.go`).
 
 `values.go` has the types. A `Members` is a set of kinds of values, one bit each, so a union is `|` and a type that
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
@@ -146,6 +148,22 @@ as "0 but true", and so may a `DualVar`; what the call does is not declared, so 
   empty list, and `select` may give a glob. `CORE.tpm` says `Str` of the three. Each has a `shortcut:` comment, and moves
   there when `psc` uses this package.
 
+## Reports
+
+`Analysis.Diagnostics` has what is reported, each once, in the order of the file. `Options` says what to warn of besides,
+and its `Stop` ends an analysis partway: it is asked every thousand steps and before each file is read, and the cache
+holds only whole files after it.
+
+What perl refuses as it compiles needs no types, and is said of code that is never reached too. So it has its own walk,
+which knows the package, the scope, the declarations so far (`compile_subs.go`) and the warnings that are off, and what
+each node is by its rule (`shape.go`). Where a node has several readings it walks each, drops those that a declaration
+rules out, and drops an error that a reading perl may take does not have.
+
+An error says what perl does, for certain. Where a module that was not read, or a list that is worked out, may change
+that, `refuse` takes it as `rests`: the report is a note then, which names it.
+
+`TestCarriedOver` holds what was found true of the reports of `internal/infer`. Add yours there, with what perl says.
+
 ## The tests
 
 `testdata/programs.md` has programs with the type of an expression after `#:` or `#~`. The test **asks for the state at
@@ -270,7 +288,7 @@ the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of
 tag, an option or a name that is worked out, so is every builtin whose place a sub can take. The same holds after a
 bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is, after
 `use if`, and where a `BEGIN` may call an `import`. One that a sub of another file brings by such a call is missed.
-Nothing is reported yet; stage 3 has to lower a report that rests on the assumption to a note, as `psc` does today.
+What is reported as perl compiles is a note then; a report that needs types has to be one too.
 
 For the stages that follow:
 

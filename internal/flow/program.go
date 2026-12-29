@@ -303,6 +303,7 @@ type Program struct {
 	// until that is worked out.
 	struckAt [4][]blockID
 	struckBy [4]*marks
+	halt     *halt // stops the work on it
 	// work is how much lowering and finish did, in the steps that maxSteps limits.
 	work int
 	*graph
@@ -678,6 +679,7 @@ func (p *Program) strike(id OpID, op *Op) {
 // defines notes that operation id writes v, and with it what every path from v leads to.
 func (p *Program) defines(id OpID, v varID) {
 	x := &p.vars[v]
+	p.halt.step()
 	if p.work++; p.work > maxSteps || len(x.defs) > 0 && x.defs[len(x.defs)-1] == id {
 		return
 	}

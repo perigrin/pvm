@@ -158,6 +158,7 @@ func (r *run) lowest() factID {
 
 // workOut joins what f's question has for an answer now with what it had.
 func (r *run) workOut(f factID) {
+	r.halt.step()
 	if r.steps++; r.gaveUp() {
 		return
 	}

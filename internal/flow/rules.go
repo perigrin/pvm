@@ -777,7 +777,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 		return one(op.Type.Members | r.overloaded(x, 0))
 	}
 	switch op.Name {
-	case "keys", "values", "each":
+	case "keys", "values", "each", "bless":
 		if len(op.Args) == 0 { // no program
 			return notKnown(r, id, op)
 		}

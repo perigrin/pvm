@@ -6,10 +6,13 @@
 package flow
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand"
 	"runtime/debug"
+	"slices"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/source"
 )
@@ -22,27 +25,65 @@ type Question struct {
 	List bool
 }
 
-// Analysis is the finished types of a file.
+// Options is what a check may ask for besides. The zero Options warns of the least.
+type Options struct {
+	// WarnLossyCoercion warns where a conversion loses a value and perl does not say so, WarnPossibleUndef where a sub's
+	// declaration says that it may give undef, and WarnPossibleMismatch where only some of the values do not fit.
+	WarnLossyCoercion, WarnPossibleUndef, WarnPossibleMismatch bool
+	// Stop is asked now and then whether to go on. An error it gives ends the analysis, which returns it.
+	Stop func() error
+}
+
+// Analysis is what is found of a file.
 type Analysis struct {
+	// Diagnostics is what is reported of it, each once, in the order of the file.
+	Diagnostics []source.Diagnostic
+	SPPF        *cst.SPPF    // its parse
+	Loaded      *load.Result // and what was loaded for it
+
 	run   *run
 	asked [][]OpID
 	list  []bool
 }
 
-// Analyze analyses src, the file at path. The error is a *source.Refusal where the file does not parse. A panic, which is
-// a fault of this package, comes back as an error too, with where it was: one file must not end the work on the others,
-// and no type is said of it.
-func Analyze(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions ...Question) (a *Analysis, err error) {
+// Analyze is Options.Analyze with none set.
+func Analyze(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions ...Question) (*Analysis, error) {
+	return Options{}.Analyze(path, src, cache, inc, questions...)
+}
+
+// Analyze analyses src, the file at path. The error is a *source.Refusal where the file does not parse, and Stop's where
+// that ended it: cache is whole then. A panic, which is a fault of this package, comes back as an error too, with where it
+// was: one file must not end the work on the others, and no type is said of it.
+func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions ...Question) (a *Analysis, err error) {
+	h := &halt{ask: o.Stop}
 	defer func() {
-		if fault := recover(); fault != nil {
+		if fault := recover(); fault == h {
+			a, err = nil, h.err
+		} else if fault != nil {
 			a, err = nil, fmt.Errorf("the flow analysis of %s: %v\n%s", path, fault, debug.Stack())
 		}
 	}()
-	p, asked, err := program(path, src, cache, inc, questions)
-	if err != nil {
+	a = &Analysis{}
+	if a.Loaded, err = cache.LoadUntil(src, inc, h.asked); err != nil {
 		return nil, err
 	}
-	return newAnalysis(p, asked, questions, nil), nil
+	if a.SPPF, err = source.Parse(path, src, a.Loaded, h.asked); err != nil {
+		return nil, err
+	}
+	facts := func(module string) *load.Facts {
+		if f, _, err := cache.FactsUntil(module, inc, h.asked); err != nil {
+			panic(h)
+		} else if f != nil {
+			return f
+		}
+		return &load.Facts{}
+	}
+	a.Diagnostics = compile(a.SPPF.Root(), src, a.Loaded, facts, h).diagnostics
+	slices.SortStableFunc(a.Diagnostics, func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, h)
+	types := newAnalysis(p, asked, questions, nil)
+	a.run, a.asked, a.list = types.run, types.asked, types.list
+	return a, nil
 }
 
 func newAnalysis(p *Program, asked [][]OpID, questions []Question, shuffle *rand.Rand) *Analysis {
@@ -53,20 +94,29 @@ func newAnalysis(p *Program, asked [][]OpID, questions []Question, shuffle *rand
 	return a
 }
 
-// program loads, parses and lowers.
-func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions []Question) (*Program, [][]OpID, error) {
-	loaded := cache.LoadINC(src, inc)
-	s, err := source.Parse(path, src, loaded, nil)
-	if err != nil {
-		return nil, nil, err
+// halt asks whether to stop. What it stops is left by a panic with it.
+type halt struct {
+	ask   func() error
+	err   error
+	steps int
+}
+
+// step counts a small piece of work.
+func (h *halt) step() {
+	if h == nil {
+		return
 	}
-	p, asked := lower(path, s.Root(), src, questions, loaded, func(module string) *load.Facts {
-		if f, _, ok := cache.ModuleFacts(module, inc); ok {
-			return f
-		}
-		return &load.Facts{}
-	})
-	return p, asked, nil
+	if h.steps++; h.steps%1000 == 0 && h.asked() != nil {
+		panic(h)
+	}
+}
+
+// asked is the error that ends the work, which no later question takes back.
+func (h *halt) asked() error {
+	if h.err == nil && h.ask != nil {
+		h.err = h.ask()
+	}
+	return h.err
 }
 
 // GaveUp is whether the file took more work than maxSteps. Every answer is any value then.
