@@ -115,7 +115,7 @@ func (c *compiler) at(root node, off int) (values []cst.Span, named naming) {
 		case ok && !m.variable(): // the value of a call is of all of it
 		case sym == "stmtseq" || sym == "subsignature": // in a sub's body, past the value the sub is
 			values, named = nil, naming{}
-		case valued[sym] || ok:
+		case valued[sym], ok, is(n, "expr ::= expr ANDOP expr", "expr ::= expr OROP expr"):
 			values = append(values, n.Span())
 		}
 		if ok {

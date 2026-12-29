@@ -139,7 +139,7 @@ library, `B/Terse.pm`.
 ## 10. The type under the cursor
 
 Counted over 62 files, 24 of perl's library and 38 of the PerlOnJava tests, at the first byte of every word: 46,350 places.
-Of those, `infer` has a type at 13,297 and `flow` at 14,616.
+Of those, `infer` has a type at 13,297 and `flow` at 14,702.
 
 At first `flow` said nothing at 1,055 places where `infer` says something:
 
@@ -149,9 +149,23 @@ At first `flow` said nothing at 1,055 places where `infer` says something:
 | 87 | a real loss: conditions, matches, `return`, subs that nothing calls | built |
 | 6 | code that no run comes to | nothing, see 10.1 |
 
-Asked at every punctuation mark as well, `infer` has a type at 20,642 places and `flow` has none at 13 of them: all are 10.1.
+Asked at every punctuation mark as well, `infer` has a type at 20,642 places of these 62 files and `flow` has none at 13 of
+them: all are 10.1. Files outside the 62 showed two more, both built since: the variable of `foreach $x (@l)` where it is named,
+and `and` and `or` in a test, as in `pop @w if (@w and !defined $w[-1])`.
 
-At 712 of the 46,350 places `flow` says any value (`Scalar`) and `infer` says more:
+`flow` says any value (`Scalar`) at 3,618 of its 14,702 places, 2,331 of them in perl's library:
+
+| places | what `infer` says there |
+|---|---|
+| 1,371 | `Scalar` too |
+| 883 | the name in a `my` or an `our`, where both say what may be put there |
+| 652 | nothing |
+| 712 | more: these are looked at below |
+
+They are not spread evenly. A module whose subs nobody in the file calls has the most, as what they are given may be
+anything: `TAP/Parser.pm` has 921 of the 3,618.
+
+The 712 where `infer` says more:
 
 | places | what is there | `infer`'s answer | |
 |---|---|---|---|

@@ -228,6 +228,8 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 		if !slices.ContainsFunc(args[:maxPositions], func(a Operand) bool { return r.typeOf(a, OpID(q.a)).list != nil }) {
 			return cause{cut, op.Start, op.End}, true
 		}
+	case argsFact, givenFact:
+		return cause{reason: unseen}, r.uncalled[q.a] // nothing in the file gave it that
 	case entryFact: // what may be written at any time is there after each test
 		out, tests := cause{reason: ruledOut}, false
 		for _, e := range r.blocks[q.a].preds {

@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"regexp"
@@ -412,6 +413,7 @@ func (c *compiler) lists(end int, items []node) {
 
 // begins notes what the calls of import in n, a BEGIN block, name.
 func (c *compiler) begins(n node) {
+	c.hints(n)
 	c.each(n, func(k node) {
 		for r := range k.Readings() {
 			if kindOf(rule(k, r)) != aMethod || !slices.ContainsFunc(kids(k, r), func(m node) bool { return c.text(m) == "import" }) {
@@ -452,7 +454,7 @@ func (c *compiler) bareWord(n node) {
 		return
 	}
 	c.undeclared(n, word)
-	if c.strict.subs {
+	if c.strict.subs && !c.globs[n] {
 		c.report(source.Diagnostic{StartByte: uint32(at), EndByte: uint32(n.Span().End), Severity: source.Error, Code: source.CodeStrictSubs,
 			Message: "Bareword \"" + word + "\" not allowed while \"strict subs\" in use"})
 	}
@@ -556,12 +558,12 @@ func (c *compiler) nameAlone(n node) {
 		if k.Readings() == 0 && !empty(k) {
 			tokens[k.Span().Start] = true
 		}
-		if k.Readings() > 1 && k.Symbol() == "term" {
+		if k.Symbol() == "term" && k.Readings() > 0 {
 			word, found = k, true
 		}
 	})
 	if found && len(tokens) == 3 {
-		c.alone[word] = true
+		c.alone[word], c.globs[word] = word.Readings() > 1, true
 	}
 }
 
@@ -574,6 +576,13 @@ func (c *compiler) handles(name string, args []node, quote func(node)) {
 		u, _, _ := core(args[1])
 		if mode, ok := constantString(c.text(u)); ok && dupMode.MatchString(mode) {
 			quote(args[2])
+		}
+	}
+	if len(args) == 1 && (name == "sort" || slices.ContainsFunc(c.core.Signatures[name], func(s types.Signature) bool {
+		return s.Invocant != nil && s.Invocant.Type&types.FileHandle == types.FileHandle
+	})) { // `print STDERR;`
+		if u, _, text := core(args[0]); text == "term ::= BAREWORD" {
+			c.globs[u] = true
 		}
 	}
 	for i, a := range args {
@@ -644,10 +653,11 @@ func (c *compiler) takesHandle(op, word, next node) (takes, known bool) {
 		if sub {
 			return false, true
 		}
-		// shortcut: with a sub new too, it is an object where Foo is a package, and that is not looked for; upgrade when a
-		// report is missed by it
-		_, isNew := c.declaredSub(c.text(op), at)
-		return true, !isNew && !c.gap(s, -1, at)
+		if _, isNew := c.declaredSub(c.text(op), at); isNew {
+			unnamed := c.unnamed(s, at)
+			return !unnamed, unnamed
+		}
+		return true, !c.gap(s, -1, at)
 	}
 	name := strings.TrimPrefix(c.text(op), "CORE::")
 	sigs := c.core.Signatures[name]
@@ -664,6 +674,49 @@ func (c *compiler) takesHandle(op, word, next node) (takes, known bool) {
 	}
 	return true, true
 }
+
+// unnamed is whether perl surely has neither a package nor a handle name at byte at: it starts with none, no module was
+// loaded but pragmas, and the file does not say the word before, but as a variable or as what a method is called on, which make neither.
+func (c *compiler) unnamed(name string, at int) bool {
+	name = strings.TrimPrefix(strings.TrimPrefix(colons(name), "main::"), "::")
+	ascii := !strings.ContainsFunc(name, func(r rune) bool { return r >= 0x80 }) // \b below asks for it
+	if !ascii || strings.HasSuffix(name, "::") || startPackages[name] || startsWith[name] || mainHandles[name] || c.gap(bareName(name), -1, at) ||
+		len(c.loaded.Loaded) > 0 && (pragmas[name] || name == "Carp" || name == "Config") || // what their code names
+		slices.ContainsFunc(c.loaded.Loaded, func(m string) bool { return !pragmas[m] }) {
+		return false
+	}
+	before := c.src[:at]
+	if bytes.Contains(before, []byte("<<")) {
+		before = c.src // the body of a here-document, which perl reads where it is opened
+	}
+	word := regexp.MustCompile(`([$@%]?)\b` + strings.ReplaceAll(regexp.QuoteMeta(name), "::", "(?:::|')") + `\b(::|'|\s*->)?`)
+	for _, m := range word.FindAllSubmatchIndex(before, -1) {
+		after := ""
+		if m[4] >= 0 {
+			after = strings.TrimSpace(string(before[m[4]:m[5]]))
+		}
+		if m[0] != at && after != "->" && (after != "" || m[2] == m[3]) {
+			return false
+		}
+	}
+	return true
+}
+
+// startPackages are the packages that perl has before it reads a file, pragmas the modules that bring no package but
+// these, Carp and Config, and mainHandles the handles that perl has in main by a second name.
+var (
+	startPackages = map[string]bool{
+		"CORE": true, "CORE::GLOBAL": true, "DB": true, "DynaLoader": true, "Exporter": true, "IO": true, "IO::File": true,
+		"IO::Handle": true, "IO::Seekable": true, "Internals": true, "PerlIO": true, "PerlIO::Layer": true, "Regexp": true,
+		"Tie": true, "Tie::Hash": true, "Tie::Hash::NamedCapture": true, "UNIVERSAL": true, "builtin": true, "constant": true,
+		"main": true, "mro": true, "re": true, "utf8": true, "version": true,
+	}
+	pragmas = map[string]bool{
+		"bytes": true, "constant": true, "feature": true, "integer": true, "lib": true,
+		"strict": true, "subs": true, "utf8": true, "vars": true, "warnings": true, "warnings::register": true,
+	}
+	mainHandles = map[string]bool{"stderr": true, "stdin": true, "stdout": true}
+)
 
 // startsWith is the handles that perl has before it reads a file.
 var startsWith = map[string]bool{"ARGV": true, "STDERR": true, "STDIN": true, "STDOUT": true}
