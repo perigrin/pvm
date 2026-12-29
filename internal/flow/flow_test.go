@@ -251,6 +251,7 @@ func TestWanted(t *testing.T) {
 		"the last by a variable": "my $f = sub { return wantarray ? [] : 1 };\nsub g { $f->() }\nmy $x = g();\n#: $x  Int",
 		"the last is a slice":    "sub f { ( ( $ARGV[0] ? 1 : () ) )[0] }\nmy ( $x, $y ) = ( f(), 'a' );\n#: $x  Undef | Str\n#: $y  Undef | Str",
 		"goto":                   sub + "sub g { goto &f }\nmy $x = g();\n#: $x  Int",
+		"far inside":             "sub f { return wantarray ? [] : 1 }\nsub g { " + strings.Repeat("return do { 1; ", 6) + "f()" + strings.Repeat(" }", 6) + " }\nmy $x = g();\n#: $x  Scalar",
 		"in a loop":              sub + "sub g { for (1) { f() } }\nmy $x = g();\n#: $w  Undef | Str",
 		"the last of an eval":    sub + "sub g { eval { f() } }\nmy ($x) = g();\n#: $x  Undef | ArrayRef",
 		"in an eval":             "sub f { my $x = eval { wantarray ? [] : 1 }; $x }\nmy ($y) = f();\n#: $y  Int",

@@ -540,7 +540,7 @@ var (
 	asking = strings.Split("my $w#;\nsub w# { $w# = wantarray; return E if $w#; E }|my $w#;\nsub w# { $w# = wantarray ? [] : defined(wantarray) ? 1 : 'a'; $w# }|my $w#;\nsub w# { if (wantarray) { return ([], E) } unless (defined wantarray) { $w# = E; return } $w# = {}; 1 }|"+
 		"my $w#;\nsub w# { $w# = eval { wantarray ? E : [] }; wantarray ? {} : 'a' }|my $w#;\nsub w# { my @l = sort { $w# = wantarray // {}; 0 } 1, 2; !wantarray and return []; ($w#, 1) }|my $w#;\nsub w# { eval { $w# = wantarray // {}; $w# } }", "|")
 	tails = strings.Split("w#()|return w#()|C ? w#() : E|w#() || w#()|(w#(), w#())|goto &w#|&w#|eval { w#() }|return eval { w#() }|do { w#(); w#() }|[w#()]|!w#()|(w#())[0]|if (C) { w#() } else { E }|w#() if C|w#() or w#()|"+
-		"eval { w#(); 1 } or w#()|return (1, w#())|my ($x) = w#()|my $x = w#()|scalar(w#())|reverse w#()|try { w#() } catch ($e) { }|$w# = wantarray|w#() // w#()|(w#()) x 2|\"@{[ w#() ]}\"|w#() && w#()|{ w#() }|unless (w#()) { w#() }|map { w#() } 1|return map { $w# = wantarray } 1|eval { return w#() }", "|")
+		"eval { w#(); 1 } or w#()|return (1, w#())|my ($x) = w#()|my $x = w#()|scalar(w#())|reverse w#()|try { w#() } catch ($e) { }|$w# = wantarray|w#() // w#()|(w#()) x 2|\"@{[ w#() ]}\"|w#() && w#()|{ w#() }|unless (w#()) { w#() }|map { w#() } 1|return map { $w# = wantarray } 1|eval { return w#() }|return do { 1; return do { 1; return do { 1; return do { 1; w#() } } } }", "|")
 )
 
 // dying is what may die, in an eval of the statements above.

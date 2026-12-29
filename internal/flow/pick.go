@@ -259,6 +259,9 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 	}
 	if once || l.quiet || l.twofold >= maxArms {
 		x := lower(ListContext)
+		if !once && !l.quiet { // a scalar may be wanted
+			x = l.made(n, anyList)
+		}
 		emit(x, VoidContext)
 		return
 	}
@@ -292,7 +295,9 @@ func (l *lowerer) wantarray(n node) Operand {
 }
 
 // ofCaller is whether what is lowered in ctx may be in that of the call of the sub instead.
-func (l *lowerer) ofCaller(ctx Context) bool { return l.twofold > 0 && ctx != ListContext }
+func (l *lowerer) ofCaller(ctx Context) bool {
+	return l.twofold > 0 && (ctx != ListContext || l.twofold >= maxArms)
+}
 
 // wanted is what `wantarray` says in ctx.
 func wanted(ctx Context) Members {
