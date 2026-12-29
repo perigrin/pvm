@@ -197,6 +197,8 @@ func TestCleanNumbers(t *testing.T) {
 		"$x =~ /\\A-?\\d+(\\.\\d+)?\\Z/a":      "Clean",
 		"$x =~ /^(\\d+)$/a":                    "Clean",
 		"$x =~ /^ \\d+ $/ax":                   "Clean",
+		"$x =~ /^ [0-9] + $/x":                 "Clean",
+		"$x =~ /^[0-9 ]+$/x":                   "Str",
 		"$x =~ /^(\\d+)|a$/a":                  "Str",
 		"$x =~ /^[0-9a]+$/":                    "Str",
 		"$x =~ /^.+$/":                         "Str",
@@ -209,7 +211,7 @@ func TestCleanNumbers(t *testing.T) {
 	}
 	for _, g := range []struct{ pattern, want string }{
 		{`/h(\d+)w/a`, "Clean"}, {`/h(\d+)w/`, "Str"}, {`/h([0-9]+)w/`, "Clean"}, {`/h(\d*)w/a`, "Str"}, {`/h(\d+)?w/a`, "Undef | Clean"}, {`/h(?<n>\d+)w/a`, "Clean"},
-		{`/h(.+)w/`, "Str"}, {`/h(-?\d+(?:\.\d+)?)w/a`, "Clean"}, {`/h( \d+ )w/ax`, "Clean"}, {`/h( \d+)w|h(\d+)w/a`, "Undef | Str"}, {`/(?^:h(\d+))w/a`, "Str"}, {`/h(\d+|0)w/a`, "Str"},
+		{`/h(.+)w/`, "Str"}, {`/h(-?\d+(?:\.\d+)?)w/a`, "Clean"}, {`/h( \d+ )w/ax`, "Clean"}, {`/h([0-9 ]*[0-9])w/x`, "Str"}, {`/h( \d+)w|h(\d+)w/a`, "Undef | Str"}, {`/(?^:h(\d+))w/a`, "Str"}, {`/h(\d+|0)w/a`, "Str"},
 	} {
 		tests[g.pattern] = "'h007w' =~ " + g.pattern + " or die;\n#: $1  " + g.want
 	}
