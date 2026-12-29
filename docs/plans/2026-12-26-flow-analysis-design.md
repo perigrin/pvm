@@ -80,6 +80,11 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   area …". On why: "Working out the types is so we can float that coercion in the graph", "Or better eliminate it with DCE" (2026-12-29)
 - On where that coercion is: "Perl is typed by operators not by values … if nothing uses $w as a Str inside area it shouldn't ever be typed
   as Str inside area and the coercion should happen outside area …" (2026-12-29)
+- On whether the arguments narrow such a parameter, as Int for `area(2, 3)`: "No, 2 and 3 are Int but Int :> Num … so $w can keep the type
+  Num|Inf|NaN … the type has been determined by the way area() uses it … exactly like how * used it … it propagated up from * … so
+  area($1, $2) should either add a coercion node to the graph or throw a type mismatch error since you're trying to put too wide a type
+  into area(" (2026-12-29)
+- On that rule: "This doesn't just apply to parameters either" (2026-12-29). What else it covers is still to be worked out
 - On whether the design may assume that code it cannot read leaves the variables it is
   passed alone, unless a declaration says otherwise: "Yeah", then "I kinda like the older
   stricter rule though", and "Yes" to going back to it (2026-12-27). So such code may
