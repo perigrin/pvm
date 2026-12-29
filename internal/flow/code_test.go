@@ -311,7 +311,7 @@ func must(b []byte, err error) []byte {
 // scalarOf finds what is asked for. A look through a reference would make what it leads to.
 var (
 	scalarOf   = regexp.MustCompile(`(?:^|[^\\$@%&\w>:])(\$[A-Za-z_]\w*(?:\[-?\d+\]|\{\w+\})?)([\[{]?)`)
-	ofClass    = regexp.MustCompile(`^(?:class|field|method|ADJUST)\b`)
+	ofClass    = regexp.MustCompile(`^(?:class|field|method|ADJUST)\b|^\{(?s:.*)\bclass [A-Z]`)
 	declaresIn = regexp.MustCompile(`\b(?:my|our|state|local)\b[^;=]*`)
 )
 
