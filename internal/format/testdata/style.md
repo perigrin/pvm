@@ -438,7 +438,7 @@ my @some = @h{'a', 'b'};
 $a[$i]        = $a[ $i + 1 ];
 $h{name}      = $h{ lc $name };
 $h{'a b'}[-1] = $h{-x};
-my @some      = @h{ 'a', 'b' };
+my @some = @h{ 'a', 'b' };
 ```
 
 ## The same in what is dereferenced
@@ -507,7 +507,7 @@ sub value:lvalue { $value }
 ```
 
 ```perl after
-sub max (\@) { 1 }
+sub max (\@)       { 1 }
 sub value : lvalue { $value }
 ```
 
@@ -535,6 +535,75 @@ my %colour = (
 
 my $id   = shift;
 my $name = shift;
+```
+
+## Only an `=` of a neighbour of the same kind lines up
+
+The same operator, the same word before the variable or none, and a variable or an element of one. A list in brackets does
+not take part.
+
+```perl before
+my ($self, $first_of_them) = @_;
+my $id = $self->id;
+my $count = 0;
+our $total = 1;
+$x = $count;
+$longer = 2;
+$self->{id} = $id;
+$h{a}{name} = $name;
+$a[0] = 1;
+local $_ = 1;
+local $| = 1;
+my ($one) = 1;
+my ($three) = 3;
+```
+
+```perl after
+my ($self, $first_of_them) = @_;
+my $id    = $self->id;
+my $count = 0;
+our $total = 1;
+$x      = $count;
+$longer = 2;
+$self->{id} = $id;
+$h{a}{name} = $name;
+$a[0]       = 1;
+local $_ = 1;
+local $| = 1;
+my ($one) = 1;
+my ($three) = 3;
+```
+
+## The `{` of subs that take one line each lines up
+
+```perl before
+sub test2_ipc { $INST->ipc }
+sub test2_has_ipc           { $INST->has_ipc }
+sub test2_ipc_disable { $INST->ipc_disable }
+
+sub first { 1 }
+my $code = sub { 2 };
+sub second { 2 }
+sub another {
+  3;
+}
+sub next_one { 4 }
+sub last ($x) { 5 }
+```
+
+```perl after
+sub test2_ipc         { $INST->ipc }
+sub test2_has_ipc     { $INST->has_ipc }
+sub test2_ipc_disable { $INST->ipc_disable }
+
+sub first { 1 }
+my $code = sub { 2 };
+sub second { 2 }
+sub another {
+    3;
+}
+sub next_one  { 4 }
+sub last ($x) { 5 }
 ```
 
 ## A blank line, a line of comment, and an item over several lines end the group
@@ -1107,8 +1176,10 @@ do { $self->read_a_line; $self->{lines}++ } while $self->{open} && !$self->{at_t
 ```
 
 ```perl after
-do { $self->read_a_line; $self->{lines}++ } while $self->{open} &&
-    !$self->{at_the_end};
+do {
+    $self->read_a_line;
+    $self->{lines}++
+} while $self->{open} && !$self->{at_the_end};
 ```
 
 ## A block on one line, with a line for each statement
@@ -1140,9 +1211,8 @@ if ($self->{customers_by_name}{$name} && $self->{customers_by_number}{$number}) 
 ```
 
 ```perl after
-if (
-    $self->{customers_by_name}{$name} && $self->{customers_by_number}{$number}
-)
+if ($self->{customers_by_name}{$name} &&
+    $self->{customers_by_number}{$number})
 {
     go();
 }
@@ -1158,9 +1228,8 @@ my $result = $self->process({ name => $name, options => { verbose => 1, colour =
 ```
 
 ```perl after
-($pkg, $file, $line, $sub, @other) = caller(--$level) while (
-    $level >= 0 && !$pkg && $depth < 100
-);
+($pkg, $file, $line, $sub, @other) = caller(--$level)
+    while ($level >= 0 && !$pkg && $depth < 100);
 my $result = $self->process(
     {
         name => $name,
@@ -1211,9 +1280,8 @@ A
 ```
 
 ```perl after
-my $file = shift;    # where the configuration is kept, unless the environment says that it is elsewhere
-my @words =
-    qw(alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi);
+my $file  = shift;    # where the configuration is kept, unless the environment says that it is elsewhere
+my @words = qw(alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi);
 print <<A, $self->customer_name, $self->customer_address, $self->customer_number, $self->total;
 text
 A
@@ -1259,4 +1327,122 @@ go(
     1,
     2
 );
+```
+
+## An operator outside goes before brackets, also where these are what is too long
+
+perigrin's examples of 2026-12-29, from Test2::API and HTTP::Tiny.
+
+```perl before
+my ($pkg, $file, $line, $sub, @other) = $end_phase ? caller(0) : caller($level);
+@_ == 5 || die(q/Usage: $handle->connect($scheme, host, port, the_peer)/ . "\n");
+my $te = $response->{headers}{'transfer-encoding'}->first_of_them($level_now);
+push @terms, join("=", map { $self->_uri_escape($_) } $key, $value, $another_one);
+push @list, { name => $self->{name}, address => $self->{address}, number => $number };
+```
+
+```perl after
+my ($pkg, $file, $line, $sub, @other) =
+    $end_phase ? caller(0) : caller($level);
+@_ == 5 ||
+    die(q/Usage: $handle->connect($scheme, host, port, the_peer)/ . "\n");
+my $te = $response->{headers}{'transfer-encoding'}->first_of_them($level_now);
+push @terms,
+    join("=", map { $self->_uri_escape($_) } $key, $value, $another_one);
+push @list, {
+    name    => $self->{name},
+    address => $self->{address},
+    number  => $number
+};
+```
+
+## But the brackets of a call before it open first, where it is too long by itself
+
+```perl before
+$self->report_the_customers($first_customer, $second_customer, $third_customer) if $x;
+```
+
+```perl after
+$self->report_the_customers(
+    $first_customer, $second_customer, $third_customer
+) if $x;
+```
+
+## A condition stays closed, and so do brackets around an operator in it
+
+```perl before
+if (length $p_authorization && !defined $request->{headers}{'proxy-authorization'}) { go() }
+if (!$ok && $err =~ m/Label not found/ || (blessed($err) && $err->isa('Test2::Hub::Interceptor'))) { go() }
+return $self->{name} if ($self->{customers_by_name}{$name} && $self->{customers_by_number}{$number});
+if ($self->check_the_customer($first_customer, $second_customer, $third_one)) { go() }
+```
+
+```perl after
+if (length $p_authorization &&
+    !defined $request->{headers}{'proxy-authorization'})
+{
+    go()
+}
+if (!$ok && $err =~ m/Label not found/ ||
+    (blessed($err) && $err->isa('Test2::Hub::Interceptor')))
+{
+    go()
+}
+return $self->{name}
+    if ($self->{customers_by_name}{$name} &&
+        $self->{customers_by_number}{$number});
+if ($self->check_the_customer(
+    $first_customer, $second_customer, $third_one
+))
+{
+    go()
+}
+```
+
+## A text that will not fit anyway breaks nothing, but what is too long without it is broken
+
+```perl before
+die(qq/Line size exceeds the maximum allowed size of the line, $self->{max_line_size}\n/);
+@_ == 3 || @_ == 4 || die(q/Usage: $handle->read_content_body(callback, response, [length])/ . "\n");
+warn "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}" if $x;
+go("The line size exceeds the maximum allowed size of the line, $self->{max_line_size}", $first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth);
+```
+
+```perl after
+die(qq/Line size exceeds the maximum allowed size of the line, $self->{max_line_size}\n/);
+@_ == 3 || @_ == 4 ||
+    die(
+        q/Usage: $handle->read_content_body(callback, response, [length])/ .
+            "\n"
+    );
+warn "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}" if $x;
+go("The line size exceeds the maximum allowed size of the line, $self->{max_line_size}", $first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth);
+```
+
+## A table of choices is not broken
+
+```perl before
+my $bad = ref($options{reject}) eq 'ARRAY' ? join('|', @{ $options{reject} }, 1)
+        : defined($options{reject})        ? $options{reject}
+        :                                    '';
+```
+
+```perl after
+my $bad = ref($options{reject}) eq 'ARRAY' ? join('|', @{ $options{reject} }, 1)
+        : defined($options{reject})        ? $options{reject}
+        :                                    '';
+```
+
+## A sub that lining up would make too long does not take part
+
+```perl before
+sub report_the_customers_of_this_year { 1 }
+sub first { $_[0]->report_the_customers_of_this_year($_[1]) }
+sub second { 2 }
+```
+
+```perl after
+sub report_the_customers_of_this_year { 1 }
+sub first { $_[0]->report_the_customers_of_this_year($_[1]) }
+sub second { 2 }
 ```

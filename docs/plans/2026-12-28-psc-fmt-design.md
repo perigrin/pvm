@@ -3,7 +3,7 @@
 
 # Design: `psc fmt`
 
-**Status:** accepted, 2026-12-28, by perigrin directly. Issue e7b7628a.
+**Status:** accepted, 2026-12-28, by perigrin directly. Issue e7b7628a. Five rules of §4 and §5 changed on 2026-12-29 by perigrin's decision ("Change all five"), after he read files formatted at 78; each is marked *perigrin, 2026-12-29*.
 
 ## 1. Why
 
@@ -99,15 +99,39 @@ my $name = shift;                 my $name = shift;
 
 `=>`, the `=` of assignments, and comments at the end of a line line up over lines that follow each other. A blank line, a line of comment, or an item that takes several lines ends the group.
 
+**Which `=` line up** (*perigrin, 2026-12-29*): only those of neighbours of the same kind. Two are of the same kind if they
+
+- have the same operator: `=` or `.=`;
+- start with the same word, or both with none: `my`, `our`, `local`, `state`;
+- are both a whole variable, or both an element of one: `$x`, or `$h{x}` and `$x->[0]`.
+
+A list in brackets, as in `my ($x, $y) = @_`, does not take part at all.
+
+```perl
+my ($self, $name) = @_;
+my $id    = $self->id;
+my $count = 0;
+$total = $count;
+$self->{id}   = $id;
+$self->{name} = $name;
+```
+
+**One-line subs** on lines that follow each other line up their `{` (*perigrin, 2026-12-29*):
+
+```perl
+sub first  { $_[0]{first} }
+sub second { $_[0]{second} }
+```
+
 The price: a longer name in the group changes the lines around it, so a diff shows more lines than were edited. perlstyle asks for it, and gofmt does it too for fields and comments.
 
 *Found while building* (each a builder's choice, not perigrin's):
 
-- **What lines up:** the first `=>` or `=` of a line that holds one whole statement, or one whole item of a list. A line without one, with another operator (`.=` after `=`) or with several items ends the group, too. For comments, a line without one does not.
+- **What lines up:** the first `=>` or `=` of a line that holds one whole statement, or one whole item of a list. A line without one, with one of another kind or with several items ends the group, too. For comments, a line without one does not.
 - **Comments** stand four blanks after the longest line of the group, as in the example, and one that stands alone four after its line. Lines below one another inside one long item have their comments lined up among themselves. A comment that goes on below the one at the end of a line, in its column, moves with it and does not end the group.
 - **A table laid out by hand stays.** Inside a list over several lines, the author's blanks after a comma stay, and those before a `=>` that does not line up. They are kept as they are and not lined up anew, since numbers are often lined up at their right. So a cell that itself becomes longer or shorter moves those after it. In a list on one line they become one.
 - **Items below a first one after several blanks** (`(   red => 1,`) keep that column.
-- **A choice over several lines is a table** where several blanks stand before a `?`, or after a `?` or a `:`, as in Test2::API's `context_do`. It moves as a whole: each line stays where it stood below the first, and the blanks around `?`, `:` and `=` stay. Its lines are not broken at the `?` and `:`.
+- **A choice over several lines is a table** where several blanks stand before a `?`, or after a `?` or a `:`, as in Test2::API's `context_do`. It moves as a whole: each line stays where it stood below the first, and the blanks around `?`, `:` and `=` stay. Its lines are not broken, but in a block.
 
 ### Blank lines and comments
 
@@ -121,11 +145,23 @@ Three of perlstyle's points are about more than blanks: the `;` left out in a sh
 
 ## 5. Long lines
 
-Only with `line_length` set. A line that is longer is broken, at the first of these that helps:
+Only with `line_length` set. A line that is longer is broken at the first of these that there is (*perigrin, 2026-12-29*, who had brackets go first until he saw what that gives):
 
-1. **At its outermost brackets.** What is inside goes on lines of its own, one level in, and the closing bracket on another. Pairs with `=>` each get a line. Other items fill the lines.
-2. **After an operator** with the weakest hold, but *before* `and`, `or`, and a closing `if`, `unless`, `while`, `until`, `for` or `foreach`. What follows is one level in.
-3. **Before `?`, `:` and `->`** (*ours*: perlstyle's words would leave them at the end of the line, where they are easily missed).
+1. **At the brackets that are the statement's main part:** those of the call or the list that it ends with. What is inside goes on lines of its own, one level in, and the closing bracket on another. Pairs with `=>` each get a line. Other items fill the lines.
+2. **At the operator with the weakest hold:** *after* it, but *before* `and`, `or`, and a closing `if`, `unless`, `while`, `until`, `for` or `foreach`, and also *before* `?`, `:` and `->` (*ours*: perlstyle's words would leave them at the end of the line, where they are easily missed). What follows is one level in.
+3. **At other brackets,** the outermost first, where that is not enough.
+
+**Brackets are the main part** if they end the line, but for a `;` or a `,`, and no operator stands outside them but an assignment, a `=>` or a `->`. After an assignment they must hold more than one word, variable or string: `my $x = caller($level)` breaks after `=`. So `foo($x, $y)`, `my %h = (...)` and `my $x = Foo->new(...)` open. `$end ? caller(0) : caller($level)`, `go($x) while ($y)` and `$x == 5 || die(...)` do not, since they have an operator that comes first. After a comma outside the brackets, as in `push @list, { ... }`, only a hash or an array is the main part.
+
+**A condition stays closed** (*perigrin, 2026-12-29*): the brackets after `if`, `elsif`, `unless`, `while` and `until` are never opened. The line is broken inside them, by the same rules, one level in. So are brackets in a condition that stand around an operator, as in `$x && ($y || $z)`. After a condition over several lines the `{` stands on a line of its own.
+
+```perl
+if (length $user &&
+    !defined $request->{headers}{'proxy-authorization'})
+{
+```
+
+**A piece that will not fit anyway breaks nothing** (*perigrin, 2026-12-29*). A string, or another token, may be too long for a line of its own where the breaks would put it: one level in, or more where it stands in several brackets. If the line would be short enough without it, the line stays as it is: a break would add lines, and leave one that is too long.
 
 What was broken is looked at again, until each line is short enough or nothing is left to break.
 
@@ -148,13 +184,15 @@ open(my $handle, '<', $configuration_file)
     or die "Can't read the configuration: $!";
 ```
 
+The first ends with a call. In the second, `or` has the weakest hold.
+
 There is no comma after `'USD'`, because the author wrote none.
 
 *Found while building* (each a builder's choice, not perigrin's):
 
 - **Breaking goes first, lining up last.** Lines are measured with one blank before what may line up. A line that lining up would make too long does not take part, and ends the group. Comments first come nearer, to one blank instead of four. So the second run sees the lines the first one saw, and gives the same.
-- **When a break helps.** Brackets help where the line gets too long inside them, or right after them, at a `;`, a `,` or the `{` of a block. In the second example those of `open( ... )` close at column 42, so they do not, and the line is broken before `or`.
-- **"The weakest hold" counts `?`, `:` and `->`, too.** A choice is broken before the operators inside it, and an assignment or an `or` around it before the choice. A line is broken at as many of the weakest operators as it needs, but at each `?` and `:` of a choice.
+- **A call before the operator.** In `go($x, $y) if $z;` the line may get too long before the `if`. Then a break before `if` is not enough, so the brackets of `go` open first, and `) if $z;` may stay on one line.
+- **"The weakest hold" counts `?`, `:` and `->`, too.** A choice is broken before the operators inside it, and an assignment or an `or` around it before the choice. For what follows a comma outside brackets, the comma counts as an operator, too. A line is broken at as many of the weakest operators as it needs, but at each `?` and `:` of a choice.
 - **Several statements** on a line each get a line, first of all. So do those of a block that is broken. In a list that already takes several lines, a long line is broken between its items before the brackets inside them.
 - **A line that is too long by its comment alone is not broken.** The code before the comment would be taken apart for nothing.
 - **Not broken either:** after an operator that stands first on its line, at brackets that hold a simple subscript, in an attribute, at those of a `print (` or `sort (` written with a blank, since `perl -w` warns where its line does not close them, and where a break could mean something, as between a word psc does not know and what follows it, or before a here-document's text has come. Other subscripts and `@{ ... }` come last of all.

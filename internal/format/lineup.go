@@ -1,4 +1,4 @@
-// ABOUTME: Lines up the => and = of lines that follow each other, and the comments at their ends.
+// ABOUTME: Lines up the => and =, and the { of one-line subs, of lines that follow each other, and the comments at their ends.
 // ABOUTME: It reads the rows a printer noted while it broke the lines, and gives the blanks that stand them level.
 
 package format
@@ -7,15 +7,32 @@ import "strings"
 
 // row is a line of the output: what may line up on it, and which lines may line up with it.
 type row struct {
-	at   int // its number
-	in   int // the bracket it stands in
-	item int // -1 where it is a whole item, or several; otherwise the item it is a part of, ^i for a line like no other
-	op   int // the operator that may line up, -1 for none
-	col  int // the operator's column
-	end  int // the column the line ends at
-	note int // the gap its comment stands in, 0 for none
-	code int // the column that what stands before the comment ends at
-	long int // the length of the comment
+	at   int    // its number
+	in   int    // the bracket it stands in
+	item int    // -1 where it is a whole item, or several; otherwise the item it is a part of, ^i for a line like no other
+	op   int    // the operator that may line up, or the { of a one-line sub, -1 for none
+	col  int    // the operator's column
+	end  int    // the column the line ends at
+	note int    // the gap its comment stands in, 0 for none
+	code int    // the column that what stands before the comment ends at
+	long int    // the length of the comment
+	kind string // what the operator lines up with: another with the same
+}
+
+// kind is that of the line that starts with token s, whose operator is op: => and { have one each, and = one for each
+// word the line starts with, and for an element.
+func (w *printer) kind(s, op int) string {
+	if op < 0 || w.toks[op].sym != "ASSIGNOP" {
+		return ""
+	}
+	kind := w.toks[op].text
+	if isWord(w.toks[s].text) {
+		kind += w.toks[s].text
+	}
+	if w.toks[op-1].closes {
+		kind += "[]"
+	}
+	return kind
 }
 
 // next is whether r follows on a and stands in the same list of items.
@@ -31,7 +48,7 @@ func (w *printer) begin(i int) {
 	}
 	op, whole, _ := w.item(i)
 	w.op = op
-	r := row{at: w.at, in: w.in[i], item: -1, op: op, end: w.col}
+	r := row{at: w.at, in: w.in[i], item: -1, op: op, end: w.col, kind: w.kind(i, op)}
 	switch {
 	case whole:
 	case w.toks[i].closes:
@@ -77,13 +94,15 @@ func (w *printer) item(s int) (op int, whole bool, end int) {
 			if t.kind != noBracket {
 				inside = t.mate
 			}
+		case op < 0 && t.kind == block && w.toks[s].sym == "KW_SUB_named":
+			op, inside = i, t.mate
 		case t.kind != noBracket:
 			inside = t.mate
 		case op < 0 && (t.text == "=>" || t.sym == "ASSIGNOP"):
 			op = i
 		}
 	}
-	if !whole || several || op <= s || w.fixed[op] || combine(w.toks[op-1].text, w.toks[op].text) {
+	if !whole || several || op <= s || w.toks[op].sym == "ASSIGNOP" && w.toks[op-1].text == ")" || w.fixed[op] || combine(w.toks[op-1].text, w.toks[op].text) {
 		op = -1
 	}
 	return op, whole, end
@@ -98,7 +117,7 @@ func (w *printer) lineUp() map[int]int {
 	var ops, comments []stop
 	for i, r := range w.notes {
 		follows := i > 0 && r.next(w.notes[i-1])
-		if !follows || r.op < 0 || len(ops) > 0 && w.toks[ops[0].key].text != w.toks[r.op].text {
+		if !follows || r.op < 0 || len(ops) > 0 && (w.toks[ops[0].key].text != w.toks[r.op].text || w.notes[i-1].kind != r.kind) {
 			w.level(ops, pads, 1)
 			ops = ops[:0]
 		}
