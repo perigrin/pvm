@@ -516,6 +516,7 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 			there, end := l.newBlock(), l.newBlock()
 			l.either(there, end)
 			l.start(there)
+			l.writeText(n, x, false) // it is a string before the code runs
 			l.replaced(n, q, at)
 			l.writeText(n, x, x.kind == variable) // the code may have taken an element away
 			l.jump(end)

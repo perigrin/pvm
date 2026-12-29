@@ -286,18 +286,19 @@ func TestLeft(t *testing.T) {
 	const start = "use feature qw(defer try);\nno warnings;\nmy $x = 1;\n"
 	const runs = "\n#: $x  Int | ArrayRef"
 	holds(t, map[string]string{
-		"a return":            start + "sub f { defer { $x = [] } return 5 }\nf();" + runs,
-		"by a call":           start + "sub g { $x = [] }\nsub f { defer { g() } return 5 }\nf();" + runs,
-		"a return of nothing": start + "my $f = sub { defer { $x = [] } $x = 'a'; return };\n$f->();\n#: $x  Str | ArrayRef",
-		"a finally":           start + "my @log;\nsub f { try { return 1 } catch ($e) { } finally { push @log, 'done' } }\nf();\n#: $log[0]  Undef | Str",
-		"a return in a loop":  start + "sub f { defer { $x = [] } for ( 1, 2 ) { return } }\nf();" + runs,
-		"a goto to a sub":     start + "my $y;\nsub g { $y = $x }\nsub f { defer { $x = [] } goto &g }\nf();\n#: $x  Int | ArrayRef\n#: $y  Undef | Int | ArrayRef",
-		"an exit":             start + "sub f { defer { $x = [] } exit }\nf() if $ARGV[0];\nEND {\n#: $x  Undef | Int | ArrayRef\n}",
-		"a last in an eval":   start + "for ( 1, 2 ) { defer { $x = [] } eval { last } }\n#: $x  Scalar",
-		"a next in an eval":   start + "for ( 1, 2 ) { defer { $x = [] } eval { next } }\n#: $x  Scalar",
-		"a return in an eval": start + "eval { defer { $x = [] } return 1 };\n#: $x  Scalar",
-		"a last in a sub":     start + "sub f { last }\nfor ( 1, 2 ) { defer { $x = [] } f() }\n#: $x  Scalar",
-		"what was given back": start + "sub f { my $r = 1; defer { $r = [] } return $r }\nmy $y = f();\n#: $y  Int",
+		"a return":              start + "sub f { defer { $x = [] } return 5 }\nf();" + runs,
+		"by a call":             start + "sub g { $x = [] }\nsub f { defer { g() } return 5 }\nf();" + runs,
+		"a return of nothing":   start + "my $f = sub { defer { $x = [] } $x = 'a'; return };\n$f->();\n#: $x  Str | ArrayRef",
+		"a finally":             start + "my @log;\nsub f { try { return 1 } catch ($e) { } finally { push @log, 'done' } }\nf();\n#: $log[0]  Undef | Str",
+		"a return in a loop":    start + "sub f { defer { $x = [] } for ( 1, 2 ) { return } }\nf();" + runs,
+		"a goto to a sub":       start + "my $y;\nsub g { $y = $x }\nsub f { defer { $x = [] } goto &g }\nf();\n#: $x  Scalar\n#: $y  Scalar",
+		"what a goto passes on": start + "sub g { $_[0] }\nsub f { defer { $x = [] } goto &g }\nmy $y = f($x);\n#: $y  Scalar",
+		"an exit":               start + "sub f { defer { $x = [] } exit }\nf() if $ARGV[0];\nEND {\n#: $x  Undef | Int | ArrayRef\n}",
+		"a last in an eval":     start + "for ( 1, 2 ) { defer { $x = [] } eval { last } }\n#: $x  Scalar",
+		"a next in an eval":     start + "for ( 1, 2 ) { defer { $x = [] } eval { next } }\n#: $x  Scalar",
+		"a return in an eval":   start + "eval { defer { $x = [] } return 1 };\n#: $x  Scalar",
+		"a last in a sub":       start + "sub f { last }\nfor ( 1, 2 ) { defer { $x = [] } f() }\n#: $x  Scalar",
+		"what was given back":   start + "sub f { my $r = 1; defer { $r = [] } return $r }\nmy $y = f();\n#: $y  Int",
 	})
 }
 
@@ -377,11 +378,13 @@ func TestWritten(t *testing.T) {
 		}
 	}
 	holds(t, map[string]string{
-		"a zero":              "my $x = \"\\x30\" ? 1 : [];\n#: $x  ArrayRef",
-		"a string":            "my $x = 'a';\n$x =~ s/a/$x = []; 1/e;\n#: $x  Str",
-		"an element":          "my @a = ('a');\n$a[0] =~ s/a/@a = (); 1/e;\n#: $a[0]  Undef | Str",
-		"what does not match": "my $x = $ARGV[0] ? [] : 'a';\n$x =~ s/a/1/e;\n#: $x  Str | ArrayRef",
-		"code that leaves":    "my $x = 'a';\nfor (1) { $x =~ s/a/$x = []; last/e }\n#: $x  Str | ArrayRef",
+		"while the code of an s///e runs": "my $q = \\1;\nmy $p;\n$q =~ s/A/$p = $q; 1/e;\n#: $p  Undef | Str | ScalarRef",
+		"by an s///e that dies":           "my $q = \\1;\neval { $q =~ s/A/die/e };\n#: $q  Str | ScalarRef",
+		"a zero":                          "my $x = \"\\x30\" ? 1 : [];\n#: $x  ArrayRef",
+		"a string":                        "my $x = 'a';\n$x =~ s/a/$x = []; 1/e;\n#: $x  Str",
+		"an element":                      "my @a = ('a');\n$a[0] =~ s/a/@a = (); 1/e;\n#: $a[0]  Undef | Str",
+		"what does not match":             "my $x = $ARGV[0] ? [] : 'a';\n$x =~ s/a/1/e;\n#: $x  Str | ArrayRef",
+		"code that leaves":                "my $x = 'a';\nfor (1) { $x =~ s/a/$x = []; last/e }\n#: $x  Str | ArrayRef",
 	})
 }
 

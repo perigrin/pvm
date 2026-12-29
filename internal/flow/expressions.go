@@ -494,7 +494,8 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		}
 		if to := down(k[1], false); l.text(k[0]) == "goto" && strings.HasPrefix(label, "&") {
 			l.globs = l.globs || !l.quiet && l.ret != nil // it leaves the eval as nothing else does
-			l.leaves(n)                                   // before the call
+			l.leaves(n)
+			l.leaps++ // what is deferred runs before the call
 			l.giveBack(n, false, func(ctx Context) Operand { return l.ampersand(n, to, l.passed(n), ctx) })
 			l.leave()
 			return l.never(n)
