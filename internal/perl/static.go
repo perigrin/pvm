@@ -88,18 +88,14 @@ func staticPerlName(dir string) (name, source string, err error) {
 	if err != nil {
 		return "", "", nil
 	}
-	for d, above := abs, ""; d != above; d, above = filepath.Dir(d), d {
+	for d, below := abs, ""; d != below; d, below = filepath.Dir(d), d {
 		path := xdg.GetProjectConfigPath(d)
 		if _, err := os.Stat(path); err == nil {
 			cfg, err := config.ParseFile(path)
 			if err != nil {
 				return "", path, err
 			}
-			names, err := config.NamesPerl(path)
-			if err != nil {
-				return "", path, err
-			}
-			if !names {
+			if cfg.PVM == nil || cfg.PVM.DefaultPerl == "" {
 				continue // as if it were not there
 			}
 			if v, ok := cfg.PVM.VersionAliases[strings.TrimPrefix(cfg.PVM.DefaultPerl, "@")]; ok {
