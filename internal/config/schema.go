@@ -57,7 +57,7 @@ func (sv *SchemaValidator) ValidateConfig(config *Config) []error {
 		fieldType := configType.Field(i)
 
 		// Get TOML tag name
-		tagName := fieldType.Tag.Get("toml")
+		tagName, _, _ := strings.Cut(fieldType.Tag.Get("toml"), ",")
 		if tagName == "" {
 			tagName = strings.ToLower(fieldType.Name)
 		}
@@ -153,7 +153,7 @@ func (sv *SchemaValidator) validateString(value reflect.Value, schema *SchemaFie
 	}
 
 	// Check pattern (simplified regex check)
-	if schema.Pattern != "" {
+	if schema.Pattern != "" && (str != "" || schema.Required) { // an empty one is not set
 		if !sv.matchesPattern(str, schema.Pattern) {
 			errors = append(errors, fmt.Errorf("field '%s' does not match required pattern '%s'", fieldPath, schema.Pattern))
 		}
@@ -305,7 +305,7 @@ func (sv *SchemaValidator) validateObject(value reflect.Value, schema *SchemaFie
 			fieldType := valueType.Field(i)
 
 			// Get TOML tag name
-			tagName := fieldType.Tag.Get("toml")
+			tagName, _, _ := strings.Cut(fieldType.Tag.Get("toml"), ",")
 			if tagName == "" {
 				tagName = strings.ToLower(fieldType.Name)
 			}
