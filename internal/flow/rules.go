@@ -94,7 +94,7 @@ func makeNew(r *run, id OpID, op *Op) Type {
 		if t := r.listOf(op.Args[0], id); t.none() {
 			return t
 		}
-		r.fill(v.to, op.Args[0], id)
+		r.fill(v.to, id, 0, op.Args[0])
 	case "\\":
 		t := r.typeOf(op.Args[0], id)
 		if t.none() {
@@ -169,7 +169,7 @@ func call(r *run, id OpID, op *Op) Type {
 			}
 		}
 	}
-	list := inARow(given...)
+	list, unknown := inARow(given...), false
 	bodies, other := r.bodiesOf(code)
 	if op.shares != 0 { // what a sub puts in the @_ it was handed on is in that of its caller
 		for _, b := range bodies {
@@ -185,7 +185,7 @@ func call(r *run, id OpID, op *Op) Type {
 	if op.code != 0 && r.vars[op.code].proto && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
 		r.leakAll(list)
 		r.leak(value{to: to})
-		list, to = anyList, to.and(nowhere)
+		list, to, unknown = anyList, to.and(nowhere), true
 	}
 	var out Type
 	if other {
@@ -206,6 +206,11 @@ func call(r *run, id OpID, op *Op) Type {
 	}
 	for _, b := range bodies {
 		r.give(question{argsFact, int32(b), 0}, list)
+		if x := &r.bodies[b]; x.byName != 0 && !unknown {
+			r.fill(r.vars[x.byName].self, id, x.before, args...)
+		} else if x.byName != 0 {
+			r.put(x.byName, anyKey, list.values().all())
+		}
 		r.give(question{wantedFact, int32(b), 0}, one(asked))
 		if to != "" {
 			r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))
@@ -290,7 +295,7 @@ func fill(r *run, id OpID, op *Op) Type {
 		r.leakAll(t)
 	}
 	for _, ref := range op.onto.refs {
-		r.fill(r.targets(&r.ops[ref], ref), op.Args[1], id)
+		r.fill(r.targets(&r.ops[ref], ref), id, 0, op.Args[1])
 	}
 	return t
 }
@@ -410,6 +415,12 @@ func take(r *run, id OpID, op *Op) Type {
 	t := r.typeOf(op.Args[0], id)
 	if t.none() {
 		return t
+	}
+	if op.in != 0 { // what is given by a name
+		if !r.called(r.blocks[op.block].body) {
+			return one(Scalar)
+		}
+		return single(r.holds(op.in, op.key))
 	}
 	l := t.values()
 	switch {
@@ -689,7 +700,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 		t := r.typeOf(op.Args[0], id).values()
 		return anyOf(t.all())
 	}
-	for i, a := range op.Args {
+	for i, a := range op.Args[:len(op.Args)-op.Index] {
 		t := r.typeOf(a, id)
 		if t.none() {
 			return t
@@ -703,13 +714,19 @@ func builtin(r *run, id OpID, op *Op) Type {
 	}
 	if op.Name == "wantarray" {
 		x = op.Type.Members
-		if op.Index == 1 {
+		if op.Step == 1 {
 			x |= r.wantedAt(op.block)
 		}
 		return one(x)
 	}
 	if len(op.Name) == 2 && op.Name[0] == '-' {
 		return one(op.Type.Members | r.overloaded(x, 0))
+	}
+	switch op.Name {
+	case "keys", "values", "each":
+		if len(op.Args) == 0 { // no program
+			return notKnown(r, id, op)
+		}
 	}
 	switch op.Name {
 	case "s///r": // a copy, where nothing is replaced
@@ -779,32 +796,59 @@ func builtin(r *run, id OpID, op *Op) Type {
 			return one(Int)
 		}
 		if op.Name == "values" {
-			return r.within(op, id)
+			return r.within(op)
 		}
 		return anyOf(value{Members: r.keysOf(op)})
 	case "each":
 		if op.Context == ListContext {
-			if t := r.within(op, id); !t.none() {
+			if t := r.within(op); !t.none() {
 				return list{at: []value{{Members: r.keysOf(op)}, t.list.rest}}.typ()
 			}
 			return list{}.typ()
 		}
 		return one(r.keysOf(op) | Undef)
-	case "reverse", "sort", "grep":
+	case "reverse", "sort", "grep": // the last op.Index operands are what code made of the values of those before them
 		if op.Context != ListContext && op.Name == "grep" {
 			return one(Int)
 		}
 		if op.Context == ListContext {
-			t := inOrder(r, id, op)
-			if !t.none() {
-				if l := t.values(); !l.all().none() {
-					return anyOf(l.all())
-				}
+			own := len(op.Args) - op.Index
+			parts := make([]Type, own)
+			for i, a := range op.Args[:own] {
+				parts[i] = r.typeOf(a, id)
 			}
-			return t
+			l := inARow(parts...).values()
+			v := l.all()
+			for _, a := range op.Args[own:] { // none where that code does not run
+				v = v.or(r.typeOf(a, id).values().all())
+			}
+			if op.Name == "grep" {
+				return anyOf(v)
+			}
+			l.at = slices.Repeat([]value{v}, len(l.at)) // as many, in any order
+			if !l.rest.none() {
+				l.rest = v
+			}
+			return l.typ()
 		}
-	case "[]": // a slice of a list
+	case "[]": // a slice of a list, with the positions where they are known
 		l := r.typeOf(op.Args[0], id).values()
+		if len(op.Args) > 1 && op.Context == ListContext {
+			var out list
+			for _, a := range op.Args[1:] {
+				v := l.all().with(Undef)
+				if at, ok := a.fixed.numeric(); ok && at >= 0 && at < 1<<20 {
+					v = l.take(int(at))
+				}
+				out.at = append(out.at, v)
+			}
+			if l.sure > 0 {
+				out.sure = len(out.at)
+			} else if l.all().none() { // that of an empty list is empty
+				out.at = nil
+			}
+			return out.typ()
+		}
 		if op.Context == ListContext {
 			return anyOf(l.all().with(Undef))
 		}
@@ -836,16 +880,21 @@ func builtin(r *run, id OpID, op *Op) Type {
 }
 
 // within is any number of what the array or hash that op's operand picks holds.
-func (r *run) within(op *Op, id OpID) Type {
+func (r *run) within(op *Op) Type {
+	return anyOf(r.valuesIn(op.Args[0]))
+}
+
+// valuesIn is what the arrays and hashes hold that o picks.
+func (r *run) valuesIn(o Operand) value {
 	var v value
-	s := r.operand(op.Args[0])
+	s := r.operand(o)
 	for _, ref := range s.refs {
 		v = v.or(r.elements(r.targets(&r.ops[ref], ref), r.ops[ref].elem, allKeys))
 	}
 	if s.other || len(s.refs) == 0 {
 		v.Members = Scalar
 	}
-	return anyOf(v)
+	return v
 }
 
 // keysOf is what the keys are of what op's operand picks: the indexes of an array, and the strings of a hash, but those of

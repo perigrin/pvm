@@ -481,6 +481,15 @@ var (
 			"eval {\nV->(V = E);\n? W\n};", "my $t#;\nV = defined $$t# ? 1 : 0;\nV = $t#;", "my $t#;\neval { V = ref $$t#; V = E };\nV = $t#;\n? $p\n? $q\n? $r\n? $s"},
 		{"WS\nV = w#();\n(V) = w#();\nw#();\nV = V;", "WS\nsub x# { TW }\nV = x#();\n(V) = x#();\nx#();\n? $w#", "WS\nsub x# { TW; }\nx#();\n? $w#", "WS\nsub x# { TW }\nV = [x#()];\n? $w#", "WS\nsub x# { return TW }\nsub y# { x#() }\nV = (y#())[0];\n? $w#",
 			"WS\nV = do { TW };\n? $w#", "my $w# = 1;\nmy $x# = sub { $w# = wantarray; TW };\nV = $x#->();\n? $w#\n(V) = $x#->();\n? $w#\n$x#->();\n? $w#\nsub w# { wantarray ? E : E }", "WS\nfor (1) { TW }\n? $w#", "WS\nsub x# { for (1) { TW } }\nV = x#();\n? $w#"},
+		{"(V, V) = @a[KX, KX];", "(V, V) = @a[KX, C ? 0 : 1];", "(V, V) = @h{qw(k l)};", "(V, V) = @$d[KX, KX];", "(V, V) = @{$d->[1]}{'k', 'l'};", "V = @a[KX, KX];", "@a[KX, KX] = (E, V);", "@h{'l', 'k'} = (E, E);", "(@h{'l', 'k'}, V) = (E, E, V);",
+			"(V, V) = (E, V, E)[KX, KX];", "(V, V) = ((@a, A)[KX, KX], E);", "V = [(A)[KX, KX], E];\n(V, V) = @{[(grep { C } V, E)[KX, KX], E]};", "V = (E, V)[KX, KX];", "for my $e# (@a[KX, KX], @h{'k', 'l'}) {\n? $e#\n$e# = E if C;\n}", "poke(@a[KX, KX], V);",
+			"(V, V) = (sort { $a <=> $b } A, V);", "(V, V) = (reverse(V, E), E);", "(V, V) = (sort(grep { C } A), E);", "(V, V) = reverse sort { V = E; 0 } V, E;", "($p, V) = (reverse, E) for V;", "(V, V) = ((sort { $a cmp $b } 'k', V), E);"},
+		{"my %d# = (k => E, x => V);\n%h = (%d#, l => E);\n? $h{k}\n? $h{x}", "%h = (l => V, %h);\n? $h{k}\n? $h{l}", "%h = (E, %h);\n? $h{k}\nV = (values %h)[0];", "%h = (A, %h, k => E);\n? $h{k}\nV = (values %h)[1];", "V = {%h, (C ? (k => E) : ()), %h, x => V};", "%h = (%{$d->[1]}, k => E);", "%h = ((C ? () : V), %h);\nV = (values %h)[0];"},
+		{"(V, V) = (V =~ /a/g, E);", "(V, V) = ('aba' =~ /a/g, V);", "(V, V) = 'aba' =~ /a|(b)/g;", "V = qr/(b)|a/;\n(V, V) = 'aab' =~ /V/g;", "for my $e# (V =~ /./g) {\n? $e#\n}", "'xy' =~ /(y)|x/;\n(V, V) = 'xy' =~ //g;", "(V, V) = ('ab' =~ /a/, E);", "for my $e# ('aba' =~ /a|(b)/g) {\n? $e#\n}", "(V, V) = ('ab' =~ /b/x, V =~ /z/);"},
+		{"sub m#($x, :$k = E, :$l) {\n? $x\n? $k\n? $l\nV = $k; $l }\nV = m#(V, l => E, k => E);\nV = m#(E, l => V);", "sub m#($x, :$k //= E, :$l ||= V) {\n? $k\n? $l\n[$k, $l] }\nm#(V, %h);\nmy @m# = (V, 'l', E);\nm#(@m#);\nV = m#(C ? (E, k => V) : (V, l => V));", "sub m#(:$k = E, %r) {\n? $k\n? $r{l}\n$k }\nm#(%h, l => E);\nm#((C ? 'k' : 'l') => V, l => V);\nV = \\&m#;",
+			"sub m#($x, :$k = V) {\n? $k\n$k = E; $x }\nmy %m# = (V, 'k');\nm#(%m#, E);\nsub n# { &m# }\nn#(V, k => E);\nm#(V, k => V, k => E);"},
+		{"V =~ s/a/V = E; 'b'/e;", "V =~ s/./V = E; E/ge;", "for my $e# (1, 2) { V =~ s/./V = E; last if C; 1/e }", "eval { V =~ s/a/V = E; die if C; 1/e };", "$a[1] =~ s/^/V = E; @a = () if C; 1/e;", "$h{k} =~ s/^/%h = (); 1/e;", "V = '$p = E; 1';\nV =~ s/^/$q/ee;", "V =~ s/z/V = []/e;", "V = V =~ s/a/V = E/er;", "sub { $_[0] =~ s/^/V = E; 1/e }->(V);"},
+		{"V = \"\\x30\" ? E : E;", "V = \"\\60\" || E;", "V = \"\\\\\" eq '\\\\' ? E : E;", "V = '\\'' eq \"'\" && E;", "V = \"\\x{30}\\0\" ? E : E;", "V = \"\\t5\" + 0;", "V = \"\\n\" == 0 ? E : E;", "V = $h{\"\\x6b\"};", "$h{\"\\154\"} = E;", "V = \"\\$p\" eq '$p' ? E : E;"},
 		{"for my $e# (A) {\npush A, E if $main::n++ < 60;\n? $e#\nV = $e#;\n}", "my $y# = E;\nmy $z# = sub { $y# = E };\nif (defined $y#) {\nid(E);\n? $y#\n$z#->() if C;\n? $y#\n}", "my $y# = E;\nsub y# { $y# = E if C }\nsub z# { y#() if C; 1 }\n$y# = E;\ntwo(E, V);\n? $y#\nz#();\n? $y#",
 			"my $y# = E;\nsub y# { $_[0]->() if ref $_[0] }\n$y# = E;\ny#(E);\n? $y#\ny#(sub { $y# = E });\n? $y#", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\nst#();\nV = E;\n}\n? $p\n? $q\n? $r\n? $s\nsub st# { last if C }", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\n}\n? $p\n? $q\n? $r\n? $s"},
 		{"sub g# { my $t# = E; goto M# if C; $t# = E; goto N# if C; $t# = E;\nM#:\n? $t#\n$t# = [$t#] if C;\nN#: $t# }\nV = g#();", "eval {\nV = E;\ngoto M# if C;\nB};\nV = E;\nM#:\n? $p\n? $q\nV = E;", "V = E;\nM#:\n? $p\n? $q\nif (C && $main::n++ < 60) { V = E; goto M# }"},
@@ -621,7 +630,7 @@ func (m *maker) part(from []string) string {
 	}
 }
 
-var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|WS|TW)\b|\$#a|#|(?m:^\? )`)
+var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|KX|WS|TW)\b|\$#a|#|(?m:^\? )`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
@@ -652,6 +661,8 @@ func (m *maker) fill(s string, depth int) string {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
 			}
 			return m.fill(m.part(m.exprs), depth-1)
+		case "KX":
+			return m.pick([]string{"0", "1", "0", "1", "2", "-1", "7"})
 		case "WS":
 			return strings.ReplaceAll(m.fill(strings.ReplaceAll(m.pick(asking), "#", "~"), 1), "~", own)
 		case "TW":

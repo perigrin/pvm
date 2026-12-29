@@ -525,7 +525,7 @@ func (l *lowerer) mentions(n node) mention {
 			} else if n.Symbol() == "PMFUNC" && strings.Contains(quoted(s).flags, "e") {
 				all = all || strings.Count(quoted(s).flags, "e") > 1 || strings.Contains(s, "#")
 			}
-			if strings.Contains(s, "<<") && !constantString(s) { // code in it may open a here-document, whose body is elsewhere
+			if _, ok := constantString(s); strings.Contains(s, "<<") && !ok { // code in it may open a here-document, whose body is elsewhere
 				all = true
 				m.text = string(l.file)
 			}
@@ -772,8 +772,13 @@ func (l *lowerer) askAt(q Question) OpID {
 	if q.List {
 		ctx = ListContext
 	}
+	from := len(l.ops)
 	x := l.piece(q.Expr, q.Byte, false, func(n node) Operand { return l.statements(n, 0, 0, ctx, true) })
-	return l.add(Op{Kind: opAsk, Context: ctx, Args: []Operand{x}, Start: q.Byte, End: q.Byte})
+	id := l.add(Op{Kind: opAsk, Context: ctx, Args: []Operand{x}, Start: q.Byte, End: q.Byte})
+	for i := from; i < len(l.ops); i++ {
+		l.ops[i].looks = true
+	}
+	return id
 }
 
 func (l *lowerer) nothing(n node, ctx Context) Operand {
@@ -1258,7 +1263,11 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 	over := l.union(items)
 	overInput := l.overInput(items)
 	head, turn, next, end := l.newBlock(), l.newBlock(), l.newBlock(), l.newBlock()
-	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: 1})
+	least := 1
+	if names[0].at < 0 { // a sort compares two
+		least = 2
+	}
+	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: least})
 	l.branch(some, head, end)
 	scope := l.scope
 	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
@@ -1564,13 +1573,18 @@ func (l *lowerer) signature(n node) {
 			}
 			target := names(name)
 			list := given(name)
-			take := func() Operand {
-				return result(l.emit(name, Op{Kind: opTake, Args: []Operand{list}, Index: at, Step: some}))
+			take := Op{Kind: opTake, Args: []Operand{list}, Index: at, Step: some}
+			if b := &l.bodies[l.body]; byName && b.args != 0 {
+				if b.byName == 0 {
+					b.byName, b.before = l.site('%'), i
+				}
+				take.in, take.key = b.byName, l.keyOf(l.text(name)[1:])
 			}
 			if how == "" {
-				l.write(name, target, take())
+				l.write(name, target, result(l.emit(name, take)))
 				return
 			}
+			take.Step = max(1, some)
 			there, not, end := l.newBlock(), l.newBlock(), l.newBlock()
 			if byName {
 				l.either(there, not)
@@ -1578,8 +1592,7 @@ func (l *lowerer) signature(n node) {
 				l.branch(l.emit(name, Op{Kind: opTurns, Args: []Operand{list}, Index: at + 1}), there, not)
 			}
 			l.start(there)
-			x := result(l.emit(name, Op{Kind: opTake, Args: []Operand{list}, Index: at, Step: max(1, some)}))
-			l.write(name, target, x)
+			l.write(name, target, result(l.emit(name, take)))
 			if how != "=" { // `//=` and `||=` look at what is there
 				keep, stops := l.testOf(strings.TrimSuffix(how, "="))
 				test := l.emit(name, Op{Kind: opTest, Args: []Operand{target}, Keep: keep, runs: runsObject})
@@ -1636,6 +1649,7 @@ func (l *lowerer) words(n node) (words []string, ok bool) {
 	for _, p := range split(down(n, true)) {
 		p = down(p, true)
 		s := l.text(p)
+		fixed, ok := constantString(s)
 		switch {
 		case is(p, "listexpr ::= listexpr PERLY_COMMA term", "listexpr ::= listexpr PERLY_COMMA"):
 			more, ok := l.words(p)
@@ -1647,8 +1661,8 @@ func (l *lowerer) words(n node) (words []string, ok bool) {
 			continue
 		case is(p, "term ::= QWLIST"):
 			words = append(words, strings.Fields(quoted(s).body)...)
-		case constantString(s):
-			words = append(words, quoted(s).body)
+		case ok:
+			words = append(words, fixed)
 		default:
 			return words, false
 		}

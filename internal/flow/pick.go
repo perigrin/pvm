@@ -281,11 +281,11 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 
 // wantarray is what `wantarray` says here.
 func (l *lowerer) wantarray(n node) Operand {
-	op := Op{Kind: opBuiltin, Name: "wantarray", Index: 1}
+	op := Op{Kind: opBuiltin, Name: "wantarray", Step: 1}
 	if l.ret != nil {
-		op.Type, op.Index = one(l.ret.asks), 0
+		op.Type, op.Step = one(l.ret.asks), 0
 		if l.ofCaller(l.ret.ctx) {
-			op.Index = 1
+			op.Step = 1
 		}
 	}
 	return result(l.emit(n, op))

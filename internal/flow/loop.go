@@ -264,8 +264,10 @@ func (r *run) answer(q question) Type {
 			return Type{}
 		}
 		t := rules[op.Kind](r, OpID(q.a), op)
-		r.hides(OpID(q.a), op, t)
-		r.stirs(op)
+		if !op.looks {
+			r.hides(OpID(q.a), op, t)
+			r.stirs(op)
+		}
 		return t
 	case reachedFact:
 		b := &r.blocks[q.a]
@@ -395,7 +397,7 @@ func (r *run) wantedAt(b blockID) Members {
 
 // asksCaller is whether op is a `wantarray` that says what the sub was called in, and nothing else.
 func (op *Op) asksCaller() bool {
-	return op.Kind == opBuiltin && op.Name == "wantarray" && op.Index == 1 && op.Type.none()
+	return op.Kind == opBuiltin && op.Name == "wantarray" && op.Step == 1 && op.Type.none()
 }
 
 // typeOf is what operand o has when operation at runs. What is another name for a place is read now, and not where the
@@ -837,7 +839,7 @@ func (r *run) renamed(v varID) bool {
 // mayDie is whether operation id may die, or a handler while it runs. What only copies does not, nor a write to a variable
 // by a name that is no other's.
 func (r *run) mayDie(id OpID, op *Op) bool {
-	if op.Kind == opAsk || !r.reached(op.block) {
+	if op.looks || !r.reached(op.block) {
 		return false
 	}
 	if r.anytime || r.strangers || r.opened() {

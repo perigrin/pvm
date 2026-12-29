@@ -66,7 +66,8 @@ which all that a place leads to is out with it: the loop starts it for each plac
 A sub has one body for all of its calls: `argsFact` and `givenFact` join what they give, `returnFact` what it gives
 back in each context. So recursion needs no bound. `wantedFact` is what the calls want of it, by which `wantarray` is
 known there (`saysFact` for each block, as a test of it leaves less), and only what is reached for a context is given
-back in it.
+back in it. What a call gives by name, to a sub with named parameters, is written to a hash of the sub (`body.byName`),
+as a list is to a hash in `fill`.
 
 An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
@@ -177,6 +178,15 @@ These are lowered, and have a wide type:
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
+- the variable that a call of an `:lvalue` sub stands for: a call gives a value and not the names of it, so an
+  assignment to it is a write to every place that is out. Following it needs the names that each `return` has, from
+  every sub, as an operand that only the loop knows (the program "an lvalue sub gives the variable");
+- where the file loads a module that is not read, that may call each named sub, and what these write has any value a call
+  may give ("wantarray in a sort block is undef", which loads `List::Util`);
+- a match in a list whose pattern has no group gives `Str | Undef`. Perl gives its true value there, and the program "a
+  match gives what its groups found" wants `Int`: one of the two is to change first;
+- a slice keeps the positions of its keys where all are constants, and one that is deleted keeps none;
+- a string with `\N`, `\c`, `\U` and the like, or with an escape for a character that is not ASCII, is any string;
 - a value that may lead to more than 30 places may lead anywhere, and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:

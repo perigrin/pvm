@@ -102,6 +102,7 @@ type Op struct {
 	direct bool
 	// loses is whether outside code gets all that it lends.
 	loses bool
+	looks bool // whether it is of a question, and no part of the program
 	// until is where the loop ends that op, the start of a turn, is in.
 	until OpID
 	// made is, for an opPlace, whether something is to be written there, so that perl makes it where there is none.
@@ -189,6 +190,8 @@ type body struct {
 	args   varID  // its @_, where it is a sub that has one
 	code   varID  // the place of the sub itself, where it is one
 	runs   []OpID // the operations of it that may run code
+	byName varID  // a hash of what its calls give by name, where it has parameters for that
+	before int    // how many arguments stand before those
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`

@@ -1,5 +1,5 @@
-types 304 of 420
-widest 150 of 651
+types 310 of 420
+widest 149 of 651
 reports 0
 
 a write replaces what its own name held
@@ -256,8 +256,11 @@ two values that trade places in a loop
 a list is not known until it is put there again
 a foreach sees what is pushed while it runs
 a name before a fat comma need not be a key
+a sorted list has the types of what was sorted
 asking a scalar through undef makes it
 the word Inf is text
+a named parameter has what is given by its name
+lists that builtins give
 a sub that asks for its context
 looking inside an element makes it
 s///r gives a copy and writes nothing
@@ -267,6 +270,7 @@ an element is made through a choice
 an index from the end names another element once the array grows
 a sub that pushes moves what an index from the end names
 a sub that reads its argument may write the array by its name
+a hash that is spread into another keeps the keys after it
 a builtin without an operand tests the topic
 wantarray in an eval asks of the eval
 a pattern in a variable may have groups
@@ -279,6 +283,7 @@ a list after an or may make its elements
 an empty string is an empty pattern
 a call written with & gives a list where a list is wanted
 the code to call may stand in braces
+an escape in a string stands for another character
 a list may be repeated a number of times that is not known
 a function of perl may be called by its name alone
 a state array or hash is given its value on the first call only
@@ -303,6 +308,7 @@ the step of a for (;;) comes after next and before the test
 a for (;;) without a test ends only by last
 last with a label leaves the outer loop
 vec writes a part of a string
+s///ee is a string eval
 a pattern made at run time may run code
 a file that is run reaches package variables only
 a loop variable whose place is tied by an earlier turn
