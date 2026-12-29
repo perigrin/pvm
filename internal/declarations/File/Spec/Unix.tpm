@@ -9,7 +9,8 @@ package File::Spec::Unix;
 # canonpath requires a defined path (it returns unless defined $path):
 # measured on 5.42.0, File::Spec::Unix->canonpath(undef) is undef, and any
 # defined string comes back cleaned up, always a Str.
-sub canonpath (Str $class: Str $path) Str;
+multi sub canonpath (Str $class: Str $path) Str;
+multi sub canonpath (Str $class: Str|Undef $path) Str|Undef;
 # catdir joins its arguments with '/' and runs the join through canonpath,
 # so it is always a defined Str, even with zero directories (measured:
 # File::Spec::Unix->catdir() is '').
@@ -46,14 +47,16 @@ sub file_name_is_absolute (Str $class: Str $file) Boolean;
 multi sub path (Str $class:) List[Str];
 multi sub path (Str $class:) Int;
 # no_upwards filters '.' and '..' out of its argument list: in list
-# context the survivors, each a Str; in scalar context grep's count, an
+# context the survivors as they were given; in scalar context grep's count, an
 # Int (measured).
-multi sub no_upwards (Str $class: List[Str] @names) List[Str];
+multi sub no_upwards (Str $class: List[Str] @names) List;
 multi sub no_upwards (Str $class: List[Str] @names) Int;
 # splitpath returns (volume, directory, file), each a defined Str: in
 # list context all three; in scalar context perl's comma operator yields
-# only the last, $file (measured).
-multi sub splitpath (Str $class: Str $path, Optional[Boolean] $no_file) List[Str];
+# only the last, $file (measured). With $no_file the directory is $path as it
+# was given, an object too (measured).
+multi sub splitpath (Str $class: Str $path) List[Str];
+multi sub splitpath (Str $class: Str $path, Boolean $no_file) List;
 multi sub splitpath (Str $class: Str $path, Optional[Boolean] $no_file) Str;
 # splitdir splits the directory portion on '/': in list context the
 # fields, each a Str (possibly ''); in scalar context split's count, an
