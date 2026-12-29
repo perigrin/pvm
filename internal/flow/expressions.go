@@ -1688,6 +1688,9 @@ func (l *lowerer) run(n node, code varID, callee Operand, args []Operand, ctx Co
 		op.shares = l.args()
 	}
 	l.lendsEnd(n, args)
+	if l.ofCaller(ctx) {
+		op.Step = 1
+	}
 	id := l.emit(n, op)
 	l.anyJump(id)
 	if code != 0 && !l.quiet { // it may never come back
@@ -1746,7 +1749,7 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 		l.foreach(n, "", []loopName{{text: "$a", at: -2*at - 2}, {text: "$b", at: -2*at - 3}}, x, func() {
 			switch {
 			case isBlock:
-				l.loop, l.ret = around, &back{ctx: ScalarContext, end: l.newBlock()}
+				l.loop, l.ret = around, &back{ctx: ScalarContext, end: l.newBlock(), asks: Undef}
 				l.block(b, ScalarContext, true)
 				l.jump(l.ret.end)
 				l.start(l.ret.end)
@@ -1881,6 +1884,8 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		return result(l.emit(n, Op{Kind: opBuiltin, Name: name, Args: []Operand{x}, Type: one(Scalar &^ Ref), runs: runsObject}))
 	}
 	switch name {
+	case "wantarray":
+		return l.wantarray(n)
 	case "return":
 		l.returns(n, args)
 		return l.never(n)
@@ -1902,22 +1907,24 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		}
 	case "undef":
 		if len(args) == 1 {
+			place := down(args[0], true)
 			undefined := l.made(n, one(Undef))
-			if strings.HasPrefix(l.text(args[0]), "&") { // a call of it may run an AUTOLOAD then
-				if code, _ := l.callee(args[0]); code != 0 {
+			if strings.HasPrefix(l.text(place), "&") { // a call of it may run an AUTOLOAD then
+				if code, _ := l.callee(place); code != 0 {
 					l.Program.vars[code].unknown = true
 				} else {
 					l.globs = l.globs || !l.quiet
 				}
 			} else {
 				var x Operand
-				if x = undefined; l.plural(args[0]) {
+				if x = undefined; l.plural(place) {
 					x = l.made(n, list{}.typ())
 				}
-				target := l.expr(args[0], VoidContext)
+				target := l.expr(place, VoidContext)
 				l.write(n, target, x)
-				if at := l.operand(target); x == undefined && len(at.vars)+len(at.refs) > 0 { // a scalar it gives back itself
-					undefined = target
+				at := l.operand(target)
+				if x == undefined && len(at.vars) == 1 && len(at.refs) == 0 && !l.Program.vars[at.vars[0]].global && l.text(place)[0] == '$' {
+					undefined = target // it gives a lexical scalar back itself, and of any other place a value
 				}
 			}
 			if l.anytime {

@@ -215,6 +215,7 @@ type cell struct {
 	codes   []bodyID // of a sub: what has its name
 	unknown bool     // and whether something else may
 	proto   bool     // whether a prototype changes what it is given
+	callee  bool     // whether something calls it by its name
 	argsOf  bodyID   // whose @_ it is, or none
 	part    bool     // whether what is written there is put in a part of a string
 
@@ -432,6 +433,9 @@ func (p *Program) finish() {
 	for i := range p.ops {
 		id, op := OpID(i), &p.ops[i]
 		b := p.blocks[op.block].body
+		if op.Kind == opCall {
+			p.vars[op.code].callee = true
+		}
 		def := func(v varID) {
 			p.defines(id, v)
 			x := &p.vars[v]

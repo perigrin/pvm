@@ -200,8 +200,13 @@ func call(r *run, id OpID, op *Op) Type {
 			out = op.Type
 		}
 	}
+	asked := wanted(op.Context)
+	if op.Step == 1 {
+		asked |= r.wantedAt(op.block)
+	}
 	for _, b := range bodies {
 		r.give(question{argsFact, int32(b), 0}, list)
+		r.give(question{wantedFact, int32(b), 0}, one(asked))
 		if to != "" {
 			r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))
 		}
@@ -221,10 +226,11 @@ func giveBack(r *run, id OpID, op *Op) Type {
 	if t.none() {
 		return Type{}
 	}
-	if op.Context != ScalarContext {
+	asked := r.wantedAt(op.block)
+	if op.Context != ScalarContext && asked&True != 0 {
 		r.give(question{returnFact, body, varID(ListContext)}, t.values().typ())
 	}
-	if op.Context != ListContext {
+	if op.Context != ListContext && asked&(False|Undef) != 0 {
 		r.give(question{returnFact, body, varID(ScalarContext)}, single(r.scalar(t)))
 	}
 	return one(Void)
@@ -694,6 +700,13 @@ func builtin(r *run, id OpID, op *Op) Type {
 	}
 	if len(op.Args) == 0 {
 		x = Scalar
+	}
+	if op.Name == "wantarray" {
+		x = op.Type.Members
+		if op.Index == 1 {
+			x |= r.wantedAt(op.block)
+		}
+		return one(x)
 	}
 	if len(op.Name) == 2 && op.Name[0] == '-' {
 		return one(op.Type.Members | r.overloaded(x, 0))

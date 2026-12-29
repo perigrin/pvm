@@ -16,6 +16,7 @@ type about uint8
 const (
 	resultFact  about = iota // a: the operation whose result it is
 	reachedFact              // a: the block that is entered; the type is Void then
+	saysFact                 // a: the block; what `wantarray` says there
 	entryFact                // a: the block, v: the place, as the block finds it
 	afterFact                // a: the operation, v: the place, as the operation that names it leaves it
 	struckFact               // a: the operation, v: the place, as an operation that does not name it leaves it
@@ -29,6 +30,7 @@ const (
 	blessedFact              // v: the place; whether something blesses it
 	ranFact                  // a: the body; the subs that run while it does
 	openFact                 // whether outside code runs at all
+	wantedFact               // a: the sub; what `wantarray` says in it, by each of its calls
 	argsFact                 // a: the sub; the list of its arguments, of every call
 	givenFact                // a: the sub; a reference to each place that stands among them
 	returnFact               // a: the sub, v: the context; what it gives
@@ -276,6 +278,18 @@ func (r *run) answer(q question) Type {
 			}
 		}
 		return Type{}
+	case saysFact:
+		b := &r.blocks[q.a]
+		if b.entry {
+			return r.ask(question{wantedFact, int32(b.body), 0})
+		}
+		var out Members
+		for _, e := range b.preds {
+			if r.taken(e) {
+				out |= r.wantedBy(e)
+			}
+		}
+		return one(out)
 	case entryFact:
 		return r.entry(blockID(q.a), q.v)
 	case afterFact:
@@ -301,6 +315,10 @@ func (r *run) answer(q question) Type {
 		return r.spill(q.v)
 	case openFact:
 		return isTrue(r.Program.open)
+	case wantedFact:
+		if b := &r.bodies[q.a]; !r.called(bodyID(q.a)) || b.named && !r.vars[b.code].callee { // one that is not used has types too
+			return one(Boolean | Undef)
+		}
 	case argsFact:
 		if b := &r.bodies[q.a]; b.parent == none || !r.called(bodyID(q.a)) {
 			return anyList
@@ -355,6 +373,29 @@ func (r *run) taken(e edge) bool {
 		return c.truth() == (e.arm == 0)
 	}
 	return !r.scalar(t).keep(op.Keep[e.arm]).none()
+}
+
+// wantedBy is what `wantarray` says where e leads to: where its test asked that, what this let through.
+func (r *run) wantedBy(e edge) Members {
+	m := r.wantedAt(e.from)
+	if e.test == none || r.ops[e.test].Kind != opTest {
+		return m
+	}
+	op := &r.ops[e.test]
+	if a := op.Args[0]; a.kind == resultOf && r.ops[a.op].asksCaller() {
+		return m & op.Keep[e.arm]
+	}
+	return m
+}
+
+// wantedAt is what `wantarray` says in block b, of the sub.
+func (r *run) wantedAt(b blockID) Members {
+	return r.ask(question{saysFact, int32(b), 0}).Members
+}
+
+// asksCaller is whether op is a `wantarray` that says what the sub was called in, and nothing else.
+func (op *Op) asksCaller() bool {
+	return op.Kind == opBuiltin && op.Name == "wantarray" && op.Index == 1 && op.Type.none()
 }
 
 // typeOf is what operand o has when operation at runs. What is another name for a place is read now, and not where the

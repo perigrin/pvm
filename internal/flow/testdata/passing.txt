@@ -1,4 +1,4 @@
-types 302 of 420
+types 304 of 420
 widest 150 of 651
 reports 0
 
@@ -258,6 +258,7 @@ a foreach sees what is pushed while it runs
 a name before a fat comma need not be a key
 asking a scalar through undef makes it
 the word Inf is text
+a sub that asks for its context
 looking inside an element makes it
 s///r gives a copy and writes nothing
 an argument far along is not lost
@@ -267,6 +268,7 @@ an index from the end names another element once the array grows
 a sub that pushes moves what an index from the end names
 a sub that reads its argument may write the array by its name
 a builtin without an operand tests the topic
+wantarray in an eval asks of the eval
 a pattern in a variable may have groups
 an empty pattern stands for the last one that matched
 a constant before an or leaves the element itself

@@ -237,6 +237,29 @@ func TestCalled(t *testing.T) {
 	})
 }
 
+// TestWanted: `wantarray` says what the calls that lead to it ask for, and what a sub gives in one context is not what it
+// gives in another.
+func TestWanted(t *testing.T) {
+	const sub = "my $w;\nsub f { $w = wantarray ? [] : defined(wantarray) ? 1 : 'a'; $w }\n"
+	holds(t, map[string]string{
+		"a scalar":              sub + "my $x = f();\n#: $x  Int\n#: $w  Undef | Int",
+		"a list":                sub + "my ($x) = f();\n#: $x  ArrayRef",
+		"nothing":               sub + "f();\n#: $w  Undef | Str",
+		"two calls":             sub + "f();\nmy $x = f();\n#: $x  Str\n#: $w  Undef | Str",
+		"the last of a sub":     sub + "sub g { f() }\nmy ($x) = g();\n#: $x  ArrayRef",
+		"of either":             "sub f { return wantarray ? [] : 1 }\nsub g { f() }\nmy ($x) = g();\nmy $y = g();\n#: $x  ArrayRef\n#: $y  Int",
+		"goto":                  sub + "sub g { goto &f }\nmy $x = g();\n#: $x  Int",
+		"in a loop":             sub + "sub g { for (1) { f() } }\nmy $x = g();\n#: $w  Undef | Str",
+		"the last of an eval":   sub + "sub g { eval { f() } }\nmy ($x) = g();\n#: $x  Undef | ArrayRef",
+		"in an eval":            "sub f { my $x = eval { wantarray ? [] : 1 }; $x }\nmy ($y) = f();\n#: $y  Int",
+		"an eval alone":         "my $x = 1;\nsub f { eval { $x = wantarray // [] }; 1 }\nmy ($y) = f();\n#: $x  Int | ArrayRef",
+		"in a sort block":       "my $x = 1;\nsub f { my @l = sort { $x = wantarray // []; 0 } 1, 2; 1 }\nmy ($y) = f();\n#: $x  Int | ArrayRef",
+		"one that others call":  "our $x;\nsub f { $x = wantarray ? [] : 1 }\nf();\nnosuch->can('f');\nmy $c = \\&{'f'};\n$c->();\n#: $x  Scalar",
+		"one that nobody calls": "sub f { my $x = wantarray ? [] : 1;\n#: $x  Int | ArrayRef\n}",
+		"of the file":           "my $x = wantarray;\n#: $x  Undef | True | False",
+	})
+}
+
 // TestOtherNames: a write by another name for a variable, and by code that a call or a pattern runs.
 func TestOtherNames(t *testing.T) {
 	holds(t, map[string]string{
@@ -425,17 +448,21 @@ func TestWrittenLater(t *testing.T) {
 		return "my ( $x, $y ) = ( 1, 2 );\nfor my $e (" + list + ") { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}"
 	}
 	holds(t, map[string]string{
-		"a list in a list": turn("0, ( 4, $x )"),
-		"a do":             "my $x = 1;\nfor my $e ( 0, do { $x } ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
-		"a list repeated":  turn("0, ($x) x 2"),
-		"a my":             "for my $e ( 0, my ( $x, $y ) = ( 1, 2 ) ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
-		"a my twice":       "for my $e ( my ( $x, $x ) = ( 1, 'a' ) ) {\n#: $e  Scalar\n}",
-		"two at a time":    "my ( $x, $y ) = ( 1, 'a' );\nfor my ( $d, $e ) ( 0, $y, 1, $x ) { my $p = $d;\n#: $p  Int\n$x = [];\n}",
-		"undef":            "my $x = 1;\nmy ($p) = ( undef $x, $x = 'q' );\n#: $p  Str",
-		"a target":         "my ( $x, $y ) = ( 5, 7 );\n( $y, $x ) = ( 1, ( $y = undef ) );\n#: $x  Undef | Int",
-		"in a do":          "my ( $p, $x, $y ) = ( 1, 'a', 'b' );\n($p) = ( do { ++$x }, sub { $x = $y; 3 }->() );\n#: $p  Str",
-		"formline":         "my ( $x, $y ) = ( [], 7 );\nformline( '^<< @<<', $x, $y );\n#: $x  Str | ArrayRef",
-		"a tied read":      "tie *F, 'T';\nmy $x;\nread F, $x, 1;\n#: $x  Scalar",
+		"a list in a list":            turn("0, ( 4, $x )"),
+		"a do":                        "my $x = 1;\nfor my $e ( 0, do { $x } ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
+		"a list repeated":             turn("0, ($x) x 2"),
+		"a my":                        "for my $e ( 0, my ( $x, $y ) = ( 1, 2 ) ) { my $p = $e;\n#: $p  Int | ArrayRef\n$x = [];\n}",
+		"a my twice":                  "for my $e ( my ( $x, $x ) = ( 1, 'a' ) ) {\n#: $e  Scalar\n}",
+		"two at a time":               "my ( $x, $y ) = ( 1, 'a' );\nfor my ( $d, $e ) ( 0, $y, 1, $x ) { my $p = $d;\n#: $p  Int\n$x = [];\n}",
+		"undef":                       "my $x = 1;\nmy ($p) = ( undef $x, $x = 'q' );\n#: $p  Str",
+		"undef in parentheses":        "my $x = 1;\nmy ($p) = ( undef( ($x) ), $x = 'q' );\n#: $p  Str",
+		"undef of a package variable": "our $x = 1;\nmy ($p) = ( undef $x, $x = 'q' );\n#: $p  Undef",
+		"undef of a new one":          "my ($p) = ( undef( my $x ), $x = 'q' );\n#: $p  Undef",
+		"undef of an element":         "my @x = 1;\nmy ($p) = ( undef $x[0], $x[0] = 'q' );\n#: $p  Undef",
+		"a target":                    "my ( $x, $y ) = ( 5, 7 );\n( $y, $x ) = ( 1, ( $y = undef ) );\n#: $x  Undef | Int",
+		"in a do":                     "my ( $p, $x, $y ) = ( 1, 'a', 'b' );\n($p) = ( do { ++$x }, sub { $x = $y; 3 }->() );\n#: $p  Str",
+		"formline":                    "my ( $x, $y ) = ( [], 7 );\nformline( '^<< @<<', $x, $y );\n#: $x  Str | ArrayRef",
+		"a tied read":                 "tie *F, 'T';\nmy $x;\nread F, $x, 1;\n#: $x  Scalar",
 	})
 }
 

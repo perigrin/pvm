@@ -479,6 +479,8 @@ var (
 			"my $x# = E;\nfor my $t# (E, 1) {\neval { $x# = E; $t# = E; $x# = E };\n? $x#\n}", "my $x# = E;\neval { eval { $x# = E; OP; $x# = E }; $x# = E if C; OP };\n? $x#", "my $x# = E;\neval { $x# = [E, $x#]; $x# = { a => $x# }; $x# = \\$x#; 1 };\n? $x#",
 			"my @x# = E;\neval { @x# = (E, E); OP; $x#[0] = E; OP; push @x#, E };\n? $x#[0]\n? $x#[1]", "eval {\nV->();\n? W\nB};", "eval {\nV->isa('X');\n? W\nV = E;\n};\n? W", "eval {\n$h{k}->(E);\n? $h{k}\n&{$h{k}}(V);\n? $h{k}\n};",
 			"eval {\nV->(V = E);\n? W\n};", "my $t#;\nV = defined $$t# ? 1 : 0;\nV = $t#;", "my $t#;\neval { V = ref $$t#; V = E };\nV = $t#;\n? $p\n? $q\n? $r\n? $s"},
+		{"WS\nV = w#();\n(V) = w#();\nw#();\nV = V;", "WS\nsub x# { TW }\nV = x#();\n(V) = x#();\nx#();\n? $w#", "WS\nsub x# { TW; }\nx#();\n? $w#", "WS\nsub x# { TW }\nV = [x#()];\n? $w#", "WS\nsub x# { return TW }\nsub y# { x#() }\nV = (y#())[0];\n? $w#",
+			"WS\nV = do { TW };\n? $w#", "my $w# = 1;\nmy $x# = sub { $w# = wantarray; TW };\nV = $x#->();\n? $w#\n(V) = $x#->();\n? $w#\n$x#->();\n? $w#\nsub w# { wantarray ? E : E }", "WS\nfor (1) { TW }\n? $w#", "WS\nsub x# { for (1) { TW } }\nV = x#();\n? $w#"},
 		{"for my $e# (A) {\npush A, E if $main::n++ < 60;\n? $e#\nV = $e#;\n}", "my $y# = E;\nmy $z# = sub { $y# = E };\nif (defined $y#) {\nid(E);\n? $y#\n$z#->() if C;\n? $y#\n}", "my $y# = E;\nsub y# { $y# = E if C }\nsub z# { y#() if C; 1 }\n$y# = E;\ntwo(E, V);\n? $y#\nz#();\n? $y#",
 			"my $y# = E;\nsub y# { $_[0]->() if ref $_[0] }\n$y# = E;\ny#(E);\n? $y#\ny#(sub { $y# = E });\n? $y#", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\nst#();\nV = E;\n}\n? $p\n? $q\n? $r\n? $s\nsub st# { last if C }", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\n}\n? $p\n? $q\n? $r\n? $s"},
 		{"sub g# { my $t# = E; goto M# if C; $t# = E; goto N# if C; $t# = E;\nM#:\n? $t#\n$t# = [$t#] if C;\nN#: $t# }\nV = g#();", "eval {\nV = E;\ngoto M# if C;\nB};\nV = E;\nM#:\n? $p\n? $q\nV = E;", "V = E;\nM#:\n? $p\n? $q\nif (C && $main::n++ < 60) { V = E; goto M# }"},
@@ -523,6 +525,14 @@ var (
 		`(?:\bA\b|@[ab]\b|@main::a\b|'main::a'\}|@w#|%h)[^=;{\n]* = `)
 )
 var constantName = regexp.MustCompile(`\bN[013SENU]\b`)
+
+// asking is a sub w# that has what it is asked for, and tails are what may end one that calls it.
+var (
+	asking = strings.Split("my $w#;\nsub w# { $w# = wantarray; return E if $w#; E }|my $w#;\nsub w# { $w# = wantarray ? [] : defined(wantarray) ? 1 : 'a'; $w# }|my $w#;\nsub w# { if (wantarray) { return ([], E) } unless (defined wantarray) { $w# = E; return } $w# = {}; 1 }|"+
+		"my $w#;\nsub w# { $w# = eval { wantarray ? E : [] }; wantarray ? {} : 'a' }|my $w#;\nsub w# { my @l = sort { $w# = wantarray // {}; 0 } 1, 2; !wantarray and return []; ($w#, 1) }|my $w#;\nsub w# { eval { $w# = wantarray // {}; $w# } }", "|")
+	tails = strings.Split("w#()|return w#()|C ? w#() : E|w#() || w#()|(w#(), w#())|goto &w#|&w#|eval { w#() }|return eval { w#() }|do { w#(); w#() }|[w#()]|!w#()|(w#())[0]|if (C) { w#() } else { E }|w#() if C|w#() or w#()|"+
+		"eval { w#(); 1 } or w#()|return (1, w#())|my ($x) = w#()|my $x = w#()|scalar(w#())|reverse w#()|try { w#() } catch ($e) { }|$w# = wantarray|w#() // w#()|(w#()) x 2|\"@{[ w#() ]}\"|w#() && w#()|{ w#() }|unless (w#()) { w#() }|map { w#() } 1|return map { $w# = wantarray } 1|eval { return w#() }", "|")
+)
 
 // dying is what may die, in an eval of the statements above.
 var dying = strings.Split("die|@{V}|%{V}|${V}|${id(E)}|@{id(E)}|id(E)->[0]|V->[0]|V->{k}|(V = E)|sqrt(V)|V % V|V->()|(V . 'a')|$sub->(V, E)|c()|sort(@{V})|[@{V}]|$ref->$*|push(@{V}, 1)|(P = E)|(local $_ = E)", "|")
@@ -611,7 +621,7 @@ func (m *maker) part(from []string) string {
 	}
 }
 
-var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP)\b|\$#a|#|(?m:^\? )`)
+var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|WS|TW)\b|\$#a|#|(?m:^\? )`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
@@ -642,6 +652,10 @@ func (m *maker) fill(s string, depth int) string {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
 			}
 			return m.fill(m.part(m.exprs), depth-1)
+		case "WS":
+			return strings.ReplaceAll(m.fill(strings.ReplaceAll(m.pick(asking), "#", "~"), 1), "~", own)
+		case "TW":
+			return strings.ReplaceAll(m.fill(strings.ReplaceAll(m.pick(tails), "#", "~"), 1), "~", own)
 		case "OP":
 			return m.fill(m.part(dying), 0)
 		case "C":

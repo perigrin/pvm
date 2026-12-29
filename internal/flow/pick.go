@@ -241,6 +241,7 @@ const tailContext Context = 9
 // back is where a return in an eval goes, with the value it gives there.
 type back struct {
 	ctx  Context
+	asks Members // what `wantarray` says in it, with what it says of the sub where ctx is also that of the sub
 	end  blockID
 	arms []Operand
 }
@@ -264,7 +265,11 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 	l.twofold++
 	defer func() { l.twofold-- }()
 	list, scalar, end := l.newBlock(), l.newBlock(), l.newBlock()
-	l.either(list, scalar)
+	if code == 0 {
+		l.either(list, scalar)
+	} else {
+		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.wantarray(n)}, Keep: [2]Members{True, False | Undef}}), list, scalar)
+	}
 	l.start(list)
 	emit(lower(ListContext), ListContext)
 	l.jump(end)
@@ -272,6 +277,32 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 	emit(lower(ScalarContext), ScalarContext)
 	l.jump(end)
 	l.start(end)
+}
+
+// wantarray is what `wantarray` says here.
+func (l *lowerer) wantarray(n node) Operand {
+	op := Op{Kind: opBuiltin, Name: "wantarray", Index: 1}
+	if l.ret != nil {
+		op.Type, op.Index = one(l.ret.asks), 0
+		if l.ofCaller(l.ret.ctx) {
+			op.Index = 1
+		}
+	}
+	return result(l.emit(n, op))
+}
+
+// ofCaller is whether what is lowered in ctx may be in that of the call of the sub instead.
+func (l *lowerer) ofCaller(ctx Context) bool { return l.twofold > 0 && ctx != ListContext }
+
+// wanted is what `wantarray` says in ctx.
+func wanted(ctx Context) Members {
+	switch ctx {
+	case ListContext:
+		return True
+	case VoidContext:
+		return Undef
+	}
+	return False
 }
 
 // inContext lowers args, what stands between the commas, as a list or as the last of them.
@@ -325,7 +356,7 @@ func (l *lowerer) eval(n, block node, ctx Context) Operand {
 	end := l.newBlock()
 	fails := l.caught(n)
 	around := l.ret
-	r := &back{ctx: ctx, end: end}
+	r := &back{ctx: ctx, end: end, asks: wanted(ctx)}
 	l.ret = r
 	x := l.arm(n, l.block(block, ctx, true), ctx, everything)
 	l.jump(end)
