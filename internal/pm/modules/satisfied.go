@@ -18,10 +18,13 @@ use Config;
 use Module::Metadata;
 my $self_contained = shift @ARGV;
 my @inc = @INC;
-# On Windows @INC has slashes and Config has backslashes for the same directory.
+# On Windows @INC has C:/Strawberry where Config has C:\STRAWB~1.
 sub plain {
 	my ($dir) = @_;
-	$dir = lc($dir) =~ tr{\\}{/}r if $^O eq "MSWin32";
+	if ($^O eq "MSWin32") {
+		require Win32;
+		$dir = lc(Win32::GetLongPathName($dir) // $dir) =~ tr{\\}{/}r;
+	}
 	return $dir;
 }
 if ($self_contained eq "true") {
