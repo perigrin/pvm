@@ -390,6 +390,7 @@ var (
 		{"(sort V, E)[0]", "(sort(V, E))[0]", "(sort { $a cmp $b } V, E)[0]", "(sort by V, E)[0]", "(sort { $a .= 'x'; 0 } map { $_ } V, E)[0]", "(sort { $b <=> $a } (E, V))[-1]", "(sort(lst(E)))[0]", "(sort(lst(E), V))[0]", "(sort +lst(E))[0]", "(sort lst E)[0]",
 			"(sort keys %main::h)[0]", "(reverse sort @main::a)[0]", "(sort map { E } 1, 2)[0]", "(sort grep { C } V, E)[0]", "(sort split /a/, V)[0]", "scalar(reverse sort V, E)", "do { my ($t) = sort(V, E); $t }"},
 		{"(V =~ s/a/b/r)", "(E =~ s/^/b/r)", "(V =~ tr/a/b/r)", "((V =~ s/a/E/er) // E)", "9007199254740993", "(E == 9007199254740992)", "1000000000000000", "(1e15 . '')", "(V + 9007199254740993)"},
+		{"(grep { E } none())[0]", "(grep { C } split /,/, '')[0]", "(sort { $a cmp $b } none())[0]", "(sort by none())[0]", "scalar(grep { E } none())", "(grep { C } map { V } none())[0]", "(map { E } none())[0]", "(P =~ s/zz//)", "chomp(P)"},
 		{"scalar(localtime 0)", "(localtime 0)[5]", "scalar(split /a/, V)", "(split /a/, V)[0]", "scalar(stat '/')", "(stat '/')[2]", "scalar(reverse V, E)", "(reverse V, E)[0]", "scalar(keys %main::h)", "(keys @main::a)[0]",
 			"(values %main::h)[0]", "(each %main::h)[1]", "scalar(each @main::a)", "scalar(%main::h)", "delete($main::h{k})", "(delete @main::h{'k', 'l'})[0]", "scalar(splice @main::a, 0, 1)", "select()", "readline(DATA)"},
 	}
@@ -460,6 +461,11 @@ var (
 		{"my ($k#) = sort { s/\\d//g for $a, $b; $a cmp $b } V, V;\n? $k#", "my ($k#) = sort { for ($a, $b) { $_ .= 'q' } 1 } map { $_ } 1, 26;\n? $k#", "my ($k#) = sort { map { $_ = [] } $a, $b; 1 } 1, V;\n? $k#", "my ($k#) = sort { ($a, $b) = map { \"$_ \" } $a, $b; 1 } 1, 2;\n? $k#",
 			"sub app# { $_ .= 'x' for $a, $b; $a cmp $b }\nmy ($k#) = sort app# 1, V;\n? $k#", "sub app# { $_[0] .= 'x'; 1 }\nmy ($k#) = sort { app#($a) } 1, V;\n? $k#"},
 		{"formline('^<< @<<', V, V);\n? W", "formline('^<<', V);", "formline('^##', V);", "$re = '^*';\nformline($re, V);", "formline('@<<', V);", "tie *F#, 'T';\nread F#, V, 1;", "V = do { use integer; bless([], 'O') <=> E };"},
+		// lists with nothing in them, and texts that nothing is changed in
+		{"if (grep { E } values %main::h) {\nB} else {\nB}", "my @e# = sort { $a cmp $b } map { E } none();\nV = $e#[0];", "sub e# { return grep { E } @_[1 .. $#_], none() }\nV = e#(V);\nmy ($k#) = e#(V, E);\n? $k#", "V = E if !grep { $_ = E } none();"},
+		{"P =~ s/zz//;", "chomp(P);", "P =~ tr/~//d;", "P = E;\nP =~ s/zz//;\nV = P;", "$h{k} = E;\nchomp $h{k};\nV = $h{k};", "$a[0] = E;\n$a[0] =~ s/zz//;\nV = $a[0];", "@h{'k', 'l'} = (E, E);\nchomp(@h{'k', 'l'});\nV = $h{l};",
+			"my $r# = { k => [E], l => E };\n$r#->{k}[0] =~ s/zz//;\nchomp $r#->{l};\nV = $r#->{k}[0];\nV = $r#->{l};", "V = E;\nmy $r# = \\V;\n$$r# =~ s/zz//;\nV = $$r#;", "sub { $_[0] =~ s/zz// }->(P);", "P &&= E;", "$h{k} = E;\n$h{k} ||= E;\nV = $h{k};",
+			"for my $e# (P) { chomp $e# }", "$a[0] = E;\nopen my $f#, '<', '/';\nread($f#, $a[0], 1);\nV = $a[0];"},
 		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
 			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "my ($k#) = sort { $a .= 'x'; 0 } map { $_ + 1 } 1, V;\n? $k#", "sub app# { $b = [] if ::c(); 0 }\nmy ($k#) = sort app# map { $_ + 1 } 1, V;\n? $k#", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
 		{"sub out# :prototype() { return E }\nV = out#();", "sub out# :prototype() { return E if C; V = E }\nV = out#() if C;", "sub out# :prototype() { die 'a' }\nV = eval { out#() };", "sub out# :prototype() { exit 1 }\nexit out#() if C && C;",
@@ -569,8 +575,8 @@ func randomProgram(r *rand.Rand) string {
 	m.exprs, m.stmts = some(expressions), some(statements)
 	src := "use v5.40; no warnings; " + m.pick([]string{"no strict 'refs'; ", ""}) + "use feature qw(try defer keyword_any keyword_all bareword_filehandles);\n" +
 		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
-		"sub id { $_[0] } sub poke { $_[0] = c() ? [] : 'k' if c() } sub by { $a cmp $b } sub lst { (c() ? {} : 'l', $_[0]) } my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n" +
-		"sub two { ($_[1], $_[0]) } sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
+		"sub id { $_[0] } sub none { return } sub poke { $_[0] = c() ? [] : 'k' if c() } sub by { $a cmp $b } sub lst { (c() ? {} : 'l', $_[0]) } my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n" +
+		"sub two { ($_[1], $_[0]) } use List::Util (); sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
 	if m.Intn(3) == 0 {
 		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}

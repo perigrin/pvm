@@ -537,7 +537,7 @@ func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
 			r.putAll(hashes, anyKey, r.scalar(t))
 		case even:
 			key = anyKey
-			if o.kind == literal {
+			if o.kind == literal && o.fixed.prints() {
 				key = r.keys[o.fixed.text]
 			}
 		default:

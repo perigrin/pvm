@@ -16,8 +16,8 @@ const compares = `(?:<=>|<=|>=|==|!=|<\b|>\b|<\s|>\s|\b(?:cmp|eq|ne|lt|gt|le|ge)
 var (
 	fatComma = regexp.MustCompile(`^(?:\s|#.*\n)*=>`)
 	aWord    = regexp.MustCompile(`^[\w\p{L}\p{N}]+$`)
-	// bare is what stands before `=>` as a string.
-	bare      = regexp.MustCompile(`^[\p{L}_][\w\p{L}\p{N}]*(?:(?:::|')[\w\p{L}\p{N}]+)*$`)
+	// bare is what stands before `=>` as a string. A name with a package is one only where there is no such sub.
+	bare      = regexp.MustCompile(`^[\p{L}_][\w\p{L}\p{N}]*$`)
 	writesOne = regexp.MustCompile(`=|\bundef\b|\+\+|--`)
 )
 
@@ -1627,7 +1627,7 @@ func (l *lowerer) subscript(n node, k []node, ctx Context) Operand {
 // key lowers what stands in the brackets of an element: a word is a string between those of a hash.
 func (l *lowerer) key(n node, elem byte) Operand {
 	n = down(n, false)
-	if elem == '{' && (n.Symbol() == "BAREWORD" || is(n, "term ::= BAREWORD") || n.Readings() > 1 && aWord.MatchString(l.text(n))) {
+	if elem == '{' && aWord.MatchString(l.text(n)) && (n.Symbol() == "BAREWORD" || is(n, "term ::= BAREWORD") || n.Readings() > 1) {
 		return Operand{kind: literal, fixed: text(l.text(n))}
 	}
 	return l.expr(n, ScalarContext)
@@ -2111,7 +2111,7 @@ func (l *lowerer) writeText(n node, t Operand, surely bool) {
 	}
 	l.write(n, t, l.made(n, one(Str)))
 	if last := &l.ops[len(l.ops)-1]; last.Kind == opWrite && !surely {
-		last.sure = false
+		last.sure, last.perhaps = false, true
 	}
 }
 
@@ -2173,6 +2173,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		for _, a := range args {
 			if d := down(a, false); is(d, "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE") || d.Symbol() == "myattrterm" && l.plural(d) {
 				parts = append(parts, l.targets(a)...)
+			} else if is(d, "term ::= KW_LOCAL term") && l.plural(d) {
+				l.expr(a, ListContext)
+				parts = append(parts, l.targets(d.Child(0, 1))...)
 			} else {
 				parts = append(parts, a)
 			}

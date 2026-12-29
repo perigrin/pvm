@@ -97,9 +97,9 @@ type Op struct {
 	// cell is the place whose versions say what it has, and list that of the array it is in, where they are followed.
 	cell, list varID
 	// onto is what the first operand of a write stands for, by any other name too, and direct is whether it is only that
-	// place, which it writes each time.
-	onto   stands
-	direct bool
+	// place, which it writes each time. perhaps is whether it may leave the place as it is.
+	onto            stands
+	direct, perhaps bool
 	// loses is whether outside code gets all that it lends.
 	loses bool
 	looks bool // whether it is of a question, and no part of the program
@@ -401,7 +401,7 @@ func (p *Program) finish() {
 			}
 			op.part = op.part || op.onto.part
 			o := op.Args[0]
-			op.direct = o.kind == resultOf && p.ops[o.op].Kind == opPlace && p.ops[o.op].elem != 0
+			op.direct = !op.perhaps && o.kind == resultOf && p.ops[o.op].Kind == opPlace && p.ops[o.op].elem != 0
 			for _, ref := range op.onto.refs {
 				if t := &p.ops[ref]; op.Kind != opFill && op.Kind != opMove || t.elem == '[' || t.elem == '{' {
 					p.follow(t.cell)

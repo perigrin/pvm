@@ -60,7 +60,7 @@ These are the orchestrator's calls.
 
 | Finding | What psc says |
 |---|---|
-| certain, and perl dies or warns | an error, or a warning where perl only warns, with the codes of today |
+| certain, and perl dies or warns | an error, also where perl warns and goes on, as for `1 + undef`; a warning where perl converts the value, as in `42 + "x"`, or an object may overload, and where numbers are compared with an undef, as in `[] < undef`; with the codes of today |
 | possible, and the value was written in the program | a note (perigrin, 2026-12-26: "Give a note") |
 | possible, and the value was declared, read from outside, absent, computed, brought back after a test, or past the eighth position | nothing, unless `--warn-possible-undef` or `--warn-possible-mismatch` asks |
 | possible, and the value comes from code that cannot be read | nothing |
@@ -83,7 +83,7 @@ Two counts are recorded from the first stage on, and each only goes up: programs
 
 ## 6. What the current analysis knows and the specification does not say
 
-It is carried over, each with its tests: calls that perl refuses as it compiles (arity, a slot for a scalar reference), which `internal/conformance` asks for; the arity of declared subs; handles and bare words; from where in its own statement a `my` is in force; `no warnings` by category; names that nothing declares, with the imports that may bring them; the errors of strict that are held back; the note on readings that differ; what `psc parse` needs to show one tree; one report to a place, with the line that gives the undef and the hint how to guard it.
+It is carried over, each with its tests: calls that perl refuses as it compiles (arity, a slot for a scalar reference), which `internal/conformance` asks for; the arity of declared subs; handles and bare words; from where in its own statement a `my` is in force; `no warnings` by category; names that nothing declares, with the imports that may bring them; the errors of strict that are held back; the note on readings that differ; what `psc parse` needs to show one tree; one report to a place, with the line that gives the undef and the hint how to guard it; the warning on a loop that changes the array it runs over.
 
 In four things it is narrower than the specification: a sub of the program that only wraps a test, a group of digits in a pattern, a constant string under `eval`, and the formats of `sprintf`. Before stage 3 ends they are put to perigrin as one list: drop them, or propose them for the specification.
 
