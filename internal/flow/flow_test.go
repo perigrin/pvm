@@ -366,7 +366,7 @@ func TestSort(t *testing.T) {
 		"by fields":                   "my %h;\nmy ($x) = sort { $h{$a} <=> $h{$b} or lc($a) cmp lc $b or $a->[0] <=> $b->[0] } 1, 2;\n#: $x  Undef | Int",
 		"by a reader":                 "sub by { $a <= $b || $a == $b }\nmy ($x) = sort by 1, 2;\n#: $x  Undef | Int",
 		"written in turn":             "my $q = 'a';\nfor my $k ( sort $q, 1 ) {\n#: $k  Str | Regex\n$q = qr/a/;\n}\nmy $r = 'a';\nfor my $k ( 1, grep { $_ } $r ) {\n#: $k  Str | ArrayRef\n$r = [];\n}",
-		"by, and a star":              names + "my ($x) = sort by *STDOUT;\n#: $x  Scalar",
+		"by, and a star":              names + "my ($x) = sort by *STDOUT, 1;\n#: $x  Scalar",
 		"by, and a paren":             names + "my ($x) = sort by ( 3, 1 );\n#: $x  Undef | Int",
 	})
 }
@@ -633,6 +633,10 @@ func TestEveryWay(t *testing.T) {
 		"a number of 16 digits as a key":                          "my %h;\n$h{1234567890123456} = 'x';\nmy %g = ( 1234567890123456 => [] );\n#~ $h{'1234567890123456'}  Undef | Str\n#~ $g{'1234567890123456'}  Undef | ArrayRef",
 		"a sub with its package before a comma":                   "sub K::BAR { return 'bar' }\nmy @l = ( K::BAR => 1 );\nmy %h = ( bar => [] );\nmy ( $x, $y, %g ) = ( K::BAR => $h{K::BAR} );\n%g = ( K::BAR => 1 );\n#~ $y  Undef | ArrayRef\n#~ $g{bar}  Undef | Str",
 		"a pipe of two locals":                                    "our ( $r, $w );\npipe( local ( $r, $w ) );\n#~ $r  Undef | GlobRef\n#~ $w  Undef | GlobRef",
+		"a sort of one value":                                     "my @b = (5);\nmy $x = 1;\nmy @s = sort { $x = []; 0 } @b;\n#: $x  Int\n@s = sort { $x = []; 0 } @b, 6;\n#: $x  ArrayRef",
+		"a tr that only counts makes no element":                  "my @a = ( 1, {} );\nmy $n = $a[2] =~ tr/z//;\n#: $a[-1]  HashRef\n$n = $a[2] =~ tr/a-c/abc/;\n#~ $a[-1]  Undef | Str | HashRef",
+		"pos makes the element":                                   "my @a = ( 1, {} );\nmy $p = pos( $a[2] );\n#: $a[-1]  Undef",
+		"a comparison makes the element that it is given":         "my @a = ( 1, {} );\nmy @s = sort { $a->{x} <=> $b->{x} } $a[2], 1;\n#~ $a[-1]  Undef | Int | HashRef",
 		"what undef gives":                                        "our $x = 3;\nmy $y = 4;\nmy $s = undef + $y;\nmy ( $t, $u ) = ( undef(*STDOUT), undef *x );\n#: $s  Undef\n#: $t  Undef\n#: $u  Undef",
 		"an array after an item that writes":                      "my ( $p, $q, $s, @b ) = ( 'a', 'x' );\n( $s, @b ) = ( ( $q .= 2 ), $p, 1 );\n#: $b[0]  Str\n#: $b[1]  Str",
 		"a list assignment of what a part of it has just written": "my ($p, $q) = (5, 1);\n($q, $p) = ([], (undef $q));\n#: $p  Undef | ArrayRef\n($q, $p) = ({}, ($q = 1));\n#: $p  Int | HashRef\nmy @l;\n($q, @l) = ({}, 1, (undef $q));\n#: $l[1]  Undef | HashRef\n($q, my %h) = ([], 'a', (undef $q));\n#: $h{a}  Undef | Str | ArrayRef",

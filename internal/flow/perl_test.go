@@ -463,6 +463,7 @@ var (
 		{"formline('^<< @<<', V, V);\n? W", "formline('^<<', V);", "formline('^##', V);", "$re = '^*';\nformline($re, V);", "formline('@<<', V);", "tie *F#, 'T';\nread F#, V, 1;", "V = do { use integer; bless([], 'O') <=> E };"},
 		// lists with nothing in them, and texts that nothing is changed in
 		{"if (grep { E } values %main::h) {\nB} else {\nB}", "my @e# = sort { $a cmp $b } map { E } none();\nV = $e#[0];", "sub e# { return grep { E } @_[1 .. $#_], none() }\nV = e#(V);\nmy ($k#) = e#(V, E);\n? $k#", "V = E if !grep { $_ = E } none();"},
+		{"my @e# = sort { V = E; 0 } E;", "my @o# = (E);\nmy @e# = sort { V = E; 0 } @o#;", "@a = (V, E);\nV = $a[2] =~ tr/z//;\n? $a[-1]", "@a = (V, E);\nV = pos($a[2]);\n? $a[-1]", "@a = (V, E);\nmy @e# = sort { E; 0 } $a[2], 1;\n? $a[-1]", "@a = (V, E);\nV = $a[2] =~ tr/a-b/ab/;\n? $a[-1]", "P =~ tr/z//;"},
 		{"P =~ s/zz//;", "chomp(P);", "P =~ tr/~//d;", "P = E;\nP =~ s/zz//;\nV = P;", "$h{k} = E;\nchomp $h{k};\nV = $h{k};", "$a[0] = E;\n$a[0] =~ s/zz//;\nV = $a[0];", "@h{'k', 'l'} = (E, E);\nchomp(@h{'k', 'l'});\nV = $h{l};",
 			"my $r# = { k => [E], l => E };\n$r#->{k}[0] =~ s/zz//;\nchomp $r#->{l};\nV = $r#->{k}[0];\nV = $r#->{l};", "V = E;\nmy $r# = \\V;\n$$r# =~ s/zz//;\nV = $$r#;", "sub { $_[0] =~ s/zz// }->(P);", "P &&= E;", "$h{k} = E;\n$h{k} ||= E;\nV = $h{k};",
 			"for my $e# (P) { chomp $e# }", "$a[0] = E;\nopen my $f#, '<', '/';\nread($f#, $a[0], 1);\nV = $a[0];"},

@@ -243,9 +243,21 @@ func (l *lowerer) opened(n node, x Operand, kind Members, surely bool) {
 
 // makes has the elements that x names there, as perl does for one that it may write to.
 func (l *lowerer) makes(n node, x Operand) {
-	if slices.ContainsFunc(l.operand(x).refs, func(ref OpID) bool { return l.ops[ref].elem == '[' || l.ops[ref].elem == '{' }) {
+	if l.elemental(x) {
 		l.emit(n, Op{Kind: opMake, Args: []Operand{x}})
 	}
+}
+
+// mayMake is makes where perl may leave them out.
+func (l *lowerer) mayMake(n node, x Operand) {
+	if l.elemental(x) {
+		l.maybe(func() { l.makes(n, x) })
+	}
+}
+
+// elemental is whether x names an element.
+func (l *lowerer) elemental(x Operand) bool {
+	return slices.ContainsFunc(l.operand(x).refs, func(ref OpID) bool { return l.ops[ref].elem == '[' || l.ops[ref].elem == '{' })
 }
 
 // write writes x to target.
@@ -2079,7 +2091,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		picked = append(picked, x)
 	}
 	op.Args = picked
-	if name == "tied" || name == "lock" {
+	if name == "tied" || name == "lock" || name == "pos" {
 		for _, x := range picked {
 			l.makes(n, x)
 		}

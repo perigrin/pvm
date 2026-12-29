@@ -463,7 +463,15 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 		if strings.Contains(q.flags, "r") {
 			return l.operator(n, "text", x)
 		}
-		l.writeText(n, x, false)
+		if q.second == "" && !strings.ContainsAny(q.flags, "ds") { // it only counts
+			l.operator(n, "text", x)
+			return l.made(n, one(Int))
+		}
+		if l.elemental(x) { // `tr/a-c/abc/` only counts too
+			l.maybe(func() { l.writeText(n, x, false) })
+		} else {
+			l.writeText(n, x, false)
+		}
 		return l.made(n, one(Int))
 	case "s":
 		got := l.replaced(n, q, at)

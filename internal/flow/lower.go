@@ -1229,16 +1229,22 @@ func (l *lowerer) loopNames(n node) []loopName {
 // that has then.
 func (l *lowerer) foreach(n node, label string, names []loopName, items []Operand, body, cont func()) {
 	list := result(l.emit(n, Op{Kind: opList, Context: ListContext, Args: items}))
+	least := 1
 	for _, x := range items {
-		if names[0].at >= 0 { // a sort makes nothing
+		if names[0].at < 0 { // the comparison of a sort: `{ $a cmp $b }` makes nothing
+			l.mayMake(n, x)
+		} else {
 			l.makes(n, x)
 		}
+	}
+	if names[0].at < 0 { // one value is compared to nothing
+		least = 2
 	}
 	l.lendsEnd(n, items)
 	over := l.union(items)
 	overInput := l.overInput(items)
 	head, turn, next, end := l.newBlock(), l.newBlock(), l.newBlock(), l.newBlock()
-	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: 1})
+	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: least})
 	l.branch(some, head, end)
 	scope := l.scope
 	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
