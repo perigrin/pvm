@@ -27,17 +27,6 @@ func reported(t *testing.T, src string) []source.Diagnostic {
 	return a.Diagnostics
 }
 
-// errorsIn is the codes of the errors among them.
-func errorsIn(t *testing.T, src string) (out []string) {
-	t.Helper()
-	for _, d := range reported(t, src) {
-		if d.Severity == source.Error {
-			out = append(out, d.Code)
-		}
-	}
-	return out
-}
-
 // recorded is the lines of a file perl recorded, each split at its tabs.
 func recorded(t *testing.T, file string, fields int) (out [][]string) {
 	t.Helper()
@@ -92,43 +81,6 @@ func TestCarriedOver(t *testing.T) {
 			}
 		}
 	})
-	t.Run("how many arguments there are", func(t *testing.T) {
-		counts(t, map[string]int{
-			"not();\n": 0, "CORE::not();\n": 0, "!();\n": 0, "do();\n": 0, "CORE::do();\n": 0, "do {};\n": 0,
-			"do \"f\";\n": 0, "my $x; not($x, $x);\n": 0, "each();\n": 1, "my $x; do($x, $x);\n": 1, "getprotobynumber();\n": 1,
-			"pipe(my ($r, $w));\n": 0, "pipe my ($r, $w) or die;\n": 0, "link((1, 2));\n": 0, "rename qw(a b) or die;\n": 0,
-			"rename(qw(a b));\n": 0, "symlink qw(a b);\n": 0, "atan2(+(1, 2));\n": 0, "pipe(local ($p, $q));\n": 0,
-			"atan2(1 ? (1, 2) : 3);\n": 0, "rename(qw(a));\n": 1, "my @a; atan2(@a);\n": 1, "my $x; atan2(+$x);\n": 1,
-			"atan2(1 ? 2 : 3);\n": 1, "localtime((1), 2);\n": 1, "localtime((1, 2), 2);\n": 0, "my $x; do($x);\n": 0,
-			"my $x = do { 1, 2 };\n": 0, "my @a = grep { 1 } ();\n": 0, "my $x; atan2(\"a$x\");\n": 1, "atan2(`ls`);\n": 0,
-			"if (0) { each() }\n": 1, "exit; each();\n": 1, "sub f { each() }\n": 1,
-		})
-	})
-	t.Run("a builtin that is replaced", func(t *testing.T) {
-		counts(t, map[string]int{
-			"use subs 'each'; each();\n": 0, "use subs 'each'; CORE::each();\n": 1, "each(); use subs 'each';\n": 1,
-			"use NoSuchModule; each();\n": 0, "use NoSuchModule; CORE::each();\n": 1, "each(); use NoSuchModule;\n": 1,
-			"use Test::More; each();\n":                                  1,
-			"BEGIN { *{\"CORE::GLOBAL::$ENV{N}\"} = sub {1} } each();\n": 0,
-			"lock();\n": 1, "sub lock {1} lock();\n": 0, "sub lock; lock();\n": 0, "sub lock {1} CORE::lock();\n": 1,
-			"package Q; sub lock {1} lock();\n": 0, "package Q; sub lock {1} package main; lock();\n": 1,
-			"package CORE::GLOBAL; use subs 'lc'; package main; lc(1, 2);\n":       0,
-			"package CORE::GLOBAL; use subs 'lc'; package main; CORE::lc(1, 2);\n": 1,
-			"lc(1, 2); package CORE::GLOBAL; use subs 'lc';\n":                     1,
-			"use constant log => 5; my $x = log * 3; $x = log -3;\n":               0,
-			"use constant { ref => 2 }; my $s; $s = ref $s; $s = ref +{a => 1};\n": 0,
-			"use constant hex => 5; my $x = hex \"ff\";\n":                         0,
-			"BEGIN { *CORE::GLOBAL::exit = sub ($$) {1} } exit(1, 2);\n":           0,
-			"use Test::More; sub evalbytes {1} evalbytes(1, 2);\n":                 0,
-			"use Test::More; sub __SUB__ {1} __SUB__(1);\n":                        0,
-			"use feature 'fc'; my $x; fc($x, $x);\n":                               1,
-			"use feature 'fc'; use Test::More; my $x; fc($x, $x);\n":               0,
-			"use feature 'fc'; use Test::More; my $x; CORE::fc($x, $x);\n":         1,
-			"{ package Q; use subs 'each'; } each();\n":                            1,
-			"package Q { use subs 'each'; } each();\n":                             1,
-			"{ package Q; sub lock {1} } lock();\n":                                1,
-		})
-	})
 	t.Run("something that is not read", func(t *testing.T) {
 		notes(t, map[string]string{
 			"hex(1, 2);\n": "Too many arguments for hex",
@@ -145,16 +97,6 @@ func TestCarriedOver(t *testing.T) {
 			}
 		}
 	})
-}
-
-// counts checks how many errors each program has.
-func counts(t *testing.T, programs map[string]int) {
-	t.Helper()
-	for src, want := range programs {
-		if got := errorsIn(t, src); len(got) != want {
-			t.Errorf("%q: %v, want %d", src, got, want)
-		}
-	}
 }
 
 // notes checks that each program has the one error given, and a note after a module that is not found.

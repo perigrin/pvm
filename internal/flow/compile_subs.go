@@ -110,6 +110,9 @@ func (c *compiler) sub(n node, r int) {
 	if h.name == "" {
 		return
 	}
+	if h.name == "BEGIN" {
+		c.begins(n)
+	}
 	d := declaration{proto: h.proto, name: full, pos: end, body: h.hasBody, lexical: own, parens: h.parens}
 	if own {
 		d.name = h.name
@@ -255,10 +258,17 @@ func (c *compiler) builtin(n node, r int) {
 	if c.loaded.TermKeyword(word.Span().Start) {
 		return // a module's word, which wins over any sub
 	}
-	if _, ok := c.overriding(name, n.Span().Start); ok {
+	args := c.arguments(n, r)
+	if d, ok := c.overriding(name, n.Span().Start); ok {
+		if !d.PrototypeKnown && c.fitsPrototype(name, n, args) {
+			c.fitsDeclared(name, n, args, false, false)
+		}
 		return
 	}
-	c.builtinArity(name, n, c.arguments(n, r))
+	if _, word, _, ok := c.slot(n, r); ok && n.Readings() == 1 && !startsWith[c.text(word)] && c.gap(c.text(word), -1, word.Span().Start) {
+		return // what is taken for a handle may be a sub's call
+	}
+	c.builtinArity(name, n, args)
 }
 
 // arguments is what the builtin call n is given.
@@ -380,7 +390,6 @@ func (c *compiler) flattens(arg node) bool {
 	}
 	u, k, text := core(arg)
 	s := c.text(u)
-	command := strings.HasPrefix(s, "`") || strings.HasPrefix(s, "qx") || strings.HasPrefix(s, "<<`") || strings.HasPrefix(s, "<<~`")
 	switch k {
 	case aSubscript:
 		return strings.HasPrefix(text, "subscripted ::= PERLY_PAREN_OPEN") || strings.HasPrefix(text, "subscripted ::= QWLIST")
@@ -431,7 +440,7 @@ func (c *compiler) flattens(arg node) bool {
 		return false
 	case aBuiltin:
 		if u.Children(0) == 1 && u.Child(0, 0).Symbol() == "FUNC" {
-			return command || !strings.HasPrefix(s, "<<") && s[0] != '"' && quoted(s).how != "qq"
+			return command(s) || !strings.HasPrefix(s, "<<") && s[0] != '"' && quoted(s).how != "qq"
 		}
 		name := strings.TrimPrefix(c.text(u.Child(0, 0)), "CORE::")
 		sigs := c.core.Signatures[name]

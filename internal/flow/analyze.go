@@ -38,8 +38,11 @@ type Options struct {
 type Analysis struct {
 	// Diagnostics is what is reported of it, each once, in the order of the file.
 	Diagnostics []source.Diagnostic
-	SPPF        *cst.SPPF    // its parse
-	Loaded      *load.Result // and what was loaded for it
+	// Strict is what perl refuses under `use strict`, and Undeclared the names that nothing read declares.
+	Strict     []source.Diagnostic
+	Undeclared []source.Undeclared
+	SPPF       *cst.SPPF    // its parse
+	Loaded     *load.Result // and what was loaded for it
 
 	run   *run
 	asked [][]OpID
@@ -78,8 +81,11 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 		}
 		return &load.Facts{}
 	}
-	a.Diagnostics = compile(a.SPPF.Root(), src, a.Loaded, facts, h).diagnostics
-	slices.SortStableFunc(a.Diagnostics, func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+	c := compile(a.SPPF.Root(), src, a.Loaded, facts, h)
+	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()
+	byPlace := func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) }
+	slices.SortStableFunc(a.Diagnostics, byPlace)
+	slices.SortStableFunc(a.Strict, byPlace)
 	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, h)
 	types := newAnalysis(p, asked, questions, nil)
 	a.run, a.asked, a.list = types.run, types.asked, types.list

@@ -4,10 +4,12 @@
 package flow
 
 import (
+	"cmp"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -38,15 +40,23 @@ type compiler struct {
 	blocks  map[int]int            // where each block walked so far ends, by where it starts
 	quiets  map[int]quiet          // the warnings that are off from a byte on, where they change
 
-	diagnostics []source.Diagnostic
+	quoted map[node]bool    // the words that perl takes for strings or names, and what `defined &f` asks of
+	alone  map[node]bool    // the words that braces hold alone
+	whole  map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
+	kept   map[node][]int   // the readings that are left, where there are several
+	brings map[int][]string // what the import lists of the statement that ends at a byte name
+	xs     map[string]bool  // the packages that load C code
+
+	diagnostics, strictly, names []source.Diagnostic
 }
 
 // compiling is what the text so far leaves in force. Its maps are replaced and never written in while a reading is
 // walked, so that the next one starts from the same.
 type compiling struct {
-	pkg   string
-	quiet quiet
-	scope *lexical
+	pkg    string
+	quiet  quiet
+	strict strictness
+	scope  *lexical
 	// pending is what a statement declares: it is in scope from the next one on.
 	pending *lexical
 	subs    map[string][]declaration // the file's own, by the full name; a lexical one by where it is declared
@@ -84,6 +94,9 @@ type frame struct {
 	contradicts bool
 	// undecided is whether something that was not read says which reading perl takes, so that no error rules this one out.
 	undecided bool
+	// object is the package and Foo where it has a call and perl may take `new Foo`. Then no word is certainly bare, and that
+	// nothing declares Foo is said where it is not spelled as classes are.
+	object string
 	// unsure is the errors that only some readings of a node below have, of which perl may take another.
 	unsure map[source.Diagnostic]bool
 }
@@ -92,7 +105,9 @@ type frame struct {
 func compile(root node, src []byte, loaded *load.Result, facts func(module string) *load.Facts, h *halt) *compiler {
 	c := &compiler{src: src, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
-		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{}}
+		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{},
+		quoted: map[node]bool{}, alone: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{},
+		xs: map[string]bool{}}
 	for _, d := range loaded.Decls {
 		name := "&" + d.Name
 		if !d.Lexical {
@@ -123,6 +138,14 @@ func (c *compiler) report(d source.Diagnostic) {
 		return
 	}
 	c.said[d] = true
+	switch d.Code {
+	case codeUndeclared:
+		c.names = append(c.names, d)
+		return
+	case source.CodeStrictSubs, source.CodeStrictVars:
+		c.strictly = append(c.strictly, d)
+		return
+	}
 	if u := d.Unread; u.Module != "" {
 		d.Severity = source.Info
 		d.Kept = d.Message + ", unless " + load.WithoutLine(u.Cause()) + ", changes that"
@@ -189,9 +212,9 @@ func (c *compiler) children(n node, r int) {
 
 // within walks what is in force to the end of n alone.
 func (c *compiler) within(n node, inside func()) {
-	pkg, off, scope := c.pkg, c.quiet, c.scope
+	pkg, off, strict, scope := c.pkg, c.quiet, c.strict, c.scope
 	inside()
-	c.pkg, c.scope = pkg, scope
+	c.pkg, c.strict, c.scope = pkg, strict, scope
 	c.blocks[n.Span().Start] = n.Span().End
 	if c.quiet != off {
 		c.quiet = off
@@ -201,7 +224,10 @@ func (c *compiler) within(n node, inside func()) {
 
 // visit walks reading r of n.
 func (c *compiler) visit(n node, r int) {
-	switch text := rule(n, r); kindOf(text) {
+	text := rule(n, r)
+	k := kindOf(text)
+	c.marks(n, r, text, k)
+	switch k {
 	case aBlock, anAnonSub:
 		c.within(n, func() { c.children(n, r) })
 	case aScope:
@@ -213,7 +239,7 @@ func (c *compiler) visit(n node, r int) {
 		c.forLoop(n, r)
 		c.scope = scope
 	case aCatch, aSigVar:
-		if kindOf(text) == aSigVar { // its default
+		if k == aSigVar { // its default
 			c.children(n, r)
 		}
 		for _, v := range leavesUnder(n) {
@@ -248,8 +274,34 @@ func (c *compiler) visit(n node, r int) {
 		if items, ok := parenthesized(n.Child(r, 1)); ok && len(items) > 0 {
 			c.builtinArity("do", n, items) // a block is no argument, and `do()` is do of an empty list
 		}
+	case aCall:
+		c.children(n, r)
+		c.call(n, r, text)
+	case aMethod:
+		c.children(n, r)
+		if slices.ContainsFunc(kids(n, r), func(m node) bool { return xsLoaders[c.text(m)] }) {
+			c.xs[c.pkg] = true
+		}
+	case anIncDec:
+		c.children(n, r)
+		if op := n.Child(r, 0); op.Symbol() == "PREINC" || op.Symbol() == "PREDEC" {
+			c.aliased(n, n.Child(r, 1), c.text(op), "prefix")
+		} else {
+			c.aliased(n, op, c.text(n.Child(r, 1)), "postfix")
+		}
+	case anAssign:
+		c.children(n, r)
+		c.aliased(n, n.Child(r, 0), c.text(n.Child(r, 1)), "infix")
+	case aVariable:
+		c.children(n, r)
+		if v := c.variable(n); v != "" {
+			c.global(n, cmp.Or(c.whole[n], v[:1])+v[1:])
+		}
 	default:
 		c.children(n, r)
+		if text == "term ::= BAREWORD" {
+			c.bareWord(n)
+		}
 	}
 }
 
@@ -316,6 +368,13 @@ func (c *compiler) use(n node, r int) {
 	if c.quiet != was {
 		c.quiets[n.Span().End] = c.quiet
 	}
+	if c.text(n.Child(r, 0)) == "use" {
+		list := items(n.Child(r, n.Children(r)-2))
+		if c.text(n.Child(r, 2)) == "if" { // its condition brings nothing
+			list = list[min(1, len(list)):]
+		}
+		c.lists(n.Span().End, list)
+	}
 }
 
 // pragma is what the `use` or `no` n sets for the rest of its block.
@@ -342,8 +401,14 @@ func (c *compiler) pragma(n node, r int) {
 	switch {
 	case module == "warnings" && (read || !use): // which ones a `no` names is not known: any of them
 		c.quiet.set(!use, words)
-	case use && versionAtLeast(module, 35):
-		c.quiet.set(false, nil)
+	case module == "strict" && read:
+		c.strict.set(use, words)
+	case use && versionAtLeast(module, 11):
+		c.strict.subs = c.strict.subs || !c.strict.subsNamed
+		c.strict.vars = c.strict.vars || !c.strict.varsNamed
+		if versionAtLeast(module, 35) {
+			c.quiet.set(false, nil)
+		}
 	case module == "vars" && use:
 		for _, w := range words {
 			if len(w) > 1 && strings.IndexByte("$@%&", w[0]) >= 0 {
@@ -356,8 +421,12 @@ func (c *compiler) pragma(n node, r int) {
 		return
 	}
 	for _, h := range c.loaded.Hints {
-		if h.Pos == n.Span().End && h.Pragma == "warnings" {
+		switch {
+		case h.Pos != n.Span().End:
+		case h.Pragma == "warnings":
 			c.quiet.set(!h.On, h.Args)
+		case h.Pragma == "strict":
+			c.strict.set(h.On, h.Args)
 		}
 	}
 }
@@ -412,22 +481,41 @@ func (c *compiler) declare(name string, d declaration) {
 // readings walks the k readings of n, each from what is in force there, and goes on with what those leave that no
 // declaration rules out, and that have no error that another has not. What they report is reported.
 func (c *compiler) readings(n node, k int) {
-	if c.product*k > maxCombinations {
+	all, live := make([]*frame, k), []int(nil)
+	for r := range k {
+		all[r] = &frame{seen: map[source.Diagnostic]bool{}}
+		c.weighing = append(c.weighing, all[r])
+		c.weigh(n, r)
+		c.weighing = c.weighing[:len(c.weighing)-1]
+		if !all[r].contradicts {
+			live = append(live, r)
+		}
+	}
+	if len(live) == 0 {
+		for r := range k {
+			live = append(live, r)
+		}
+	}
+	if len(live) > 1 && c.product*len(live) > maxCombinations {
 		c.cut(n)
 		return
 	}
-	c.product *= k
-	frames, before, after := make([]*frame, k), c.compiling, make([]compiling, k)
-	for r := range k {
-		frames[r] = &frame{seen: map[source.Diagnostic]bool{}}
-		c.weighing = append(c.weighing, frames[r])
+	c.product *= len(live)
+	frames, before, after := make([]*frame, len(live)), c.compiling, make([]compiling, len(live))
+	for i, r := range live {
+		frames[i] = all[r]
+		c.weighing = append(c.weighing, all[r])
 		c.compiling = before
 		c.visit(n, r)
-		after[r] = c.compiling
+		after[i] = c.compiling
 		c.weighing = c.weighing[:len(c.weighing)-1]
 	}
-	c.product /= k
+	c.product /= len(live)
 	kept := ruleOut(frames)
+	c.kept[n] = nil
+	for _, i := range kept {
+		c.kept[n] = append(c.kept[n], live[i])
+	}
 	var left []compiling
 	contradicted := true
 	for _, r := range kept {
@@ -436,8 +524,8 @@ func (c *compiler) readings(n node, k int) {
 		contradicted = contradicted && f.contradicts
 		for _, d := range f.diags {
 			lacks := slices.ContainsFunc(kept, func(s int) bool { return !frames[s].seen[d] })
-			if d.Unread.Module != "" && lacks {
-				continue // what was not read may give perl the reading that has nothing to say
+			if lacks && (d.Unread.Module != "" || f.object != "" && (strictError(d) || d.Message == f.object && unicode.IsUpper(rune(bareName(strings.TrimRight(f.object, ":"))[0])))) {
+				continue // perl may take the reading that has nothing to say
 			}
 			if rulesOut(d) && slices.ContainsFunc(kept, func(s int) bool { return !hasError(frames[s].diags) }) {
 				continue // perl may take the one without an error

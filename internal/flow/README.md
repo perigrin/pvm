@@ -162,7 +162,17 @@ rules out, and drops an error that a reading perl may take does not have.
 An error says what perl does, for certain. Where a module that was not read, or a list that is worked out, may change
 that, `refuse` takes it as `rests`: the report is a note then, which names it.
 
-`TestCarriedOver` holds what was found true of the reports of `internal/infer`. Add yours there, with what perl says.
+`compile_names.go` has what is said of names: whether a call fits a prototype or what a module's declarations say, what
+cannot be written, a bare word or a variable that `use strict` refuses (`Analysis.Strict`), and the names that nothing
+read declares, with what may bring each (`Analysis.Undeclared`). A variable is in scope from the statement after its
+own `my`; only an `our` counts at once. Which word is a handle, a string or a call goes by `CORE.tpm` and by the subs
+declared so far. Where perl may take `new Foo` for a method call, no strict error rests on `Foo`.
+
+perl refuses more than this says: `$#x` and the variables in a string under strict, a literal in parentheses that is
+written, `(1)++`, and `sort(f(1))` against the prototype of `f`, which the parse reads as sorting by `f`.
+
+`TestCarriedOver`, with `TestCarriedOverNames`, holds what was found true of the reports of `internal/infer`. Add yours
+there, with what perl says.
 
 ## The tests
 
