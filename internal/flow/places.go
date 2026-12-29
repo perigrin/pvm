@@ -567,7 +567,7 @@ func (p places) minus(q places) places {
 
 // bodiesOf is the subs that code v may be, and whether it may be another too.
 func (r *run) bodiesOf(v value) (out []bodyID, other bool) {
-	other = v.anywhere() || v.Members&(Str|DualVar|Glob|Boolean) != 0 || v.Members&Blessed != 0 && r.overloads
+	other = v.anywhere() || v.Members&(Str|DualVar|Boolean) != 0 || v.Members&Blessed != 0 && r.overloads
 	for i := range v.to.len() {
 		p := v.to.at(i)
 		if x := &r.vars[p]; p != 0 && x.sigil == '&' {

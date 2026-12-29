@@ -177,7 +177,7 @@ func call(r *run, id OpID, op *Op) Type {
 			r.put(op.shares, allKeys, value{Members: Scalar})
 		}
 	}
-	if op.code != 0 && r.vars[op.code].proto && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
+	if op.code != 0 && r.vars[op.code].proto && !op.shaped && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
 		r.leakAll(list)
 		r.leak(value{to: to})
 		list, to = anyList, to.and(nowhere)
@@ -196,6 +196,10 @@ func call(r *run, id OpID, op *Op) Type {
 		}
 	}
 	for _, b := range bodies {
+		if by := r.bodies[b].compares; op.compares != 0 && by != 0 && by != op.compares {
+			out = join(out, one(Scalar)) // the sort calls it the other way, and goes on
+			continue
+		}
 		r.give(question{argsFact, int32(b), 0}, list)
 		if to != "" {
 			r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))

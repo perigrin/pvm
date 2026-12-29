@@ -106,8 +106,9 @@ type value struct {
 	to places
 }
 
-// leading is the members that lead to a place. A pattern leads to nothing that a program can reach.
-const leading = Ref &^ Regex
+// leading is the members that lead to a place. A pattern leads to nothing that a program can reach, and a glob to the sub
+// that has its name.
+const leading = Ref&^Regex | Glob
 
 var nowhere = placeOf(0)
 

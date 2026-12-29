@@ -67,7 +67,9 @@ type lowerer struct {
 	globs    bool             // something is assigned to a glob, so a name may be another's
 	met      []string         // the names of the subs that were lowered, and how often the text has each
 	said     map[string]int
-	twofold  int // how many statements that are lowered for each context are open
+	protos   map[varID]proto   // the prototypes of the subs that were lowered
+	heads    map[string]string // and what the text says by each name after `sub`, or "?" where that is not one thing
+	twofold  int               // how many statements that are lowered for each context are open
 
 	questions []Question
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
@@ -119,7 +121,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -159,6 +161,14 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			name := string(m[1])
 			short := name[strings.LastIndex(name, ":")+1:]
 			subs[name], subs[short] = true, true
+			head := ""
+			if h := subHead.FindSubmatch(src[at:]); h != nil {
+				head = blank.ReplaceAllString(string(h[1]), "")
+			}
+			if was, ok := l.heads[short]; ok && was != head {
+				head = "?"
+			}
+			l.heads[short] = head
 			l.said[short]++
 			l.wanted[short] = l.wanted[short] || exports // another package of the file may import it
 		}
@@ -223,8 +233,11 @@ var (
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
 	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
-	subName      = regexp.MustCompile(`^\s+([\w:]+)`)
-	tiesOld      = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	// subHead has what may be the prototype of a sub. A comment in it makes it another.
+	subHead = regexp.MustCompile(`^\s+[\w:]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
+	blank   = regexp.MustCompile(`\s+`)
+	subName = regexp.MustCompile(`^\s+([\w:]+)`)
+	tiesOld = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // after is where the first n places end at which src has word as a word of its own, or all of them where n is -1. A
@@ -1382,6 +1395,11 @@ func (l *lowerer) sub(n node, named bool) varID {
 			l.Program.vars[code].proto = true
 		}
 	}
+	text, some := l.protoOf(n)
+	if named && some && code != 0 {
+		l.Program.vars[code].proto = true
+		l.protos[code] = proto{text: text, end: l.at + n.Span().End}
+	}
 	if b == (node{}) && n.Symbol() != "bare_statement_utilize" {
 		return code
 	}
@@ -1407,10 +1425,33 @@ func (l *lowerer) sub(n node, named bool) varID {
 		}
 	})
 	l.bodies[id].code = code
+	name := l.Program.vars[code].name
+	name = name[strings.LastIndex(name, ":")+1:]
+	switch {
+	case n.Readings() > 1:
+	case some && text == "$$":
+		l.bodies[id].compares = byArgs
+	case some || !named || l.heads[name] == "" && l.said[name] == 1:
+		l.bodies[id].compares = byTopics
+	}
 	if code != 0 {
 		l.Program.vars[code].codes = append(l.Program.vars[code].codes, id)
 	}
 	return code
+}
+
+// protoOf is the prototype of the sub n, if it has one.
+func (l *lowerer) protoOf(n node) (text string, some bool) {
+	b := bodyOf(n)
+	for _, c := range leaves(n) {
+		if b != (node{}) && c.Span().Start >= b.Span().Start {
+			break
+		}
+		if c.Symbol() == "PROTOTYPE" {
+			return blank.ReplaceAllString(strings.Trim(l.text(c), "()"), ""), true
+		}
+	}
+	return "", false
 }
 
 // inBody has inside lower code that others run, as a body of its own, once the code around it is lowered.

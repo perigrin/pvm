@@ -1,5 +1,5 @@
-types 292 of 420
-widest 151 of 651
+types 299 of 420
+widest 147 of 651
 reports 0
 
 a write replaces what its own name held
@@ -61,6 +61,7 @@ a write after the test ends what it proved
 two variables from one call are not tied together
 an element never written is undef
 an element read by a constant key keeps its own type
+two references to one array see each other write
 arithmetic on numbers may leave Num
 integers may add up to no number
 length of undef is undef
@@ -70,6 +71,7 @@ minus keeps a string a string
 goto &f gives what f gives
 shift moves the positions
 a sub that uses @_ in the middle has no positions
+a prototype may take a reference
 an ampersand call passes @_ on
 an operator may give the variable itself
 map gives copies
@@ -124,6 +126,7 @@ what comes from outside is a string
 the block of `any` may write what it looks at
 a default with `//=` replaces an undef that was given
 a signature does not stop a sub from writing its arguments
+a glob can be called
 an argument that the sub cannot use is an error at the call
 a sub that tests with `ref` wants either kind
 a sub that tests with `defined` takes an undef
@@ -158,6 +161,7 @@ a variable changed twice in one statement
 an operand is picked before the path to it changes
 a package variable that a later operand hides
 an element that a later operand makes
+the targets of a list are picked before any is written
 a state variable is given its value once
 a my that a BEGIN has written
 a closure over a foreach variable
@@ -169,6 +173,7 @@ a die handler may write
 AUTOLOAD runs where there is no DESTROY
 an assignment hands its variable on
 a method named at run time
+a copy of a reference makes the same path
 two copies of what a match wrote are two keys
 a module that is declared says nothing of what is inside
 a function named at run time or a default
@@ -201,6 +206,7 @@ the targets of a list assignment are picked after its right side
 a write to an argument may die
 a sub with nothing in it, or an arm
 a declaration at the end is no last statement
+a sub that calls itself by __SUB__
 blessed tells an object from what is none
 use integer gives an Int of anything
 a constant key by whatever name is one place
@@ -250,6 +256,7 @@ an element by an index from the end
 two values that trade places in a loop
 a list is not known until it is put there again
 a name before a fat comma need not be a key
+the sub that a sort is given
 the word Inf is text
 looking inside an element makes it
 s///r gives a copy and writes nothing

@@ -415,6 +415,11 @@ func (r *run) kept(p *Op, id, at OpID) bool {
 			return false
 		}
 	}
+	return r.steady(p, id, at)
+}
+
+// steady is whether the element that p, the operation id, picked is still at that index when operation at runs.
+func (r *run) steady(p *Op, id, at OpID) bool {
 	for d := lastIn(r.vars[p.list].defs, id+1, at); p.list != 0 && d != none; d = lastIn(r.vars[p.list].defs, id+1, d) {
 		if k := r.ops[d].Kind; k != opWrite && k != opMake && k != opMakeContainer {
 			return false
@@ -539,6 +544,68 @@ func (r *run) version(v varID, b blockID, at OpID) question {
 		return question{entryFact, int32(b), v}
 	}
 	return question{afterFact, int32(d), v}
+}
+
+// origin is the version that gave the scalar v what it has in block b where the next operation is at, seen through the
+// copies of it: two variables have the same value where that is the same version. ok is whether it is known.
+func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
+	for {
+		x := &r.vars[v]
+		_, twice := r.twiceIn(v, at)
+		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || r.ties || r.tiesOne {
+			return q, false
+		}
+		r.marked(v)
+		q = r.version(v, b, at)
+		op := &r.ops[max(0, q.a)]
+		switch {
+		case q.about == entryFact:
+			if r.over[b] == none || r.meet(v, b) {
+				return q, true
+			}
+			b = r.next(v, b)
+			at = r.blocks[b].end
+		case q.about == struckFact:
+			if t, _ := r.hit(OpID(q.a), v); !t.none() {
+				return q, true
+			}
+			at = OpID(q.a)
+		case op.copies() == v:
+			v, at = op.Args[1].v, OpID(q.a)
+		case op.Kind == opMakeContainer && op.Args[0].kind == variable && op.Args[0].v == v:
+			if t := r.arg(op, OpID(q.a), 0); t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads {
+				return q, true
+			}
+			at = OpID(q.a)
+		default:
+			return q, true
+		}
+	}
+}
+
+// copies is the variable to which op copies the whole value of another, or 0.
+func (op *Op) copies() varID {
+	if op.Kind == opWrite && op.sure && !op.part && op.Args[0].kind == variable && op.Args[1].kind == variable {
+		return op.Args[0].v
+	}
+	return 0
+}
+
+// same is whether the path w at operation atW and v at atV are one place: they start from one value, by one key.
+func (r *run) same(w varID, atW OpID, v varID, atV OpID) bool {
+	x, y := &r.vars[w], &r.vars[v]
+	if w == 0 || v == 0 || x.base == 0 || y.base == 0 || x.kind != y.kind || x.key != y.key || (x.by == 0) != (y.by == 0) {
+		return false
+	}
+	if (x.kind == '[' || x.kind == '{') && x.key == anyKey && x.by == 0 {
+		return false
+	}
+	one := func(w, v varID) bool {
+		p, ok := r.origin(w, r.ops[atW].block, atW)
+		q, too := r.origin(v, r.ops[atV].block, atV)
+		return ok && too && p == q
+	}
+	return one(x.base, y.base) && (x.by == 0 || one(x.by, y.by))
 }
 
 // twiceIn is which of v's statements that change it more than once is around at, if there is one.
@@ -742,6 +809,9 @@ func (r *run) failed(op *Op, id OpID, v varID) Type {
 // arrayAfter is the list of the array v once operation id has run.
 func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 	x := &r.vars[v]
+	if from := r.copied(op, v); from != 0 {
+		return r.before(op.block, id, from)
+	}
 	if op.Kind == opDeclare {
 		for x.base != 0 {
 			x = &r.vars[x.base]
@@ -763,10 +833,16 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 		}
 		return loose
 	}
+	return r.listAfter(id, op, v, v)
+}
+
+// listAfter is the list of the array v once op, the operation id, has written to it or its elements by the name as.
+func (r *run) listAfter(id OpID, op *Op, v, as varID) Type {
+	x := &r.vars[v]
 	var only *Op
 	var ref0 OpID
 	for _, ref := range op.onto.refs {
-		if t := &r.ops[ref]; t.list == v || t.elem == '@' && t.cell == v {
+		if t := &r.ops[ref]; t.list == as || t.elem == '@' && t.cell == as {
 			if only != nil {
 				return loose
 			}
@@ -799,7 +875,7 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 	}
 	x0 := r.written(id)
 	switch {
-	case !r.kept(only, ref0, id): // the element may be anywhere by now, or gone
+	case v == as && !r.kept(only, ref0, id) || !r.steady(only, ref0, id): // the element may be anywhere by now, or gone
 		if only.index >= was.list.sure {
 			return loose
 		}
@@ -829,6 +905,9 @@ func (op *Op) exact() bool {
 // pathAfter is what is where the path v leads once operation id has run, which writes that or what it starts from.
 func (r *run) pathAfter(id OpID, op *Op, v varID) value {
 	x := &r.vars[v]
+	if from := r.copied(op, v); from != 0 {
+		return r.before(op.block, id, from).value
+	}
 	for _, ref := range op.onto.refs {
 		if r.ops[ref].cell != v {
 			continue
@@ -838,6 +917,9 @@ func (r *run) pathAfter(id OpID, op *Op, v varID) value {
 			out = value{Members: Undef}
 		}
 		if !r.kept(&r.ops[ref], ref, id) { // it is the name of another place by now
+			if now := r.leads(v, op.block, id); x.kind != '$' && !r.mayMeet(r.targets(&r.ops[ref], ref), now) {
+				return r.before(op.block, id, v).value
+			}
 			return out.or(r.elements(r.leads(v, op.block, id+1), x.kind, x.key)).or(r.before(op.block, id, v).value)
 		}
 		if op.Kind == opMake {
@@ -854,11 +936,35 @@ func (r *run) pathAfter(id OpID, op *Op, v varID) value {
 	return r.elements(r.leads(v, op.block, id+1), x.kind, x.key)
 }
 
+// copied is the path that has what the path v leads to after op, which copies a variable to what v starts from, or 0.
+func (r *run) copied(op *Op, v varID) varID {
+	x := &r.vars[v]
+	if x.base == 0 || op.copies() != x.base || x.by == x.base {
+		return 0
+	}
+	from := r.paths[path{base: op.Args[1].v, by: x.by, key: x.key, kind: x.kind}]
+	if from == 0 || !r.vars[from].tracked {
+		return 0
+	}
+	return from
+}
+
 // struck is what v has once operation id has run, which may write it by another name.
 func (r *run) struck(id OpID, v varID) Type {
 	b := r.ops[id].block
 	if !r.reached(b) {
 		return Type{}
+	}
+	if op := &r.ops[id]; op.writesTo() && op.direct && r.vars[v].base != 0 && op.runs == runsNothing {
+		ref := op.Args[0].op // the one place that it writes may be v by a name that has the same value
+		switch p := &r.ops[ref]; {
+		case r.vars[v].sigil == '@' && p.elem == '@' && r.same(p.cell, ref, v, id):
+			return r.listAfter(id, op, v, p.cell)
+		case r.vars[v].sigil == '@' && p.elem == '[' && r.same(p.list, ref, v, id):
+			return r.listAfter(id, op, v, p.list)
+		case op.Kind == opWrite && r.same(p.cell, ref, v, id) && r.steady(p, ref, id):
+			return single(r.written(id))
+		}
 	}
 	t, done := r.hit(id, v)
 	if t.list != nil && t.list.loose {

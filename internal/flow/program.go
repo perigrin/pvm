@@ -87,6 +87,10 @@ type Op struct {
 	site, code varID
 	// shares is, for a call `&f;`, the @_ of the sub around it: the one that is called works on the same.
 	shares varID
+	// shaped is whether the operands of a call are what the prototype of the sub makes of them, and compares what a sort
+	// calls: with its two values as arguments only one that has the prototype `$$`.
+	shaped   bool
+	compares comparing
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
 	// and 0 for a place that is not known. It is in the array or hash in, where that has a name, and else in what the
 	// first operand leads to. key is its key, and index the place in a list that says, or noIndex.
@@ -109,6 +113,14 @@ type Op struct {
 }
 
 const noIndex = math.MinInt32
+
+// comparing is how a sub gets the two values that a sort has it compare.
+type comparing uint8
+
+const (
+	byTopics comparing = iota + 1 // as $a and $b
+	byArgs
+)
 
 // keyID is a key of a hash or an index of an array that the program has as a constant.
 type keyID int32
@@ -185,6 +197,8 @@ type body struct {
 	early  bool  // perl runs it as it compiles the file, before a `my` that it writes to
 	args   varID // its @_, where it is a sub that has one
 	code   varID // the place of the sub itself, where it is one
+	// compares is how it gets the two values that a sort has it compare, or 0 where that is not known.
+	compares comparing
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`
@@ -408,6 +422,7 @@ func (p *Program) finish() {
 			}
 		}
 	}
+	p.followCopies()
 	for v := range p.vars {
 		x := &p.vars[v]
 		x.tracked = x.tracked || x.base == 0
@@ -497,6 +512,43 @@ func (p *Program) finish() {
 			}
 			for _, v := range p.tested(&p.ops[e.test], e.test) {
 				p.vars[v].proved = append(p.vars[v].proved, blockID(b))
+			}
+		}
+	}
+}
+
+// followCopies has a path followed where the same one of a copy of what it starts from is.
+func (p *Program) followCopies() {
+	of := map[varID]varID{} // one of those that are copies of each other
+	first := func(v varID) varID {
+		for of[v] != 0 {
+			v = of[v]
+		}
+		return v
+	}
+	for i := range p.ops {
+		if v := p.ops[i].copies(); v != 0 {
+			if v, w := first(v), first(p.ops[i].Args[1].v); v != w {
+				of[max(v, w)] = min(v, w)
+			}
+		}
+	}
+	if len(of) == 0 {
+		return
+	}
+	followed := map[path]bool{}
+	for _, does := range []func(varID, path){
+		func(v varID, q path) { followed[q] = followed[q] || p.vars[v].tracked },
+		func(v varID, q path) {
+			if followed[q] {
+				p.follow(v)
+			}
+		},
+	} {
+		for v := range p.vars {
+			if q := p.vars[v].path; q.base != 0 && p.vars[q.base].base == 0 {
+				q.base = first(q.base)
+				does(varID(v), q)
 			}
 		}
 	}

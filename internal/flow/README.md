@@ -49,7 +49,8 @@ What a place holds is known in two ways.
 
 - **By versions**, as each block and operation finds it: a scalar, the list of an array, and a *path*, which is an element
   or `@$x`, where the source has it. A write by another name, or by code that runs, makes a new version too: `struck`.
-  A path is only followed where the program writes or tests it.
+  A path is only followed where the program writes or tests it, by this name or by a copy of what it starts from:
+  `origin` finds the version that a scalar was copied from, and two of one origin lead to one place.
 - **All that was ever put there**, wherever: `heldFact`, by key where that is a constant. Every write by a reference goes
   there (`put`), and what is not followed is read from there.
 
@@ -150,15 +151,14 @@ today: `eval` with a string, `given`, aliases made by `\my $x = ...`, `class` fi
 These are lowered, and have a wide type:
 
 - methods, objects, overloads and tied variables: any value;
-- a sub with a prototype that takes references, counts or `$_` takes any value, and so does one that outside code may
-  call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
+- a sub with a prototype takes any value where a call stands before the prototype, or the text has two of them for the
+  name, or one with `*`; and so does a sub that outside code may call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
   variables and named subs are such;
 - after a jump out of a block with a `defer`, or a `try` with a `finally`, what these write has any value;
 - `goto` to an expression is a call of it, and may reach any label too;
 - where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
   sub may be any code. Where it only uses `*x` as a value, that is so for the variables called `x`;
-- what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
-  `$b`;
+- what is sorted by a sub that writes `$a` or `$b` has any value from then on, and so has the result;
 - what an overload gives to look into, and what `use` gives to a module, is out;
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
