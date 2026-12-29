@@ -85,6 +85,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   area($1, $2) should either add a coercion node to the graph or throw a type mismatch error since you're trying to put too wide a type
   into area(" (2026-12-29)
 - On that rule: "This doesn't just apply to parameters either" (2026-12-29). What else it covers is still to be worked out
+- On whether `*` gives an Int where both operands are Ints: "The keep vs Drop is a T2 concern … in Perl Int :> Num so they're equivalent …
+  if the representations are different in some target then the T2 functor is responsible for figuring out that mapping" (2026-12-29)
 - On whether the design may assume that code it cannot read leaves the variables it is
   passed alone, unless a declaration says otherwise: "Yeah", then "I kinda like the older
   stricter rule though", and "Yes" to going back to it (2026-12-27). So such code may
