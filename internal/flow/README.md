@@ -168,7 +168,7 @@ read declares, with what may bring each (`Analysis.Undeclared`). A variable is i
 `my`; only an `our` counts at once. Which word is a handle, a string or a call goes by `CORE.tpm` and by the subs
 declared so far. Where perl may take `new Foo` for a method call, no error rests on it. With a sub `new` too, perl does
 so only where it has a package or a handle `Foo` by then. `compiler.unnamed` says that it has none, if the file does not
-say the word before and loads nothing but pragmas.
+say the word before and holds nothing before it but what is known to make none: `plainToken` and `plainUse` say what that is.
 
 Known gaps, each a program that perl refuses and of which nothing is said, by `internal/infer` neither:
 
@@ -180,7 +180,7 @@ Known gaps, each a program that perl refuses and of which nothing is said, by `i
 Known false ones, that `internal/infer` has too, both under `use strict` and both of what a `BEGIN` block puts into a glob: the
 bare word `C` after `BEGIN { no strict 'refs'; *{"::C"} = sub () { 1 } }`, whose name stands in a string, and `$x` after
 `BEGIN { package Q; *main::x = \my $y }`, which declares it as an import does. They are among those for which strict errors are
-held back.
+held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl takes for a name.
 
 Another false one of both: `sub f($$) {} f CORE;`, where perl takes `CORE` for a class. The parse has no such reading of that word.
 

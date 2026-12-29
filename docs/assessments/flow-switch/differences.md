@@ -42,6 +42,25 @@ package P; use NoSuchModule; sub new ($$;$) { 1 } sub f { require Foo::Bar; my $
 - **flow:** nothing.
 - **perl:** calls `Foo::Bar->new`, tried with a `Foo::Bar` and a `NoSuchModule` that are there.
 
+### 2.1 A class word after a sub that wants more: errors that are lost
+
+```perl
+sub f($$) {1} print "a"; my $x = f foo;
+```
+
+- **infer:** the error `Not enough arguments for main::f`.
+- **flow:** nothing. It gives the error only where all that the file holds before the word is known to make no package and no
+  handle: plain statements and subs, `use strict`, `use warnings`, `use utf8`, `use feature` and `use VERSION`. After a
+  builtin such as `print`, a string with an escape or a variable in it, a `BEGIN` block or any other `use`, it says nothing.
+- **perl:** refuses it. But with a package or a handle `foo` it takes `f foo` for a method call, and compiles it:
+
+```perl
+sub f($$) {1} BEGIN { my $n = "f"."oo"; open $n, "<", "/dev/null" } my $x = f foo;
+```
+
+There the error of `infer` is wrong, and so it is after `$!{ENOENT}` or a `glob` where the word is one of
+the packages that these load, as `f Carp`.
+
 ## 3. Prose that happens to parse
 
 ```perl
