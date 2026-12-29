@@ -103,8 +103,8 @@ difference in order has mostly been a value that was left out so. It must not as
 
 `internal/declarations/CORE.tpm` says what a builtin gives in each context and for an array or a hash, which arguments it
 takes whole, and which it writes; and what `++` and `--` give of each kind of operand. A module's own `.tpm` says what a
-true result of its subs proves (`:guard`), and what a call of one gives; what the call does is not declared, so it may do
-anything. This is in Go, for these reasons:
+true result of its subs proves (`:guard`), and what a call of one gives, where a `Num` may be a string that reads as one,
+as "0 but true"; what the call does is not declared, so it may do anything. This is in Go, for these reasons:
 
 - **It depends on the operand in a way that no declaration can say:** `ref`, `length`, `int`, `abs`, `bless`, `reverse`,
   `sort`, `grep`, `map`, `s///r`, a slice and `..` in `builtin`; the operators in `operator`, with `use integer`; and
