@@ -88,16 +88,19 @@ func runFile(path string, inc load.INC) (took time.Duration, ok bool, err error)
 	}
 	root := s.Root()
 	start := time.Now()
-	p, _ := lower(root, src, nil, loaded, func(string) map[string]string { return nil })
+	p, _ := lower(path, root, src, nil, loaded, func(string) map[string]string { return nil })
 	a := solve(p, nil)
 	took = time.Since(start)
+	if a.gaveUp() {
+		return took, true, fmt.Errorf("gave up after %d steps", a.steps)
+	}
 	if len(p.ops) > 2000 {
 		return took, true, nil
 	}
 	b := solve(p, rand.New(rand.NewSource(1)))
 	for op := range p.ops {
-		if x, y := a.facts[op].typ, b.facts[op].typ; !same(x, y) {
-			return took, true, fmt.Errorf("operation %d at byte %d is %s, and in another order %s", op, p.ops[op].Start, x, y)
+		if x, y := a.facts[op].typ, b.facts[op].typ; !same(a.said(x), b.said(y)) {
+			return took, true, fmt.Errorf("operation %d at byte %d is %s of %x, and in another order %s of %x", op, p.ops[op].Start, x, string(x.values().all().to), y, string(y.values().all().to))
 		}
 	}
 	return took, true, nil

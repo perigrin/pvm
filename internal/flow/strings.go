@@ -6,6 +6,7 @@ package flow
 import (
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
@@ -72,7 +73,7 @@ func closing(s string, i int) int {
 	open, end := s[i], pair(s[i])
 	for depth, j := 0, i+1; j < len(s); j++ {
 		switch {
-		case s[j] == '\\':
+		case s[j] == '\\' && open != '\\':
 			j++
 		case s[j] == end:
 			if depth == 0 {
@@ -107,7 +108,7 @@ func constantString(s string) bool {
 func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 	switch {
 	case s[0] == '<' && (!strings.HasPrefix(s, "<<") || s == "<<>>"):
-		if l.isSub("readline") {
+		if l.isSub("readline") || l.tying {
 			return l.call(n, nil, ctx, "")
 		}
 		handle := l.made(n, one(Glob))
@@ -115,11 +116,8 @@ func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 			handle = l.scalarNamed(n, of)
 		}
 		op := Op{Kind: opBuiltin, Name: "readline", Args: []Operand{handle}, Context: ctx, Type: one(Str | Undef), runs: runsObject}
-		switch {
-		case l.tying:
-			op.Type = notKnown(nil, 0, &op)
-		case ctx == ListContext:
-			op.Type = anyOf(value{Str})
+		if ctx == ListContext {
+			op.Type = anyOf(value{Members: Str})
 		}
 		return result(l.emit(n, op))
 	case l.strings:
@@ -159,7 +157,7 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 		runs = "glob"
 	}
 	x := l.made(n, one(Str))
-	if q.open != '\'' {
+	if q.open != '\'' || q.how == "qq" {
 		x = l.parts(n, q.body, l.at+at+q.at)
 	}
 	if runs != "" && l.isSub(runs) {
@@ -168,7 +166,7 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 	if runs != "" {
 		op := Op{Kind: opBuiltin, Name: runs, Args: []Operand{x}, Context: ctx, Type: one(Str | Undef)}
 		if ctx == ListContext {
-			op.Type = anyOf(value{Str})
+			op.Type = anyOf(value{Members: Str})
 		}
 		return result(l.emit(n, op))
 	}
@@ -334,13 +332,32 @@ func (l *lowerer) piece1(s string, i int, pattern bool) int {
 
 // hasArray is whether an array has the name of the scalar s, so that a bracket after it in a pattern is an index.
 func (l *lowerer) hasArray(s string) bool {
-	want := "@" + plainName(s)[1:]
-	for x := l.scope; x != nil; x = x.next {
-		if x.text == want {
-			return true
+	_, ok := l.seek("@" + plainName(s)[1:])
+	return ok
+}
+
+// aSignature is the start of a sub with a signature or, where that is not on, a prototype.
+var aSignature = regexp.MustCompile(`\bsub\b[^{;]*\(`)
+
+// signatures is whether subs have signatures at byte at of the file, and whether that is known.
+func (l *lowerer) signatures(at int) (on, known bool) {
+	first, all := -1, true // the first `use VERSION`, and whether each of them turns signatures on
+	for _, u := range after(l.file, "use", -1) {
+		if m := perlVersion.FindSubmatch(l.file[u:]); m != nil {
+			minor, _ := strconv.Atoi(string(m[1]))
+			if first < 0 {
+				first = u
+			}
+			on, all = on || minor >= 35, all && minor >= 35
 		}
 	}
-	return false
+	if len(after(l.file, "signatures", 1)) > 0 || l.hinted {
+		return false, false
+	}
+	if !on {
+		return false, len(l.unread) == 0
+	}
+	return true, all && first < at && !bytes.Contains(l.file[:first], []byte("{"))
 }
 
 // piece parses code, which stands at byte at of the file, by itself, and has use lower it. shortcut: it is parsed with
@@ -348,17 +365,23 @@ func (l *lowerer) hasArray(s string) bool {
 // whether it is code of the program, which may be inside a string for only so deep.
 func (l *lowerer) piece(code string, at int, counted bool, use func(root node) Operand) Operand {
 	src, was := l.src, l.at
-	l.src, l.at = []byte(code), at
+	says, known := "", true
 	if l.utf8 {
-		const says = "use utf8;"
-		l.src, l.at = []byte(says+code), at-len(says)
+		says = "use utf8;"
 	}
+	if aSignature.MatchString(code) {
+		var on bool
+		if on, known = l.signatures(at); on {
+			says += "use feature 'signatures';"
+		}
+	}
+	l.src, l.at = []byte(says+code), at-len(says)
 	defer func() { l.src, l.at = src, was }()
 	if counted {
 		l.depth++
 		defer func() { l.depth-- }()
 	}
-	if l.depth <= maxDepth {
+	if l.depth <= maxDepth && known {
 		if s, _, err := cst.Parse(l.src, new(load.Result).Scope()); err == nil && s != nil {
 			return use(s.Root())
 		}
@@ -400,7 +423,7 @@ func (l *lowerer) matched(n node, args []Operand, ctx Context) Operand {
 		op.runs = runsAny
 	}
 	if ctx == ListContext {
-		op.Type = anyOf(value{Str | Undef})
+		op.Type = anyOf(value{Members: Str | Undef})
 	}
 	return result(l.emit(n, op))
 }
@@ -445,7 +468,7 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 	case "s":
 		got := l.replaced(n, q, at)
 		if strings.Contains(q.flags, "r") {
-			return result(l.emit(n, Op{Kind: opBuiltin, Name: "s///r", Args: append(args, got...), Type: one(Str), runs: runsObject}))
+			return result(l.emit(n, Op{Kind: opBuiltin, Name: "s///r", Args: append(args, got...), Type: one(Str), runs: runsObject, names: l.operand(x)})) // x itself, where nothing is replaced
 		}
 		l.matched(n, args, ScalarContext)
 		l.writeText(n, x, false)
@@ -472,7 +495,7 @@ func (l *lowerer) replaced(n node, q quote, at int) []Operand {
 	return out
 }
 
-// maybe lowers what inside lowers as the body of a loop that may run no turn.
+// maybe has what inside lowers run any number of times, or not at all.
 func (l *lowerer) maybe(inside func()) {
 	head, turn, end := l.newBlock(), l.newBlock(), l.newBlock()
 	l.jump(head)

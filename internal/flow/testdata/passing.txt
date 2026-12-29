@@ -1,5 +1,5 @@
-types 117 of 379
-widest 390 of 577
+types 292 of 420
+widest 151 of 651
 reports 0
 
 a write replaces what its own name held
@@ -9,19 +9,37 @@ a loop turn sees the turn before it
 a loop may run no turn
 last leaves with what the turn wrote
 redo goes back to the top with what the turn wrote
+defer runs on the way out
 a list assignment reads before it writes
+an eval that dies keeps what it wrote
+code after die is never reached
+a variable read before its first write
 a variable is read when its operator runs, not where it is written
+a sub that calls itself is typed by its other arms
+two subs that call each other
+a call that never returns has no value
+a parameter that is only returned is the join of the arguments
+a default is an argument too
+a sub that ends in an if gives its test
+a call gives a list by position, and a scalar by its own rule
+an array returned in scalar context is its count
+lists of different lengths meet position by position
+after a list of no fixed length nobody knows the position
 an unseen call may give anything one scalar holds
 an unseen arm is not dropped from a join
 an unseen call may write its argument
 an unseen call may write what a reference leads to
 an unseen call cannot write a variable it was never given
+a write through a reference joins
 a reference taken later does not change what was read before it
 a write through a foreach alias joins
 a write through map joins
+a write through @_ joins
 a write by a closure joins
 grep gives the variables themselves
 a call that writes and then dies has written
+another copy of a variable is not written by this name
+an earlier turn left another copy
 looking inside undef makes a container
 bless is seen by every reference
 an unseen call may keep a reference and write later
@@ -33,16 +51,26 @@ a signal handler may write between any two operations
 DESTROY may write where a value is dropped
 looking at a variable through a reference does not write it
 defined removes undef, and only undef
+or die proves its test for what follows
+a test narrows an element
 ref false does not rule a glob out
 ref false does not rule an object out: a class may be named 0
 ref eq ARRAY does not prove an array: a class may be named ARRAY
+a true list assignment proves a count, not a defined value
 a write after the test ends what it proved
+two variables from one call are not tied together
+an element never written is undef
+an element read by a constant key keeps its own type
 arithmetic on numbers may leave Num
 integers may add up to no number
 length of undef is undef
 substr past the end is undef
 ref of no reference is false
 minus keeps a string a string
+goto &f gives what f gives
+shift moves the positions
+a sub that uses @_ in the middle has no positions
+an ampersand call passes @_ on
 an operator may give the variable itself
 map gives copies
 an assignment gives the variable and not its value
@@ -50,13 +78,20 @@ a substitution without a match writes nothing
 redo does not run the test
 next runs the continue block
 code in a pattern may write
+a list assignment may die between its writes
+an eval that fails gives undef
 the last turn may lack a position
+a write by index may leave holes
+a my that did not run keeps what it had
 comparing references as numbers is an error perl does not report
+a reference taken for a count is an error perl does not report
 arithmetic is taken member by member
+looking inside undef to read makes a container
 foreach over an undefined array makes one
 an assignment to a choice writes either
 a list assignment in scalar context counts
 grep in scalar context counts
+a reference to a foreach variable leads to the element
 the test of a while over a handle is defined
 a write by one name reaches the other
 a builtin makes a new value
@@ -64,58 +99,198 @@ unary plus is no arithmetic
 unary plus gives the variable itself
 writing through undef makes a scalar
 the first turn of do while is not tested
+a reference to an element makes the element
+foreach over a slice makes the elements
+&&= makes the element where it writes nothing
 a tied hash passes the key as it is
+an append may write and then die
 bits of undef are a string without the bitwise feature
 a tied array is no array
+a default drops the undef of an element
 counting up from undef gives a number
+a list after => can add keys of its own
+a list in scalar context keeps its last value
+a method called on a lookup that may find nothing
 a reference as a hash key is no longer one
 a number written as text is a number
+an element that nothing writes
+a list that is one undef is true
 an object whose text is a reference
 adding to a copy calls the copy constructor
 adding to an unseen value gives a number or an object
 comparing an unseen value gives a truth, a number or an object
 an operator does not replace an unseen operand
 what comes from outside is a string
-`import` need not exist, and a sub may be named by a string after `\&`
+the block of `any` may write what it looks at
+a default with `//=` replaces an undef that was given
+a signature does not stop a sub from writing its arguments
+an argument that the sub cannot use is an error at the call
+a sub that tests with `ref` wants either kind
+a sub that tests with `defined` takes an undef
+a number that is also printed keeps its text
+a call through a variable may write what it is given
 an overload that only looks at its operands leaves them alone
+a string that is used as a number and returned is still a string
+uses that no one type fits want nothing, and the value is what it was
+an undef that is matched before it is tested is still an undef
+subs that call each other and want different things
+a parameter that another sub writes first is not used before
 infinity is a number to compare with
+a string handed on to a sub that returns it is still a string
+a word that is negated in a sub is still a word
 a key of a tied hash is given as it is
+an undef that perl makes an array of is no error
 false is no error in a string
+a default in the next sub still sees an undef
+a reference to a part of a string writes the string
+a sub that is given a part of a string writes the string
+text that reads as a number, and a word after a minus
 code that cannot be read may write what it is given
 the names that ref gives a plain reference
+an accessor called as a function makes a container
+a write through a reference ends what a test proved
+an element with a key in a variable
+another container behind the same name
 an operand that was tested may still be written before it is read
 an operand that is a value cannot be written
+a test of an element holds for one turn of the loop
 a variable changed twice in one statement
+an operand is picked before the path to it changes
+a package variable that a later operand hides
+an element that a later operand makes
+a state variable is given its value once
 a my that a BEGIN has written
+a closure over a foreach variable
+a name stands again for what it did before the block
+an index from the end names another element after a push
+an object as a key
+a key that a match writes
 a die handler may write
 AUTOLOAD runs where there is no DESTROY
+an assignment hands its variable on
 a method named at run time
+two copies of what a match wrote are two keys
 a module that is declared says nothing of what is inside
 a function named at run time or a default
 a counter that is reset if it is tested
 two counts of which neither runs
 constants are worked out first
+a key that was tested is the same key
+a value before the arguments may write one
 every class can import
 a write that is followed by a die in a sub
 a counter stays a count
 infinity less infinity
+a copy of a named capture is a key of its own
+a constant sub is its constant
 a truth that is worked out early
 what leads to an element may change unseen
 a method that a module makes
+a value before the arguments that writes one
+a default that writes a later argument
 the variable that a change hands on has that change
+the last turn of a loop with two variables
+a state that may be passed by
+an array remembers what a list put at each position
+positions start after the scalars of a list assignment
+a list put into an array through a reference
+another sub may write a position
+positions that differ on two paths
+what an array assignment follows is picked after its right side
+the targets of a list assignment are picked after its right side
+a write to an argument may die
+a sub with nothing in it, or an arm
+a declaration at the end is no last statement
 blessed tells an object from what is none
 use integer gives an Int of anything
+a constant key by whatever name is one place
+a sub has a result for each context
 a string is a number only if perl prints it so
 a write to pos leaves the string alone
 is_bool tells a boolean from a number
 while tests what readline gives for undef
+two arguments may be one variable
+two elements of a reference to the arguments may be one variable
+an index is a whole number
+a sub called as a method takes anything
 asking whether a sub is there proves nothing
 a constant found while the program is compiled
+an argument may be another argument
+a function that perl always has
+a method on a handle by its bareword
+a constant test at the end of a sub
 asking whether a sub is there does not end the program
+a write to a variable of perl's own may die
+filling a hash may die
 use with a version calls VERSION
+no calls unimport with the list
+a sub that ends in a block with nothing in it
+reading an array gives its positions and leaves them alone
+shift takes the first position and moves the others
+push and pop work on the end
+a write by index to an array that is read as a list
+a pop when the length is not known
+a queue in a loop
+another name that shifts the array
+a sub that shifts the array
+an element that is picked before the array moves
+an element written after its array was read
+a write through the variable of a foreach
+what makes an array forget its list
+a push writes the positions after the old ones
+an element and its position are one
+a test shows how long an array is
+a state array starts with what an earlier call left
+the array of a closure starts with what others left
+`[...]` keeps a type to each position
+an element that is wanted as a variable is made
+a builtin that writes makes the element first
+the end of a local element
+an element by an index from the end
+two values that trade places in a loop
+a list is not known until it is put there again
+a name before a fat comma need not be a key
 the word Inf is text
+looking inside an element makes it
 s///r gives a copy and writes nothing
+an argument far along is not lost
+a sort that only compares makes no element
+an element is made through a choice
+an index from the end names another element once the array grows
+a sub that pushes moves what an index from the end names
+a sub that reads its argument may write the array by its name
 a builtin without an operand tests the topic
 a pattern in a variable may have groups
 an empty pattern stands for the last one that matched
+a constant before an or leaves the element itself
+tied and lock make the element
+an array that a state variable refers to keeps what was put there
+the right side of an or may be a list
+a list after an or may make its elements
 an empty string is an empty pattern
+a call written with & gives a list where a list is wanted
+the code to call may stand in braces
+a list may be repeated a number of times that is not known
+a function of perl may be called by its name alone
+a state array or hash is given its value on the first call only
+SUPER:: may find a method that cannot be read
+next::method may find a method that cannot be read
+exit does not go on
+a write that may be to a tied variable may return
+print of a tied variable calls its FETCH
+a tied variable that is passed on is not read
+s/// that finds nothing calls no STORE
+a STORE may move the element that is written
+a list after one that may end early
+an if in a do gives the variable
+an argument is written after a shift
+tr/// that finds nothing calls STORE
+a return in a try leaves the sub
+a finally runs on both ways
+the step of a for (;;) comes after next and before the test
+a for (;;) without a test ends only by last
+last with a label leaves the outer loop
+vec writes a part of a string
+a pattern made at run time may run code
+a file that is run reaches package variables only
+a loop variable whose place is tied by an earlier turn

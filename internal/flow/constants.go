@@ -1,5 +1,5 @@
 // ABOUTME: Values the source gives: how perl reads a number, what type a value has, and the operators that are worked out.
-// ABOUTME: Only what perl would work out itself before the program runs, and prints exactly as here, is worked out.
+// ABOUTME: Only what perl folds as it compiles, and prints exactly as here, is worked out.
 
 package flow
 
@@ -301,11 +301,11 @@ func (l *lowerer) fixedSub(n node) {
 
 // lookAt is the value of n where it is a constant and does nothing else: no write, no call, no way out. Else it is nil.
 func (l *lowerer) lookAt(n node) *constant {
-	scope, quiet, loop, cur := l.scope, l.quiet, l.loop, l.cur
+	scope, quiet, loop, cur, ret := l.scope, l.quiet, l.loop, l.cur, l.ret
 	ops, blocks, loops := len(l.ops), len(l.blocks), len(l.loops)
-	l.quiet, l.loop = true, nil
+	l.quiet, l.loop, l.ret = true, nil, nil
 	defer func() { // nothing of it runs here, a 'return' least of all
-		l.scope, l.quiet, l.loop, l.cur = scope, quiet, loop, cur
+		l.scope, l.quiet, l.loop, l.cur, l.ret = scope, quiet, loop, cur, ret
 		l.ops, l.blocks, l.loops = l.ops[:ops], l.blocks[:blocks], l.loops[:loops]
 	}()
 	var x Operand

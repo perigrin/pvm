@@ -4,7 +4,9 @@
 package flow
 
 import (
+	"encoding/binary"
 	"slices"
+	"sort"
 	"strings"
 
 	"tamarou.com/pvm/internal/types"
@@ -40,7 +42,7 @@ const (
 	BlessedGlob
 	Object      // of a `class`
 	blessedLeaf // an object made of what is not known
-	// Void is what a call made for its effect gives: it comes back, with nothing. No scalar has it.
+	// Void is what a call in void context gives: it comes back, with nothing. No scalar has it.
 	Void
 
 	Int       = intLeaf | True
@@ -96,16 +98,130 @@ func (m Members) String() string {
 	return strings.Join(out, " | ")
 }
 
-// value is what is known of one scalar, and goes with it wherever it is copied: its members, and nothing else yet.
-type value struct{ Members }
+// value is what is known of one scalar, and goes with it wherever it is copied: its members, and the places that its
+// references lead to. Place 0 among them is any that outside code can reach. A reference with no place said leads
+// there too, so a rule that says nothing of it is only wide.
+type value struct {
+	Members
+	to places
+}
+
+// leading is the members that lead to a place. A pattern leads to nothing that a program can reach.
+const leading = Ref &^ Regex
+
+var nowhere = placeOf(0)
+
+// manyPlaces stands beside place 0 for the places that a value led to when they were too many to say. It is no other.
+const manyPlaces varID = 1
+
+// anywhere is whether v may lead to a place that is not known.
+func (v value) anywhere() bool {
+	return v.Members&leading != 0 && (v.to == "" || v.to.at(0) == 0)
+}
 
 // or is what is known of a scalar that is a or b.
-func (v value) or(w value) value { return value{v.Members | w.Members} }
+func (v value) or(w value) value {
+	out := value{Members: v.Members | w.Members}
+	if v.to == w.to && (v.to != "" || out.Members&leading == 0) {
+		out.to = v.to
+		return out
+	}
+	if out.to = v.to.and(w.to); out.to == "" {
+		return out
+	}
+	if v.anywhere() || w.anywhere() {
+		out.to = out.to.and(nowhere)
+	}
+	if out.to == nowhere { // said in one way only
+		out.to = ""
+	}
+	return out
+}
 
-func (v value) with(m Members) value { return value{v.Members | m} }
+// with is v, which may also be one of m.
+func (v value) with(m Members) value { return v.or(value{Members: m}) }
+
+// of is a value of the members m that leads where v does, as a copy or the object that bless makes of it.
+func (v value) of(m Members) value {
+	if m&leading == 0 {
+		return value{Members: m}
+	}
+	return value{Members: m, to: v.to}
+}
 
 // keep is what is left of v after a test that lets only by through.
-func (v value) keep(by Members) value { return value{whole(v.Members & by)} }
+func (v value) keep(by Members) value { return v.of(whole(v.Members & by)) }
+
+// places is a set of places, by their varID: 4 bytes each, in order. It is a string so that values can be compared.
+type places string
+
+func placeOf(vs ...varID) places {
+	slices.Sort(vs)
+	vs = slices.Compact(vs)
+	b := make([]byte, 0, 4*len(vs))
+	for _, v := range vs {
+		b = binary.BigEndian.AppendUint32(b, uint32(v))
+	}
+	return places(b)
+}
+
+func (p places) len() int { return len(p) / 4 }
+
+func (p places) at(i int) varID {
+	return varID(uint32(p[4*i])<<24 | uint32(p[4*i+1])<<16 | uint32(p[4*i+2])<<8 | uint32(p[4*i+3]))
+}
+
+func (p places) has(v varID) bool {
+	i := sort.Search(p.len(), func(i int) bool { return p.at(i) >= v })
+	return i < p.len() && p.at(i) == v
+}
+
+// and is the places of both.
+func (p places) and(q places) places {
+	switch {
+	case p == q || q == "":
+		return p
+	case p == "":
+		return q
+	}
+	if len(q) > len(p) {
+		p, q = q, p
+	}
+	i, j := 0, 0
+	for i < len(p) && j < len(q) { // mostly nothing is new
+		switch a, c := p[i:i+4], q[j:j+4]; {
+		case a == c:
+			i, j = i+4, j+4
+		case a < c:
+			i += 4
+		default:
+			return p.merged(q)
+		}
+	}
+	if j == len(q) {
+		return p
+	}
+	return p.merged(q)
+}
+
+func (p places) merged(q places) places {
+	b := make([]byte, 0, len(p)+len(q))
+	i, j := 0, 0
+	for i < len(p) && j < len(q) {
+		switch a, c := p[i:i+4], q[j:j+4]; {
+		case a == c:
+			b = append(b, a...)
+			i, j = i+4, j+4
+		case a < c:
+			b = append(b, a...)
+			i += 4
+		default:
+			b = append(b, c...)
+			j += 4
+		}
+	}
+	return places(append(append(b, p[i:]...), q[j:]...))
+}
 
 func (v value) none() bool { return v.Members == 0 }
 
@@ -126,9 +242,12 @@ type list struct {
 	at   []value
 	sure int
 	rest value
+	// loose is, for what an array has, whether something may have moved its elements: it says
+	// nothing else then, until the array is assigned to.
+	loose bool
 }
 
-func one(m Members) Type { return single(value{m}) }
+func one(m Members) Type { return single(value{Members: m}) }
 
 func single(v value) Type { return Type{value: v} }
 
@@ -136,7 +255,7 @@ func single(v value) Type { return Type{value: v} }
 func anyOf(v value) Type { return Type{list: &list{rest: v}} }
 
 // anyList is the widest type of a list: any number of values.
-var anyList = anyOf(value{Scalar})
+var anyList = anyOf(value{Members: Scalar})
 
 func (t Type) none() bool { return t.list == nil && t.value.none() }
 
@@ -148,7 +267,7 @@ func (t Type) values() list {
 	case t.Members == Void:
 		return list{}
 	}
-	return list{at: []value{{t.Members &^ Void}}, sure: 1}
+	return list{at: []value{t.of(t.Members &^ Void)}, sure: 1}
 }
 
 func (t Type) String() string {
@@ -156,7 +275,7 @@ func (t Type) String() string {
 		return t.Members.String()
 	}
 	l := *t.list
-	for l.sure < len(l.at) && l.at[len(l.at)-1] == l.rest { // both ways hold the same lists
+	for l.sure < len(l.at) && l.at[len(l.at)-1].Members == l.rest.Members { // both ways hold the same lists
 		l.at = l.at[:len(l.at)-1]
 	}
 	var out []string
@@ -177,23 +296,7 @@ func same(a, b Type) bool {
 	if a.list == b.list {
 		return a.value == b.value
 	}
-	return a.list != nil && b.list != nil && a.list.sure == b.list.sure && a.list.rest == b.list.rest && slices.Equal(a.list.at, b.list.at)
-}
-
-// orEach is t where each of its values may be a v instead.
-func (t Type) orEach(v value) Type {
-	if t.list == nil {
-		return join(t, single(v))
-	}
-	l := *t.list
-	l.at = slices.Clone(l.at)
-	for i := range l.at {
-		l.at[i] = l.at[i].or(v)
-	}
-	if !l.rest.none() {
-		l.rest = l.rest.or(v)
-	}
-	return l.typ()
+	return a.list != nil && b.list != nil && a.list.sure == b.list.sure && a.list.loose == b.list.loose && a.list.rest == b.list.rest && slices.Equal(a.list.at, b.list.at)
 }
 
 // join is the type of what is an a or a b.
@@ -209,8 +312,11 @@ func join(a, b Type) Type {
 	return joinLists(a.values(), b.values()).typ()
 }
 
-// joinLists joins position by position. A position that only one of the lists surely has may be absent.
+// joinLists joins two lists, each position of one with that of the other. A position that only one of the lists surely has may be absent.
 func joinLists(a, b list) list {
+	if a.loose || b.loose {
+		return list{loose: true}
+	}
 	n := max(len(a.at), len(b.at))
 	out := list{at: make([]value, n), sure: min(a.sure, b.sure), rest: a.rest.or(b.rest)}
 	for i := range n {
@@ -235,7 +341,7 @@ func (l list) position(i int) value {
 	return l.rest
 }
 
-// take is what position i of l gives: Undef too where the list may end before it.
+// take is what position i of l gives: Undef too where that may be absent.
 func (l list) take(i int) value {
 	if i < l.sure {
 		return l.at[i]
@@ -282,7 +388,13 @@ func inARow(parts ...Type) Type {
 		}
 		next := p.values()
 		if !all.rest.none() {
-			all.rest = all.rest.or(next.all())
+			more := next.all()
+			all.rest = all.rest.or(more)
+			at := slices.Clone(all.at)
+			for i := all.sure; i < len(at); i++ { // it may have ended before
+				at[i] = at[i].or(more)
+			}
+			all.at = at
 			continue
 		}
 		var longer *list
@@ -309,7 +421,7 @@ func declared(t, element types.Type, ctx Context) Type {
 		case m == 0:
 			return anyList
 		}
-		return anyOf(value{m})
+		return anyOf(value{Members: m})
 	}
 	m := members(t)
 	if m&numLeaf != 0 { // CORE.tpm says Num where perl computes, and what it computes may leave Num
@@ -345,4 +457,92 @@ var declaredMembers = []struct {
 	{types.ArrayRef, ArrayRef | BlessedArray}, {types.HashRef, HashRef | BlessedHash}, {types.CodeRef, CodeRef | BlessedCode},
 	{types.GlobRef, GlobRef | BlessedGlob}, {types.BlessedRef, Blessed}, {types.Object, Object}, {types.Ref, Ref},
 	{types.Glob, Glob},
+}
+
+// withAll is t, each value of which may also be v.
+func (t Type) withAll(v value) Type {
+	if t.list == nil {
+		return single(t.or(v))
+	}
+	if t.list.loose {
+		return t
+	}
+	l := list{sure: t.list.sure, rest: t.list.rest}
+	for _, x := range t.list.at {
+		l.at = append(l.at, x.or(v))
+	}
+	if !l.rest.none() {
+		l.rest = l.rest.or(v)
+	}
+	return l.typ()
+}
+
+// index is what element i of an array that has the list l is; a negative one counts from the end.
+func (l list) index(i int) value {
+	if i >= 0 {
+		return l.take(i)
+	}
+	if l.rest.none() && l.sure == len(l.at) {
+		if i += len(l.at); i < 0 {
+			return value{Members: Undef}
+		}
+		return l.at[i]
+	}
+	return l.all().with(Undef)
+}
+
+// put is l once v is written at position i: what may not have been there before it is undef.
+func (l list) put(i int, v value) Type {
+	out := list{sure: max(l.sure, i+1), rest: l.rest}
+	for j := range max(len(l.at), i+1) {
+		p := l.position(j)
+		switch {
+		case j == i:
+			p = v
+		case j < i && j >= l.sure:
+			p = p.with(Undef)
+		}
+		out.at = append(out.at, p)
+	}
+	return out.typ()
+}
+
+// keepAt is l after a test of the element at i that lets only by through.
+func (l list) keepAt(i int, by Members) Type {
+	if l.loose || i < 0 || i >= maxPositions {
+		return Type{list: &l}
+	}
+	if by&Undef == 0 { // it is there
+		v := l.position(i).keep(by)
+		if v.none() {
+			return Type{}
+		}
+		return l.put(i, v)
+	}
+	out := list{at: slices.Clone(l.at), sure: l.sure, rest: l.rest}
+	v := l.position(i).keep(by)
+	switch {
+	case v.none() && i < l.sure:
+		return Type{}
+	case v.none(): // it ends before
+		out.at, out.rest = out.at[:min(i, len(out.at))], value{}
+	case i < len(out.at):
+		out.at[i] = v
+	}
+	return out.typ()
+}
+
+// meets is whether the two have a place in common.
+func meets(p, q places) bool {
+	for i, j := 0, 0; i < p.len() && j < q.len(); {
+		switch a, b := p.at(i), q.at(j); {
+		case a == b:
+			return true
+		case a < b:
+			i++
+		default:
+			j++
+		}
+	}
+	return false
 }

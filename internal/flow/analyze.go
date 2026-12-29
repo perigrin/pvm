@@ -6,7 +6,9 @@
 package flow
 
 import (
+	"fmt"
 	"math/rand"
+	"runtime/debug"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/source"
@@ -27,8 +29,15 @@ type Analysis struct {
 	list  []bool
 }
 
-// Analyze analyses src, the file at path. The error is a *source.Refusal where the file does not parse.
-func Analyze(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions ...Question) (*Analysis, error) {
+// Analyze analyses src, the file at path. The error is a *source.Refusal where the file does not parse. A panic, which is
+// a fault of this package, comes back as an error too, with where it was: one file must not end the work on the others,
+// and no type is said of it.
+func Analyze(path string, src []byte, cache *load.ModuleCache, inc load.INC, questions ...Question) (a *Analysis, err error) {
+	defer func() {
+		if fault := recover(); fault != nil {
+			a, err = nil, fmt.Errorf("the flow analysis of %s: %v\n%s", path, fault, debug.Stack())
+		}
+	}()
 	p, asked, err := program(path, src, cache, inc, questions)
 	if err != nil {
 		return nil, err
@@ -51,7 +60,7 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 	if err != nil {
 		return nil, nil, err
 	}
-	p, asked := lower(s.Root(), src, questions, loaded, func(module string) map[string]string {
+	p, asked := lower(path, s.Root(), src, questions, loaded, func(module string) map[string]string {
 		if f, _, ok := cache.ModuleFacts(module, inc); ok {
 			return f.Guards
 		}
@@ -60,13 +69,16 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 	return p, asked, nil
 }
 
+// GaveUp is whether the file took more work than maxSteps. Every answer is any value then.
+func (a *Analysis) GaveUp() bool { return a.run.gaveUp() }
+
 // Type is what question i is answered. Where the code around it is not lowered yet it is any value.
 func (a *Analysis) Type(i int) Type {
 	widest := one(Scalar)
 	if a.list[i] {
 		widest = anyList
 	}
-	if len(a.asked[i]) == 0 {
+	if len(a.asked[i]) == 0 || a.GaveUp() {
 		return widest
 	}
 	var t Type
