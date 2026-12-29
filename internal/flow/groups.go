@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // maybeText is what a group has where nothing more is known of it.
@@ -214,12 +215,20 @@ func matchesNumbers(q quote) bool {
 		(strings.Contains(q.flags, "a") || !strings.Contains(q.body, `\d`))
 }
 
-// unspaced is s without the blanks that count for nothing. One with a comment stays, and is no number then.
+// unspaced is s without the blanks that count for nothing. One with a comment stays, and is no number then. In a class a blank
+// counts: only /xx drops it there.
 func unspaced(s string, blanks bool) string {
-	if blanks && !strings.ContainsAny(s, `#`) && !strings.Contains(s, `\ `) {
-		return strings.Join(strings.Fields(s), "")
+	if !blanks || strings.ContainsAny(s, `#`) || strings.Contains(s, `\ `) {
+		return s
 	}
-	return s
+	class := false
+	return strings.Map(func(c rune) rune {
+		class = c == '[' || class && c != ']'
+		if !class && unicode.IsSpace(c) {
+			return -1
+		}
+		return c
+	}, s)
 }
 
 // tookAll is the list that groups are once a match has set them.

@@ -76,7 +76,7 @@ func StaticPerl(dir string) (path, why string) {
 
 // staticPerlName is the perl name the project at dir gives, and the file
 // that gives it, with pvm's precedence: any .perl-version from dir up
-// before any .pvm/pvm.toml. A .perl-version names a version literally; a
+// before any .pvm/pvm.toml that names one. A .perl-version names a version literally; a
 // pvm.toml's default_perl goes through its version_aliases, which, as pvm
 // parses it, include pvm's default aliases.
 func staticPerlName(dir string) (name, source string, err error) {
@@ -88,7 +88,7 @@ func staticPerlName(dir string) (name, source string, err error) {
 	if err != nil {
 		return "", "", nil
 	}
-	for d := abs; ; d = filepath.Dir(d) {
+	for d, below := abs, ""; d != below; d, below = filepath.Dir(d), d {
 		path := xdg.GetProjectConfigPath(d)
 		if _, err := os.Stat(path); err == nil {
 			cfg, err := config.ParseFile(path)
@@ -96,15 +96,13 @@ func staticPerlName(dir string) (name, source string, err error) {
 				return "", path, err
 			}
 			if cfg.PVM == nil || cfg.PVM.DefaultPerl == "" {
-				return "", "", nil
+				continue // as if it were not there
 			}
 			if v, ok := cfg.PVM.VersionAliases[strings.TrimPrefix(cfg.PVM.DefaultPerl, "@")]; ok {
 				return v, path, nil
 			}
 			return cfg.PVM.DefaultPerl, path, nil
 		}
-		if filepath.Dir(d) == d {
-			return "", "", nil
-		}
 	}
+	return "", "", nil
 }
