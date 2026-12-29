@@ -290,7 +290,20 @@ func (r *run) targets(p *Op, id OpID) places {
 	case p.elem == 0:
 		return nowhere
 	}
-	return r.leadsTo(r.arg(p, id, 0), p.elem)
+	from := func(o Operand) *Op {
+		if o.kind == resultOf {
+			return &r.ops[o.op]
+		}
+		return &Op{}
+	}
+	if up := from(p.Args[0]); up.elem == 0 || from(up.Args[0]).elem == 0 {
+		return r.leadsTo(r.arg(p, id, 0), p.elem)
+	}
+	v := r.ask(question{targetsFact, int32(id), 0}).value // each of a longer path asks the one below, more than once
+	if v.anywhere() {
+		return v.to.and(nowhere)
+	}
+	return v.to
 }
 
 // elements is what the places to have under key, looked into as kind says.

@@ -338,24 +338,29 @@ For the stages that follow:
 ## Work and time
 
 `maxSteps` limits the work on one file, that of lowering too where it grows faster than the file. Past it
-`Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is about an
-eighth of it, and `TestCorpus` fails when one reaches it.
+`Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is 1.9 million of
+the 5 million, and `TestCorpus` fails when one reaches it. `run.step` counts it: a loop that may grow with the file asks
+it, and so does a function that leads back to itself.
+
+What an operation may write to a path like `$x->{a}{b}{c}`, and where a reference that was picked by another leads, is
+asked at each part of the path, of the part before it, and more than once. These are facts for that reason (`hitFact`,
+`targetsFact`); without them each more key took 3.5 times the work, and 13 keys some 20 seconds. `TestDepth` repeats
+about fifty constructs, and fails where the work grows by a factor for each time.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
-5.42.0's library that parse (29 December 2026, one CPU, with other work on the machine; the small files are the fastest
-of 15 passes, those that take 2 ms or more are one pass):
+5.42.0's library that parse (29 December 2026, commit 25a7477e9, one CPU, the fastest of three passes and of 45 for a
+file that takes less than 2 ms; other work ran on the machine):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|
-| all files | 12.4 s | 11.7 s | 1.06 |
-| median file | 0.138 ms | 0.103 ms | 1.35 |
-| slowest file of each | 906 ms (`Pod/Simple/BlackBox.pm`) | 2,018 ms (`unicore/TestNorm.pl`) | 0.45 |
-| `Pod/Simple/BlackBox.pm` | 906 ms | 92 ms | 9.9 |
-| `ExtUtils/MM_Unix.pm` | 595 ms | 147 ms | 4.0 |
+| all files | 11.8 s | 11.3 s | 1.04 |
+| median file | 0.128 ms | 0.117 ms | 1.09 |
+| slowest file of each | 772 ms (`Pod/Simple/BlackBox.pm`) | 1,432 ms (`unicore/TestNorm.pl`) | 0.54 |
+| `Pod/Simple/BlackBox.pm` | 772 ms | 83 ms | 9.3 |
+| `ExtUtils/MM_Unix.pm` | 488 ms | 105 ms | 4.6 |
 
 The first three are to be at most 1.5, as [the design](../../docs/plans/2026-12-28-flow-analysis-design.md) has it: in
-total, for the median file and for the slowest. The slowest file and the last two rows are from a pass before the last
-change, which takes little off a large file.
+total, for the median file and for the slowest. The median is the one that is near: shorter runs gave 1.35 and 1.45.
 
 Single files are over it against themselves, the last two by far. That is a known limit: in `BlackBox.pm` each fact is
 worked out about five times, because the places that a value may lead to arrive a few at a time, and each time all that

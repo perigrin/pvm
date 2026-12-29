@@ -20,6 +20,9 @@ const (
 	entryFact                // a: the block, v: the place, as the block finds it
 	afterFact                // a: the operation, v: the place, as the operation that names it leaves it
 	struckFact               // a: the operation, v: the place, as an operation that does not name it leaves it
+	hitFact                  // a: the operation, v: the path; what the operation may put there without naming it
+	allFact                  // a: the operation, v: the path; whether hitFact is all that any may have put there
+	targetsFact              // a: the operation; the places of the arrays, hashes and scalars that it picks from by a reference
 	othersFact               // a: the body, v: the variable; what others may write to it while a's code runs
 	wholeFact                // v: the variable; everything it ever has
 	duringFact               // a: which of the statements in twice[v], v: the variable; what it is given as that runs
@@ -75,7 +78,7 @@ type run struct {
 }
 
 const (
-	// maxSteps is how much work a file may take. The most that a file of perl's library takes is about a sixth of it.
+	// maxSteps is how much work a file may take. The most that a file of perl's library takes is 1.9 million.
 	maxSteps = 5_000_000
 	// maxWaiting is how many facts wait for one another before one is left for later, or the stack would grow without end.
 	maxWaiting = 2000
@@ -83,6 +86,13 @@ const (
 
 // gaveUp is whether the work was too much. What the facts say is then too narrow, and nobody may read them.
 func (r *run) gaveUp() bool { return r.steps > r.limit }
+
+// step counts a small piece of work, and is whether that was too much. Each loop that may grow with the file has it, and
+// each function that leads back to itself.
+func (r *run) step() bool {
+	r.steps++
+	return r.gaveUp()
+}
 
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
@@ -179,7 +189,7 @@ func (r *run) lowest() factID {
 
 // workOut joins what f's question has for an answer now with what it had.
 func (r *run) workOut(f factID) {
-	if r.steps++; r.gaveUp() {
+	if r.step() {
 		return
 	}
 	r.depth++
@@ -320,6 +330,17 @@ func (r *run) answer(q question) Type {
 		return r.after(OpID(q.a), q.v)
 	case struckFact:
 		return r.struck(OpID(q.a), q.v)
+	case hitFact:
+		t, done := r.hitPath(OpID(q.a), &r.ops[q.a], q.v)
+		if done {
+			r.give(question{allFact, q.a, q.v}, one(Void))
+		}
+		return t
+	case targetsFact:
+		p := &r.ops[q.a]
+		if to := r.leadsTo(r.arg(p, OpID(q.a), 0), p.elem); to != "" {
+			return single(value{Members: ScalarRef, to: to})
+		}
 	case othersFact:
 		return r.others(bodyID(q.a), q.v, nowhere)
 	case ranFact:
@@ -494,7 +515,7 @@ func (r *run) changed(v varID, from, to OpID) bool {
 		return true
 	}
 	if x.shared || x.base != 0 {
-		for m := lastIn(*x.strikes, from+1, to); m != none; m = lastIn(*x.strikes, from+1, m) {
+		for m := lastIn(*x.strikes, from+1, to); m != none && !r.step(); m = lastIn(*x.strikes, from+1, m) {
 			if t, _ := r.hit(m, v); !t.none() {
 				return true
 			}
@@ -526,7 +547,7 @@ func (r *run) steady(p *Op, id, at OpID) bool {
 		}
 	}
 	if x := &r.vars[p.list]; p.list != 0 && x.shared {
-		for m := lastIn(*x.strikes, id+1, at); m != none; m = lastIn(*x.strikes, id+1, m) {
+		for m := lastIn(*x.strikes, id+1, at); m != none && !r.step(); m = lastIn(*x.strikes, id+1, m) {
 			if t, _ := r.hit(m, p.list); !t.none() {
 				return false
 			}
@@ -564,7 +585,7 @@ func (r *run) before(b blockID, at OpID, v varID) Type {
 	}
 	r.marked(v)
 	for {
-		if r.steps++; r.gaveUp() {
+		if r.step() {
 			return Type{}
 		}
 		q := r.version(v, b, at)
@@ -652,7 +673,7 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 	for {
 		x := &r.vars[v]
 		_, twice := r.twiceIn(v, at)
-		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || x.group > 0 && r.anytime || r.ties || r.tiesOne {
+		if r.step() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || x.group > 0 && r.anytime || r.ties || r.tiesOne {
 			return q, false
 		}
 		r.marked(v)
@@ -753,7 +774,7 @@ func (r *run) during(s span, v varID) Type {
 		}
 	}
 	if x.shared {
-		for m := lastIn(*x.strikes, s.start, s.end); m != none; m = lastIn(*x.strikes, s.start, m) {
+		for m := lastIn(*x.strikes, s.start, s.end); m != none && !r.step(); m = lastIn(*x.strikes, s.start, m) {
 			t, _ := r.hit(m, v)
 			out = out.or(t.value)
 		}
@@ -1216,7 +1237,7 @@ func (r *run) struck(id OpID, v varID) Type {
 // hit is what operation id may put in v without naming it. done is whether that is all that any may.
 func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	op, x := &r.ops[id], &r.vars[v]
-	if !r.reached(op.block) {
+	if r.step() || !r.reached(op.block) {
 		return Type{}, false
 	}
 	b := r.blocks[op.block].body
@@ -1224,7 +1245,9 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		return r.failed(op, v), false
 	}
 	if x.base != 0 {
-		return r.hitPath(id, op, v)
+		// Each path asks this of the one below it, and more than once: it is worked out once.
+		t := r.ask(question{hitFact, int32(id), v})
+		return t, !r.ask(question{allFact, int32(id), v}).none()
 	}
 	runs := r.runsCode(id, op)
 	if x.sigil == '@' {
