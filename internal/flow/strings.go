@@ -446,7 +446,7 @@ func (l *lowerer) bind(n node, k []node, ctx Context) Operand {
 		ctx = ScalarContext
 	}
 	var m Operand
-	if p.Symbol() == "PMFUNC" {
+	if p.Symbol() == "PMFUNC" && quoted(l.text(p)).how != "qr" {
 		m = l.match(p, l.text(p), x, ctx)
 	} else {
 		y := l.expr(p, ScalarContext)

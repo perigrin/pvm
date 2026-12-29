@@ -660,7 +660,7 @@ func (l *lowerer) statements(n node, from, to int, ctx Context, value bool) Oper
 	}
 	slices.Reverse(all)
 	end := len(all) - 1
-	for ctx == tailContext && end >= 0 && declaresOnly(all[end]) {
+	for value && end >= 0 && declaresOnly(all[end], ctx) {
 		end--
 	}
 	var out Operand
@@ -722,15 +722,16 @@ func (l *lowerer) leaving(n node, what func()) func() {
 	}
 }
 
-// declaresOnly is whether n does nothing as it is passed, so that the value of a sub is that of the statement before it.
-func declaresOnly(n node) bool {
+// declaresOnly is whether n does nothing as it is passed, so that the value in ctx is that of the statement before it.
+func declaresOnly(n node, ctx Context) bool {
 	n = down(n, false)
 	if n.Readings() != 1 {
 		return false
 	}
 	switch name, _, _ := strings.Cut(rule(n, 0), " ::="); name {
-	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_utilize", "bare_statement_null",
-		"bare_statement_package_declaration", "bare_statement_phaser", "bare_statement_format":
+	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_utilize", "bare_statement_phaser", "bare_statement_format":
+		return ctx != ListContext // perl gives nothing then, and calls what stands before in no context
+	case "bare_statement_null", "bare_statement_package_declaration":
 		return true
 	}
 	return false
@@ -861,12 +862,12 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		scope, pkg := l.scope, l.pkg
 		l.pkg = l.text(k[1])
 		in := k[len(k)-2]
-		l.statements(in, in.Span().Start, in.Span().End, VoidContext, false)
+		l.statements(in, in.Span().Start, in.Span().End, ctx, value)
 		l.scope, l.pkg = scope, pkg
-	case "bare_statement_try_catch":
-		if ctx != tailContext {
-			value = false
+		if ctx == tailContext {
+			return Operand{}
 		}
+	case "bare_statement_try_catch":
 		ends := func() {}
 		if !empty(k[6]) {
 			ends = l.leaving(n, func() { l.block(kids(down(k[6], false), 0)[1], VoidContext, false) })

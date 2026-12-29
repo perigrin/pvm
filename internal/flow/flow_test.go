@@ -320,6 +320,40 @@ func TestGrowing(t *testing.T) {
 	})
 }
 
+// TestLastOfAValue: what stands last in a block that gives a value is called in the context of that.
+func TestLastOfAValue(t *testing.T) {
+	const start = "use feature qw(defer try);\nno warnings;\nmy $w = [];\nsub ctx { $w = wantarray; 5 }\n"
+	holds(t, map[string]string{
+		"a try":                       start + "my $z = do { try { ctx() } catch ($e) { } };\n#: $w  False | ArrayRef\n#: $z  Scalar",
+		"a try in a list":             start + "my @z = do { try { ctx() } catch ($e) { } };\n#: $w  True | ArrayRef",
+		"a catch":                     start + "my $z = do { try { die } catch ($e) { ctx() } };\n#: $w  False | ArrayRef",
+		"a try in a try":              start + "my $z = eval { try { try { ctx() } catch ($e) { } } catch ($e) { } };\n#: $w  False | ArrayRef",
+		"a try with a finally":        start + "my $z = do { try { ctx() } catch ($e) { } finally { 1 } };\n#: $w  False | ArrayRef",
+		"a finally":                   start + "my $z = do { try { 1 } catch ($e) { } finally { ctx() } };\n#: $w  Undef | ArrayRef",
+		"a try in a map":              start + "my @z = map { try { ctx() } catch ($e) { } } 1;\n#: $w  True | ArrayRef",
+		"a try in an if":              start + "my $z = do { if ( $ARGV[0] ) { try { ctx() } catch ($e) { } } };\n#: $w  False | ArrayRef",
+		"a package":                   start + "my $z = do { package Q { main::ctx() } };\n#: $w  False | ArrayRef",
+		"a package, last in a sub":    start + "sub t { package Q { main::ctx() } }\nmy $z = t();\n#: $w  False | ArrayRef",
+		"before a sub":                start + "my $z = do { ctx(); sub zz { } };\n#: $w  False | ArrayRef\n#: $z  Int",
+		"before a sub, in a list":     start + "my @z = do { ctx(); sub zz { } };\n#: $w  Undef | ArrayRef",
+		"before a package, in a list": start + "my @z = do { main::ctx(); package Q; };\n#: $w  True | ArrayRef",
+		"before a defer":              start + "my $z = do { ctx(); defer { 1 } };\n#: $w  Undef | ArrayRef",
+		"in a loop":                   start + "my $z = do { for (1) { ctx() } };\n#: $w  Undef | ArrayRef",
+	})
+}
+
+// TestMatchOfAQr: a qr// that something is matched to is a pattern, and not what the match gives.
+func TestMatchOfAQr(t *testing.T) {
+	holds(t, map[string]string{
+		"a truth":     "my $x = $ARGV[0] =~ qr/z/;\n#: $x  True | False",
+		"its groups":  "my ($x) = 'ab' =~ qr/(b)/;\n#: $x  Undef | Str",
+		"not matched": "my $x = 'ab' !~ qr/b/;\n#: $x  True | False",
+		"in an if":    "my $x = 1;\nif ( 'ab' =~ qr/z/i ) { $x = [] }\n#: $x  Int | ArrayRef",
+		"its code":    "my $y = 1;\nmy $x = 'ab' =~ qr/a(?{ $y = [] })/;\n#: $x  True | False\n#: $y  Int | ArrayRef",
+		"alone":       "my $x = qr/z/;\n#: $x  Regex",
+	})
+}
+
 // TestPositions: a list keeps its positions, and a hash its keys, where they are known.
 func TestPositions(t *testing.T) {
 	holds(t, map[string]string{
@@ -741,7 +775,7 @@ func TestValues(t *testing.T) {
 		"the old of a reference":               "my $s = [];\nmy $o = $s++;\n#: $o  ArrayRef",
 		"the old of undef":                     "my $s;\nmy $o = $s++;\n#: $o  Int\n$s = undef;\n$o = $s--;\n#: $o  Undef",
 		"ref and two strings":                  "my $x = $ARGV[0] ? 1 : [];\nif ( ref $x eq 'HA' . 'SH' ) {\n#: $x  Int | ArrayRef\n}",
-		"a do that ends in a sub":              "my $x = do { 5; sub f {} };\n#: $x  Scalar",
+		"a do that ends in a sub":              "my $x = do { 5; sub f {} };\n#: $x  Int",
 		"a do that ends in a loop":             "my $x = do { 5; for (()) {} };\n#: $x  Scalar",
 		"a do that ends in a for":              "my ( $x, $y ) = 1;\n$y = do { 5; $x++ for 1 };\n#: $y  Scalar",
 		"a do that ends in a while":            "my ( $x, $y ) = 1;\n$y = do { 5; $x++ while $x < 3 };\n#: $y  Scalar",
