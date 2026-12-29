@@ -28,6 +28,7 @@ type name struct {
 type jumps struct {
 	label              string
 	next, last, redone blockID
+	from               moment // when it was entered: what the groups had then they have where a jump leads
 	outer              *jumps
 }
 
@@ -81,32 +82,36 @@ type lowerer struct {
 
 	loaded    *load.Result
 	facts     func(module string) *load.Facts
-	subs      map[string]bool // the names of the file's subs and of those its imports that were read put in a builtin's place
-	unread    map[string]bool // the modules whose exports are not known
-	wanted    map[string]bool // the names they are asked for
-	unnamed   bool            // one was asked for more than its `use` names
-	bitwise   bool            // `|` and its like work on numbers only
-	reimports bool            // the file calls an import, which may give a name another sub
-	hinted    bool            // a module may turn signatures on
-	patterns  bool            // a pattern may hold code
-	evalled   bool            // so may one that is made at run time
-	numbers   bool            // a number as it is written may be an object, as under `use bigint`
-	strings   bool            // so may a string
-	utf8      bool            // names may have letters beyond ASCII
-	tying     bool            // a hash or a handle may be tied, and what is done to it is a call
-	computed  bool            // code that runs as the file is compiled may name a sub in a way that is worked out
-	redirects bool            // what is printed without naming a handle, or to STDOUT, may go anywhere
-	arms      int             // how many nodes with several readings are open
-	assigned  bool            // the `my` that is lowered now is assigned to at once
-	depth     int             // of strings in code in strings
-	own       node            // a `local` that is a statement of its own
-	leaps     int             // how many jumps were lowered
-	callLeaps int             // and how many calls that may be one
-	labels    []target        // each label
-	gone      []target        // and each goto that names one
-	jumped    map[int]bool    // where a goto stands, and whether it says where it goes
-	labeled   bool            // a label was, that a goto may go back to
-	deferred  []func()        // what runs where the block that is lowered now is left
+	subs      map[string]bool  // the names of the file's subs and of those its imports that were read put in a builtin's place
+	unread    map[string]bool  // the modules whose exports are not known
+	wanted    map[string]bool  // the names they are asked for
+	unnamed   bool             // one was asked for more than its `use` names
+	bitwise   bool             // `|` and its like work on numbers only
+	hinted    bool             // a module may turn signatures on
+	patterns  bool             // a pattern may hold code
+	evalled   bool             // so may one that is made at run time
+	numbers   bool             // a number as it is written may be an object, as under `use bigint`
+	strings   bool             // so may a string
+	utf8      bool             // names may have letters beyond ASCII
+	tying     bool             // a hash or a handle may be tied, and what is done to it is a call
+	computed  bool             // code that runs as the file is compiled may name a sub in a way that is worked out
+	redirects bool             // what is printed without naming a handle, or to STDOUT, may go anywhere
+	arms      int              // how many nodes with several readings are open
+	assigned  bool             // the `my` that is lowered now is assigned to at once
+	depth     int              // of strings in code in strings
+	leaps     int              // how many jumps were lowered
+	labeled   bool             // a label was, that a goto may go back to
+	deferred  []func()         // what runs where the block that is lowered now is left
+	test      OpID             // the last that was lowered
+	groups    map[string]varID // the places of $1, $2 and so on, where the file names them
+	matches   int              // how many operations were lowered that set them
+	flagged   bool             // a pattern may have flags that a `use re` gives it
+	reimports bool             // the file calls an import, which may give a name another sub
+	own       node             // a `local` that is a statement of its own
+	callLeaps int              // and how many calls that may be one
+	labels    []target         // each label
+	gone      []target         // and each goto that names one
+	jumped    map[int]bool     // where a goto stands, and whether it says where it goes
 }
 
 // lower writes down the program of root, the parse of src under loaded. facts is what is known of a module.
@@ -139,6 +144,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD") || has("PROPAGATE") || has("sigtrap")
 	l.tying = has("tie") || has("dbmopen")
+	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
 	l.reimports = importedLater.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
@@ -152,7 +158,8 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
 	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.anytime
-	l.strangers = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.exports
+	l.required = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t")
+	l.strangers = l.required || len(unread) > 0 || l.exports
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
@@ -191,6 +198,8 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.strict = holdsForAll(src, uses, asksStrict) && !follows(nos, noStrict)
 	l.newCell(cell{body: none, any: true})
 	l.newCell(cell{body: none, any: true}) // manyPlaces
+	l.groupNames(src, questions)
+	l.flagged = has("re") && flagsAsUsed.Match(src)
 	l.bodies = append(l.bodies, body{parent: none})
 	l.start(l.entry(0))
 	l.statements(root, 0, len(src), VoidContext, false)
@@ -345,6 +354,7 @@ func (l *lowerer) leave() {
 
 // branch ends the block with test, which goes to yes or to no.
 func (l *lowerer) branch(test OpID, yes, no blockID) {
+	l.test = test
 	l.edge(yes, test, 0)
 	l.edge(no, test, 1)
 	l.stop()
@@ -450,6 +460,9 @@ func (l *lowerer) seek(text string) (varID, bool) {
 func (l *lowerer) find(text string) (varID, bool) {
 	if text == "$" || text == "" {
 		return none, false
+	}
+	if v, ok := l.groups[text]; ok {
+		return v, true
 	}
 	v, ok := l.seek(text)
 	if !ok {
@@ -587,9 +600,14 @@ func (l *lowerer) notDone(start, end int, m mention, ctx Context) Operand {
 	if v := l.args(); v != 0 {
 		m.vars = append(slices.Clip(m.vars), v)
 	}
+	writes := m.vars
+	if len(l.groups) > 0 && !l.quiet {
+		writes = append(slices.Clip(writes), l.groupPlaces()...)
+		l.matches++
+	}
 	l.topics = true
 	l.globs = l.globs || !l.quiet && (strings.Contains(m.text, "*{") || globWrite.MatchString(m.text))
-	id := l.add(Op{Kind: opNotDone, Context: ctx, Start: l.at + start, End: l.at + end, writes: m.vars, lends: m.vars, runs: runsAny,
+	id := l.add(Op{Kind: opNotDone, Context: ctx, Start: l.at + start, End: l.at + end, writes: writes, lends: m.vars, runs: runsAny,
 		names: stands{other: true}})
 	for q := range l.questions {
 		if at := l.questions[q].Byte; l.at+start <= at && at < l.at+end {
@@ -643,12 +661,29 @@ func (l *lowerer) anyJump(call OpID) {
 		l.callLeaps++
 	}
 	on := l.newBlock()
-	for j := l.loop; j != nil; j = j.outer {
+	out := func(j *jumps, call OpID, holds uint8) {
 		for _, b := range []blockID{j.next, j.last, j.redone} {
-			l.edge(b, call, strays)
+			l.edge(b, call, holds)
 		}
 	}
+	back := map[*jumps]blockID{} // on the way to a loop that has the groups put back
+	for j := l.loop; j != nil; j = j.outer {
+		if len(l.groups) > 0 && l.matches > j.from.matches {
+			back[j] = l.newBlock()
+			l.edge(back[j], call, strays)
+			continue
+		}
+		out(j, call, strays)
+	}
 	l.jump(on)
+	for j := l.loop; j != nil && len(back) > 0; j = j.outer {
+		if b, ok := back[j]; ok {
+			l.start(b)
+			l.add(l.putsBack(j.from))
+			out(j, none, 0)
+			l.stop()
+		}
+	}
 	l.start(on)
 }
 
@@ -834,10 +869,25 @@ func (l *lowerer) made(n node, t Type) Operand {
 
 // block lowers a block with a scope of its own.
 func (l *lowerer) block(n node, ctx Context, value bool) Operand {
+	return l.scoped(n, func() Operand { return l.inside(n, ctx, value) })
+}
+
+// inside is block without what a match in it set being put back.
+func (l *lowerer) inside(n node, ctx Context, value bool) Operand {
 	scope, pkg, perhaps := l.scope, l.pkg, l.perhaps
 	l.perhaps = false
 	defer func() { l.scope, l.pkg, l.perhaps = scope, pkg, perhaps }()
 	return l.statements(n, n.Span().Start, n.Span().End, ctx, value)
+}
+
+// turn lowers the block of a loop. The next turn finds what this one matched, but where then, a `continue` or a step,
+// comes in between.
+func (l *lowerer) turn(n, then node) {
+	if empty(then) {
+		l.inside(n, VoidContext, false)
+		return
+	}
+	l.block(n, VoidContext, false)
 }
 
 func (l *lowerer) statement(n node, label string, ctx Context, value bool) Operand {
@@ -867,7 +917,10 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		return l.ifElse(n, k[3], k[5], k[6], name == "bare_statement_unless", ctx, value)
 	case "bare_statement_while", "bare_statement_until":
 		scope := l.scope
-		l.while(n, label, k[3], name == "bare_statement_until", func() { l.block(k[6], VoidContext, false) }, func() { l.block(k[7], VoidContext, false) })
+		l.scoped(n, func() Operand {
+			l.while(n, label, k[3], name == "bare_statement_until", func() { l.turn(k[6], k[7]) }, func() { l.block(k[7], VoidContext, false) })
+			return Operand{}
+		})
 		l.scope = scope
 	case "bare_statement_for":
 		scope := l.scope
@@ -885,18 +938,20 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		scope, pkg := l.scope, l.pkg
 		l.pkg = l.text(k[1])
 		in := k[len(k)-2]
-		l.statements(in, in.Span().Start, in.Span().End, ctx, value)
+		l.scoped(n, func() Operand { return l.statements(in, in.Span().Start, in.Span().End, ctx, value) })
 		l.scope, l.pkg = scope, pkg
 		if ctx == tailContext {
 			return Operand{}
 		}
 	case "bare_statement_try_catch":
+		from := l.now()
 		ends := func() {}
 		if !empty(k[6]) {
 			ends = l.leaving(n, func() { l.block(kids(down(k[6], false), 0)[1], VoidContext, false) })
 		}
 		l.try(n, k, ctx, value)
 		ends()
+		l.putGroupsBack(n, from)
 		if ctx == tailContext {
 			return Operand{}
 		}
@@ -1036,7 +1091,7 @@ func (l *lowerer) ifElse(n, cond, body, rest node, not bool, ctx Context, value 
 	} else {
 		l.cond(cond, yes, no)
 	}
-	test := OpID(len(l.ops) - 1)
+	test := l.test
 	var arms []Operand
 	// The arm's own edge into end is from the block that its value is in.
 	finish := func(x Operand) {
@@ -1126,8 +1181,9 @@ func (l *lowerer) repeated(start OpID) {
 // while lowers a loop with a test before each turn.
 func (l *lowerer) while(n node, label string, cond node, not bool, body, step func()) {
 	head, turn, next, end := l.newBlock(), l.newBlock(), l.newBlock(), l.newBlock()
+	from := l.now()
 	l.jump(head)
-	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
+	l.looping(jumps{label: label, next: next, last: end, redone: turn, from: from}, func() {
 		l.start(head)
 		switch {
 		case empty(cond):
@@ -1168,9 +1224,10 @@ func (l *lowerer) doWhile(n, body, cond node, not bool) {
 // statement gives, and not known where a `last` leaves it.
 func (l *lowerer) bareBlock(n, body, cont node, label string, ctx Context, value bool) Operand {
 	turn, next, end := l.newBlock(), l.newBlock(), l.newBlock()
+	from := l.now()
 	l.jump(turn)
 	start := OpID(len(l.ops))
-	l.loop = &jumps{label: label, next: next, last: end, redone: turn, outer: l.loop}
+	l.loop = &jumps{label: label, next: next, last: end, redone: turn, from: from, outer: l.loop}
 	l.start(turn)
 	x := l.block(body, ctx, value)
 	if value && ctx != tailContext {
@@ -1205,7 +1262,6 @@ type loopName struct {
 }
 
 func (l *lowerer) forLoop(n node, k []node, label string) {
-	body := func(b node) func() { return func() { l.block(b, VoidContext, false) } }
 	var names []loopName
 	var list, block, cont node
 	switch rule(n, 0) {
@@ -1213,10 +1269,13 @@ func (l *lowerer) forLoop(n node, k []node, label string) {
 		if !empty(k[3]) {
 			l.expressionStatement(k[3], "", VoidContext, false)
 		}
-		l.while(n, label, k[5], false, body(k[10]), func() {
-			if !empty(k[8]) {
-				l.expressionStatement(k[8], "", VoidContext, false)
-			}
+		l.scoped(n, func() Operand {
+			l.while(n, label, k[5], false, func() { l.turn(k[10], k[8]) }, func() {
+				if !empty(k[8]) {
+					l.expressionStatement(k[8], "", VoidContext, false)
+				}
+			})
+			return Operand{}
 		})
 		return
 	case "bare_statement_for ::= KW_FOR PERLY_PAREN_OPEN remember mexpr PERLY_PAREN_CLOSE mblock cont":
@@ -1246,7 +1305,7 @@ func (l *lowerer) forLoop(n node, k []node, label string) {
 		l.notDoneNode(n, true, VoidContext)
 		return
 	}
-	l.foreach(n, label, names, l.exprs(list), body(block), body(cont))
+	l.foreach(n, label, names, l.exprs(list), func() { l.turn(block, cont) }, func() { l.block(cont, VoidContext, false) })
 }
 
 // loopNames is the scalars named in n, or none where there is anything else.
@@ -1277,6 +1336,8 @@ func (l *lowerer) loopNames(n node) []loopName {
 // foreach lowers a loop over items. Its variables are other names for what stands there, and each turn starts with what
 // that has then.
 func (l *lowerer) foreach(n node, label string, names []loopName, items []Operand, body, cont func()) {
+	from := l.now()
+	defer func() { l.putGroupsBack(n, from) }()
 	list := result(l.emit(n, Op{Kind: opList, Context: ListContext, Args: items}))
 	least := 1
 	for _, x := range items {
@@ -1296,7 +1357,7 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: least})
 	l.branch(some, head, end)
 	scope := l.scope
-	l.looping(jumps{label: label, next: next, last: end, redone: turn}, func() {
+	l.looping(jumps{label: label, next: next, last: end, redone: turn, from: from}, func() {
 		l.start(head)
 		for i, x := range names {
 			if !x.my {
@@ -1376,6 +1437,7 @@ func (l *lowerer) jumpOut(n node, how, label string) {
 		if label != "" && j.label != label {
 			continue
 		}
+		l.putGroupsBack(n, j.from)
 		l.jump(map[string]blockID{"next": j.next, "last": j.last, "redo": j.redone}[how])
 		l.start(l.newBlock())
 		return
@@ -1582,7 +1644,13 @@ func (l *lowerer) signature(n node) {
 	if b == (node{}) || b.Symbol() != "sigsubbody" {
 		return
 	}
+	defer func() {
+		if b := &l.bodies[l.body]; b.takes > 0 {
+			b.signed, b.taken = true, noPosition
+		}
+	}()
 	given := func(p node) Operand {
+		l.bodies[l.body].takes++
 		if v := l.args(); v != 0 {
 			return l.pick(p, '@', v, Operand{}, nil, ListContext)
 		}
@@ -1642,8 +1710,15 @@ func (l *lowerer) signature(n node) {
 				}
 				take.in, take.key = b.byName, l.keyOf(l.text(name)[1:])
 			}
+			gives := func(x Operand) {
+				if l.write(name, target, x); byName {
+					l.gives(noPosition, false)
+				} else {
+					l.gives(at, len(how) > 1)
+				}
+			}
 			if how == "" {
-				l.write(name, target, result(l.emit(name, take)))
+				gives(result(l.emit(name, take)))
 				return
 			}
 			take.Step = max(1, some)
@@ -1654,21 +1729,24 @@ func (l *lowerer) signature(n node) {
 				l.branch(l.emit(name, Op{Kind: opTurns, Args: []Operand{list}, Index: at + 1}), there, not)
 			}
 			l.start(there)
-			l.write(name, target, result(l.emit(name, take)))
+			x := result(l.emit(name, take))
 			if how != "=" { // `//=` and `||=` look at what is there
 				keep, stops := l.testOf(strings.TrimSuffix(how, "="))
-				test := l.emit(name, Op{Kind: opTest, Args: []Operand{target}, Keep: keep, runs: runsObject})
-				l.edge(end, test, uint8(stops))
+				good := l.newBlock()
+				test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
+				l.edge(good, test, uint8(stops))
 				l.edge(not, test, uint8(1-stops))
 				l.stop()
-			} else {
-				l.jump(end)
+				l.start(good)
+				x = l.arm(name, x, ScalarContext, keep[stops])
 			}
+			gives(x)
+			l.jump(end)
 			l.start(not)
 			if value == (node{}) || empty(value) {
-				l.write(name, target, l.made(name, one(Undef)))
+				gives(l.made(name, one(Undef)))
 			} else {
-				l.write(name, target, l.expr(value, ScalarContext))
+				gives(l.expr(value, ScalarContext))
 			}
 			l.jump(end)
 			l.start(end)

@@ -613,7 +613,7 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 	for {
 		x := &r.vars[v]
 		_, twice := r.twiceIn(v, at)
-		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || r.ties || r.tiesOne {
+		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || x.group > 0 && r.anytime || r.ties || r.tiesOne {
 			return q, false
 		}
 		r.marked(v)
@@ -773,6 +773,12 @@ func (r *run) outside(e blockID, v varID) Type {
 		}
 		return single(r.elements(r.leads(v, e, r.blocks[e].start), x.kind, x.key))
 	}
+	if x.group > 0 {
+		if b == 0 && len(r.blocks[e].preds) == 0 && !r.gotos && !r.required { // the first of the program
+			return one(Undef)
+		}
+		return r.callers(v)
+	}
 	if x.argsOf != none && x.argsOf == b && (e == 0 || r.blocks[e-1].body != b) && len(r.blocks[e].preds) == 0 {
 		return r.ask(question{argsFact, int32(b), 0})
 	}
@@ -806,6 +812,9 @@ func (r *run) after(id OpID, v varID) Type {
 	b := r.blocks[op.block].body
 	if !r.reached(op.block) {
 		return Type{}
+	}
+	if x.group > 0 {
+		return r.group(id, op, v)
 	}
 	if op.Kind == opFailed {
 		return r.failed(op, v)
@@ -929,7 +938,7 @@ func (r *run) mayDie(id OpID, op *Op) bool {
 		return r.scalar(r.typeOf(o, id)).Members&^kind == 0
 	}
 	switch op.Kind {
-	case opArm, opChoice, opList, opTake, opTurns, opDeclare, opReturn:
+	case opArm, opChoice, opList, opTake, opTurns, opDeclare, opReturn, opTook, opPutBack:
 		return false
 	case opTest:
 		return op.Keep[1] == 0 || r.runsCode(id, op)
@@ -958,7 +967,7 @@ func (r *run) mayDie(id OpID, op *Op) bool {
 		}
 	case opWrite:
 		if op.Args[0].kind == variable {
-			return r.renamed(op.Args[0].v)
+			return r.renamed(op.Args[0].v) || r.vars[op.Args[0].v].group > 0 // `$1 = 2`
 		}
 	case opMakeContainer:
 		if o := op.Args[0]; o.kind == variable && !r.renamed(o.v) {
@@ -1175,6 +1184,12 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	runs := r.runsCode(id, op)
 	if x.sigil == '@' {
 		if x.argsOf != none {
+			if op.Kind == opTook || op.Kind == opPutBack {
+				if !slices.ContainsFunc(op.writes, r.given(x.argsOf).has) {
+					return Type{}, false
+				}
+				return loose, true
+			}
 			if runs || op.Kind != opTurn {
 				return loose, true
 			}

@@ -24,13 +24,14 @@ sub ungensym :export (Any $sym) Void;
 # -- a possible mismatch under perigrin's ruling (2026-10-21, RFC 0001,
 # "Possible mismatch beside a fitting member"), silent by default and
 # reported only under --warn-possible-mismatch. The Str candidate's own
-# coverage stays as declared: measured, `qualify(true)` is 'main::1' and
-# `qualify(*STDOUT)` is '\*main::STDOUT', but both are perl stringifying
-# the argument the same way every other Str parameter in this file is,
-# not a value Str has no coercion for (RFC 0001, "What a parameter type
-# means"); `qualify(undef)` is 'main::' with an uninitialized warning,
-# left out deliberately.
+# coverage stays as declared: measured, `qualify(true)` is 'main::1',
+# which is perl stringifying the argument the same way every other Str
+# parameter in this file is, not a value Str has no coercion for (RFC
+# 0001, "What a parameter type means"); `qualify(undef)` is 'main::' with
+# an uninitialized warning, left out deliberately. A glob comes back as
+# it is: measured on 5.42.0 and 5.44.0, `ref \qualify(*STDOUT)` is GLOB.
 multi sub qualify :export (Ref $name, Optional[Str] $pkg) Ref;
+multi sub qualify :export (Glob $name, Optional[Str] $pkg) Glob;
 multi sub qualify :export (Str $name, Optional[Str] $pkg) Str;
 # qualify_to_ref always returns a glob reference, whichever shape its name
 # argument is: measured on 5.42.0, qualify_to_ref(\*STDOUT) returns that
