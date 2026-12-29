@@ -76,6 +76,23 @@
 # `my %h = (n => 1); open($h{fh}, "<", "/dev/null"); close $h{fh}` is silent,
 # and with (fh => 0) it dies, since open takes 0 for a handle's name.
 #
+# :tainted(...) says where a builtin gives what comes from outside the
+# program, which nobody checked: `result`, what it returns; `list`, what it
+# returns in list context alone; or the parameters that hold it afterwards.
+# It is what perl itself marks so under -T, asked on 5.42.0 of each builtin
+# that perlsec names under "Taint mode", and of those that read a file, a
+# socket, the system's tables or its state:
+#
+#   perl -Te 'use Scalar::Util "tainted"; print tainted(readlink "/proc/self/exe") ? 1 : 0'
+#
+# read, sysread and recv taint their buffer, and shmread and msgrcv their
+# variable, and not what they return: a count, or the sender's address.
+# getpwent, getpwnam and getpwuid taint the password, gcos and shell fields
+# of their list, and nothing in scalar context. perl leaves the rest as they
+# are: getlogin, the group, host, net, protocol and service records, stat,
+# getsockopt, fcntl, ioctl and the IPC controls. @ARGV and %ENV are
+# tainted too, and are no builtins.
+#
 # :strong marks a builtin that parses as itself whatever sub of its name is
 # imported or in CORE::GLOBAL: regen/keywords.pl writes it with a `+`, and
 # toke.c looks up a sub of the name for the others only. glob and require
@@ -362,7 +379,7 @@ sub formline (Str $picture, List @list) Boolean;
 # getc reads one character, from STDIN with none (measured: with a file
 # argument and "Z" piped in, `getc` is "Z"), and yields undef at end of
 # file or for a closed handle.
-sub getc (Glob *fh = *STDIN) Str|Undef;
+sub getc :tainted(result) (Glob *fh = *STDIN) Str|Undef;
 # getgrent, getgrgid and getgrnam yield a group's record, its name,
 # password, gid and members, in list context, and one of those fields in
 # scalar context: getgrent and getgrgid the name, getgrnam the gid
@@ -436,11 +453,11 @@ sub getprotoent () List;
 # getpwnam's is 1001 as an IV, the record's third field) -- one of the
 # list's values, so List covers both. A user that does not exist, or the
 # end of the file, is the empty list, and undef in scalar context.
-sub getpwent () List;
+sub getpwent :tainted(list) () List;
 # Measured as getpwent, above.
-sub getpwnam (Str $name) List;
+sub getpwnam :tainted(list) (Str $name) List;
 # Measured as getpwent, above.
-sub getpwuid (Int $uid) List;
+sub getpwuid :tainted(list) (Int $uid) List;
 # getservbyname, getservbyport and getservent yield a service's record,
 # its name, aliases, port and protocol, in list context, and one of those
 # fields in scalar context: getservbyport and getservent the name,
@@ -468,7 +485,7 @@ sub getsockopt (Glob *socket, Int $level, Int $optname) Maybe[Str];
 #   (my($z) = glob(($a lt 5)));
 #   perl -MO=Deparse,-p -e 'our ($a,$b); my $z = glob $a, $b;'
 #   Too many arguments for glob
-sub glob :prototype(_;) :strong (Str $pattern = $_) List;
+sub glob :prototype(_;) :tainted(result) :strong (Str $pattern = $_) List;
 # gmtime and localtime fork on context (RFC 0001, "Context selects by
 # return type"). In scalar context each yields a date string, `my $t =
 # localtime(0)` being "Thu Jan  1 00:00:00 1970" (POK), and undef for a
@@ -575,7 +592,7 @@ sub msgget (Int $key, Int $flags) Maybe[Int];
 # not `\$` (measured: "zz" becomes the packed type and "hi"),
 # and, as msgsnd, semop, shmread and shmwrite do, yields 1 or 0 as an IV:
 # an empty queue under IPC_NOWAIT, or a bad id, is 0.
-sub msgrcv :writes(var) (Int $id, Scalar $var, Int $size, Int $type, Int $flags) Int;
+sub msgrcv :writes(var) :tainted(var) (Int $id, Scalar $var, Int $size, Int $type, Int $flags) Int;
 # Measured as msgrcv, above.
 sub msgsnd (Int $id, Str $msg, Int $flags) Int;
 # not negates its operand in scalar context (measured: with two elements,
@@ -634,20 +651,20 @@ sub rand (Num $max = 1) Num;
 # its start, as offset 0 does (measured: both leave "XYZWVU" as "ab").
 # A `*` slot is `Glob *`: a bareword handle or any scalar (RFC 0001, "A
 # typed signature and a prototype say the same thing"), here and below.
-sub read :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
+sub read :writes(buffer) :tainted(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # readdir yields every remaining entry in list context and the next one in
 # scalar context, undef past the last -- one of the list's values, so
 # List covers both. A closed dirhandle is undef (measured).
-sub readdir (Glob *dh) List;
+sub readdir :tainted(result) (Glob *dh) List;
 # readline reads from ARGV with none (measured: `readline` and
 # `readline(*ARGV)` read the same lines), and yields every remaining line
 # in list context and the next one in scalar context, undef at end of file:
 # the list has no undef, so each context is its own candidate, as for each.
-multi sub readline (Glob *fh = *ARGV) Str|Undef;
-multi sub readline (Glob *fh = *ARGV) List[Str];
+multi sub readline :tainted(result) (Glob *fh = *ARGV) Str|Undef;
+multi sub readline :tainted(result) (Glob *fh = *ARGV) List[Str];
 # readlink yields a link's target, `$_` with none, or undef for a file
 # that is not a link (measured).
-sub readlink (Str $path = $_) Maybe[Str];
+sub readlink :tainted(result) (Str $path = $_) Maybe[Str];
 # readpipe runs a command, `$_` with none (measured: `$_ = "echo z";
 # readpipe` is "z\n"), and forks on context: in list context its output a
 # line to an element, in scalar context all of it as one string --
@@ -657,13 +674,13 @@ sub readlink (Str $path = $_) Maybe[Str];
 #
 #   perl -MO=Deparse,-p -e 'our ($a,$b); my $z = readpipe $a, $b;'
 #   ((my($z) = `$a`), $b);               comma OUTSIDE
-multi sub readpipe (Str $command = $_) Maybe[Str];
-multi sub readpipe (Str $command = $_) List[Str];
+multi sub readpipe :tainted(result) (Str $command = $_) Maybe[Str];
+multi sub readpipe :tainted(result) (Str $command = $_) List[Str];
 # recv fills the caller's buffer, as read does (measured: three bytes of
 # "hello" leave "zz" as "hel"), and yields the sender's packed address, the
 # empty string for a stream socket, and undef on failure (measured: a
 # datagram's sender is a 16-byte sockaddr_in, a closed handle undef).
-sub recv :writes(buffer) (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Maybe[Str];
+sub recv :writes(buffer) :tainted(buffer) (Glob *socket, Scalar \$buffer, Int $length, Int $flags) Maybe[Str];
 sub ref (Scalar $thing = $_) Str;
 # Measured as chroot, above: rename("nope", "x") is 0 as an IV.
 sub rename (Str $old, Str $new) Int;
@@ -760,7 +777,7 @@ sub shmctl :writes(arg) (Int $id, Int $cmd, Scalar $arg) Maybe[Str];
 sub shmget (Int $key, Int $size, Int $flags) Maybe[Int];
 # Measured as msgrcv, above: shmread reads into the scalar it is given,
 # "q" becoming "hello".
-sub shmread :writes(var) (Int $id, Scalar $var, Int $pos, Int $size) Int;
+sub shmread :writes(var) :tainted(var) (Int $id, Scalar $var, Int $pos, Int $size) Int;
 # Measured as msgrcv, above.
 sub shmwrite (Int $id, Str $string, Int $pos, Int $size) Int;
 # shutdown yields 1 as an IV, 0 for a socket not connected and undef for a
@@ -846,7 +863,7 @@ sub syscall (Int $number, List @args) Int;
 # true, or undef on failure.
 sub sysopen :writes(fh) (Glob *fh, Str $path, Int $mode, Int $perms = 0666) Maybe[Boolean];
 # Measured as read, above.
-sub sysread :writes(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
+sub sysread :writes(buffer) :tainted(buffer) (Glob *fh, Scalar \$buffer, Int $length, Int $offset = 0) Maybe[Int];
 # sysseek yields the new position, a position of 0 being the string
 # "0 but true", and undef on error (measured: sysseek($fh, 3, 0) is 3 as
 # an IV, sysseek($fh, 0, 0) "0 but true" as a PV, a closed handle undef).

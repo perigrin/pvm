@@ -896,6 +896,29 @@ func TestCOREWrites(t *testing.T) {
 	}
 }
 
+// TestCORETainted: CORE.tpm marks `:tainted(...)` what perl 5.42.0 taints under -T, and the mark changes no signature.
+func TestCORETainted(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, list := []int{TaintedResult}, []int{TaintedList}
+	if want := map[string][]int{"readline": result, "readpipe": result, "readdir": result, "readlink": result, "getc": result,
+		"glob": result, "getpwent": list, "getpwnam": list, "getpwuid": list,
+		"read": {1}, "sysread": {1}, "recv": {1}, "shmread": {1}, "msgrcv": {1},
+	}; !reflect.DeepEqual(core.Tainted, want) {
+		t.Errorf("Tainted %v, want %v", core.Tainted, want)
+	}
+	sameSignatures(t, "sub f :tainted(x, result) (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	bad, err := ReadFacts([]byte("package P;\nsub f :tainted(z) (Scalar $x) Int;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Tainted) != 0 {
+		t.Errorf(":tainted(z): errors %v, tainted %v; want one error and none read", bad.Errors, bad.Packages["P"].Tainted)
+	}
+}
+
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
 // marks to perl. The mark changes nothing else: the signature is the same with it as without.
