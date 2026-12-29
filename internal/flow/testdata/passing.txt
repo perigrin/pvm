@@ -1,5 +1,5 @@
-types 305 of 420
-widest 140 of 651
+types 328 of 445
+widest 144 of 701
 reports 0
 
 a write replaces what its own name held
@@ -265,6 +265,7 @@ the sub that a sort is given
 the word Inf is text
 the arguments under a third name
 looking inside an element makes it
+a match gives what its groups found
 s///r gives a copy and writes nothing
 an argument far along is not lost
 a sort that only compares makes no element
@@ -307,3 +308,25 @@ vec writes a part of a string
 a pattern made at run time may run code
 a file that is run reaches package variables only
 a loop variable whose place is tied by an earlier turn
+a group that one arm of a pattern has may be undef, and one that is not there always is
+the arm on which it matched has every group that must take part
+a match that failed leaves what was there
+a group that may be passed over may be undef
+a bracket in a class or after a backslash is no group
+a block puts back what was there
+an eval that dies puts back what was there
+a sub has what its caller matched
+a test of a group holds until the next match
+a pattern in a variable is not known
+a replacement sees what its pattern found
+in list context a match gives its groups
+the arguments do not narrow a parameter that is only read as a number
+the next turn of a loop sees what this one matched, and the code after it does not
+a while after its statement has no block that puts the groups back
+what the test of a do until matched stays, and what its block matched does not
+what the list of a foreach matched stays
+a group that is to match no times is passed over
+a verb may end the match before a group
+a list that a match gives has all its groups, if it gave any
+a match of many turns gives the first ones too
+a sub that coerces its parameter itself takes whatever is passed

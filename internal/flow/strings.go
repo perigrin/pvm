@@ -389,8 +389,62 @@ func (l *lowerer) piece(code string, at int, counted bool, use func(root node) O
 	return l.notDone(0, len(l.src), mention{vars: l.inSight(), text: code}, ScalarContext)
 }
 
+// matching is a match: what it gives, what it gives where it succeeds in a list,
+// whether it is negated by a `!~`, and what follows on a success, or nil.
+type matching struct {
+	Operand
+	gives Type // where it matched in a list
+	not   bool
+	won   func()
+}
+
+// tries lowers n up to where it is known whether it matched, if n is a match.
+func (l *lowerer) tries(n node, ctx Context) (m matching, ok bool) {
+	if is(n, "term ::= PMFUNC") {
+		n = n.Child(0, 0)
+	}
+	switch {
+	case n.Symbol() == "PMFUNC":
+		return l.match(n, l.text(n), l.topic(n), ctx), true
+	case is(n, "termbinop ::= term MATCHOP term"):
+		return l.bind(n, kids(n, 0), ctx), true
+	}
+	return m, false
+}
+
+// settled is what the match m gives, once what follows a success is lowered.
+func (l *lowerer) settled(n node, m matching) Operand {
+	if m.won != nil {
+		won, end := l.newBlock(), l.newBlock()
+		l.either(won, end)
+		l.start(won)
+		m.won()
+		l.jump(end)
+		l.start(end)
+	}
+	if m.not {
+		return l.operator(n, "!", m.Operand)
+	}
+	return m.Operand
+}
+
+// fork ends the block with test, which goes to out[0] or to out[1], and lowers won, if there is one, on the way to out[at].
+func (l *lowerer) fork(test OpID, out [2]blockID, at int, won func()) {
+	if won == nil {
+		l.branch(test, out[0], out[1])
+		return
+	}
+	to := out[at]
+	out[at] = l.newBlock()
+	l.branch(test, out[0], out[1])
+	l.start(out[at])
+	won()
+	l.jump(to)
+	l.test = test
+}
+
 // bind lowers `x =~ y`.
-func (l *lowerer) bind(n node, k []node, ctx Context) Operand {
+func (l *lowerer) bind(n node, k []node, ctx Context) (m matching) {
 	x := l.expr(k[0], ScalarContext)
 	p := down(k[2], false)
 	if p.Symbol() == "term" && is(p, "term ::= PMFUNC") {
@@ -400,7 +454,6 @@ func (l *lowerer) bind(n node, k []node, ctx Context) Operand {
 	if not {
 		ctx = ScalarContext
 	}
-	var m Operand
 	if p.Symbol() == "PMFUNC" {
 		m = l.match(p, l.text(p), x, ctx)
 	} else {
@@ -408,22 +461,21 @@ func (l *lowerer) bind(n node, k []node, ctx Context) Operand {
 		if l.evalled {
 			l.evalString(n, VoidContext, y)
 		}
-		m = l.matched(n, []Operand{x, y}, ctx)
+		m.Operand = l.matched(n, []Operand{x, y}, ctx, unknownGroups)
+		m.won, m.gives = l.sets(n, unknownGroups), unknownGroups
 	}
-	if not {
-		return l.operator(n, "!", m)
-	}
+	m.not = not
 	return m
 }
 
-// matched is what a match gives: a truth, or what its groups took.
-func (l *lowerer) matched(n node, args []Operand, ctx Context) Operand {
+// matched is what a match gives: a truth, or gives where it succeeds and nothing where it fails.
+func (l *lowerer) matched(n node, args []Operand, ctx Context, gives Type) Operand {
 	op := Op{Kind: opBuiltin, Name: "=~", Args: args, Context: ctx, Type: one(Boolean), runs: runsObject}
 	if l.anytime || l.patterns { // a qr// may hold code
 		op.runs = runsAny
 	}
 	if ctx == ListContext {
-		op.Type = anyOf(value{Members: Str | Undef})
+		op.Type = join(list{}.typ(), gives)
 	}
 	return result(l.emit(n, op))
 }
@@ -431,8 +483,10 @@ func (l *lowerer) matched(n node, args []Operand, ctx Context) Operand {
 var codeInPattern = regexp.MustCompile(`\((?:\?\??|\*)\{`)
 
 // match lowers the pattern literal s with x for what it is matched to.
-func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
+func (l *lowerer) match(n node, s string, x Operand, ctx Context) matching {
 	q := quoted(s)
+	plain := func(x Operand) matching { return matching{Operand: x} }
+	groups, known := groupsOf(q)
 	at := l.at + n.Span().Start
 	args := []Operand{x}
 	if q.how != "tr" && q.how != "y" {
@@ -452,37 +506,72 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 		}
 		more, _ := l.pieces(n, body, at+q.at, true)
 		args = append(args, more...)
+		known = known && !l.flagged && len(more) == 0 && !codeInPattern.MatchString(q.body)
+		l.repeats = l.repeats || q.body == ""
 		if l.evalled && strings.ContainsAny(body, "$@") {
 			l.evalString(n, VoidContext, more...)
 		}
 	}
 	switch q.how {
 	case "qr":
-		return l.made(n, one(Regex))
+		return plain(l.made(n, one(Regex)))
 	case "tr", "y":
 		if strings.Contains(q.flags, "r") {
-			return l.operator(n, "text", x)
+			return plain(l.operator(n, "text", x))
 		}
 		if q.second == "" && !strings.ContainsAny(q.flags, "ds") { // it only counts
 			l.operator(n, "text", x)
-			return l.made(n, one(Int))
+			return plain(l.made(n, one(Int)))
 		}
 		if l.elemental(x) { // `tr/a-c/abc/` only counts too
 			l.maybe(func() { l.writeText(n, x, false) })
 		} else {
 			l.writeText(n, x, false)
 		}
-		return l.made(n, one(Int))
-	case "s":
-		got := l.replaced(n, q, at)
-		if strings.Contains(q.flags, "r") {
-			return result(l.emit(n, Op{Kind: opBuiltin, Name: "s///r", Args: append(args, got...), Type: one(Str), runs: runsObject, names: l.operand(x)})) // x itself, where nothing is replaced
-		}
-		l.matched(n, args, ScalarContext)
-		l.writeText(n, x, false)
-		return l.made(n, one(Int|False))
+		return plain(l.made(n, one(Int)))
 	}
-	return l.matched(n, args, ctx)
+	t := unknownGroups
+	if known {
+		t = tookAll(groups)
+	}
+	won := l.sets(n, t)
+	if len(groups) > maxPositions {
+		won = l.sets(n, unknownGroups)
+	}
+	if q.how == "s" {
+		m := matching{Operand: l.matched(n, args, ScalarContext, t)}
+		l.ops[m.op].Type = one(Int | False)
+		var got []Operand
+		copies := strings.Contains(q.flags, "r")
+		m.won = func() {
+			if won != nil {
+				won()
+			}
+			if !copies && (strings.Contains(q.flags, "e") || strings.ContainsAny(q.second, "$@")) { // the code finds a text there
+				l.writeText(n, x, false)
+			}
+			got = l.replaced(n, q, at)
+			if !copies {
+				l.writeText(n, x, false)
+			}
+		}
+		if copies {
+			l.settled(n, m)
+			return plain(result(l.emit(n, Op{Kind: opBuiltin, Name: "s///r", Args: append(args, got...), Type: one(Str), runs: runsObject, names: l.operand(x)}))) // x itself, where nothing is replaced
+		}
+		return m
+	}
+	switch every := strings.Contains(q.flags, "g"); {
+	case known && len(groups) == 0 && !every:
+		t = one(Int)
+	case known && len(groups) == 0:
+		t = list{at: []value{{Members: Str}}, sure: 1, rest: value{Members: Str}}.typ()
+	case known && every:
+		l := *t.list
+		l.rest = l.all()
+		t = l.typ()
+	}
+	return matching{Operand: l.matched(n, args, ctx, t), gives: t, won: won}
 }
 
 // replaced lowers the second part of an `s///`.
@@ -493,7 +582,9 @@ func (l *lowerer) replaced(n node, q quote, at int) []Operand {
 		return nil
 	case strings.Contains(q.flags, "e"):
 		l.maybe(func() {
-			l.piece(q.second, at+q.secondAt, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) })
+			l.piece(q.second, at+q.secondAt, true, func(root node) Operand {
+				return l.scoped(n, func() Operand { return l.statements(root, 0, 0, ScalarContext, true) })
+			})
 		})
 		return nil
 	case q.open == '\'':

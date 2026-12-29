@@ -61,6 +61,13 @@ A place is *out* (`outFact`) when outside code can reach it, and has any value f
 something to code that is not known has to `leak` it. A write that goes to a place that is not known, by a string, a glob
 or a name that a glob or a loop may have moved, is one to every place that is out.
 
+`$1` and its like are places of their own (`groups.go`), which only two operations write: `opTook`, on the way out of a
+match that is for its success, with what the pattern's text says of each group, and `opPutBack`, which gives them what
+they had at an earlier point. perl does that at the end of each block and loop, and at a jump out of one; `scoped` and
+`putBack` lower it, and `TestWhatAMatchLeaves` has the list, as perl 5.42.0 and 5.44.0 do it. No call writes them, but
+one that may run the same match again before it is back: perl keeps what a match took with the match and not with the
+call, so the outer one then finds what the inner took (`sharedMatches`).
+
 A write is seen though nobody asks for it. The rule of every operation is worked out in any case, and what it writes
 elsewhere it hands over itself (`give`, `put`, `leak`). The one other fact that hands something over is `outFact`, by
 which all that a place leads to is out with it: the loop starts it for each place that outside code finds by name, and
@@ -189,6 +196,7 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `use integer` is seen only in the file, and not where a module turns it on for the file;
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
+- a group (`$1`) after a call by which code outside the file calls the same sub again;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
 - a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read
   as one that is not tied;

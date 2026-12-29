@@ -353,6 +353,7 @@ func (l *lowerer) eval(n, block node, ctx Context) Operand {
 
 // try lowers `try`, `catch` and `finally`. A return in it leaves the sub.
 func (l *lowerer) try(n node, k []node, ctx Context, value bool) {
+	from := l.now()
 	in, failed, end := l.newBlock(), l.newBlock(), l.newBlock()
 	l.either(in, failed)
 	l.start(in)
@@ -361,6 +362,7 @@ func (l *lowerer) try(n node, k []node, ctx Context, value bool) {
 	l.jump(end)
 	l.start(failed)
 	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+	l.putBack(n, from)
 	scope := l.scope
 	for _, c := range leaves(k[4]) {
 		if c.Symbol() != "PERLY_DOLLAR" {

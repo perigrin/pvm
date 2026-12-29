@@ -313,7 +313,7 @@ func (l *lowerer) leaf(n node, ctx Context) Operand {
 		}
 		return l.listOf(n, args, ctx)
 	case "PMFUNC":
-		return l.match(n, s, l.topic(n), ctx)
+		return l.settled(n, l.match(n, s, l.topic(n), ctx))
 	case "FUNC", "LSTOP", "UNIOP", "FUNC0", "FUNC0OP", "FUNC1":
 		if n.Symbol() == "FUNC" && !wordly(s) {
 			if x := l.str(n, s, ctx); !l.strings {
@@ -394,7 +394,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 	case "termbinop ::= term ASSIGNOP term":
 		return l.assign(n, k[0], l.text(k[1]), k[2], ctx)
 	case "termbinop ::= term MATCHOP term":
-		return l.bind(n, k, ctx)
+		return l.settled(n, l.bind(n, k, ctx))
 	case "termbinop ::= term DOTDOT term":
 		op := Op{Kind: opBuiltin, Name: "..", Context: ctx, Args: []Operand{l.expr(k[0], ScalarContext), l.expr(k[2], ScalarContext)}}
 		return result(l.emit(n, op))
@@ -554,7 +554,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		return l.function(n, l.text(k[0]), split(k[1]), ctx)
 	case "term ::= UNIOP block":
 		if l.text(k[0]) == "eval" {
-			return l.eval(n, k[1], ctx)
+			return l.scoped(n, func() Operand { return l.eval(n, k[1], ctx) })
 		}
 		return l.notDoneNode(n, true, ctx)
 	case "listop ::= LSTOP indirob listexpr", "listop ::= FUNC PERLY_PAREN_OPEN indirob expr PERLY_PAREN_CLOSE":
@@ -779,7 +779,7 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 		l.start(stop)
 		return l.nothing(n, ScalarContext)
 	}
-	x := l.expr(a, ScalarContext)
+	x, won, at := l.matchOr(a, name != "//")
 	keep, stops := l.testOf(name)
 	if x.kind == literal { // as in cond
 		l.made(a, one(Void))
@@ -787,9 +787,9 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	switch {
 	case x.kind != literal:
 		test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
-		l.edge(stop, test, uint8(stops))
-		l.edge(on, test, uint8(1-stops))
-		l.stop()
+		out := [2]blockID{on, on}
+		out[stops] = stop
+		l.fork(test, out, at, won)
 	case name == "//" || x.fixed.truth() == (stops == 0):
 		l.jump(stop)
 	default:
@@ -804,6 +804,25 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	l.jump(end)
 	l.start(end)
 	return l.choice(n, []Operand{left, right}, ctx)
+}
+
+// matchOr is n as one value. Where it is a match, and tested says that a test of its truth follows, won is what is still
+// to be lowered on the way out, 0 or 1, that is for its success.
+func (l *lowerer) matchOr(n node, tested bool) (x Operand, won func(), at int) {
+	m, ok := matching{}, false
+	if tested {
+		m, ok = l.tries(down(n, true), ScalarContext)
+	}
+	if !ok {
+		return l.expr(n, ScalarContext), nil, 0
+	}
+	if won = m.won; m.not {
+		at = 1
+	}
+	m.won = nil
+	x = l.settled(n, m)
+	x.start, x.end = l.at+n.Span().Start, l.at+n.Span().End
+	return x, won, at
 }
 
 // chain lowers `a < b < c`, which is `a < b && b < c` with b read once. last is what its last comparison had on the right.
@@ -868,6 +887,9 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			return
 		case "termbinop ::= term ASSIGNOP term":
 			if l.text(k[1]) == "=" && l.takesList(k[0]) { // how many values there were
+				if plainTargets.MatchString(l.text(k[0])) && l.condMatched(n, k[0], k[2], yes, no) {
+					return
+				}
 				list, _ := l.assignList(n, k[0], k[2])
 				l.branch(l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: 1}), yes, no)
 				return
@@ -878,16 +900,44 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			return
 		}
 	}
-	x := l.expr(n, ScalarContext)
+	x, won, at := l.matchOr(n, true)
 	if x.kind == literal { // perl leaves the other way out of the program
 		if !x.fixed.truth() {
 			yes = no
 		}
-		l.made(n, one(Void)) // a statement is known by its first operation, which has to be on the way that is taken
+		l.test = l.made(n, one(Void)).op // a statement is known by its first operation, which has to be on the way that is taken
 		l.jump(yes)
 		return
 	}
-	l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject}), yes, no)
+	l.fork(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject}), [2]blockID{yes, no}, at, won)
+}
+
+// plainTargets is a list of variables, which are picked with no code that a match would have to come before.
+var plainTargets = regexp.MustCompile(`^\(?(?:\s*(?:my\b|undef\b|[$@%]\w+|[(),]))*\s*$`)
+
+// condMatched lowers `to = from` as a test, if from is a match: the variables get all that its groups took, or nothing.
+func (l *lowerer) condMatched(n, to, from node, yes, no blockID) bool {
+	m, ok := l.tries(down(from, true), ListContext)
+	if !ok {
+		return false
+	}
+	if m.not || m.gives.none() {
+		list, _ := l.assignItems(n, to, from, []Operand{l.settled(n, m)})
+		l.branch(l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: 1}), yes, no)
+		return true
+	}
+	some, nothing := l.newBlock(), l.newBlock()
+	l.branch(l.emit(n, Op{Kind: opTurns, Args: []Operand{m.Operand}, Index: 1}), some, nothing)
+	l.start(some)
+	if m.won != nil {
+		m.won()
+	}
+	l.assignItems(n, to, from, []Operand{l.made(n, m.gives)})
+	l.jump(yes)
+	l.start(nothing)
+	l.assignItems(n, to, from, []Operand{l.made(n, list{}.typ())})
+	l.jump(no)
+	return true
 }
 
 // proof is the operand that test n is about and what it proves of it, for `defined`, `ref` and the like. One in a
@@ -1385,7 +1435,10 @@ func (l *lowerer) state(n, to, from node) Operand {
 
 // assignList lowers `(...) = from`: every target is picked, then all of from is read, then they are written.
 func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
-	items := l.exprs(from)
+	return l.assignItems(n, to, from, l.exprs(from))
+}
+
+func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Operand) {
 	late := false // an item is a variable that was just written: perl may copy it once a target before it is written
 	for i, p := range split(down(from, true)) {
 		if i < len(items) && writesOne.MatchString(l.text(p)) {
@@ -1809,7 +1862,11 @@ func (l *lowerer) call(n node, args []Operand, ctx Context, name string) Operand
 	if name != "" && !strings.HasPrefix(name, "->") && name != "do" && name != "require" && !strings.HasPrefix(name, "CORE::") {
 		code = l.codeNamed(name)
 	}
-	return l.run(n, code, Operand{}, args, ctx)
+	x := l.run(n, code, Operand{}, args, ctx)
+	if strings.HasPrefix(name, "->") {
+		l.ops[x.op].Name = name
+	}
+	return x
 }
 
 // callBy lowers a call of the sub name with a block, if there is one, and args, as the prototype of the sub has them.
@@ -1918,6 +1975,8 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 		at, around, ret := l.at+n.Span().Start, l.loop, l.ret
 		copied := l.copied(x)
 		l.foreach(n, "", []loopName{{text: "$a", at: -2*at - 2}, {text: "$b", at: -2*at - 3}}, x, func() {
+			from := l.now()
+			defer func() { l.putBack(n, from) }()
 			switch {
 			case isBlock:
 				l.loop, l.ret = around, &back{ctx: ScalarContext, end: l.newBlock()}
@@ -2001,7 +2060,7 @@ func (l *lowerer) each(n node, name string, items []Operand, turn func() Operand
 	l.foreach(n, "", []loopName{{text: "$_", at: l.at + n.Span().Start}}, items, func() {
 		stop := l.loop.last
 		l.loop = around
-		x = l.arm(n, turn(), listIf(name == "map"), everything)
+		x = l.arm(n, l.scoped(n, turn), listIf(name == "map"), everything)
 		if name == "grep" && l.copied(items) {
 			left = l.arm(n, l.topic(n), ScalarContext, everything)
 		}
@@ -2330,6 +2389,10 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		p, ok := param(i)
 		var x Operand
 		switch {
+		case name == "split" && i == 0 && (down(a, true).Symbol() == "PMFUNC" || is(down(a, true), "term ::= PMFUNC")): // it sets no groups
+			repeats := l.repeats
+			m, _ := l.tries(down(a, true), ScalarContext)
+			x, l.repeats = m.Operand, repeats
 		case ok && p.Alias && (p.Sigil == '@' || p.Sigil == '%'):
 			x = l.contained(a)
 		case ok && p.Sigil == '*' && (l.word(a) || strings.HasPrefix(l.text(a), "*")):

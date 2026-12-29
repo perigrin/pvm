@@ -1,0 +1,340 @@
+// ABOUTME: What a match leaves in $1, $2 and so on: which groups a pattern has, and which of them it may pass over.
+// ABOUTME: Where perl puts back what was there before, and which calls may run the same match once more.
+
+package flow
+
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// maybeText is what a group has where nothing more is known of it.
+const maybeText = Str | Undef
+
+// unknownGroups is what a pattern leaves that is not known.
+var unknownGroups = anyOf(value{Members: maybeText})
+
+var (
+	aGroup = regexp.MustCompile(`\$\{?\s*([1-9]\d*)\b`)
+	// notAGroup gives the name `$1` to another place.
+	notAGroup = regexp.MustCompile(`\bfor(?:each)?\s*\$\d|\*\{?['"]?[1-9]\d*['"]?\}?\s*=[^=~]`)
+	// flagsAsUsed changes the flags of the patterns after it.
+	flagsAsUsed = regexp.MustCompile(`\buse\s+re\b[^;]*/`)
+	// notRead is what turns the text of a pattern into another.
+	notRead    = regexp.MustCompile(`\\[QULFlu]`)
+	aRepeat    = regexp.MustCompile(`^\{\s*(\d*)\s*(?:,\s*\d*\s*)?\}`)
+	someFlags  = regexp.MustCompile(`^\?(\^?[a-z]*)(?:-([a-z]*))?([:)])`)
+	aNamed     = regexp.MustCompile(`^\?(?:P?<\w|')`)
+	looksAside = regexp.MustCompile(`^\?<?[=!]`)
+)
+
+// groupNames is a place for each group that the file or a question names.
+func (l *lowerer) groupNames(src []byte, questions []Question) {
+	l.groups = map[string]varID{}
+	if notAGroup.Match(src) {
+		return
+	}
+	name := func(text []byte) {
+		for _, m := range aGroup.FindAllSubmatch(text, -1) {
+			if n, err := strconv.Atoi(string(m[1])); err == nil && l.groups["$"+string(m[1])] == 0 {
+				l.groups["$"+string(m[1])] = l.newCell(cell{name: "$" + string(m[1]), sigil: '$', body: none, group: n})
+			}
+		}
+	}
+	name(src)
+	for _, q := range questions {
+		name([]byte(q.Expr))
+	}
+}
+
+// groupsOf is what the groups have once the pattern q has matched, by their numbers, and whether that is known.
+func groupsOf(q quote) (groups []Members, known bool) {
+	s := q.body
+	// Behind a backslash a delimiter that means something in a pattern still means it: `m|a\|b|`.
+	if s == "" || notRead.MatchString(s) || strings.IndexByte("|?*+.^$#", q.open) >= 0 && strings.Contains(s, "\\"+string(q.open)) {
+		return nil, false
+	}
+	type level struct {
+		first, own int  // the first of the groups in it, and how many are it itself
+		looks, bar bool // whether it only looks at what is there, and whether it has arms
+		x, n       bool // the flags
+	}
+	in := []level{{x: strings.Contains(q.flags, "x"), n: strings.Contains(q.flags, "n")}}
+	skip := func(i int) int { // blanks and comments
+		for i < len(s) {
+			end := -1
+			switch {
+			case strings.HasPrefix(s[i:], "(?#"):
+				end = strings.IndexByte(s[i:], ')')
+			case in[len(in)-1].x && s[i] == '#':
+				end = strings.IndexByte(s[i:], '\n')
+			case in[len(in)-1].x && strings.IndexByte(" \t\r\n\f\v", s[i]) >= 0:
+				end = 0
+			default:
+				return i
+			}
+			if end < 0 {
+				return len(s)
+			}
+			i += end + 1
+		}
+		return i
+	}
+	passed := func(from int) {
+		for i := from; i < len(groups); i++ {
+			groups[i] = maybeText
+		}
+	}
+	for i := skip(0); i < len(s); i = skip(i) {
+		top := &in[len(in)-1]
+		switch s[i] {
+		case '\\':
+			if i++; i < len(s) && s[i] == 'c' {
+				i++
+			}
+			i++
+		case '[':
+			if i = classEnd(s, i); i < 0 {
+				return nil, false
+			}
+		case '|':
+			top.bar = true
+			i++
+		case '(':
+			i++
+			next := level{first: len(groups), x: top.x, n: top.n}
+			switch rest := s[i:]; {
+			case strings.HasPrefix(rest, "*"):
+				return nil, false
+			case aNamed.MatchString(rest):
+				groups, next.own = append(groups, Str), 1
+			case looksAside.MatchString(rest):
+				next.looks = true
+			case strings.HasPrefix(rest, "?>"):
+				i += 2 // or its `>` would be read
+			case strings.HasPrefix(rest, "?"):
+				m := someFlags.FindStringSubmatch(rest)
+				if m == nil { // a condition, a recursion, `(?|`
+					return nil, false
+				}
+				if strings.HasPrefix(m[1], "^") {
+					next.x, next.n = false, false
+				}
+				next.x = (next.x || strings.Contains(m[1], "x")) && !strings.Contains(m[2], "x")
+				next.n = (next.n || strings.Contains(m[1], "n")) && !strings.Contains(m[2], "n")
+				i += len(m[0])
+				if m[3] == ")" { // for the rest of what it stands in
+					top.x, top.n = next.x, next.n
+					continue
+				}
+			case !top.n:
+				groups, next.own = append(groups, Str), 1
+			}
+			in = append(in, next)
+		case ')':
+			if len(in) == 1 {
+				return nil, false
+			}
+			in = in[:len(in)-1]
+			i = skip(i + 1)
+			m := aRepeat.FindStringSubmatch(s[i:])
+			switch {
+			case top.looks, i < len(s) && (s[i] == '?' || s[i] == '*'), m != nil && strings.Trim(m[1], "0") == "":
+				passed(top.first)
+			case top.bar:
+				passed(top.first + top.own)
+			}
+		default:
+			i++
+		}
+	}
+	if len(in) > 1 {
+		return nil, false
+	}
+	if in[0].bar {
+		passed(0)
+	}
+	return groups, true
+}
+
+// classEnd is where the class that opens at byte i of the pattern s is over.
+func classEnd(s string, i int) int {
+	i++
+	if i < len(s) && s[i] == '^' {
+		i++
+	}
+	for first := true; i < len(s); first = false {
+		switch {
+		case s[i] == '\\':
+			i += 2
+		case s[i] == ']' && !first:
+			return i + 1
+		case strings.HasPrefix(s[i:], "[:") && strings.Contains(s[i:], ":]"):
+			i += strings.Index(s[i:], ":]") + 2
+		default:
+			i++
+		}
+	}
+	return len(s)
+}
+
+// tookAll is the list that groups are once a match has set them.
+func tookAll(groups []Members) Type {
+	l := list{sure: len(groups)}
+	for _, m := range groups {
+		l.at = append(l.at, value{Members: m})
+	}
+	return l.typ()
+}
+
+// sets is what lowers that a match has set the groups to t, or nil where nobody names one.
+func (l *lowerer) sets(n node, t Type) func() {
+	if len(l.groups) == 0 || l.quiet {
+		return nil
+	}
+	return func() { l.setsGroups(n, Op{Kind: opTook, Type: t}) }
+}
+
+func (l *lowerer) setsGroups(n node, op Op) {
+	op.writes = l.groupPlaces()
+	l.matches++
+	l.emit(n, op)
+}
+
+func (l *lowerer) groupPlaces() (out []varID) {
+	for _, v := range l.groups {
+		out = append(out, v)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// moment is a point between two operations, and how many matches were lowered before it.
+type moment struct {
+	block   blockID
+	at      OpID
+	matches int
+}
+
+func (l *lowerer) now() moment { return moment{l.cur, OpID(len(l.ops)), l.matches} }
+
+// putBack has each group what it had at m, as perl does at the end of a block.
+func (l *lowerer) putBack(n node, m moment) {
+	if len(l.groups) > 0 && l.matches > m.matches && !l.quiet {
+		l.setsGroups(n, l.putsBack(m))
+	}
+}
+
+func (l *lowerer) putsBack(m moment) Op {
+	return Op{Kind: opPutBack, Index: int(m.block), Step: int(m.at), writes: l.groupPlaces()}
+}
+
+// scoped is what inside lowers, as a block does that puts the groups back.
+func (l *lowerer) scoped(n node, inside func() Operand) Operand {
+	from := l.now()
+	x := inside()
+	if l.matches > from.matches && x != (Operand{}) && slices.ContainsFunc(l.operand(x).vars, func(v varID) bool { return l.Program.vars[v].group > 0 }) {
+		x = result(l.emit(n, Op{Kind: opArm, Context: ListContext, Args: []Operand{x}, Keep: [2]Members{everything}})) // a copy
+	}
+	l.putBack(n, from)
+	return x
+}
+
+// group is what group number i has after operation id, which may set it.
+func (r *run) group(id OpID, op *Op, v varID) Type {
+	switch op.Kind {
+	case opTook:
+		x := op.Type.list.position(r.vars[v].group - 1)
+		if x.none() {
+			x.Members = Undef
+		}
+		return single(x)
+	case opPutBack:
+		t := r.before(blockID(op.Index), OpID(op.Step), v)
+		if r.repeats && !t.none() { // an empty pattern may have used the one that set them
+			t.value = t.with(maybeText)
+		}
+		return t
+	}
+	return one(maybeText)
+}
+
+// sharedMatches is the places of the groups, and the calls that may run the sub around them once more. perl keeps what a
+// match took with the match itself: when the inner call has run it, the outer one finds what that took. shortcut: a sub
+// that only code outside the file could call back is not looked for; upgrade when a file shows one.
+func (p *Program) sharedMatches() (groups []varID, again map[OpID]bool) {
+	for v := range p.vars {
+		if p.vars[v].group > 0 {
+			groups = append(groups, varID(v))
+		}
+	}
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	named := map[string][]bodyID{} // by the last part of the name, for methods
+	var handed []bodyID            // those that others may get a reference to
+	for b := range p.bodies {
+		if c := p.bodies[b].code; c != 0 {
+			name := p.vars[c].name
+			named[name[strings.LastIndex(name, ":")+1:]] = append(named[name[strings.LastIndex(name, ":")+1:]], bodyID(b))
+			if name == "" || p.anytime {
+				handed = append(handed, bodyID(b))
+			}
+		}
+	}
+	for i := range p.ops {
+		if op := &p.ops[i]; op.Kind == opNew && op.site != 0 && p.vars[op.site].sigil == '&' {
+			handed = append(handed, p.vars[op.site].codes...)
+		}
+	}
+	calls := func(op *Op) (to []bodyID) {
+		if op.Kind == opCall && op.code != 0 {
+			to = p.vars[op.code].codes
+			if !p.vars[op.code].unknown {
+				return to
+			}
+		} else if strings.HasPrefix(op.Name, "->") {
+			to = slices.Concat(named[op.Name[strings.LastIndexAny(op.Name, ":>")+1:]], named["AUTOLOAD"])
+		}
+		return append(slices.Clip(to), handed...)
+	}
+	next := make([][]bodyID, len(p.bodies)) // what the code of each body calls
+	for i := range p.ops {
+		if op := &p.ops[i]; op.runs == runsAny || op.runs == runsObject && p.overloads {
+			b := p.blocks[op.block].body
+			for _, c := range calls(op) {
+				if !slices.Contains(next[b], c) {
+					next[b] = append(next[b], c)
+				}
+			}
+		}
+	}
+	leads := make([]map[bodyID]bool, len(p.bodies)) // to which bodies a call of each may lead
+	var follow func(from, b bodyID)
+	follow = func(from, b bodyID) {
+		if !leads[from][b] {
+			leads[from][b] = true
+			for _, c := range next[b] {
+				follow(from, c)
+			}
+		}
+	}
+	again = map[OpID]bool{}
+	for i := range p.ops {
+		op := &p.ops[i]
+		b := p.blocks[op.block].body
+		if b == 0 || op.runs != runsAny && (op.runs != runsObject || !p.overloads) {
+			continue
+		}
+		again[OpID(i)] = slices.ContainsFunc(calls(op), func(c bodyID) bool {
+			if leads[c] == nil {
+				leads[c] = map[bodyID]bool{}
+				follow(c, c)
+			}
+			return leads[c][b]
+		})
+	}
+	return groups, again
+}

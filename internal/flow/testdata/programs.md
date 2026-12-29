@@ -1927,7 +1927,7 @@ use v5.44;
 sub addone { my ($m) = @_; return $m + 1 }
 #! []  Num
 my $sum = addone([]);
-#~ $sum  Int | Inf
+#~ $sum  Num | Inf | NaN
 ```
 
 ## a sub that tests with `ref` wants either kind
@@ -2173,10 +2173,10 @@ my $text = "flag: [$big]";
 
 ```perl
 use v5.44;
-sub half { my $n = shift // 2.5; return $n * 1 }
+sub half { my $n = shift // 2.5; return $n * 2 }
 sub outer { my ($k) = @_; return half($k) }
 my $got = outer(undef);
-#~ $got  Num | Inf
+#~ $got  Num | Inf | NaN
 ```
 
 ## an overload that perl makes another operator out of
@@ -5422,4 +5422,325 @@ for my $p ($s, $s) {
     #: $p  Scalar
     tie $s, 'Tied';
 }
+```
+
+## a group that one arm of a pattern has may be undef, and one that is not there always is
+
+runs: h=3;w=4 | w=4;h=3 | x
+
+```perl
+use v5.44;
+for my $line (@ARGV) {
+    $line =~ m/h=([^;])|w=[^;]/;
+    #: $1  Str | Undef
+    #: $2  Undef
+    my $area = $1 * 2;    # possible: Use of uninitialized value $1 in multiplication
+    $area = $2 * 2;       # certain: Use of uninitialized value $2 in multiplication
+}
+```
+
+## the arm on which it matched has every group that must take part
+
+runs: w=3;h=4 | x
+
+```perl
+use v5.44;
+for my $line (@ARGV) {
+    $line =~ /w=(\d+);h=(\d+)/ or next;
+    #: $1  Str
+    #: $2  Str
+    #: $3  Undef
+}
+```
+
+## a match that failed leaves what was there
+
+runs: | a
+
+```perl
+use v5.44;
+my $text = $ARGV[0] // 'z';
+'k' =~ /(k)/ or die;
+if ( $text !~ /(a)(b)?/ ) {
+    #: $1  Str
+    #: $2  Undef
+}
+else {
+    #: $1  Str
+    #~ $2  Str | Undef
+}
+```
+
+## a group that may be passed over may be undef
+
+runs: ad | acd | abd | abde
+
+```perl
+use v5.44;
+if ( $ARGV[0] =~ /^(a)(?:(b)|c)*(?:d(e)?)/ ) {
+    #: $1  Str
+    #: $2  Str | Undef
+    #: $3  Str | Undef
+}
+```
+
+## a bracket in a class or after a backslash is no group
+
+runs: (x
+
+```perl
+use v5.44;
+if ( $ARGV[0] =~ /[(]|\((y)/ ) {
+    #~ $1  Str | Undef
+    #: $2  Undef
+}
+```
+
+## a block puts back what was there
+
+```perl
+use v5.44;
+'k' =~ /(k)/ or die;
+{ 'ab' =~ /(x)?(b)/ or die; }
+#~ $1  Str | Undef
+#~ $2  Str | Undef
+#: $3  Undef
+```
+
+## an eval that dies puts back what was there
+
+```perl
+use v5.44;
+eval { 'a' =~ /(a)/ or die; die "no\n" };
+#~ $1  Str | Undef
+```
+
+## a sub has what its caller matched
+
+```perl
+use v5.44;
+sub seen {
+    #~ $1  Str | Undef
+    'b' =~ /(b)(b)?/ or die;
+    #: $1  Str
+}
+'a' =~ /(a)/ or die;
+seen();
+#: $1  Str
+#: $2  Undef
+```
+
+## a test of a group holds until the next match
+
+runs: ab | b
+
+```perl
+use v5.44;
+if ( $ARGV[0] =~ /(a)?b/ ) {
+    if ( defined $1 ) {
+        #: $1  Str
+        $ARGV[0] =~ /(c)?/;
+        #~ $1  Str | Undef
+    }
+}
+```
+
+## a pattern in a variable is not known
+
+runs: a
+
+```perl
+use v5.44;
+my $re = qr/(a)/;
+if ( $ARGV[0] =~ $re ) {
+    #~ $1  Str | Undef
+}
+```
+
+## a replacement sees what its pattern found
+
+```perl
+use v5.44;
+my $text = 'aa';
+my $new;
+$text =~ s/(a)/$new = $1/e;
+#~ $new  Str | Undef
+$text =~ s/(a)(b)?/x/ or die;
+#: $1  Str
+```
+
+## in list context a match gives its groups
+
+runs: ab | b | c
+
+```perl
+use v5.44;
+my ( $x, $y, $z ) = $ARGV[0] =~ /(a)?(b)/;
+#: $x  Str | Undef
+#: $y  Str | Undef
+#: $z  Undef
+```
+
+## the arguments do not narrow a parameter that is only read as a number
+
+```perl
+use v5.44;
+sub area ($w, $h) { return $w * $h }
+my $n = area(2, 3);
+#~ $n  Num | Inf | NaN
+```
+
+## the next turn of a loop sees what this one matched, and the code after it does not
+
+```perl
+use v5.44;
+'ab' =~ /(a)(b)/ or die;
+for my $turn (1, 2) {
+    #: $2  Str | Undef
+    'x' =~ /x/ or die;
+}
+#~ $2  Str | Undef
+```
+
+## a while after its statement has no block that puts the groups back
+
+runs: 1234567 | 12
+
+```perl
+use v5.44;
+my $n = $ARGV[0];
+1 while $n =~ s/^(\d+)(\d{3})/$1,$2/;
+#: $1  Str | Undef
+```
+
+## what the test of a do until matched stays, and what its block matched does not
+
+```perl
+use v5.44;
+my @lines = ( 'x', 'n=5' );
+my $line;
+do { $line = shift @lines } until $line =~ /n=(\d)/;
+#: $1  Str
+'zz' =~ /z/ or die;
+do { 'ab' =~ /(a)/ } until 1;
+#~ $1  Str | Undef
+```
+
+## what the list of a foreach matched stays
+
+```perl
+use v5.44;
+for my $part ( 'n=5' =~ /n=(\d)/ ) { }
+#~ $1  Str | Undef
+```
+
+## a group that is to match no times is passed over
+
+```perl
+use v5.44;
+'b' =~ /(a){0}b/ or die;
+#~ $1  Str | Undef
+```
+
+## a verb may end the match before a group
+
+```perl
+use v5.44;
+'ab' =~ /a(*ACCEPT)(b)/ or die;
+#~ $1  Str | Undef
+```
+
+## a list that a match gives has all its groups, if it gave any
+
+runs: h=2;w=3; | w=3 | h=5;w=
+
+```perl
+use v5.44;
+for my $line (@ARGV) {
+    my ( $h, $w ) = $line =~ /h=(\d+);w=(\d+)?/ or next;
+    #: $h  Str
+    #: $w  Str | Undef
+}
+```
+
+## a match of many turns gives the first ones too
+
+runs: a=1;b=2 | c
+
+```perl
+use v5.44;
+for my $line (@ARGV) {
+    my ( $key, $value, $next ) = $line =~ /(\w)=(\d)/g or next;
+    #: $key  Str
+    #: $value  Str
+    #~ $next  Str | Undef
+}
+```
+
+## looks_like_number leaves a Str that reads as a number a Str
+
+runs: | 3.0 | abc
+
+```perl
+use v5.44;
+use Scalar::Util 'looks_like_number';
+my $x = $ARGV[0];
+if ( looks_like_number($x) ) {
+    #: $x  Str
+    my $twice = $x * 2;
+}
+else {
+    #: $x  Str | Undef
+    my $twice = 1;
+}
+```
+
+## looks_like_number tells what is no number at all
+
+runs: 1 | 2 | 3 | 4
+
+```perl
+use v5.44;
+use Scalar::Util 'looks_like_number';
+my $which = $ARGV[0];
+my $x = $which == 1 ? 7 : $which == 2 ? [] : $which == 3 ? undef : 1.5;
+if ( looks_like_number($x) ) {
+    #: $x  Num
+    my $twice = $x * 2;
+}
+else {
+    #: $x  ArrayRef | Undef
+    my $twice = 1;
+}
+```
+
+## a pattern that only a number matches proves the variable defined
+
+runs: | 12 | ab
+
+```perl
+use v5.44;
+my $x = $ARGV[0];
+{
+    no warnings 'uninitialized';
+    if ( $x =~ /^[0-9]+$/ ) {
+        #: $x  Str
+        my $twice = $x * 2;
+    }
+}
+```
+
+## a sub that coerces its parameter itself takes whatever is passed
+
+runs: | abc
+
+```perl
+use v5.44;
+no warnings;
+sub half ($v) {
+    #: $v  Str | Undef
+    my $n = 0 + $v;
+    return $n / 2;
+}
+half( $ARGV[0] );
 ```

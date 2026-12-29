@@ -1,0 +1,170 @@
+// ABOUTME: What a match leaves in $1, $2 and so on, by its pattern and by where it stands, and what perls 5.42.0 and
+// ABOUTME: 5.44.0 have there: with PVM_FLOW_PERL set, each program runs on perl too.
+
+package flow
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// afterK is a program where `$1` is a Str before what, which has a match whose pattern leaves it Undef.
+func afterK(what, want string) string {
+	return "'k' =~ /(k)/ or die;\n" + what + "\n#: $1  " + want
+}
+
+func TestWhatAMatchLeaves(t *testing.T) {
+	const kept, set, either = "Str", "Undef", "Undef | Str"
+	tests := map[string]string{}
+	// Where perl puts back what was there, and where it does not.
+	for what, want := range map[string]string{
+		"'x' =~ /x/ or die;":                 set,
+		"'x' =~ /y/ and die;":                kept,
+		"'x' =~ /x/;":                        either,
+		"die if 'x' !~ /x/;":                 set,
+		"unless ('x' =~ /x/) { die }":        set,
+		"my $ok = 'x' =~ /x/ || die;":        set,
+		"my $ok = 'x' !~ /x/ && die;":        set,
+		"my $ok = 'x' =~ /x/ ? 1 : die;":     set,
+		"{ 'x' =~ /x/ or die }":              kept,
+		"{ 'x' =~ /x/ or die; last }":        kept,
+		"if (1) { 'x' =~ /x/ or die }":       kept,
+		"if ('x' =~ /x/) { 1 } else { die }": set,
+		"if ('x' =~ /y/) { die } elsif ('x' =~ /x/) { 1 } else { die }":             set,
+		"for (1) { 'x' =~ /x/ or die }":                                             kept,
+		"for ('x' =~ /x/) { 1 }":                                                    either,
+		"for (1) { 'x' =~ /x/ or die; next }":                                       kept,
+		"for (1) { { 'x' =~ /x/ or die; next } }":                                   kept,
+		"'x' =~ /x/ or die for 1;":                                                  kept,
+		"1 for 'x' =~ /x/;":                                                         either,
+		"my $i = 0;\nwhile ($i++ < 1) { 'x' =~ /x/ or die }":                        kept,
+		"my $i = 0;\nwhile ($i++ < 1 && 'x' =~ /x/) { 1 }":                          kept,
+		"my $i = 0;\nuntil ('x' =~ /x/) { 1 }":                                      kept,
+		"my $i = 0;\n'x' =~ /x/ while $i++ < 1;":                                    either,
+		"my $i = 0;\n$i++ until 'x' =~ /x/;":                                        set,
+		"my $i = 0;\ndo { 'x' =~ /x/ or die } while $i++ < 1;":                      kept,
+		"my $i = 0;\ndo { 1 } until 'x' =~ /x/;":                                    set,
+		"for (my $i = 0; $i < 1 && 'x' =~ /x/; $i++) { 1 }":                         kept,
+		"for (my $i = 'x' =~ /x/ || die; $i < 1; $i++) { 1 }":                       set,
+		"my @l = map { 'x' =~ /x/ or die; 1 } 1;":                                   kept,
+		"my @l = map 'x' =~ /x/ || die, 1;":                                         kept,
+		"my @l = grep { 'x' =~ /x/ } 1;":                                            kept,
+		"my @l = grep 'x' =~ /x/, 1;":                                               kept,
+		"my @l = sort { 'x' =~ /x/ or die; 0 } 1, 2;":                               kept,
+		"my @l = split /x/, 'axb';":                                                 kept,
+		"my $s = 'x';\n$s =~ tr/x/y/;":                                              kept,
+		"my $s = 'x';\n$s =~ s/x/y/ or die;":                                        set,
+		"my $s = 'k';\nmy $r = $s =~ s/x/y/r;":                                      either,
+		"my $s = 'k';\n$s =~ s/(k)/'x' =~ m{x} or die; 1/e or die;":                 kept,
+		"do { 'x' =~ /x/ or die };":                                                 kept,
+		"eval { 'x' =~ /x/ or die };":                                               kept,
+		"eval { 'x' =~ /x/ or die; die };":                                          kept,
+		"eval q{'x' =~ /x/ or die};":                                                kept,
+		"sub { 'x' =~ /x/ or die }->();":                                            kept,
+		"sub f { 'x' =~ /x/ or die }\nf();":                                         kept,
+		"my $s = \"@{[ 'x' =~ /x/ ]}\";":                                            kept,
+		"my @a = (1);\nmy $s = $a[ 'x' =~ /x/ ? 0 : die ];":                         set,
+		"my $r = [1];\nmy $s = ${ 'x' =~ /x/ or die; $r }[0];":                      kept,
+		"my @l = @{ 'x' =~ /x/ ? [] : die };":                                       kept,
+		"package P { 'x' =~ /x/ or die }":                                           kept,
+		"use feature 'try'; no warnings;\ntry { 'x' =~ /x/ or die } catch ($e) { }": kept,
+		"my $i = 0;\n{ 'x' =~ /x/ or die; redo if $i++ < 1; }":                      kept,
+		"my ($p) = 'x' =~ /x/ or die;":                                              set,
+		"my %h;\n($h{$1}) = 'x' =~ /x/ or die;":                                     either,
+		"use feature 'defer'; no warnings;\n{ defer { 'x' =~ /x/ or die } 1; }":     kept,
+	} {
+		tests[what] = afterK(what, want)
+	}
+	// The groups of a pattern that has matched: s of what stands between the quotes, by what perl makes of each.
+	for _, p := range []struct{ text, pattern, one, two string }{
+		{"a", "/(a)/", "Str", "Undef"},
+		{"ab", "/(a)(b)/", "Str", "Str"},
+		{"b", "/(a)|(b)/", either, either},
+		{"b", "/(a)?(b)/", either, "Str"},
+		{"b", "/(a)*(b)/", either, "Str"},
+		{"ab", "/(a)+(b)/", "Str", "Str"},
+		{"ab", "/(a){1,2}(b)/", "Str", "Str"},
+		{"b", "/(a){0}(b)/", either, "Str"},
+		{"b", "/(a){ 0, 2 }(b)/", either, "Str"},
+		{"b", "/(a){,2}(b)/", either, "Str"},
+		{"ab", "/(a)(?:(b)|c)/", "Str", either},
+		{"a", "/(a|(b))/", "Str", either},
+		{"a", "/((b)|a)+/", "Str", either},
+		{"a", "/((b)|a)?/", either, either},
+		{"ab", "/((a)b)/", "Str", "Str"},
+		{"a", "/(?=(a))a/", either, "Undef"},
+		{"a", "/(?!(b))(a)/", either, "Str"},
+		{"ba", "/(?<=(b))(a)/", either, "Str"},
+		{"a", "/(?>(a))/", "Str", "Undef"},
+		{"a", "/(a)/n", "Undef", "Undef"},
+		{"ab", "/(?<n>a)(b)/n", "Str", "Undef"},
+		{"ab", "/(?'n'a)(?P<m>b)/", "Str", "Str"},
+		{"ab", "/(?n:(a))(b)/", "Str", "Undef"},
+		{"ab", "/(?n)(a)(?-n)(b)/", "Str", "Undef"},
+		{"ab", "/((?n)a)(b)/", "Str", "Str"},
+		{"ab", "/(?n:(a)(?-n:(b)))/", "Str", "Undef"},
+		{"ab", "/(?^:(a))(b)/n", "Str", "Undef"},
+		{"a", "/(a) # (b)\n/x", "Str", "Undef"},
+		{"a", "/(?x)(a) # (b)\n/", "Str", "Undef"},
+		{"a#b", "/(?x:(a))#(b)/", "Str", "Str"},
+		{"ab", "/(a)(?#(c)(b)/", "Str", "Str"},
+		{"b", "/(a) ?(b)/x", either, "Str"},
+		{"b", "/(a)(?#c)?(b)/", either, "Str"},
+		{"b", "/(a) # c\n * (b)/x", either, "Str"},
+		{"(a", `/\((a)/`, "Str", "Undef"},
+		{`\a`, `/\\(a)/`, "Str", "Undef"},
+		{"ha", `/\c((a)/`, "Str", "Undef"},
+		{"(a", "/[(](a)/", "Str", "Undef"},
+		{"]a", "/[](](a)/", "Str", "Undef"},
+		{"xa", "/[^](](a)/", "Str", "Undef"},
+		{"(a", "/[[:digit:](](a)/", "Str", "Undef"},
+		{"(a", `/[\](](a)/`, "Str", "Undef"},
+		{"(a)", `/\Q(a)\E(b)?/`, either, either},
+		{"b", "/(?|(a)|(b))/", either, either},
+		{"b", "/(a)?(?(1)x|(b))/", either, either},
+		{"aa", "/(a)(?1)/", either, either},
+		{"ab", "/a(*ACCEPT)(b)/", either, either},
+		{"ab", "/(a)(*PRUNE)(b)/", either, either},
+		{"a", `m|(a)\|(b)|`, either, either},
+		{"a|b", `m{(a)\|(b)}`, "Str", "Str"},
+		{"a{3}", `m{(a)\{3\}}`, "Str", "Undef"},
+		{"a", "m'(a)'", "Str", "Undef"},
+		{"a", "/${\\ '(a)'}/", either, either},
+		{"abcdefghi", "/(a)(b)(c)(d)(e)(f)(g)(h)(i)/", either, either},
+	} {
+		tests[p.pattern] = fmt.Sprintf("'%s' =~ %s or die;\n#: $1  %s\n#: $2  %s", strings.ReplaceAll(p.text, `\`, `\\`), p.pattern, p.one, p.two)
+	}
+	for name, src := range map[string]string{
+		"a turn finds what the last one matched":    "for my $i (1, 2) {\n#: $1  Undef | Str\n$i =~ /(.)/ or die;\n#: $1  Str\n}",
+		"but not after a next":                      "for my $i (1, 2) {\n#: $1  Undef\n$i =~ /(.)/ or die;\nnext;\n}",
+		"nor after a continue":                      "for my $i (1, 2) {\n#: $1  Undef\n$i =~ /(.)/ or die;\n} continue {\n#: $1  Undef\n1;\n}",
+		"nor after a step":                          "for (my $i = 0; $i < 2; $i++) {\n#: $1  Undef\n$i =~ /(.)/ or die;\n}",
+		"but where there is none":                   "for (my $i = 0; $i < 2; ) {\n#: $1  Undef | Str\n$i++;\n$i =~ /(.)/ or die;\n}",
+		"what a step matched stays":                 "for (my $i = 0; $i < 2; $i++, $i =~ /(.)/) {\n#: $1  Undef | Str\n1;\n}",
+		"the turns of a map":                        "my @l = map { my $was = $1; $_ =~ /(.)/ or die; $was } 1, 2;\n#: $l[1]  Undef",
+		"a block gives the group that it matched":   "'k' =~ /(k)/ or die;\nmy $x = do { 'x' =~ /(y)?x/ or die; $1 };\n#: $x  Undef | Str\nmy $y = do { 'y' =~ /(y)/ or die; $1 };\n#: $y  Str",
+		"a pattern that is empty uses the last one": "'a' =~ /(a)|(b)/ or die;\n#: $2  Undef | Str\n'a' =~ /(a)/ or die;\n{ 'a' =~ // }\n#: $1  Undef | Str",
+		"a match may not be the one that is read":   "'a' =~ /(a)/ or die;\n#: $1  Str\nmy ($x) = ($1, 'b' =~ /b/);\n#: $x  Undef | Str",
+		"another name for a group":                  "'a' =~ /(a)/ or die;\nfor my $x ($1) {\n'b' =~ /b/ or die;\n#: $x  Undef | Str\n}\nmy $r = \\$1;\n'b' =~ /b/ or die;\n#: $$r  Undef | Str",
+		"an argument that is a group":               "sub f { 'b' =~ /b/ or die; my ($x) = @_; $x }\n'a' =~ /(a)/ or die;\nmy $x = f($1);\n#: $x  Undef | Str",
+		"a call that comes back to the same match":  "sub f { my ($s, $deep) = @_; $s =~ /(a)|b/ or return; defined $1 or return;\n#: $1  Str\nf('b') if $deep;\n#: $1  Undef | Str\n}\nf('a', 1);",
+		"a call back":                               "sub f { my ($s, $c) = @_; $s =~ /(a)|b/ or return; defined $1 or return;\n$c->() if $c;\n#: $1  Undef | Str\n}\nf('a', sub { f('b') });",
+		"a call that does not":                      "sub g { 'b' =~ /(b)/ }\nsub f { 'a' =~ /(a)/ or return;\ng();\n#: $1  Str\n}\nf();",
+		"a sub at its start":                        "sub f {\n#: $1  Undef | Str\n1 }\nf();",
+		"the code in a pattern":                     "'ab' =~ /(a)(?{ $_ = $1 })(b)/ or die;\n#: $1  Undef | Str",
+		"a loop writes the name of a group":         "for $1 (1, 2) {\n#: $1  Int\n1;\n}",
+		"the replacement":                           "my ($s, $x) = 'ab';\n$s =~ s/(a)(c)?/$x = $1; 'q' =~ m{(z)?q} or die; $x/ge;\n#: $x  Undef | Str\n#: $1  Undef | Str",
+		"the replacement finds a text":              "my $x = [];\n$x =~ s{A}{\n#: $x  Str | ArrayRef\n1}e or die;",
+		"a list without a group":                    "my ($x) = 'a' =~ /a/ or die;\n#: $x  Int\nmy ($y, $z) = 'a' =~ /a/g or die;\n#: $y  Str\n#: $z  Undef | Str",
+		"a list that is not tested":                 "my ($x, $y) = 'a' =~ /(a)/;\n#: $x  Undef | Str\n#: $y  Undef",
+		"a list that failed":                        "my ($x, @y);\nunless (($x, @y) = 'a' =~ /(b)(c)/) {\n#: $x  Undef\n#: $y[0]  Undef\n1;\n}",
+		"a list of a match that is negated":         "if (my ($x) = 'a' !~ /(b)/) {\n#: $x  True | False\n1;\n}",
+		"a test with code in a replacement":         "my $x = 'ab';\nmy $y = undef;\nif ($x =~ s/a/$y ? 1 : 2/e) {\n#: $y  Undef\n1;\n} else {\n#: $x  Str\n1;\n}",
+		"an array of the groups":                    "my @l;\nif (@l = 'ab' =~ /(a)(c)?/) {\n#: $l[0]  Str\n#: $l[1]  Undef | Str\n1;\n}",
+		"a while over a list":                       "my $s = 'a=1';\nwhile (my ($k, $v) = $s =~ /(\\w)=(\\d)/) {\n#: $k  Str\n#: $v  Str\n$s = '';\n}",
+	} {
+		tests[name] = src
+	}
+	holds(t, tests)
+}

@@ -38,6 +38,8 @@ func init() { // the rules read the table through run
 		opMakeContainer: makeContainer,
 		opTest:          passes,
 		opTurns:         passes,
+		opTook:          setGroups,
+		opPutBack:       setGroups,
 		opAsk:           asked,
 	}
 }
@@ -380,6 +382,9 @@ func notKnown(_ *run, _ OpID, op *Op) Type {
 	}
 	return one(Scalar)
 }
+
+// setGroups is what another name for a group has from then on.
+func setGroups(_ *run, _ OpID, _ *Op) Type { return one(maybeText) }
 
 // passes is for an operation whose result nobody reads.
 func passes(_ *run, _ OpID, _ *Op) Type { return one(Void) }

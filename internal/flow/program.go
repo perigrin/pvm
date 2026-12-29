@@ -56,6 +56,8 @@ const (
 	opFailed                    // where an eval stopped at any of the operations from Op.Index to before Op.Step
 	opTest                      // ends a block: the truth of its operand, or what Op.Keep proves of it
 	opTurns                     // ends a block: whether the list that is its operand has Op.Index values or more
+	opTook                      // a match that succeeded: Op.Type is what each group has from now on
+	opPutBack                   // the end of a block: each group has what it had in block Op.Index before operation Op.Step
 	opAsk                       // the type of an expression at a point that somebody asked about
 )
 
@@ -219,6 +221,7 @@ type cell struct {
 	// loosely is whether it is put back as it was at the end of a scope, so that any read may have what it ever has.
 	loosely bool
 	input   bool // @ARGV or %ENV
+	group   int  // which group of the last match it is, as $1 is, or 0
 
 	self places // it alone
 
@@ -295,6 +298,7 @@ type Program struct {
 	tiesOne   bool // or a scalar by another name than its own
 	tied      bool // it ties something
 	strangers bool // it runs code that is not in the file, and that may bless what it gets
+	repeats   bool // an empty pattern may match with the one before it, and set its groups
 	gotos     bool // it has a goto, which may reach any label
 	input     bool // it may write @ARGV or %ENV, which else hold strings
 	strict    bool // a string is no reference
@@ -446,9 +450,15 @@ func (p *Program) finish() {
 			}
 		}
 	}
+	groups, again := p.sharedMatches()
 	for i := range p.ops {
 		id, op := OpID(i), &p.ops[i]
 		b := p.blocks[op.block].body
+		if again[id] {
+			for _, v := range groups {
+				p.defines(id, v)
+			}
+		}
 		def := func(v varID) {
 			p.defines(id, v)
 			x := &p.vars[v]
@@ -501,6 +511,9 @@ func (p *Program) finish() {
 		}
 		x.shared = x.shared || x.global || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.borrows()
 		x.anytime = x.anytime || x.shared && p.anytime
+		if x.group > 0 { // it is written by matches alone, and those of other code are its own
+			x.shared, x.foreign, x.anytime = false, false, false
+		}
 		switch {
 		case x.kind == '$' || x.base != 0 && (p.renames || p.handedOn && p.vars[x.base].sigil == '$') || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.borrows():
 			x.strikes = &p.strikes[atAny]

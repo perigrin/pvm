@@ -171,6 +171,9 @@ func (r *run) holds(p varID, key keyID) value {
 // whole is what the scalar v ever has, as a reference to it finds it.
 func (r *run) whole(v varID) value {
 	x := &r.vars[v]
+	if x.group > 0 {
+		return value{Members: maybeText}
+	}
 	out := r.ask(question{heldFact, int32(anyKey), v}).value
 	for _, d := range x.defs {
 		if r.ops[d].Kind != opFailed {
