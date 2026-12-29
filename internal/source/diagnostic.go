@@ -64,7 +64,28 @@ const (
 	CodeCoercionMismatch = "coercion-mismatch"
 	CodeUnknownBuiltin   = "unknown-builtin"
 	CodeLossyCoercion    = "lossy-coercion"
+
+	// CodeCallArity is the refusal code of a call its declared prototype does not take, and CodeRefScalarSlot that of an
+	// operand that is no scalar lvalue where perl takes a reference to one.
+	CodeCallArity     = "call_arity"
+	CodeRefScalarSlot = "ref_scalar_slot"
+
+	// CodeStrictSubs and CodeStrictVars are perl's own compile errors under strict.
+	CodeStrictSubs = "strict-subs"
+	CodeStrictVars = "strict-vars"
+
+	// CodeAmbiguous is the note at a node whose readings left disagree, or are too many to tell apart.
+	CodeAmbiguous = "ambiguous"
 )
+
+// Undeclared is a use, at byte Byte, of a name nothing read declares: Name as the file writes it, with a variable's
+// sigil, and Package, the package it is in. From is what the loader could not read before it that may bring it: those
+// whose import list names it, or, where none does, each.
+type Undeclared struct {
+	Name, Package string
+	Byte          int
+	From          []load.Unread
+}
 
 // FormatDiagnostic converts byte offsets to 1-based line:col positions using
 // the source text and returns a human-readable diagnostic string.

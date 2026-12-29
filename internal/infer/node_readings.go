@@ -18,16 +18,6 @@ import (
 	"tamarou.com/pvm/internal/types"
 )
 
-// The codes of the errors this file finds. A strict error is perl's own compile error, listed in NodeAnalysis.Strict
-// and never used to rule a reading out; call_arity is the refusal code of a call its declared prototype does not take.
-const (
-	CodeStrictSubs = "strict-subs"
-	CodeStrictVars = "strict-vars"
-	CodeCallArity  = "call_arity"
-	// CodeRefScalarSlot is the refusal code of an operand that is no scalar lvalue where perl takes a reference to one.
-	CodeRefScalarSlot = "ref_scalar_slot"
-)
-
 // readingFrame is one reading of a node with several readings while it is walked: what it reports, each once, in
 // order, and whether a declared fact in force at the node contradicts it.
 type readingFrame struct {

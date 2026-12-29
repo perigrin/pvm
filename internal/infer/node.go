@@ -119,15 +119,6 @@ func AnalyzeNode[N cst.Node[N]](root N, src []byte, opts Options) (*NodeAnalysis
 	return w.res, nil
 }
 
-// Undeclared is a use, at byte Byte, of a name nothing read declares: Name as the file writes it, with a variable's
-// sigil, and Package, the package it is in. From is what the loader could not read before it that may bring it: those
-// whose import list names it, or, where none does, each.
-type Undeclared struct {
-	Name, Package string
-	Byte          int
-	From          []load.Unread
-}
-
 // undeclaredCode marks what report puts in Undeclared, whose Message is the package and the name.
 const undeclaredCode = "undeclared"
 
