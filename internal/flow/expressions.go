@@ -1932,7 +1932,7 @@ func (l *lowerer) byPrototype(n node, text string, block []Operand, args []node)
 			out = append(out, l.referenceTo(n, args[i], 0, ScalarContext))
 		case i < len(args):
 			out = append(out, l.expr(args[i], ScalarContext))
-		case p == "_":
+		case p == "_" && i == len(args) && !strings.Contains(text, ";_"): // where all before it are given
 			out = append(out, l.topic(n))
 		}
 	}
