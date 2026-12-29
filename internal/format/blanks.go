@@ -25,7 +25,7 @@ func (p *printer) blank(i int) int {
 		return n
 	}
 	switch {
-	case combine(a.text, b.text):
+	case combine(a.text, b.text), p.glued(i):
 		return min(was, 1)
 	case a.kind != noBracket && p.lined(i-1):
 		return was
@@ -71,6 +71,19 @@ func (p *printer) blank(i int) int {
 		return joined(a, b, was)
 	}
 	return 1
+}
+
+// glued is whether token i touches the one before it in what starts with ~ and a dot, up to a blank or another operator. Where
+// the bitwise operators are on, perl reads `~.0x1f` as ~. and 0x1f, and psc as ~, .0, x and 1.
+func (p *program) glued(i int) bool {
+	for ; i > 0 && len(p.before(i)) == 0; i-- {
+		if c := p.toks[i].text[0]; p.toks[i-1].text == "~" && c == '.' {
+			return true
+		} else if c != '.' && (c < '0' || c > '9') && !isWord(p.toks[i].text) {
+			return false
+		}
+	}
+	return false
 }
 
 // was is the blanks the author wrote before token i, by column, since a tab may be among them.
@@ -120,11 +133,11 @@ func (t token) operator() bool {
 func tight(t token) bool { return t.sym == "POWOP" || t.sym == "DOTDOT" && !t.loose }
 
 // combine is whether text a and then b may be read as other tokens without a blank between them, or with one: `$x |.5`
-// is $x |. 5 where the bitwise operators are on.
+// is $x |. 5 where the bitwise operators are on, and `foo **=~ 1` the glob ** and =~ after a sub's name.
 func combine(a, b string) bool {
 	last, first := a[len(a)-1], b[0]
 	return strings.IndexByte("+-*.&|^~<>/=:", last) >= 0 && last == first || strings.IndexByte("|&^~", last) >= 0 && first == '.' ||
-		last == '!' && (first == '~' || first == '=') || last == '&' && first == '*' || first == '=' && len(a) == 1 && strings.IndexByte("+-*/%.|&^<>", last) >= 0
+		last == '=' && first == '~' || last == '!' && (first == '~' || first == '=') || last == '&' && first == '*' || first == '=' && len(a) == 1 && strings.IndexByte("+-*/%.|&^<>", last) >= 0
 }
 
 // joined is 0 where a and b stay two tokens with nothing between them, and otherwise the blanks there were, at most 1.

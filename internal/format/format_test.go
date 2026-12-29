@@ -216,7 +216,11 @@ func TestLeftAlone(t *testing.T) {
 		"sort { $a } go (1); print {$x} (1); sort go (1);\n": "sort { $a } go(1); print {$x} (1); sort go (1);\n",
 		"print $x &go( 1 );\n":                               "print $x &go(1);\n",
 		"print $x & go( 1 );\n":                              "print $x & go(1);\n",
-		"sub go(); $x=go / 2; / /;\n":                        "sub go (); $x = go / 2; / /;\n",
+		// Perl may read these otherwise than psc: the glob ** and =~, and ~. and 0x1f where the bitwise operators are on.
+		"sub f { 1 } f **=~'a';\n":             "sub f { 1 } f **=~'a';\n",
+		"use v5.36; $x=~ $y; $x= ~$y;\n":       "use v5.36; $x =~ $y; $x = ~$y;\n",
+		"use v5.36; ~.0x1for 1.5; $x= ~ .5;\n": "use v5.36; ~.0x1for 1.5; $x = ~ .5;\n",
+		"sub go(); $x=go / 2; / /;\n":          "sub go (); $x = go / 2; / /;\n",
 	} {
 		if got := must(t, src); got != want {
 			t.Errorf("%q gave %q, want %q", src, got, want)
@@ -240,7 +244,7 @@ func TestLeftAlone(t *testing.T) {
 
 // TestCheckRefuses tampers with a result in each way that is not one of blanks.
 func TestCheckRefuses(t *testing.T) {
-	const src = "sub f { 1 }\n# why\nmy $x = f(1, 'a b');  # end\nprint <<A;\nbody\nA\n\n=pod\n\ntext\n\n=cut\n\nprint $x -1;\n$$ x 2;\n"
+	const src = "sub f { 1 }\n# why\nmy $x = f(1, 'a b');  # end\nprint <<A;\nbody\nA\n\n=pod\n\ntext\n\n=cut\n\nprint $x -1;\n$$ x 2;\n$y **= ~2;\n$x = ~.0x1;\n"
 	of := func(src string) *program {
 		p, err := read("test.pl", []byte(src), load.INC{}, cache)
 		if err != nil {
@@ -267,6 +271,9 @@ func TestCheckRefuses(t *testing.T) {
 		{"$x -1;\n", "$x -1;\n# more\n", false}, // the rest is the same
 		{"$$ x 2", "$$x 2", false},
 		{"$$ x 2", "$$  x 2", true},
+		{"$y **= ~2", "$y **=~2", false},
+		{"~.0x1", "~ .0x1", false},
+		{"~.0x1", "~.0 x1", false},
 	} {
 		out := strings.Replace(src, c.was, c.is, 1)
 		if out == src {
