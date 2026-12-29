@@ -61,6 +61,9 @@ sub f($$) {1} BEGIN { my $n = "f"."oo"; open $n, "<", "/dev/null" } my $x = f fo
 There the error of `infer` is wrong, and so it is after `$!{ENOENT}` or a `glob` where the word is one of
 the packages that these load, as `f Carp`.
 
+**How often:** in the 10,934 files of perl's library and the corpora the error shows in none, neither with this rule nor
+with the wider one that `flow` had before it. The loss is seen only in programs written to show it.
+
 ## 3. Prose that happens to parse
 
 ```perl

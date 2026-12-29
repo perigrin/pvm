@@ -750,7 +750,10 @@ func (c *compiler) noHandle(op string) bool {
 // may make one that is not known to make none, and the file does not say the word before, but as a variable or as what a
 // method is called on.
 func (c *compiler) unnamed(name string, at int) bool {
-	name = strings.TrimPrefix(strings.TrimPrefix(colons(name), "main::"), "::")
+	name = strings.TrimPrefix(colons(name), "::")
+	for strings.HasPrefix(name, "main::") {
+		name = strings.TrimPrefix(name, "main::")
+	}
 	ascii := !strings.ContainsFunc(name, func(r rune) bool { return r >= 0x80 }) // \b below asks for it
 	if !ascii || strings.HasSuffix(name, "::") || startPackages[name] || startsWith[name] || mainHandles[name] ||
 		c.gap(bareName(name), -1, at) || at > c.firstUnknown() {
@@ -814,10 +817,10 @@ func (c *compiler) plainUse(n node, r int) bool {
 // plainToken is whether the token text makes no package and no handle beside what it says.
 func plainToken(symbol, text string) bool {
 	switch symbol {
-	case "THING": // no `<A>`, and no here-document, whose text stands elsewhere
-		return text[0] != '<'
+	case "THING": // no `<A>`, no here-document, whose text stands elsewhere, and no `v102.111`, which may spell any name
+		return text[0] != '<' && !vString.MatchString(text)
 	case "BAREWORD":
-		return text != "BEGIN"
+		return bareName(colons(text)) != "BEGIN"
 	case "KW_SUB_named", "KW_SUB_named_sig":
 		return text == "sub"
 	case "ATTRLIST":
@@ -831,6 +834,8 @@ func plainToken(symbol, text string) bool {
 	}
 	return plainTokens[symbol]
 }
+
+var vString = regexp.MustCompile(`^(?:v[\d_]+|[\d_]+\.[\d_]+\.[\d_.]*)`)
 
 var plainVariable = regexp.MustCompile(`^(?:[$@%]|\$#)\w+$`)
 
