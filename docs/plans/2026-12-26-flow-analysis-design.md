@@ -84,7 +84,8 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   Num|Inf|NaN … the type has been determined by the way area() uses it … exactly like how * used it … it propagated up from * … so
   area($1, $2) should either add a coercion node to the graph or throw a type mismatch error since you're trying to put too wide a type
   into area(" (2026-12-29)
-- On that rule: "This doesn't just apply to parameters either" (2026-12-29). What else it covers is still to be worked out
+- On that rule: "This doesn't just apply to parameters either" (2026-12-29). Then, of variables: "Extend the rule as part of 11"
+  (2026-12-29). So a version of a variable is typed by its use too; elements, and what a sub returns, are not
 - On whether `*` gives an Int where both operands are Ints: "The keep vs Drop is a T2 concern … in Perl Int :> Num so they're equivalent …
   if the representations are different in some target then the T2 functor is responsible for figuring out that mapping" (2026-12-29)
 - On whether the design may assume that code it cannot read leaves the variables it is
