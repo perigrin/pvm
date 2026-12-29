@@ -66,6 +66,21 @@ func ParseFileWithOptions(path string, options ParseOptions) (*ParseResult, erro
 	return ParseBytesWithAdvancedOptions(data, path, options)
 }
 
+// NamesPerl is whether the configuration file at path itself names a perl. ParseFile puts pvm's default where it names none.
+func NamesPerl(path string) (bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	var file struct {
+		PVM struct {
+			DefaultPerl string `toml:"default_perl"`
+		} `toml:"pvm"`
+	}
+	err = toml.Unmarshal(data, &file)
+	return file.PVM.DefaultPerl != "", err
+}
+
 // ParseFileWithoutValidation parses a configuration file without validation
 func ParseFileWithoutValidation(path string) (*Config, error) {
 	// Read the file
