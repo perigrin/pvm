@@ -643,6 +643,7 @@ func TestEveryWay(t *testing.T) {
 		"the list of a copied reference":                                          "my $p = [1];\nmy $q = $p;\npush @$q, [];\n#: $p->[0]  Int\n#: $p->[1]  ArrayRef\nshift @$p;\n#: $q->[0]  ArrayRef",
 		"a copy that a closure changes":                                           "my $p = { n => 1 };\nmy $q = $p;\nmy $f = sub { $q = { n => 'x' } };\n$f->();\n$q->{n} = [];\n#: $p->{n}  Undef | Int | ArrayRef",
 		"a prototype that counts":                                                 "sub opt :prototype(;$) { $_[0] }\nmy @a = ( [] );\nmy $r = opt(@a);\n#: $r  Int\nsub got :prototype($) { $_[0] }\n$r = &got(@a);\n#: $r  ArrayRef",
+		"a call by a reference is a list":                                         "use Scalar::Util ();\nsub c { $_[0] }\nmy $f = sub { return sub { 1 } if c(@ARGV); return };\nmy $q = Scalar::Util::refaddr( sub { return sub { 1 } if c(@ARGV); return }->() );\n#: $q  Undef | Int\n$q = Scalar::Util::refaddr( scalar $f->() );\n#: $q  Undef | Int",
 		"a word before its sub":                                                   "no strict;\nmy $x = later;\nsub later { [] }\n#: $x  Scalar",
 		"a word and an AUTOLOAD":                                                  "no strict;\nour $AUTOLOAD;\nsub AUTOLOAD { [] }\nmy $x = later || 1;\n#: $x  Str | DualVar | Glob | Ref",
 		"a word in a body before its sub":                                         "no strict;\nsub g { my $x = later; $x }\nsub later { [] }\nmy $y = g();\n#: $y  Scalar",

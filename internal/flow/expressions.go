@@ -1681,8 +1681,11 @@ func (l *lowerer) single(n node) bool {
 		n = n.Child(0, 0)
 	}
 	switch n.Symbol() {
-	case "PERLY_DOLLAR", "scalar", "subscripted", "anonymous", "arylen", "DOLSHARP", "termunop", "eqopchain", "relopchain", "termrelop":
+	case "PERLY_DOLLAR", "scalar", "anonymous", "arylen", "DOLSHARP", "termunop", "eqopchain", "relopchain", "termrelop":
 		return true
+	case "subscripted": // an element, and no call `$f->()` or slice of a list
+		s := l.text(n)
+		return s[len(s)-1] != ')' && s[0] != '(' && !strings.HasPrefix(s, "qw")
 	case "THING", "FUNC":
 		s := l.text(n)
 		return constantString(s) || strings.HasPrefix(s, "<<") && s != "<<>>" || s[0] == '"' || strings.HasPrefix(s, "qq") && quoteLike(s) ||
