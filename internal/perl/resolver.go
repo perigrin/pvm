@@ -559,26 +559,27 @@ func resolveFromProjectConfig(projectDir string, availableVersions []string, cfg
 			nil)
 	}
 
-	// Get project configuration path
-	projectConfigPath := filepath.Join(projectRoot, ".pvm", "pvm.toml")
-	if _, err := os.Stat(projectConfigPath); os.IsNotExist(err) {
-		return nil, errors.NewVersionError(
-			ErrResolutionFailed,
-			"No project configuration file found",
-			nil)
+	// The nearest project configuration that names a perl; one that names none has no say
+	var projectConfig *config.Config
+	var projectConfigPath string
+	for dir, below := projectRoot, ""; dir != below; dir, below = filepath.Dir(dir), dir {
+		path := xdg.GetProjectConfigPath(dir)
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		parsed, err := config.ParseFile(path)
+		if err != nil {
+			return nil, errors.NewVersionError(
+				ErrResolutionFailed,
+				"Failed to parse project configuration",
+				err)
+		}
+		if parsed.PVM != nil && parsed.PVM.DefaultPerl != "" {
+			projectConfig, projectConfigPath = parsed, path
+			break
+		}
 	}
-
-	// Parse project configuration file
-	projectConfig, err := config.ParseFile(projectConfigPath)
-	if err != nil {
-		return nil, errors.NewVersionError(
-			ErrResolutionFailed,
-			"Failed to parse project configuration",
-			err)
-	}
-
-	// Check if project configuration has default_perl
-	if projectConfig.PVM == nil || projectConfig.PVM.DefaultPerl == "" {
+	if projectConfig == nil {
 		return nil, errors.NewVersionError(
 			ErrResolutionFailed,
 			"No default_perl specified in project configuration",

@@ -310,8 +310,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `use integer` is seen only in the file, and not where a module turns it on for the file;
 - a value that a test shows to be no object may be one all the same where something blesses what it leads to, unless that
   is `bless {}` or `bless []`: which comes first is not looked at;
-- `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
-  one of `builtin` or `Scalar::Util`;
+- `is_bool`, `blessed`, `reftype` or `looks_like_number` may be another sub of that name, where a glob puts it in, and are
+  taken for the one of `builtin` or `Scalar::Util`;
 - where one statement declares a name twice (`my $x = [ my $x = 1 ]`, of which perl warns), the last one in the text has the
   name from there on in perl, and the first one here;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to. So is a sub of a

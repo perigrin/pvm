@@ -1116,7 +1116,6 @@ func newConfigGenerateCommand() *cobra.Command {
 			case "minimal":
 				cfg = &config.Config{
 					PVM: &config.PVMConfig{
-						DefaultPerl:    "5.40.2",
 						BuildJobs:      4,
 						DownloadMirror: "https://www.cpan.org/src/5.0",
 						RunTests:       true,

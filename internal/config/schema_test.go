@@ -41,6 +41,16 @@ func TestSchemaValidator(t *testing.T) {
 		}
 	})
 
+	t.Run("DefaultPerl", func(t *testing.T) {
+		for version, valid := range map[string]bool{"": true, "5.42.0": true, "latest": true, "gar bage!": false} {
+			config := NewDefaultConfig()
+			config.PVM.DefaultPerl = version
+			if errors := sv.ValidateConfig(config); (len(errors) == 0) != valid {
+				t.Errorf("default_perl %q: got %v, want valid %v", version, errors, valid)
+			}
+		}
+	})
+
 	t.Run("InvalidIntegerField", func(t *testing.T) {
 		config := NewDefaultConfig()
 		// Set invalid port (too high)
