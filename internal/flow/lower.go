@@ -75,6 +75,7 @@ type lowerer struct {
 	said     map[string]int
 	// nicknames is, for a sub by its name, the others that a glob gives it.
 	nicknames map[varID][]varID
+	loading   []overloaded
 	protos    map[varID]proto   // the prototypes of the subs that were lowered
 	named     map[varID]int     // and where the first text of each sub ends: only a word after it calls it
 	heads     map[string]string // and what the text says by each name after `sub`, or "?" where that is not one thing
@@ -146,7 +147,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	})
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
-	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD") || has("PROPAGATE") || has("sigtrap")
+	l.anytime = has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD") || has("PROPAGATE") || has("sigtrap")
 	l.tying = has("tie") || has("dbmopen")
 	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
@@ -228,8 +229,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
-	l.anyClass = l.globs
+	l.anyClass = l.globs || l.overloads && overloadsLater.Match(src)
 	l.settleSubs()
+	l.settleOverloads()
+	l.overlooks = l.overlooks || l.anyClass && l.overloads
 	l.unseen = l.unseen || l.strangers || l.globs
 	for _, c := range l.callsIn { // a module's function that is called for nothing but what it does, by the package itself, may give it subs
 		if op := &l.ops[c.op]; len(l.Program.vars[op.code].codes) == 0 && (op.declares == nil || op.Context == VoidContext && c.itself) {
@@ -407,9 +410,13 @@ func (l *lowerer) emit(n node, op Op) OpID {
 
 func (l *lowerer) add(op Op) OpID {
 	op.block = l.cur
-	if l.overloads && op.runs == runsObject && op.writes == nil {
-		op.hands = true
-		op.writes = l.union(op.Args).vars
+	if l.overloads {
+		if op.runs == runsNothing && (op.Kind == opFill || op.Kind == opNew && op.Name == "{" || op.Kind == opBuiltin && op.Name == "..") {
+			op.runs = runsObject // it makes strings of the keys, or numbers
+		}
+		if op.runs == runsObject { // whose sub is given the operands themselves
+			op.lends = append(slices.Clip(op.lends), l.lendsOf(l.union(op.Args))...)
+		}
 	}
 	if l.quiet {
 		op.writes, op.lends, op.runs, op.loses = nil, nil, runsNothing, false
@@ -1188,6 +1195,8 @@ func (l *lowerer) tested(n, cond node, test OpID, holds bool, ctx Context) Opera
 		return l.made(n, one(Scalar))
 	}
 	switch op := l.ops[test]; {
+	case l.overloads && op.Kind == opTest && op.Args[0].kind == resultOf: // as in held
+		return l.made(n, one(Scalar))
 	case op.Kind == opTurns:
 		return l.made(n, one(Int))
 	case op.Keep == truth:
@@ -1601,10 +1610,15 @@ func (l *lowerer) sub(n node, named bool) varID {
 			switch {
 			case module == "parent" || module == "base":
 				l.inherits(n, args)
+			case module == "overload" && strings.HasPrefix(l.text(n), "use") && l.overloading(args):
+				if l.strangers || asksOverloads.Match(l.file) {
+					l.emit(n, Op{Kind: opBuiltin, Name: "use", Args: args, loses: true})
+				}
 			case l.packages[module]: // one of the file's own has its import here
 				how := map[bool]string{true: "::unimport", false: "::import"}[strings.HasPrefix(l.text(n), "no")]
 				l.call(n, append([]Operand{l.made(n, one(Str))}, args...), VoidContext, module+how)
 			default: // which keeps it and may call it, as overload does
+				l.globs = l.globs || module == "overload" && !l.quiet // any of its subs may be one
 				if module == "constant" {
 					l.wideIn[l.pkg] = true
 				}

@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/types"
@@ -571,15 +572,11 @@ func makeContainer(r *run, id OpID, op *Op) Type {
 	if v.none() {
 		return Type{}
 	}
-	object := v.Members&Blessed != 0 && r.overloads // one for `@{}` is given the value itself
 	if v.Members&Undef != 0 {
 		if r.vars[op.site].sigil == '$' {
 			r.put(op.site, anyKey, value{Members: Undef})
 		}
 		v = v.of(v.Members &^ Undef).or(r.shared(value{Members: op.Type.Members, to: r.vars[op.site].self}))
-	}
-	if object {
-		v = v.with(Scalar)
 	}
 	return single(r.store(id, op, v))
 }
@@ -626,21 +623,17 @@ func asNumber(m Members) (n Members, object bool) {
 }
 
 // overloaded is what an operator may give besides its own result where an operand is an object. One whose class is not
-// known is taken to keep to what its operator promises, own, or to give an object; but one of the file's may give
-// anything.
+// known is taken to keep to what its operator promises, own, or to give an object. What those of the file give is said by
+// overload.
 func (r *run) overloaded(m, own Members) Members {
 	switch {
-	case m&Blessed == 0:
-		return 0
-	case r.overloads:
-		return Scalar
-	case m&blessedLeaf == 0:
+	case m&Blessed == 0, m&blessedLeaf == 0:
 		return 0
 	}
 	return own | Blessed
 }
 
-func operator(r *run, id OpID, op *Op) Type {
+func operator(r *run, id OpID, op *Op) (out Type) {
 	var x, y Members
 	x = r.arg(op, id, 0).Members
 	if len(op.Args) == 2 {
@@ -652,11 +645,21 @@ func operator(r *run, id OpID, op *Op) Type {
 	if x == 0 {
 		return Type{}
 	}
+	if (x|y)&Blessed != 0 && r.overloads && !strings.HasPrefix(op.Name, "old") { // which copies the reference
+		given, as, plain := r.overload(id, op)
+		if !plain {
+			return given
+		}
+		if x = as[0]; len(as) == 2 {
+			y = as[1]
+		}
+		if x == 0 || len(as) == 2 && y == 0 { // the conversion has given nothing yet
+			return given
+		}
+		defer func() { out = join(out, given) }()
+	}
 	switch op.Name {
 	case "!", "not":
-		if x&Blessed != 0 && r.overloads {
-			return one(Scalar)
-		}
 		return one(negated(x))
 	case "xor", "^^", "isa":
 		return one(Boolean)
@@ -686,7 +689,7 @@ func operator(r *run, id OpID, op *Op) Type {
 	case "++", "--":
 		return one(stepped(x, op.Name, "prefix") | r.overloaded(x, 0))
 	case "old++", "old--": // what `$x++` hands on: a copy
-		return one(stepped(x, op.Name[len("old"):], "postfix") | r.overloaded(x, 0))
+		return single(r.arg(op, id, 0).of(stepped(x, op.Name[len("old"):], "postfix")))
 	}
 	a, _ := asNumber(x)
 	b, _ := asNumber(y)
@@ -772,8 +775,20 @@ func arithmetic(name string, x, a, b Members) Members {
 	return out
 }
 
-// builtin is what builtin op.Name gives.
+// builtin is what the builtin op gives, or an overload in its place.
 func builtin(r *run, id OpID, op *Op) Type {
+	if !r.overloads || op.runs != runsObject {
+		return givesItself(r, id, op)
+	}
+	out, _, plain := r.overload(id, op)
+	if !plain {
+		return out
+	}
+	return join(givesItself(r, id, op), out)
+}
+
+// givesItself is what builtin op.Name gives by itself.
+func givesItself(r *run, id OpID, op *Op) Type {
 	var x Members
 	if op.Name == "map" { // of what a turn gives; there may be none
 		if op.Context != ListContext {
@@ -846,6 +861,10 @@ func builtin(r *run, id OpID, op *Op) Type {
 		}
 		return one(m)
 	case "int", "abs":
+		if r.overloads && x&Blessed != 0 {
+			_, as, _ := r.overload(id, op)
+			x = as[0]
+		}
 		n, _ := asNumber(x)
 		if op.Name == "int" && n&numLeaf != 0 {
 			n = n&^numLeaf | Int

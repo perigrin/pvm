@@ -422,6 +422,8 @@ var (
 		// methods of classes with others over them
 		{"M1->new(E)", "M3->new(V)", "M1->new(E)->m", "M3->new(V)->m(E)", "eval { V->m }", "eval { V->n(E) }", "eval { V->get }", "eval { V->new(E) }", "eval { V->$mm(V) }", "(M1->both(V))[0]", "scalar(M2->both(V))", "(C ? 'M1' : 'M2')->new(E)", "M2->KR", "scalar(M1->KL)", "(M1->KL)[1]",
 			"M1->can('n')", "eval { V->can('m') }", "eval { V->isa('M0') }", "(M1->can('m') || E)", "eval { V->SUPER::new }", "eval { V->M0::m }", "eval { (map { $_->m } V, V)[1] }", "eval { M3->nope(E) }", "(V isa M1 ? V : E)", "M1->$sub(E)"},
+		// operators on objects
+		{"Q1->new(E)", "Q2->new(E)", "Q3->new(E)", "Q4->new(E)", "Q5->new(E)", "Q6->new(E)", "(Q1->new(E) + V)", "(V + Q1->new(E))", "(Q4->new(E) - V)", "eval { V + E }", "eval { V - V }", "eval { E * V }", "eval { \"V\" }", "eval { \"aV\" }", "eval { \"VV\" }", "eval { V . V }", "eval { E . V }", "eval { V x 2 }", "eval { V == E }", "eval { V < V }", "eval { V <=> E }", "eval { V lt V }", "eval { V eq E }", "eval { V cmp E }", "eval { !V }", "eval { -V }", "eval { abs(V) }", "eval { int(V) }", "eval { sqrt(V) }", "eval { atan2(V, E) }", "eval { atan2(1, V) }", "(eval { -e V })", "eval { V->[0] }", "eval { V->{v} }", "eval { (@{V})[1] }", "eval { V->(E) }", "eval { ${V} }", "eval { (%{V})[1] }", "eval { $h{V} }", "eval { $a[V] }", "eval { join(V, V, V) }", "eval { V ? E : E }", "eval { V && E }", "eval { V || E }", "eval { (map { \"$_\" } V, V)[0] }", "eval { (sort { $a <=> $b } V, V)[0] }", "eval { (sort V, V)[0] }", "eval { 'ab' =~ V }", "eval { +{ V => E }->{E} }", "eval { V | V }", "eval { ~V }", "eval { V & E }", "eval { sprintf('%s', V) }", "eval { lc(V) }", "eval { length(V) }", "eval { V += E }", "eval { V -= V }", "eval { V++ }", "eval { ++V }", "eval { V-- }", "eval { V .= V }", "eval { V x= 2 }", "eval { P += E }", "eval { P . V }", "eval { ++P }", "eval { my $i = V; <$i> }", "eval { my $i = V; (<$i>)[0] }", "Q1->can('(+')", "eval { Q3->can('(\"\"')->(V) }", "overload::StrVal(V)", "eval { overload::Method(V, '+')->(V, E) }", "$main::ov", "(V isa Q1 ? V + 1 : E)", "eval { V->plain }"},
 	}
 	statements = [][]string{
 		{"V = E;", "V = E;", "V = E if C;", "V = E unless C;", "(V, V) = (E, E);", "(C ? V : V) = E;", "(V ||= V) = E;", "E;", "my V = E;",
@@ -513,6 +515,7 @@ var (
 			"my $n# = C ? 'm' : 'n';\nV = eval { M1->$n#(V) };\n? W", "my $c# = eval { V->can('m') };\nV = $c# ? $c#->(V) : E;\n? W", "sub UNIVERSAL::u# { $_[0] = E if C; E }\nV = eval { V->u# };\n? W", "V = eval { V->m; 1 } ? V : E;\n? W", "my $o# = E;\neval { $o#->m; $o#->n;\n? $o#\n};\n? $o#",
 			"package N# { our @ISA = 'M1'; sub new { my ($c, $v) = @_; my $s = $c->SUPER::new($v); $s->{w} = $v; return $s } sub w { my $s = shift; $s->{w} = {} if ::c(); return $s->{w} } sub m { my $x = shift->SUPER::m(@_); $_[0] = [] if ::c(); $x } }\nmy $o# = N#->new(E);\nV = $o#->w;\n? W\nV = $o#->m(V);\n? W\nV = $o#->n;\n? W",
 			"package N# { use mro 'c3'; use parent -norequire, C ? 'M1' : 'M2'; sub m { my $s = shift; $s->maybe::next::method(@_) } }\nV = eval { N#->new(E)->m(V) };\n? W", "my $k# = 'M1';\n$k# = 'M2' if C;\nmy $o# = $k#->new(V);\nV = $o#->m;\n? W\n? $o#\nV = ref $o#;\nV = W->new(E)->m;\n? W", "V = M1->new(E);\nwhile (my $x# = shift @{ [ W->sons ] }) {\n? $x#\nV = $x#->get;\n? W\nlast }"},
+		{"my $o# = Q4->new(E);\nmy $c# = $o#;\neval { $o#++ };\n? $o#\n? $c#\nV = eval { $o#->{v} };\n? W", "my $o# = Q4->new(E);\nmy $c# = $o#;\neval { $c# += E };\n? $o#\n? $c#\nV = eval { ++$c# };\n? W\n? $c#", "V = C ? Q2->new(E) : E;\nif (W) {\n? W\n} else {\n? W\n}\n? $main::ov", "V = C ? Q2->new(E) : E;\nwhile (!W) {\n? W\nV = E;\nlast }\n? W", "my $o# = Q2->new(E);\nV = E if eval { $o# > V };\n? $o#\n? $main::ov\nV = $main::ov;\n? W", "V = Q3->new(E);\nV = eval { V . V };\n? W\n? $p\n? $q\n? $r\n? $s\n? $main::ov", "V =~ /(.)/;\nV = eval { V . V };\nV = $1;\n? W", "my $z# = E;\npackage N# { use overload '+' => sub { $z# = E if ::c(); $_[1] = E if ::c(); $z# }, '\"\"' => 'str'; sub str { $_[0] = E if ::c(); 't' } }\nmy $o# = bless [], 'N#';\nV = $o# + V;\n? W\n? $z#\n? $p\n? $q\nV = \"$o#\";\n? $o#\n? W", "package N# { use parent -norequire, 'Q1', 'Q2'; use overload '-' => sub { [@_] }, 'x' => sub { $_[2] ? E : V } }\nmy $o# = N#->new(E);\nV = eval { $o# - V };\n? W\nV = eval { $o# + E };\n? W\nV = eval { $o# <=> E };\n? W\nV = eval { $o# x 3 };\n? W", "my $o# = bless [], C ? 'Q1' : 'Q6';\nV = eval { $o# + E };\n? W\nbless $o#, 'Q4' if C;\nV = eval { $o# * E };\n? W\nV = eval { \"$o#\" };\n? W", "my $r# = [E];\nV = eval { $r# + 0 };\n? W\nbless $r#, 'Q1' if C;\nV = eval { $r# + 0 };\n? W", "my $o# = Q5->new(E);\nV = $o#->[1];\n? W\n$o#->[0] = E;\nV = $o#->[0];\n? W\npush @$o#, E;\nfor my $e# (@$o#) {\n? $e#\n$e# = E;\n}\n? $o#\nV = $o#->(E);\n? W\n$$o# = E;\n? $o#", "my $o# = Q5->new(E);\nV = eval { local $_ = $o#; $_->[0] };\n? W\nif ('ab' =~ $o#) {\nV = $1;\n? W\n}\nwhile (defined(my $l# = <$o#>)) {\n? $l#\nlast }", "my %o# = (Q3->new(E), E);\nV = (keys %o#)[0];\n? W\n? $main::ov\nmy $k# = Q6->new(E);\n$o#{$k#} = E;\nV = $o#{$k#};\n? W\n? $k#", "sub o# { my ($x, $y) = @_; return $x + $y }\nV = eval { o#(V, Q1->new(E)) };\n? W\nV = eval { o#('3.0', E) };\n? W", "sub o# { my $x = shift || E; $x }\nV = eval { o#(Q2->new(E)) };\n? W\nV = Q2->new(E);\neval { o#(W) };\n? W", "no strict 'refs';\n*{'Q1::(-'} = sub { E };\nV = eval { Q1->new(E) - 1 };\n? W", "package N#;\noverload->import('+' => sub { E });\npackage main;\nV = eval { bless([], 'N#') + 1 };\n? W", "@Q6::ISA = 'Q1' if C;\nV = eval { Q6->new(E) + E };\n? W"},
 		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
 			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "my ($k#) = sort { $a .= 'x'; 0 } map { $_ + 1 } 1, V;\n? $k#", "sub app# { $b = [] if ::c(); 0 }\nmy ($k#) = sort app# map { $_ + 1 } 1, V;\n? $k#", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
 		{"sub out# :prototype() { return E }\nV = out#();", "sub out# :prototype() { return E if C; V = E }\nV = out#() if C;", "sub out# :prototype() { die 'a' }\nV = eval { out#() };", "sub out# :prototype() { exit 1 }\nexit out#() if C && C;",
@@ -697,6 +700,15 @@ func randomProgram(r *rand.Rand) string {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"
 	}
 	start := m.start()
+	if manyOverloads.MatchString(body) {
+		start += m.fill(`package Q1 { sub new { bless { v => $_[1] }, $_[0] } use overload '+' => sub { my ($s, $o, $w) = @_; $main::ov = $w; ::c() ? E : [$o] }, '""' => sub { 's' . (::c() ? 1 : 'x') }, '==' => sub { $_[1] }; sub plain { 1 } }
+package Q2 { sub new { bless [$_[1]], $_[0] } sub minus { $main::ov = $_[0]; E } use overload '<=>' => sub ($s, $o, $w) { $main::ov = $o; $w ? 1 : -1 }, cmp => 'compared', '-' => \&minus, '0+' => sub { 1.5 }, bool => sub { $_[0] = E if ::c(); $main::ov = E; ::c() }; sub compared { $main::ov = $_[1]; 0 } }
+package Q3 { our @ISA = 'Q1'; use overload '.' => sub { $_[1] = E if ::c(); 'ab' =~ /(b)/; [@_] }, '""' => 'name'; sub name { $main::ov = $_[1]; ::c() ? 'n' : 5 } }
+package Q4 { our @ISA = 'Q1'; use overload nomethod => sub { $main::ov = $_[3]; E }, '=' => sub { bless { v => E }, 'Q4' }, '+=' => sub { $_[0]{v} = $_[1]; $_[0] }, '++' => sub { $_[0]{v} = E; $_[0] = E if ::c() }, bool => sub { 1 }, fallback => 1 }
+package Q5 { sub new { my $x = $_[1]; bless \$x, $_[0] } my @in = (E, 1); use overload '@{}' => sub { ::c() ? \@in : [E, V] }, '&{}' => sub { my $s = shift; sub { $main::ov = \@_; $s } }, '<>' => sub { wantarray ? (E, 1) : ::c() ? E : undef }, '-X' => sub { $_[1] }, qr => sub { qr/a|(b)/ }, abs => sub { E }, atan2 => sub { [@_] }, fallback => 1 }
+package Q6 { sub new { bless [$_[1]], $_[0] } use overload '<=>' => sub { $_[0] }, '|' => sub { [@_] }, '~' => sub { E }, neg => sub { $_[0] }, '""' => sub { ::c() ? overload::StrVal($_[0]) : 7 }, '*' => sub { return } }
+`, 0)
+	}
 	if strings.Contains(body, "'D'") {
 		start += "package D { use overload '@{}' => sub { \\@a }, '%{}' => sub { \\%h }, '${}' => sub { \\$r }, '&{}' => sub { sub { $_[0] = $_[1] } } }\n"
 	}
@@ -724,8 +736,11 @@ func (m *maker) part(from []string) string {
 	}
 }
 
-// manyClasses is in a program that needs the classes M0 to M4.
-var manyClasses = regexp.MustCompile(`\bM\d\b|\$mm\b`)
+// manyClasses is in a program that needs the classes M0 to M4, and manyOverloads in one that needs Q1 to Q6.
+var (
+	manyOverloads = regexp.MustCompile(`\bQ\d\b`)
+	manyClasses   = regexp.MustCompile(`\bM\d\b|\$mm\b`)
+)
 
 var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|KX|WS|TW)\b|\$#a|#|(?m:^\? )`)
 

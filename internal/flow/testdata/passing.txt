@@ -1,5 +1,5 @@
-types 385 of 448
-widest 90 of 705
+types 404 of 448
+widest 67 of 705
 reports 0
 
 a write replaces what its own name held
@@ -44,6 +44,7 @@ another copy of a variable is not written by this name
 an earlier turn left another copy
 two package names for one variable
 a method may write its invocant
+a truth test may write the object it tests
 looking inside undef makes a container
 bless is seen by every reference
 an unseen call may keep a reference and write later
@@ -53,10 +54,12 @@ substr on the left writes a string
 chop writes
 a signal handler may write between any two operations
 DESTROY may write where a value is dropped
+an overloaded operator is a call
 looking at a variable through a reference does not write it
 defined removes undef, and only undef
 or die proves its test for what follows
 a test narrows an element
+a false value may be a string, a number or an object
 ref false does not rule a glob out
 ref false does not rule an object out: a class may be named 0
 ref eq ARRAY does not prove an array: a class may be named ARRAY
@@ -93,6 +96,7 @@ comparing references as numbers is an error perl does not report
 a reference taken for a count is an error perl does not report
 comparing addresses that were asked for is no error
 arithmetic is taken member by member
+an overloaded dereference is a call
 looking inside undef to read makes a container
 foreach over an undefined array makes one
 an assignment to a choice writes either
@@ -109,9 +113,12 @@ the first turn of do while is not tested
 a reference to an element makes the element
 foreach over a slice makes the elements
 &&= makes the element where it writes nothing
+a conversion gets undef for its other operand
+a conversion is no result of the comparison
 a tied hash passes the key as it is
 an append may write and then die
 every class has can
+a default by || may write the caller's object
 bits of undef are a string without the bitwise feature
 a tied array is no array
 a default drops the undef of an element
@@ -124,15 +131,20 @@ a number written as text is a number
 an element that nothing writes
 a list that is one undef is true
 an object whose text is a reference
+text with an object in it need not be text
+a comparison may give anything
 adding to a copy calls the copy constructor
 adding to an unseen value gives a number or an object
 comparing an unseen value gives a truth, a number or an object
 an operator does not replace an unseen operand
+an unseen value may be of a class known to break the contract
+an overload that breaks its operator's contract is an error perl does not report
 what comes from outside is a string
 a sub that is assigned while the program runs is not there before
 the block of `any` may write what it looks at
 a default with `//=` replaces an undef that was given
 a signature does not stop a sub from writing its arguments
+a class named by the caller is the class of the object
 a glob can be called
 an argument that the sub cannot use is an error at the call
 a sub that tests with `ref` wants either kind
@@ -152,10 +164,12 @@ a parameter that another sub writes first is not used before
 infinity is a number to compare with
 a string handed on to a sub that returns it is still a string
 a word that is negated in a sub is still a word
+an overloaded operator is given the value itself
 a key of a tied hash is given as it is
 an undef that perl makes an array of is no error
 false is no error in a string
 a default in the next sub still sees an undef
+an overload that perl makes another operator out of
 a reference to a part of a string writes the string
 a sub that is given a part of a string writes the string
 text that reads as a number, and a word after a minus
@@ -167,6 +181,7 @@ a method given one variable twice
 code that cannot be read may write what it is given
 two classes that inherit one constructor
 asking for a class first is no error
+a reference that is blessed later was plain before
 the names that ref gives a plain reference
 where a test of the class fails
 an accessor called as a function makes a container
@@ -194,6 +209,8 @@ an object as a key
 a key that a match writes
 a die handler may write
 AUTOLOAD runs where there is no DESTROY
+an overload may write what is followed or measured
+an overloaded count keeps the object
 an assignment hands its variable on
 a method named at run time
 a default class joins where the argument may be undef
@@ -212,6 +229,7 @@ constants are worked out first
 a key that was tested is the same key
 a value before the arguments may write one
 every class can import
+a list view of an object is another array each time
 a write that is followed by a die in a sub
 a counter stays a count
 infinity less infinity
@@ -355,6 +373,7 @@ the step of a for (;;) comes after next and before the test
 a for (;;) without a test ends only by last
 last with a label leaves the outer loop
 vec writes a part of a string
+nomethod stands for an operator that is not overloaded
 s///ee is a string eval
 a pattern made at run time may run code
 a file that is run reaches package variables only

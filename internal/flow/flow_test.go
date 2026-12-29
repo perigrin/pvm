@@ -789,13 +789,13 @@ func TestValues(t *testing.T) {
 		"references to an array's":             "my @q;\nmy ($a1) = \\(@q);\n#: $a1  Undef | ScalarRef",
 		"a big modulus":                        "my ( $x, $y ) = ( 1.5, $ARGV[0] );\nmy $z = $x % 3;\n#: $z  Int\n$z = $x % $y;\n#: $z  Num | Inf | NaN",
 		"a modulus past 64 bits":               "my ( $x, $y ) = ( 1.5, 1e20 );\nmy $z = $x % $y;\n#: $z  Num\n$z = $x % 1e20;\n#: $z  Num",
-		"overloads of functions":               "package I { use overload '-X' => sub { [] } }\nmy $o = $ARGV[0] ? bless [], 'I' : 1;\nmy ( $e, $q, $s, $c, $x, $l, $a, $b ) = ( -e $o, sqrt $o, sin $o, cos $o, exp $o, log $o, atan2( $o, 1 ), atan2( 1, $o ) );\n#: $e  Scalar\n#: $q  Scalar\n#: $s  Scalar\n#: $c  Scalar\n#: $x  Scalar\n#: $l  Scalar\n#: $a  Scalar\n#: $b  Scalar",
+		"overloads of functions":               "package I { use overload '-X' => sub { [] } }\nmy $o = $ARGV[0] ? bless [], 'I' : 1;\nmy ( $e, $q, $s, $c, $x, $l, $a, $b ) = ( -e $o, sqrt $o, sin $o, cos $o, exp $o, log $o, atan2( $o, 1 ), atan2( 1, $o ) );\n#: $e  Undef | Str | False | DualVar | Glob | ArrayRef\n#: $q  Num | Inf | NaN\n#: $s  Num | Inf | NaN\n#: $c  Num | Inf | NaN\n#: $x  Num | Inf | NaN\n#: $l  Num | Inf | NaN\n#: $a  Num | Inf | NaN\n#: $b  Num | Inf | NaN",
 		"exp":                                  "my $x = exp $ARGV[0];\n#: $x  Num | Inf | NaN",
 		"a pattern of file names":              "my $x = <*.c>;\n#: $x  Undef | Str",
 		"exec":                                 "my $x = exec 'none';\n#: $x  Int",
 		"bless of a pattern":                   "my $x = bless qr/x/, 'C';\n#: $x  Blessed[Ref]",
 		"chop of False":                        "my $x = !1;\nchop $x;\n#: $x  Str | False",
-		"a handle with an overload":            "package I { use overload '<>' => sub { [] } }\nmy $o = bless [], 'I';\nmy $x = <$o>;\n#: $x  Scalar",
+		"a handle with an overload":            "package I { use overload '<>' => sub { [] } }\nmy $o = bless [], 'I';\nmy $x = <$o>;\n#: $x  ArrayRef",
 		"bless of what perl made":              "my $x;\n$x->[0] = 1;\nmy $y = $x;\nbless $y, 'C';\n#: $x  ArrayRef | Blessed[Ref[Array]]",
 		"an array that a closure changes":      "my @l = ( 1, undef );\nmy $f = sub { push @l, 1 };\n$f->();\n#: $l[0]  Undef | Int",
 		"an array changed by a reference":      "my @l = ( 1, undef );\nf( \\@l );\nsub f { my $r = shift; shift @$r }\n#: $l[0]  Undef | Int",
@@ -938,7 +938,7 @@ func TestEveryWay(t *testing.T) {
 		"a test before a STORE":                                                   "package S { sub TIESCALAR { return bless [] } sub FETCH { return 1 } sub STORE { ${$_[1]} = [] if ref $_[1]; return } }\nmy $s = 0;\nif (!ref $s) {\n\ttie my $t, 'S';\n\t$t = \\$s;\n\t#: $s  Scalar\n}",
 		"a loop variable over what no tie reaches":                                "my $s = 1;\nfor my $p ($s) {\n\t$p = {};\n\t#: $p  HashRef\n}",
 		"a reference that may be to a part":                                       "my $x = 'abc';\nmy $r = $ARGV[0] ? \\substr($x, 0, 1) : $main::r;\n$$r = 1;\n#: $$r  Str",
-		"what an overload dereferences to":                                        "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Scalar",
+		"what an overload dereferences to":                                        "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Undef | Int | ArrayRef",
 	})
 }
 

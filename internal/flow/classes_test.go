@@ -45,3 +45,33 @@ func TestMethods(t *testing.T) {
 		"a class that is not there":           "my $x = eval { Nowhere->new };\n#: $x  Undef | Blessed[Ref]\nmy $y = Nowhere->can('x');\n#: $y  Undef\nmy $z = Nowhere->import;\n#: $z  Undef",
 	})
 }
+
+func TestOverloads(t *testing.T) {
+	holds(t, map[string]string{
+		"the operands, and which way round": "package A { use overload '-' => sub { [@_] } }\nmy $o = bless {}, 'A';\nmy ($x, $y) = ($o - 1.5, 'b' - $o);\n#: $x  ArrayRef\nmy ($s, $t, $u) = @$x;\nmy ($e, $f, $g) = @$y;\n#~ $s  Undef | Str | False | Blessed[Ref[Hash]]\n#~ $u  Undef | Str | False | Blessed[Ref[Hash]]",
+		"a result that is not a number":     "package A { use overload '+' => sub { [] }, '*' => 'times'; sub times { return {} } }\nmy $o = bless [], 'A';\nmy ($x, $y, $z) = ($o + 1, 2 * $o, 3 + 4);\n#: $x  ArrayRef\n#: $y  HashRef\n#: $z  Int",
+		"an overload that is inherited":     "package A { use overload '+' => 'plus'; sub new { return bless [], shift } sub plus { return 1 } }\npackage B { use parent -norequire, 'A'; sub plus { return [] } }\nmy ($x, $y) = (A->new + 1, B->new + 1);\n#: $x  Int\n#: $y  ArrayRef",
+		"comparisons by one sub":            "package A { use overload '<=>' => sub { return $_[2] ? 1 : -1 }, 'cmp' => sub { return [] } }\nmy $o = bless [], 'A';\nmy ($x, $y, $z, $c) = ($o < 1, $o == 2, $o lt 'a', $o cmp 'a');\n#: $x  True | False\n#: $y  True | False\n#: $z  True | False\n#: $c  ArrayRef",
+		"a conversion stands in":            "package A { use overload '\"\"' => sub { return 'a' }, fallback => 1 }\nmy $o = bless [], 'A';\nmy ($x, $y, $z, $n) = (\"<$o>\", $o . 'b', $o eq 'a', $o + 1);\n#: $x  Str\n#: $y  Str\n#: $z  True | False\n#: $n  Num | Inf | NaN",
+		"a conversion writes the object":    "package A { use overload '\"\"' => sub { $_[0] = 5; return 'a' } }\nmy $o = bless [], 'A';\nmy $x = \"$o\";\n#: $x  Str\n#: $o  Int | Blessed[Ref[Array]]",
+		"a truth":                           "package A { use overload bool => sub { return 0 } }\nmy $o = bless [], 'A';\nmy ($x, $y, $z) = ($o ? 1 : [], $o || 'b', $o && 'b');\n#: $x  Int | ArrayRef\n#: $y  Str | Blessed[Ref[Array]]\n#: $z  Str | Blessed[Ref[Array]]",
+		"a truth writes what is tested":     "package A { use overload bool => sub { $_[0] = 7; return 1 } }\nsub f { my $x = shift || 'a'; return $x }\nmy $x = f(bless [], 'A');\n#: $x  Str | Blessed[Ref[Array]]\nmy $o = bless [], 'A';\nif ($o) {\n#: $o  Int | Blessed[Ref[Array]]\n}",
+		"what a sub of an overload writes":  "package A { use overload '+' => sub { $main::n = []; $_[1] = {}; return 1 } }\nour $n = 1;\nmy ($o, $p) = (bless([], 'A'), 2);\nmy $x = $o + $p;\n#: $n  Int | ArrayRef\n#: $p  Int | HashRef",
+		"nomethod stands for the rest":      "package A { use overload nomethod => sub { return $_[3] } }\nmy $o = bless [], 'A';\nmy ($x, $y) = ($o * 2, $o == 2);\n#: $x  Str\n#: $y  Str",
+		"steps of a number":                 "package A { use overload '+' => sub { return [] } }\nmy $o = bless {}, 'A';\n$o++;\n#: $o  ArrayRef\nmy $p = bless {}, 'A';\n$p += 1;\n#: $p  ArrayRef",
+		"the old of an object":              "package A { use overload '+' => sub { return [] } }\nmy $o = bless {}, 'A';\nmy $x = $o++;\n#~ $x  Blessed[Ref[Hash]]\n#: $o  ArrayRef",
+		"steps in place":                    "package A { use overload '++' => sub { my ($s) = @_; $s->{n} = [] }, '=' => sub { return bless { n => 2 }, 'A' } }\nmy $o = bless { n => 1 }, 'A';\nmy $c = $o;\n$o++;\nmy ($x, $y) = ($o->{n}, $o);\n#~ $x  Undef | Int | ArrayRef\n#: $y  Blessed[Ref[Hash]]",
+		"a copy of a scalar":                "package A { use overload '++' => sub { my ($s) = @_; $$s = 'b' } }\nmy $v = 1;\nmy $o = bless \\$v, 'A';\nmy $c = $o;\n$o++;\nmy ($x, $y) = ($$o, $$c);\n#: $x  Str\n#: $y  Str",
+		"an operator that assigns":          "package A { use overload '-=' => sub { return [] }, '-' => sub { return {} } }\nmy ($o, $p) = (bless([], 'A'), bless([], 'A'));\n$o -= 1;\n#: $o  ArrayRef\n$p = $p - 1;\n#: $p  HashRef",
+		"two objects in a string":           "package A { use overload '.' => sub { return [@_] }, '\"\"' => sub { 's' } }\nmy ($o, $p) = (bless([], 'A'), bless({}, 'A'));\nmy $x = \"$o$p\";\nmy $y = $x->[1];\n#~ $y  Undef | True | False | Blessed[Ref[Array]] | Blessed[Ref[Hash]]\n$x = \"$o\";\n#: $x  Str\nmy @l = ($o, $p);\n$x = \"@l\";\n#: $x  Str",
+		"looked into":                       "package A { my @l = (1); my %h = (k => []); use overload '@{}' => sub { return \\@l }, '%{}' => sub { return \\%h } }\nmy $v = 1;\nmy $o = bless \\$v, 'A';\nmy ($x, $y) = ($o->[0], $o->{k});\n#: $x  Undef | Int\n#: $y  Undef | ArrayRef",
+		"called":                            "package A { use overload '&{}' => sub { my $s = shift; return sub { return [$s, @_] } } }\nmy $o = bless {}, 'A';\nmy $x = $o->(5);\n#: $x  ArrayRef\nmy $y = &$o(5);\n#: $y  ArrayRef",
+		"one overload after another":        "package A { use overload '@{}' => sub { return bless {}, 'B' } }\npackage B { use overload '@{}' => sub { return [{}] } }\nmy $o = bless {}, 'A';\nmy $x = $o->[0];\n#: $x  Undef | HashRef",
+		"a file":                            "package A { use overload '<>' => sub { return wantarray ? ([], []) : 1 }, '-X' => sub { return {} } }\nmy $o = bless [], 'A';\nmy $x = <$o>;\n#: $x  Int\nmy ($y) = <$o>;\n#: $y  ArrayRef\nmy $z = -e $o;\n#: $z  HashRef",
+		"functions":                         "package A { use overload abs => sub { return [] }, sqrt => sub { return {} }, neg => sub { return 'n' } }\nmy $o = bless [], 'A';\nmy ($x, $y, $z) = (abs $o, sqrt $o, -$o);\n#: $x  ArrayRef\n#: $y  HashRef\n#: $z  Str",
+		"the key of a hash":                 "package A { use overload '\"\"' => sub { $main::n = []; return 'k' } }\nour $n = 1;\nmy %h = (k => {});\nmy $x = $h{ bless [], 'A' };\n#: $x  Undef | HashRef\n#: $n  Int | ArrayRef",
+		"a value that may be no object":     "package A { use overload '+' => sub { return [] } }\nmy $o = @ARGV ? 1 : bless [], 'A';\nmy $x = $o + 1;\n#: $x  Int | Inf | ArrayRef",
+		"none in the class":                 "package A { use overload '+' => sub { return [] } }\npackage B { sub new { return bless [], 'B' } }\nmy $x = B->new + 1;\n#: $x  Int | Inf",
+		"a list that is worked out":         "package A { my %o = ('+' => sub { return [] }); use overload; overload->import(%o) }\nmy $x = eval { bless([], 'A') + 1 };\n#~ $x  Scalar",
+	})
+}

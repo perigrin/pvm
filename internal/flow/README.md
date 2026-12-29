@@ -98,6 +98,13 @@ sub has a class of its own that stands for that of its first argument (`body.min
 caller its own class though the sub has one body; `settled` puts all of the classes in its place where a value outlives the
 call.
 
+What perl calls for an object by an overload is found in the loop too (`overloads.go`). The lowering makes each key of a
+`use overload` that the source says a method of the package, as perl does: `"(+"`. `looksFor` has the keys that perl
+tries for an operation, in order, `loads` finds their subs, and `overload` makes the calls, with the operands that perl
+gives them, and says what of the result is the operation's. `through` is where a dereference leads by an overload. An
+operand of the kind `runsObject` lends what it is given, in a file with an overload. Where a list of `use overload` is
+worked out, or `overload->import` is called, any method may be there.
+
 An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
 (`opPlace`) and read later.
@@ -196,7 +203,10 @@ list, of a sub, in a `foreach` and of an element that is reached by a reference.
 These are lowered, and have a wide type:
 
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
-- overloads and tied variables, and what a class with `class` has: any value;
+- tied variables, and what a class with `class` has: any value;
+- what an operator gives for an object of a class that is not known: what the operator says, or an object;
+- an overload whose sub writes to an element of what it is given, as in `${ $_[0] } = 1`, has any of its arguments in each
+  element of `@_` from then on;
 - a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to;
 - what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
   may have a number for a name" and "a bless into a class that is not known";
@@ -219,7 +229,7 @@ These are lowered, and have a wide type:
   `x` that glob. Where it only uses `*x` as a value, that is so for the variables called `x`;
 - what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
   `$b`, unless it has the prototype `$$`;
-- what an overload gives to look into, and what `use` gives to a module, is out;
+- what `use` gives to a module is out;
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;

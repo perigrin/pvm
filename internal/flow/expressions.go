@@ -172,6 +172,9 @@ func (l *lowerer) operator(n node, name string, args ...Operand) Operand {
 	if !l.bitwise {
 		op.Index = 1
 	}
+	if name == "++" || name == "--" {
+		op.site = l.copySite()
+	}
 	return result(l.emit(n, op))
 }
 
@@ -659,6 +662,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			return l.call(n, append(l.given(n, b), l.exprs(k[len(k)-1-len(k)/5])...), ctx, "")
 		}
 		args := append([]Operand{l.invocant(k[1])}, l.exprs(k[len(k)-1-len(k)/5])...)
+		if on := down(k[1], false); (l.strangers || l.globs) && (!l.word(on) || !l.packages[strings.TrimSuffix(l.text(on), "::")]) {
+			return l.call(n, args, ctx, "") // it is a sub's where code that is not read has declared one
+		}
 		return l.call(n, args, ctx, "->"+l.text(k[0]))
 	}
 	switch n.Symbol() {
@@ -817,13 +823,15 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 		return l.nothing(n, ScalarContext)
 	}
 	x, won, at := l.matchOr(a, name != "//")
+	held := x
 	keep, stops := l.testOf(name)
 	if x.kind == literal { // as in cond
 		l.made(a, one(Void))
 	}
 	switch {
 	case x.kind != literal:
-		test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
+		held = l.held(a, x)
+		test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject, lends: l.lendsOf(l.operand(held))})
 		out := [2]blockID{on, on}
 		out[stops] = stop
 		l.fork(test, out, at, won)
@@ -833,7 +841,8 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 		l.jump(on)
 	}
 	l.start(stop)
-	left := l.arm(n, x, ScalarContext, keep[stops])
+	left := l.arm(n, held, ScalarContext, keep[stops])
+	l.ops[left.op].names = l.operand(x)
 	l.jump(end)
 	l.start(on)
 	var right Operand
@@ -841,6 +850,17 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	l.jump(end)
 	l.start(end)
 	return l.choice(n, []Operand{left, right}, ctx)
+}
+
+// held is x, which a test is made of and which is used after it, in a place of its own: an overload that the test runs may
+// write it there, whether it has a name or not.
+func (l *lowerer) held(n node, x Operand) Operand {
+	if !l.overloads || x.kind != resultOf {
+		return x
+	}
+	to := Operand{kind: variable, v: l.newCell(cell{sigil: '$', body: l.body})}
+	l.write(n, to, x)
+	return to
 }
 
 // matchOr is n as one value. Where it is a match, and tested says that a test of its truth follows, won is what is still
@@ -871,9 +891,10 @@ func (l *lowerer) chain(n node) (x, last Operand) {
 	}
 	x, middle := l.chain(down(k[0], false))
 	on, stop, end := l.newBlock(), l.newBlock(), l.newBlock()
-	l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject}), on, stop)
+	held := l.held(n, x)
+	l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject, lends: l.lendsOf(l.operand(held))}), on, stop)
 	l.start(stop)
-	left := l.arm(n, x, ScalarContext, truth[1])
+	left := l.arm(n, held, ScalarContext, truth[1])
 	l.jump(end)
 	l.start(on)
 	l.mayRun(func() { last = l.expr(k[2], ScalarContext) })
@@ -1378,8 +1399,21 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 	x := l.expr(to, ScalarContext)
 	l.makes(n, x)
 	y := l.expr(from, ScalarContext)
-	l.write(n, x, l.operator(n, strings.TrimSuffix(op, "="), x, y))
+	z := l.operator(n, strings.TrimSuffix(op, "="), x, y)
+	if z.kind == resultOf {
+		l.ops[z.op].Step = 1 // an overload may be for this form alone
+		l.ops[z.op].site = l.copySite()
+	}
+	l.write(n, x, z)
 	return x
+}
+
+// copySite is a place for the copy that perl may make of an object before an operator writes to it.
+func (l *lowerer) copySite() varID {
+	if !l.overloads {
+		return 0
+	}
+	return l.site('$')
 }
 
 // assignScalar lowers `to = from`: the value comes first and then the place.
@@ -2702,10 +2736,10 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 			l.writeText(n, op.Args[0], true)
 		}
 	case "bless": // which gives back the variable itself
-		if len(op.Args) > 0 {
-			op.names = l.operand(op.Args[0])
+		if len(op.Args) == 0 { // which perl refuses
+			return l.notDoneNode(n, false, ctx)
 		}
-		if len(op.Args) == 1 {
+		if op.names = l.operand(op.Args[0]); len(op.Args) == 1 {
 			op.Args = append(op.Args, Operand{kind: literal, fixed: text(l.pkg)})
 		}
 		if c := op.Args[len(op.Args)-1]; c.kind == literal && c.fixed.kind == aString {

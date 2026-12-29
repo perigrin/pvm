@@ -155,7 +155,7 @@ func (r *run) ofCall(t Type, b bodyID, on value) Type {
 // the sub gives of it is then of the class that each call has there.
 func (r *run) calledOn(b bodyID, t Type) Type {
 	mine := r.bodies[b].mine
-	if mine == 0 || t.list == nil || t.list.position(0).Members&naming == 0 {
+	if mine == 0 || t.list == nil || t.list.position(0).none() {
 		return t
 	}
 	l := *t.list
@@ -804,7 +804,7 @@ func (p *Program) classify() {
 	p.methods, p.stubs = map[string]places{}, map[string]bool{}
 	for v := range p.vars {
 		x := &p.vars[v]
-		if x.sigil != '&' || x.name == "" || len(x.codes) == 0 && !x.empty && !x.imports {
+		if x.sigil != '&' || x.name == "" || len(x.codes) == 0 && !x.empty && !x.imports && len(x.calls) == 0 {
 			continue
 		}
 		i := strings.LastIndex(x.name, "::")
@@ -813,9 +813,16 @@ func (p *Program) classify() {
 		}
 		c := p.vars[p.newClass(x.name[:i])].class
 		c.subs[x.name[i+2:]] = varID(v)
-		if p.stubs[x.name[i+2:]] = p.stubs[x.name[i+2:]] || x.empty; len(x.codes) > 0 {
+		if p.stubs[x.name[i+2:]] = p.stubs[x.name[i+2:]] || x.empty; len(x.codes)+len(x.calls) > 0 {
 			p.methods[x.name[i+2:]] = p.methods[x.name[i+2:]].and(placeOf(varID(v)))
 			p.allSubs = p.allSubs.and(placeOf(varID(v)))
+		}
+	}
+	for v := range p.vars {
+		for _, name := range p.vars[v].calls {
+			for _, w := range p.subsNamed(name).all() {
+				p.vars[w].callee = true
+			}
 		}
 	}
 	steps := map[varID][]OpID{} // that write each @ISA

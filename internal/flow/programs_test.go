@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"maps"
+	"math"
 	"math/rand"
 	"os"
 	"regexp"
@@ -207,16 +208,19 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		if err != nil {
 			return // TestPrograms says so, and of random ones some do not parse
 		}
+		p.most = math.MaxInt // or a value with too many places gives them out, where somebody asks for it
 		all := newAnalysis(p, asked, questions, nil)
 		all.run.askAll()
 		for i, q := range questions {
 			if !some(i) {
 				continue
 			}
-			one, err := Analyze("program.pl", []byte(src), cache, load.INC{}, q)
+			p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, []Question{q})
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
+			p.most = math.MaxInt
+			one := newAnalysis(p, asked, []Question{q}, nil)
 			if want, got := all.Type(i), one.Type(0); !within(want, got) {
 				t.Errorf("%s: line %d: %s is %s, and %s where all is asked for\n%s", name, 1+strings.Count(src[:q.Byte], "\n"), q.Expr, got, want, src)
 			}

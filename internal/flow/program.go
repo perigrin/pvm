@@ -79,8 +79,6 @@ type Op struct {
 	// writes are the variables it writes, and sure is whether it writes the first of them each time it runs.
 	writes []varID
 	sure   bool
-	// hands is whether those are only its operands, which it writes where one is an object with an overload that does.
-	hands bool
 	// part is whether it may write only a part of one, which makes that a string, and gives back a part of it.
 	part bool
 	// lends are the variables that code it runs may keep a name for, and write at any later time.
@@ -254,6 +252,7 @@ type cell struct {
 	unknown bool     // and whether something else may
 	proto   bool     // whether a prototype changes what it is given
 	callee  bool     // whether something calls it by its name
+	calls   []string // of an overload: the methods that it stands for
 	written bool     // and whether the source writes a sub of that name out,
 	empty   bool     // or says it without a body
 	imports bool     // or a module may put one there
@@ -322,6 +321,7 @@ type Program struct {
 
 	// What the file's text says of the whole of it.
 	overloads bool          // it has an overload
+	overlooks bool          // and one of a dereference
 	anytime   bool          // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
 	ties      bool          // it may tie the array or hash that a reference leads to
 	tiesOne   bool          // or a scalar by another name than its own
@@ -379,7 +379,7 @@ func (p *Program) cellOf(o Operand) varID {
 
 // tested are the places that the test op says something of: an element is a position of its array too.
 func (p *Program) tested(op *Op, id OpID) []varID {
-	if op.Kind != opTest || op.hands {
+	if op.Kind != opTest {
 		return nil
 	}
 	v := p.cellOf(op.Args[0])
@@ -484,7 +484,8 @@ func (p *Program) finish() {
 		x := &p.vars[v]
 		x.tracked = x.tracked || x.base == 0
 		if x.base != 0 && x.tracked {
-			if p.loosened || p.weakens || p.anytime || p.ties || p.vars[x.base].argsOf != none {
+			if p.loosened || p.weakens || p.anytime || p.ties || p.vars[x.base].argsOf != none ||
+				p.overloads && x.by != 0 || p.overlooks && p.vars[x.base].sigil == '$' { // it may be another string, or place, each time
 				x.tracked = false
 				continue
 			}

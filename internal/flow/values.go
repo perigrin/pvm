@@ -162,23 +162,22 @@ func (v value) or(w value) value {
 // names is the classes that v or w says.
 func (v value) names(w value) places {
 	a, b := v.is, w.is
-	switch {
-	case v.Members&naming == 0 && w.Members&naming == 0:
-		return ""
-	case v.Members&naming == 0:
-		if a = ""; v.Members&asNumbers != 0 {
-			a = placeOf(numbers)
-		}
-	case a == "":
+	if a == "" && b == "" {
 		return ""
 	}
-	switch {
-	case w.Members&naming == 0:
-		if b = ""; w.Members&asNumbers != 0 {
+	if a == "" {
+		if v.Members&naming != 0 {
+			return ""
+		} else if v.Members&asNumbers != 0 {
+			a = placeOf(numbers)
+		}
+	}
+	if b == "" {
+		if w.Members&naming != 0 {
+			return ""
+		} else if w.Members&asNumbers != 0 {
 			b = placeOf(numbers)
 		}
-	case b == "":
-		return ""
 	}
 	return allClasses(a, b)
 }

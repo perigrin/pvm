@@ -251,11 +251,11 @@ func (r *run) takenFrom(ref OpID) places {
 
 // leadsTo is the places that v leads to where it is looked into for elem. A pattern has a scalar, its text.
 func (r *run) leadsTo(v value, elem byte) places {
-	to := v.to
+	to := r.through(v, opened(elem))
 	if elem == '$' && v.Members&Regex != 0 {
 		to = to.and(nowhere)
 	}
-	if v.anywhere() || v.Members&Blessed != 0 && r.overloads || v.Members&^Ref != 0 && (!r.strict || v.Members&Glob != 0) {
+	if v.Members&^Ref != 0 && (!r.strict || v.Members&Glob != 0) {
 		to = to.and(nowhere)
 		if v.Members&(Str|Boolean|DualVar) != 0 && !r.strict { // the name of any package variable
 			r.openUp()
@@ -461,7 +461,15 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 	case opBuiltin, opOperator:
 		lost = lost || t.list == nil && t.anywhere() || t.list != nil && t.list.all().anywhere()
 	}
-	runs := op.runs == runsObject && r.overloads && r.runsCode(id, op)
+	runs := false
+	if r.overloads && (op.runs == runsObject || op.Kind == opCall) {
+		if op.Kind != opOperator && op.Kind != opBuiltin { // whose rules do that
+			r.overload(id, op)
+		}
+		subs := r.ask(question{loadFact, int32(id), 0}).value
+		_, runs = r.bodiesOf(subs)
+		runs = runs && !subs.none()
+	}
 	if runs {
 		r.openUp()
 	}
@@ -599,9 +607,10 @@ func (p places) minus(q places) places {
 
 // bodiesOf is the subs that code v may be, and whether it may be another too.
 func (r *run) bodiesOf(v value) (out []bodyID, other bool) {
-	other = v.anywhere() || v.Members&(Str|DualVar|Boolean) != 0 || v.Members&Blessed != 0 && r.overloads
-	for i := range v.to.len() {
-		p := v.to.at(i)
+	to := r.through(v, "&{}")
+	other = to.has(0) || v.anywhere() || v.Members&(Str|DualVar|Boolean) != 0
+	for i := range to.len() {
+		p := to.at(i)
 		if x := &r.vars[p]; p != 0 && x.sigil == '&' {
 			other = other || x.unknown
 			for _, b := range x.codes {

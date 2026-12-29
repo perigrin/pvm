@@ -23,7 +23,7 @@ const (
 	othersFact               // a: the body, v: the variable; what others may write to it while a's code runs
 	wholeFact                // v: the variable; everything it ever has
 	duringFact               // a: which of the statements in twice[v], v: the variable; what it is given as that runs
-	handsFact                // a: the operation; what it writes to its operands by an overload
+	loadFact                 // a: the operation; the subs that perl calls for it by overloads
 	heldFact                 // a: the key, v: the place; what was put there other than by the name of a variable
 	stirredFact              // v: the array; whether anything writes it but the sub that made it, by its name
 	outFact                  // v: the place; whether outside code can reach it
@@ -305,11 +305,19 @@ func (r *run) answer(q question) Type {
 		return single(r.ran(bodyID(q.a)))
 	case duringFact:
 		return r.during(r.twice[q.v][q.a], q.v)
-	case handsFact:
-		if op := &r.ops[q.a]; r.reached(op.block) && r.runsCode(OpID(q.a), op) {
-			return one(Scalar)
+	case loadFact:
+		all, _, other, _ := r.loads(OpID(q.a), &r.ops[q.a])
+		if other {
+			return single(value{Members: CodeRef, to: nowhere})
 		}
-		return Type{}
+		var to places
+		for _, l := range all {
+			to = to.and(l.code.to)
+		}
+		if to == "" {
+			return Type{}
+		}
+		return single(value{Members: CodeRef, to: to})
 	case wholeFact:
 		return single(r.whole(q.v))
 	case heldFact:
@@ -682,9 +690,6 @@ func (r *run) twiceIn(v varID, at OpID) (int, bool) {
 
 // written is what operation id writes.
 func (r *run) written(id OpID) value {
-	if r.ops[id].hands {
-		return r.ask(question{handsFact, int32(id), 0}).value
-	}
 	x := r.scalar(r.result(id))
 	if r.inPart(&r.ops[id]) {
 		x = x.with(Str)
@@ -752,9 +757,15 @@ func (r *run) entry(b blockID, v varID) Type {
 		t := r.before(e.from, r.blocks[e.from].end, v)
 		if e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) {
 			test := &r.ops[e.test]
-			if t.list == nil {
+			runs := r.overloads && r.runsCode(e.test, test)
+			switch {
+			case runs && (t.list != nil || r.vars[v].base != 0): // which may write it, so nothing is proved
+			case runs:
+				wrote, _ := r.hit(e.test, v)
+				t.value = r.proved(test, e.arm, t.value).or(wrote.value).or(r.between(x.body, v))
+			case t.list == nil:
 				t.value = r.proved(test, e.arm, t.value).or(r.between(x.body, v)) // which a test proves nothing of
-			} else {
+			default:
 				t = t.list.keepAt(r.ops[test.Args[0].op].index, test.Keep[e.arm], func(v value) value { return r.left(test, e.arm, v) })
 			}
 		}
@@ -827,9 +838,9 @@ func (r *run) after(id OpID, v varID) Type {
 			return Type{}
 		}
 		was := r.before(op.block, id, v) // it leads where it did, unless that was undef
-		if x.sigil == '$' && (t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads) {
+		if x.sigil == '$' && (t.Members&Undef != 0 || r.runsCode(id, op)) {
 			return join(was, single(r.pathAfter(id, op, v)))
-		} else if x.sigil == '$' || t.Members&Undef == 0 && (t.Members&Blessed == 0 || !r.overloads) {
+		} else if x.sigil == '$' || t.Members&Undef == 0 && !r.runsCode(id, op) {
 			return was
 		}
 	}
@@ -853,7 +864,7 @@ func (r *run) after(id OpID, v varID) Type {
 		return single(out.or(r.before(r.ops[s.start].block, s.start, v).value))
 	}
 	out := r.written(id)
-	if !op.sure || op.writes[0] != v {
+	if !op.sure || op.writes[0] != v || op.Kind == opMakeContainer && r.runsCode(id, op) {
 		out = out.or(r.variable(v, id))
 		if x.shared {
 			t, _ := r.hit(id, v)
@@ -1009,7 +1020,7 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 		}
 		return list{}.typ()
 	}
-	if op.Kind == opNotDone || op.Kind == opTurn || op.hands {
+	if op.Kind == opNotDone || op.Kind == opTurn {
 		return loose
 	}
 	if !op.writesTo() {
@@ -1191,7 +1202,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 				}
 				return loose, true
 			}
-			if runs || op.Kind != opTurn {
+			if runs || op.Kind != opTurn && (op.runs != runsObject || op.writesTo()) {
 				return loose, true
 			}
 			return Type{}, false
@@ -1401,7 +1412,10 @@ func (r *run) runsCode(id OpID, op *Op) bool {
 		return op.runs == runsAny
 	}
 	object := Blessed
-	if !r.overloads && !r.strangers { // but for the code in a pattern
+	if r.overloads && !r.ask(question{loadFact, int32(id), 0}).none() {
+		return true
+	}
+	if r.overloads || !r.strangers { // but for the code in a pattern
 		object = Regex
 	}
 	for _, a := range op.Args {
@@ -1432,16 +1446,36 @@ func (r *run) ranBy(id OpID, op *Op) places {
 	if !r.reached(op.block) || !r.runsCode(id, op) {
 		return ""
 	}
-	if op.Kind != opCall || r.anytime {
+	if r.anytime {
 		return nowhere
 	}
 	var out places
-	all, _, handle := r.callees(id, op)
-	if handle && op.declares != nil && r.tied {
+	var codes []value
+	switch {
+	case op.Kind == opCall:
+		all, _, handle := r.callees(id, op)
+		if handle && op.declares != nil && r.tied {
+			return nowhere
+		}
+		for _, c := range all {
+			codes = append(codes, c.code)
+		}
+		if r.overloads {
+			codes = append(codes, r.ask(question{loadFact, int32(id), 0}).value)
+		}
+	case op.runs == runsObject && r.overloads:
+		if slices.ContainsFunc(op.Args, func(a Operand) bool {
+			t := r.typeOf(a, id)
+			return t.Members&Regex != 0 || t.list != nil && t.list.all().Members&Regex != 0
+		}) {
+			return nowhere
+		}
+		codes = append(codes, r.ask(question{loadFact, int32(id), 0}).value)
+	default:
 		return nowhere
 	}
-	for _, c := range all {
-		bodies, other := r.bodiesOf(c.code)
+	for _, code := range codes {
+		bodies, other := r.bodiesOf(code)
 		if other {
 			return nowhere
 		}

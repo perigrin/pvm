@@ -277,8 +277,10 @@ func (l *lowerer) parts(n node, s string, at int) Operand {
 	if len(pieces) == 1 && plain {
 		return l.operator(n, "text", pieces[0])
 	}
-	op := Op{Kind: opOperator, Name: ".", Args: []Operand{l.made(n, one(Str))}, runs: runsObject}
-	x := op.Args[0]
+	x := l.made(n, one(Str))
+	if l.overloads && len(pieces) > 0 { // an object that comes first has its `.` called with what is after it
+		x, pieces = pieces[0], pieces[1:]
+	}
 	for _, p := range pieces {
 		x = l.operator(n, ".", x, p)
 	}
@@ -297,6 +299,7 @@ var (
 // pieces lowers each variable and block that s interpolates, in order. plain is whether s is nothing but one of them.
 func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand, plain bool) {
 	plain = true
+	last := 0
 	for i := 0; i < len(s); {
 		end := i
 		switch {
@@ -317,17 +320,28 @@ func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand,
 			continue
 		}
 		code := s[i:end]
+		if l.overloads && !pattern && i > last { // the text between two is what the `.` of an object is given
+			out = append(out, l.made(n, one(Str)))
+		}
+		last = end
 		plain = plain && i == 0 && end == len(s)
 		if m := simpleVariable.FindString(code); m == code && code[0] == '$' {
 			x := l.scalarNamed(n, code)
 			x.start, x.end = at+i, at+end
 			out = append(out, x)
 		} else if m == code {
-			out, plain = append(out, l.aggregate(n, code, ListContext)), false
+			x := l.aggregate(n, code, ListContext)
+			if plain = false; l.overloads && !pattern {
+				x = l.operator(n, "text", x) // each of them by itself, before any `.`
+			}
+			out = append(out, x)
 		} else {
 			out = append(out, l.piece(code, at+i, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) }))
 		}
 		i = end
+	}
+	if l.overloads && !pattern && last < len(s) {
+		out = append(out, l.made(n, one(Str)))
 	}
 	return out, plain && len(out) == 1
 }
