@@ -157,7 +157,7 @@ There is no comma after `'USD'`, because the author wrote none.
 - **"The weakest hold" counts `?`, `:` and `->`, too.** A choice is broken before the operators inside it, and an assignment or an `or` around it before the choice. A line is broken at as many of the weakest operators as it needs, but at each `?` and `:` of a choice.
 - **Several statements** on a line each get a line, first of all. So do those of a block that is broken. In a list that already takes several lines, a long line is broken between its items before the brackets inside them.
 - **A line that is too long by its comment alone is not broken.** The code before the comment would be taken apart for nothing.
-- **Not broken either:** after an operator that stands first on its line, at brackets that hold a simple subscript, in an attribute, and where a break could mean something, as between a word psc does not know and what follows it, or before a here-document's text has come. Other subscripts and `@{ ... }` come last of all.
+- **Not broken either:** after an operator that stands first on its line, at brackets that hold a simple subscript, in an attribute, at those of a `print (` or `sort (` written with a blank, since `perl -w` warns where its line does not close them, and where a break could mean something, as between a word psc does not know and what follows it, or before a here-document's text has come. Other subscripts and `@{ ... }` come last of all.
 
 A string, a pattern, a comment and a `qw` list are never broken, so some lines stay long. In perl's library one line in fifty is over 78; of those, a fifth are comments, and one in forty has a `qw`. A line's length is counted in characters, not bytes.
 

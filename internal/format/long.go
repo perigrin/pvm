@@ -181,6 +181,8 @@ func (w *printer) spread(i int, all bool) bool {
 		if !w.free(in) && !w.free(out) {
 			return false
 		}
+	case i > 0 && w.toks[i-1].handle && w.blank(i) > 0: // perl -w warns of a print ( that its line does not close
+		return false
 	case !w.free(in) || !w.free(out) && !w.breaks[out], (t.kind == subscript || t.kind == deref) && (!all || w.simple(i)):
 		return false
 	}

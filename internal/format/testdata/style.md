@@ -1230,6 +1230,21 @@ $self
     ->{customers_by_name_and_address}{$name}{$address_of_the_customer}{first}{x};
 ```
 
+## Nor those of a `print (` or `sort (`, where perl warns of one that its line does not close
+
+```perl before
+print ("The report of the customer ", $customer_name, " for the year ", $year, "\n");
+print("The report of the customer ", $customer_name, " for the year ", $year, "\n");
+```
+
+```perl after
+print ("The report of the customer ", $customer_name, " for the year ", $year, "\n");
+print(
+    "The report of the customer ", $customer_name, " for the year ", $year,
+    "\n"
+);
+```
+
 ## psc never joins lines
 
 ```perl before
