@@ -61,7 +61,10 @@ type run struct {
 	queue []factID
 	// leaked is whether a place was leaked, as many are again and again.
 	leaked []bool
-	now    factID
+	// gave is what each call has given its subs, which has no need to be given again, and codes the subs at some places.
+	gave  map[gift]handed
+	codes map[places]subsAt
+	now   factID
 	// asking is whether all that the program does is worked out, and what is left is only asked. That writes nothing, so
 	// it gives outside code nothing to reach.
 	asking bool
@@ -83,7 +86,7 @@ func (r *run) gaveUp() bool { return r.steps > r.limit }
 
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
+	r := &run{Program: p, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), gave: map[gift]handed{}, codes: map[places]subsAt{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
 	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}

@@ -12,8 +12,10 @@ import (
 )
 
 var (
-	// overloadsLater is what may give a class overloads, or take them, as the program runs.
-	overloadsLater = regexp.MustCompile(`\boverload\s*->|\boverload::(?:OVERLOAD|import)\b|\bno\s+overload\b`)
+	// overloadsLater, after the name, is what may give a class overloads as the program runs, and noOverload, after a `no`,
+	// takes them.
+	overloadsLater = regexp.MustCompile(`^(?:\s*->|::(?:OVERLOAD|import)\b)`)
+	noOverload     = regexp.MustCompile(`^\s+overload\b`)
 	// asksOverloads is what hands out the sub of an overload.
 	asksOverloads = regexp.MustCompile(`\boverload::(?:Method|ov_method|mycan)\b`)
 )

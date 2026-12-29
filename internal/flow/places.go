@@ -3,8 +3,6 @@
 
 package flow
 
-import "slices"
-
 // give joins t to what the fact about q has. Others put it there, so it is there whether anybody asks or not.
 func (r *run) give(q question, t Type) {
 	if r.asking && (q.about == outFact || q.about == openFact) {
@@ -624,17 +622,28 @@ func (p places) minus(q places) places {
 // bodiesOf is the subs that code v may be, and whether it may be another too.
 func (r *run) bodiesOf(v value) (out []bodyID, other bool) {
 	to := r.through(v, "&{}")
-	other = to.has(0) || v.anywhere() || v.Members&(Str|DualVar|Boolean) != 0
-	for i := range to.len() {
-		p := to.at(i)
-		if x := &r.vars[p]; p != 0 && x.sigil == '&' {
-			other = other || x.unknown
-			for _, b := range x.codes {
-				if !slices.Contains(out, b) {
-					out = append(out, b)
+	at, ok := r.codes[to]
+	if !ok {
+		seen := map[bodyID]bool{}
+		for i := range to.len() {
+			p := to.at(i)
+			if x := &r.vars[p]; p != 0 && x.sigil == '&' {
+				at.unknown = at.unknown || x.unknown
+				for _, b := range x.codes {
+					if !seen[b] {
+						seen[b] = true
+						at.bodies = append(at.bodies, b)
+					}
 				}
 			}
 		}
+		r.codes[to] = at
 	}
-	return out, other
+	return at.bodies, at.unknown || to.has(0) || v.anywhere() || v.Members&(Str|DualVar|Boolean) != 0
+}
+
+// subsAt is the subs at some places, and whether there may be others.
+type subsAt struct {
+	bodies  []bodyID
+	unknown bool
 }

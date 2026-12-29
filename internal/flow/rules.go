@@ -242,6 +242,20 @@ func call(r *run, id OpID, op *Op) Type {
 	return join(out, op.Type)
 }
 
+// gift is a call of the subs that a value leads to, and handed what it gave them.
+type gift struct {
+	id       OpID
+	code     places
+	compares comparing
+}
+
+type handed struct {
+	bodies []bodyID // more where an overload of the code turns up
+	list   Type
+	to     places
+	asked  Members
+}
+
 // calls is what the subs that c may be give op, a call with args, which are list and stand for the places to, where
 // `wantarray` says asked.
 func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to places, asked Members) (out Type) {
@@ -272,12 +286,22 @@ func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to pla
 	if other {
 		r.leak(c.code)
 	}
+	call, now := gift{id, c.code.to, op.compares}, handed{bodies, r.settledList(list), to, asked}
+	last := r.gave[call]
+	news := !slices.Equal(last.bodies, bodies) || !same(last.list, now.list) || last.to != to || last.asked != asked
+	r.gave[call] = now // what is not news they have
 	for _, b := range bodies {
 		if by := r.bodies[b].compares; op.compares != 0 && by != 0 && by != op.compares {
 			out = join(out, one(Scalar)) // the sort calls it the other way, and goes on
 			continue
 		}
-		r.give(question{argsFact, int32(b), 0}, r.settledList(list))
+		if news {
+			r.give(question{argsFact, int32(b), 0}, now.list)
+			r.give(question{wantedFact, int32(b), 0}, one(asked))
+			if to != "" {
+				r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))
+			}
+		}
 		if x := &r.bodies[b]; x.byName != 0 {
 			var named []keyID
 			ok := unknown
@@ -291,10 +315,6 @@ func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to pla
 					r.give(question{missedFact, int32(key), x.byName}, one(Void))
 				}
 			}
-		}
-		r.give(question{wantedFact, int32(b), 0}, one(asked))
-		if to != "" {
-			r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))
 		}
 		ctx := op.Context
 		if ctx == VoidContext {

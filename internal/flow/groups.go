@@ -19,10 +19,11 @@ var unknownGroups = anyOf(value{Members: maybeText})
 
 var (
 	aGroup = regexp.MustCompile(`\$\{?\s*([1-9]\d*)\b`)
-	// notAGroup gives the name `$1` to another place.
-	notAGroup = regexp.MustCompile(`\bfor(?:each)?\s*\$\d|\*\{?['"]?[1-9]\d*['"]?\}?\s*=[^=~]`)
+	// turnsGroup, after a `for`, and notAGroup give the name `$1` to another place.
+	turnsGroup = regexp.MustCompile(`^\s*\$\d`)
+	notAGroup  = regexp.MustCompile(`\*\{?['"]?[1-9]\d*['"]?\}?\s*=[^=~]`)
 	// flagsAsUsed changes the flags of the patterns after it.
-	flagsAsUsed = regexp.MustCompile(`\buse\s+re\b[^;]*/`)
+	flagsAsUsed = regexp.MustCompile(`^\s+re\b[^;]*/`)
 	// notRead is what turns the text of a pattern into another.
 	notRead   = regexp.MustCompile(`\\[QULFlu]`)
 	aRepeat   = regexp.MustCompile(`^\{\s*(\d*)\s*(?:,\s*\d*\s*)?\}`)
@@ -37,7 +38,8 @@ var (
 // groupNames is a place for each group that the file or a question names.
 func (l *lowerer) groupNames(src []byte, questions []Question) {
 	l.groups = map[string]varID{}
-	if notAGroup.Match(src) {
+	turns := func(at int) bool { return turnsGroup.Match(src[at:]) }
+	if slices.ContainsFunc(after(src, "for", -1), turns) || slices.ContainsFunc(after(src, "foreach", -1), turns) || notAGroup.Match(src) {
 		return
 	}
 	name := func(text []byte) {

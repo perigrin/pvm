@@ -159,15 +159,15 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.tying = !l.followsTies || has("dbmopen")
 	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
-	l.reimports = importedLater.Match(src)
+	l.reimports = (has("import") || has("export") || has("export_to_level")) && importedLater.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
-	l.unnamed = l.unnamed || importCalled.Match(src)
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
 	uses := after(src, "use", -1)
 	follows := func(ids []int, what *regexp.Regexp) bool {
 		return slices.ContainsFunc(ids, func(at int) bool { return what.Match(src[at:]) })
 	}
+	l.unnamed = l.unnamed || follows(uses, usesIf) || has("BEGIN") && (has("import") || has("use_ok")) && importCalled.Match(src)
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
 	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || other
@@ -175,10 +175,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.strangers = l.required || len(unread) > 0 || l.exports
 	l.followsTies = l.followsTies && !l.strangers
 	l.gotos = has("goto")
-	l.evalled = has("re") && evalsPatterns.Match(src)
+	l.evalled = follows(uses, evalsPatterns)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
 	l.strings = has("constant") && bytes.Contains(src, []byte("overload::constant"))
-	l.numbers = l.strings || has("use") && bigNumbers.Match(src)
+	l.numbers = l.strings || follows(uses, bigNumbers) || constants.Match(src)
 	if l.numbers { // they are imported with it
 		l.wanted["hex"], l.wanted["oct"] = true, true
 	}
@@ -234,7 +234,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		l.class(name).here = here
 	}
 	l.groupNames(src, questions)
-	l.flagged = has("re") && flagsAsUsed.Match(src)
+	l.flagged = follows(uses, flagsAsUsed)
 	l.bodies = append(l.bodies, body{parent: none})
 	l.start(l.entry(0))
 	if has("SIG") {
@@ -256,7 +256,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
-	l.anyClass = l.globs || l.overloads && overloadsLater.Match(src)
+	l.anyClass = l.globs || l.overloads && (follows(after(src, "overload", -1), overloadsLater) || follows(nos, noOverload))
 	l.settleSubs()
 	l.settleOverloads()
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
@@ -315,15 +315,17 @@ var (
 	aPod          = regexp.MustCompile(`(?m)^=[a-z]+`)
 	noStrict      = regexp.MustCompile(`^\s+strict\b`)
 	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
-	evalsPatterns = regexp.MustCompile(`\buse\s+re\b[^;]*\beval\b`)
-	bigNumbers    = regexp.MustCompile(`\buse\s+big(?:int|num|rat|float)\b|:constant\b`)
+	evalsPatterns = regexp.MustCompile(`^\s+re\b[^;]*\beval\b`)
+	bigNumbers    = regexp.MustCompile(`^\s+big(?:int|num|rat|float)\b`)
+	constants     = regexp.MustCompile(`:constant\b`)
+	usesIf        = regexp.MustCompile(`^\s+if\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	bitwise       = regexp.MustCompile(`^\s+(?:v5\.|5\.0)(?:2[89]|[3-9]\d)`)
 	noFeature     = regexp.MustCompile(`^\s+feature\b`)
 	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
-	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
+	importCalled = regexp.MustCompile(`(?s)\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
 	// importedLater is a call of an import as the program runs, `My::Module->import("floor")` or `import My::Module "floor"`.
