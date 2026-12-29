@@ -43,6 +43,7 @@ type compiler struct {
 
 	quoted map[node]bool    // the words that perl takes for strings or names, and what `defined &f` asks of
 	alone  map[node]bool    // the words that braces hold alone
+	globs  map[node]bool    // the words that name a glob or a handle, which strict allows
 	whole  map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
 	kept   map[node][]int   // the readings that are left, where there are several
 	brings map[int][]string // what the import lists of the statement that ends at a byte name
@@ -119,7 +120,7 @@ func compile(root node, src []byte, loaded *load.Result, facts func(module strin
 	c := &compiler{src: src, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
 		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{},
-		quoted: map[node]bool{}, alone: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
+		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
 		xs: map[string]bool{}, named: map[node]naming{}, declares: map[node]Symbol{}, never: map[node]bool{}}
 	for _, d := range loaded.Decls {
 		name := "&" + d.Name
@@ -211,7 +212,7 @@ func (c *compiler) walk(n node) {
 		}()
 	}
 	if k == 1 {
-		// `(is Foo::bar), 1` where there is a sub Foo::bar, in a reading of `is Foo::bar, 1`
+		// `f foo, 1` has a reading of `(f foo), 1`, whose call is no node of several
 		if op, word, next, ok := c.slot(n, 0); ok && len(c.weighing) > 0 {
 			f := c.weighing[len(c.weighing)-1]
 			if takes, known := c.takesHandle(op, word, next); known {
@@ -459,6 +460,11 @@ func (c *compiler) pragma(n node, r int) {
 	if module == "strict" || module == "warnings" {
 		return
 	}
+	c.hints(n)
+}
+
+// hints sets what the loader says that n, a `use`, a `no` or a BEGIN block, turns on or off.
+func (c *compiler) hints(n node) {
 	for _, h := range c.loaded.Hints {
 		switch {
 		case h.Pos != n.Span().End:

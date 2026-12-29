@@ -286,6 +286,57 @@ func TestCarriedOverNames(t *testing.T) {
 			`use v5.36; sub f($p, $q = $p) { $q } f(1);`:                      "",
 			`use v5.36; sub f($p = $p) { 1 }`:                                 "strict-vars",
 			`use v5.40; use experimental 'class'; class P { field $x = $x; }`: "strict-vars",
+			// as 5.44.0 has it: 5.42.0 ends in a segmentation fault here, and a crash is no verdict
+			`use strict; use feature 'class'; $x; class A { field $s :reader; }`: "strict-vars",
+		})
+	})
+	t.Run("a class after a sub's name", func(t *testing.T) {
+		refuses(t, load.INC{}, map[string]string{ // each by both perls, but for the last three, which both refuse
+			`sub f($$) {1} my $x = f foo;`:                                       "call_arity",
+			`sub f($$) {1} my $x = f Foo::Bar;`:                                  "call_arity",
+			`use warnings; sub f($$) {1} f Foo::Bar (1);`:                        "call_arity",
+			`sub f($$) {1} my $x = f foo, 1, 2;`:                                 "call_arity",
+			`sub f($$) {1} $foo = 1; my $x = f foo;`:                             "call_arity",
+			`sub f($$) {1} my $y = foo->g; my $x = f foo;`:                       "call_arity",
+			`sub f($$) {1} my $x = f foo; open foo, "x";`:                        "call_arity",
+			`use strict; sub f {1} f foo;`:                                       "strict-subs",
+			`use strict; sub new {} my $x = new Foo;`:                            "strict-subs",
+			`sub f($$) {1} my $x = f foo::;`:                                     "",
+			`sub f($$) {1} my $x = f IO;`:                                        "",
+			`sub f($$) {1} my $x = f main;`:                                      "",
+			`sub f($$) {1} my $x = f STDIN;`:                                     "",
+			`sub f($$) {1} my $x = f stdin;`:                                     "",
+			`sub f($$) {1} $foo::x = 1; my $x = f foo;`:                          "",
+			`sub f($$) {1} my $x = "$foo::x"; $x = f foo;`:                       "",
+			`sub f($$) {1} sub foo::g; my $x = f foo;`:                           "",
+			`sub f($$) {1} open foo, "x"; my $x = f foo;`:                        "",
+			`sub f($$) {1} -e foo; my $x = f foo;`:                               "",
+			`sub f($$) {1} my $y = <foo>; my $x = f foo;`:                        "",
+			`sub f($$) {1} BEGIN { ${"foo::x"} = 1 } my $x = f foo;`:             "",
+			`sub f($$) {1} BEGIN { $n = "fo"; ${$n."o::x"} = 1 } my $x = f foo;`: "",
+			`sub f($$) {1} my $x = f Carp;`:                                      "call_arity",
+			// known misses: the word stands before, in a place that makes neither a package nor a handle
+			`sub f($$) {1} my $y = "foo"->g; my $x = f foo;`:      "",
+			`sub f($$) {1} if (0) { print foo 1 } my $x = f foo;`: "",
+			`sub f($$) {1} my $y = foo::; my $x = f foo;`:         "",
+		})
+	})
+	t.Run("a word for a handle or a glob", func(t *testing.T) {
+		refuses(t, load.INC{}, map[string]string{
+			`use strict; print STDERR;`:                      "",
+			`use strict; print(Foo);`:                        "",
+			`use strict; sort Foo;`:                          "",
+			`use strict; my $f = sub { printf Foo::Bar };`:   "",
+			`use strict; *{FOO};`:                            "",
+			`use strict; my $x = \*{ FOO };`:                 "",
+			`use strict; &{FOO}();`:                          "",
+			`use strict; BEGIN { strict->unimport } $x = 1;`: "",
+			`use strict; print Foo, 1;`:                      "strict-subs", // perl: No comma allowed after filehandle
+			`use strict; print {FOO} 1;`:                     "strict-subs",
+			`use strict; print STDERR (Foo);`:                "strict-subs",
+			`use strict; *{+FOO};`:                           "strict-subs",
+			`use strict; *{FOO . "x"};`:                      "strict-subs",
+			`use strict; warn Foo;`:                          "strict-subs",
 		})
 	})
 	t.Run("strict", func(t *testing.T) {

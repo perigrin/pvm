@@ -158,3 +158,27 @@ func TestWhyOfEach(t *testing.T) {
 		t.Errorf("%d members asked about, too few to show anything", asked)
 	}
 }
+
+// TestWhyUncalled asks of what a sub was given that nothing in the file calls.
+func TestWhyUncalled(t *testing.T) {
+	for src, expr := range map[string]string{
+		"sub f { 1; $_[0] }":          "$_[0]",
+		"sub f { my ($y) = @_; $y }":  "$y",
+		"sub f { my $y = shift; $y }": "$y",
+	} {
+		a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, Question{Byte: strings.LastIndex(src, expr), Expr: expr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.asked[0]) == 0 {
+			t.Fatalf("%s: no answer", src)
+		}
+		for _, id := range a.asked[0] {
+			for _, of := range []Members{Undef, strLeaf} {
+				if got := a.run.why(a.run.ops[id].Args[0], id, of); !slices.ContainsFunc(got, func(c cause) bool { return c.reason == unseen || of == Undef && c.reason == absent }) {
+					t.Errorf("%s: %v of %s, want that it is unseen, or not there", src, got, expr)
+				}
+			}
+		}
+	}
+}

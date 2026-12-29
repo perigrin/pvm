@@ -68,6 +68,8 @@ type run struct {
 	// back is set while why goes back over the finished types, and givers is who gives to each fact, for that.
 	back   *lookBack
 	givers map[factID][]factID
+	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
+	uncalled map[int32]bool
 }
 
 const (
@@ -82,7 +84,7 @@ func (r *run) gaveUp() bool { return r.steps > r.limit }
 
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
+	r := &run{Program: p, uncalled: map[int32]bool{}, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
 	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
@@ -125,6 +127,7 @@ func (r *run) callUnused() bool {
 		}
 	}
 	for _, b := range unused {
+		r.uncalled[b] = true
 		r.give(question{argsFact, b, 0}, anyList)
 		r.give(question{givenFact, b, 0}, one(ScalarRef))
 		r.give(question{wantedFact, b, 0}, one(Boolean|Undef))

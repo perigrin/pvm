@@ -1387,6 +1387,9 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 				op.lends = []varID{v}
 			}
 			l.emit(n, op)
+			if at, end := x.at-l.at, x.at-l.at+len(x.text); at >= 0 && end <= len(l.src) && string(l.src[at:end]) == x.text && !l.quiet { // as written
+				l.values = append(l.values, valueAt{Operand: Operand{kind: variable, v: v, start: x.at, end: x.at + len(x.text)}, block: l.cur, at: OpID(len(l.ops)), keep: everything})
+			}
 		}
 		l.jump(turn)
 		l.start(turn)
