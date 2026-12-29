@@ -44,10 +44,14 @@ const (
 	blessedLeaf // an object made of what is not known
 	// Void is what a call in void context gives: it comes back, with nothing. No scalar has it.
 	Void
+	// cleanLeaf is a string that perl converts to a number without a warning, as a test has shown. A type is written the
+	// same with it: it is there for the reports.
+	cleanLeaf
 
 	Int       = intLeaf | True
 	Num       = numLeaf | Int
-	Str       = strLeaf | Num | Inf | NaN
+	Clean     = cleanLeaf | Num | Inf | NaN
+	Str       = strLeaf | Clean
 	Boolean   = True | False
 	ScalarRef = scalarRefLeaf | GlobRef
 	Blessed   = blessedLeaf | BlessedScalar | BlessedArray | BlessedHash | BlessedCode | BlessedGlob | Object | Regex
@@ -60,7 +64,7 @@ const (
 // of one, so an Int that is not True is still an Int.
 func whole(m Members) Members {
 	for _, f := range [...]struct{ leaf, family Members }{
-		{refLeaf, Ref}, {blessedLeaf, Blessed}, {scalarRefLeaf, ScalarRef}, {strLeaf, Str}, {numLeaf, Num}, {intLeaf, Int},
+		{refLeaf, Ref}, {blessedLeaf, Blessed}, {scalarRefLeaf, ScalarRef}, {strLeaf, Str}, {cleanLeaf, Clean}, {numLeaf, Num}, {intLeaf, Int},
 	} {
 		if m&f.leaf != 0 {
 			m |= f.family
@@ -87,6 +91,9 @@ func (m Members) String() string {
 	}
 	if m&Scalar == Scalar {
 		return "Scalar"
+	}
+	if m&cleanLeaf != 0 {
+		m |= Str
 	}
 	var out []string
 	for _, n := range names {
