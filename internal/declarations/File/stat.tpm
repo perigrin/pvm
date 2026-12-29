@@ -34,13 +34,17 @@ our Int $st_blocks :export_ok(FIELDS);
 # it, a lossy coercion. stat dereferences it as a glob and dies, "Not a
 # GLOB reference", so it keeps its one candidate. Each returns the object on
 # success, or -- measured on 5.42.0, calling either on a path that does
-# not exist -- nothing: the empty list in list context, undef in scalar.
-sub stat :export(FIELDS) :prototype($) (Str|FileHandle $file) BlessedRef|Undef;
+# not exist -- nothing: undef in scalar context, and in list context the
+# empty list, or one undef on 5.44.0.
+multi sub stat :export(FIELDS) :prototype($) (Str|FileHandle $file) List[BlessedRef|Undef];
+multi sub stat :export(FIELDS) :prototype($) (Str|FileHandle $file) BlessedRef|Undef;
+multi sub lstat :export(FIELDS) :prototype($) (Glob $file) List[BlessedRef|Undef];
 multi sub lstat :export(FIELDS) :prototype($) (Glob $file) BlessedRef|Undef;
+multi sub lstat :export(FIELDS) :prototype($) (Str $file) List[BlessedRef|Undef];
 multi sub lstat :export(FIELDS) :prototype($) (Str $file) BlessedRef|Undef;
 # stat_cando is `cando`'s alias (measured: `*stat_cando = \&cando`),
 # which tests a stat object's mode bits and ends `return 1` or
-# `return ""`, a plain Int, not perl's own boolean (measured with
+# `return ""`, an Int or the empty Str, not perl's own boolean (measured with
 # builtin::is_bool). Its POD says it "takes an arrayref containing the
 # return values of stat or lstat as its first argument", and cando
 # indexes that argument as a plain array, the type it actually uses:
@@ -48,4 +52,4 @@ multi sub lstat :export(FIELDS) :prototype($) (Str $file) BlessedRef|Undef;
 # 1) returns 1, the same as the blessed object form. :listop: it has no
 # prototype (measured), so its typed parameters derive none either
 # (RFC 0001, "Builtins with no prototype").
-sub stat_cando :export_ok :listop (ArrayRef|BlessedRef $stat_object, Int $mode, Boolean $effective) Int;
+sub stat_cando :export_ok :listop (ArrayRef|BlessedRef $stat_object, Int $mode, Boolean $effective) Int|Str;

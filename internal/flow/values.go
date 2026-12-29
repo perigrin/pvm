@@ -421,8 +421,15 @@ func inARow(parts ...Type) Type {
 // declared is t, a type a declaration states for a value given in ctx, as this package has it. A list is any number of
 // element, or of scalars where the declaration does not say.
 func declared(t, element types.Type, ctx Context) Type {
+	has := func(t types.Type) Members {
+		m := members(t)
+		if m&numLeaf != 0 { // CORE.tpm says Num where perl computes, and what it computes may leave Num
+			m |= Inf | NaN
+		}
+		return m
+	}
 	if t == types.Unknown || t&(types.Array|types.Hash) != 0 {
-		m := members(element)
+		m := has(element)
 		switch {
 		case ctx != ListContext:
 			return one(Scalar)
@@ -431,10 +438,13 @@ func declared(t, element types.Type, ctx Context) Type {
 		}
 		return anyOf(value{Members: m})
 	}
-	m := members(t)
-	if m&numLeaf != 0 { // CORE.tpm says Num where perl computes, and what it computes may leave Num
-		m |= Inf | NaN
+	if t == types.Void {
+		if ctx == ListContext {
+			return list{}.typ()
+		}
+		return one(Undef)
 	}
+	m := has(t)
 	if m == 0 {
 		m = Scalar
 	}

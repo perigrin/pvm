@@ -74,7 +74,7 @@ func TestTPMStatementCounts(t *testing.T) {
 			got[s.Form]++
 		}
 	}
-	want := map[string]int{"sub": 2940, "multi sub": 418, "package": 56, "our": 27}
+	want := map[string]int{"sub": 2927, "multi sub": 449, "package": 56, "our": 27}
 	if !maps.Equal(got, want) {
 		t.Errorf("statement counts %v, want %v", got, want)
 	}

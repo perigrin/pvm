@@ -896,22 +896,33 @@ func rangeOf(op *Op, m Members) Type {
 	return anyOf(value{Members: Str})
 }
 
-// declared is what the module of the sub that op calls says that it gives for args.
+// declared is what the module of the sub that op calls says that it gives for args: what the candidates do that take an
+// only argument, up to one that takes all it may be, or all of them where none takes some of that.
 func (r *run) declared(op *Op, args []Type) Type {
-	var t Type
+	var is Members // of the only argument
+	if op.plain {
+		is = args[0].values().all().Members
+	}
+	var fit, all Type
+	left, covered := is, false
 	for _, sig := range op.declares {
-		plain := op.plain && len(sig.Params) == 1 && !sig.Params[0].Slurpy()
-		var is, takes Members
-		if plain {
-			is, takes = args[0].values().all().Members, members(sig.Params[0].Type)
-		}
-		if plain && is&takes == 0 {
+		t := declared(sig.Returns, sig.ReturnElement, op.Context)
+		all = join(all, t)
+		if covered {
 			continue
 		}
-		t = join(t, declared(sig.Returns, sig.ReturnElement, op.Context))
-		if plain && is&^takes == 0 {
-			break
+		if op.plain && len(sig.Params) == 1 && !sig.Params[0].Slurpy() {
+			takes := members(sig.Params[0].Type)
+			if is&takes == 0 {
+				continue
+			}
+			left, covered = left&^takes, is&^takes == 0
 		}
+		fit = join(fit, t)
+	}
+	t := fit
+	if left != 0 || t.none() { // to say less of an argument that is taken by none would not be monotone
+		t = all
 	}
 	if t.none() {
 		return notKnown(nil, 0, op)

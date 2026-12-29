@@ -24,9 +24,9 @@ package Locale::Maketext::Simple;
 sub import :hint(none) (Str $class: Str $Export = undef, List @args) Void;
 
 # Without Locale::Maketext::Lexicon loaded (measured: not installed
-# here), import falls back to default_loc's interpolator, always a
-# defined Str; loc_lang falls back to `sub { 1 }`, whose bareword 1 is
+# here), import falls back to default_loc's interpolator, a Str, or
+# undef of undef or of nothing; loc_lang falls back to `sub { 1 }`, whose bareword 1 is
 # an Int, not a marked Boolean (measured, as Carp's and File::Spec's
 # plain constants are).
-sub loc :export (List[Str] @args) Str;
+sub loc :export (List[Str] @args) Str|Undef;
 sub loc_lang :export (List[Str] @args) Int;

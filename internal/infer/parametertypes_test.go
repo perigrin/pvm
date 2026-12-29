@@ -189,9 +189,10 @@ func paramMisfits(module string, sigs map[string][]types.Signature, obs []observ
 // as Boolean already), and every entry's own oracle case is the
 // module's documented flag argument, not a declaration gap.
 var parameterExempt = map[string]string{
-	"File::Spec::splitpath":       "oracle/File-Spec.pl passes 1, the idiomatic Perl literal, for $no_file's documented boolean flag (its source does `if ($nofile)`, a truth test)",
-	"File::Spec::Unix::splitpath": "oracle/File-Spec-Unix.pl passes 1, the idiomatic Perl literal, for $no_file's documented boolean flag (its source does `if ($nofile)`, a truth test)",
-	"File::stat::stat_cando":      "oracle/File-stat.pl passes 1, the idiomatic Perl literal, for $effective's documented boolean flag",
+	"File::Spec::splitpath":            "oracle/File-Spec.pl passes 1, the idiomatic Perl literal, for $no_file's documented boolean flag (its source does `if ($nofile)`, a truth test)",
+	"File::Spec::Functions::splitpath": "oracle/File-Spec-Functions.pl passes 1, the idiomatic Perl literal, for $no_file's documented boolean flag (it forwards to File::Spec)",
+	"File::Spec::Unix::splitpath":      "oracle/File-Spec-Unix.pl passes 1, the idiomatic Perl literal, for $no_file's documented boolean flag (its source does `if ($nofile)`, a truth test)",
+	"File::stat::stat_cando":           "oracle/File-stat.pl passes 1, the idiomatic Perl literal, for $effective's documented boolean flag",
 }
 
 // parameterExemptMatch reports whether module::sub is in parameterExempt.

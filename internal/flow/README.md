@@ -155,6 +155,10 @@ and add what you lower to its lists of parts. A part that binds a variable or pr
 (`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
 fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
 
+`TestDeclaredAgainstPerl` calls the subs that the shipped `.tpm` files declare, with arguments good and bad, but for those
+that end or change something. Run it after a change to a `.tpm`; a file for another module is called too, unless you
+put it in `notCalled`.
+
 `TestCodeAgainstPerl` does the same for real code: it copies a distribution, puts probes between the statements of a test
 or a module, and runs the tests. It takes some dozens of files of `T1_CORPUS` and `PERL5_CORPUS`, or those that the file
 `PVM_FLOW_FILES` lists. The corpora are their tests' own, so run it where they may write and start what they like.
@@ -193,6 +197,7 @@ These are lowered, and have a wide type:
   "a weak reference may go after it was tested" and "weaken called through a variable". That a sub only
   calls its block, with `$_` or with `$a` and `$b`, or that what it is given may be undef later, needs an attribute that
   `internal/chart/tpm` does not read, and a list of such subs in Go is no place for it;
+- a name that a module is asked for has any result once the file calls an `import` itself, as `My::Module->import('f')`;
 - once other code may have a reference to what a variable leads to, it may have blessed it, and that is said for the time
   before too: "a write before the variable is given out is not seen by others". To tell the two apart, what each place
   holds would have to be known by point and not once for the run;
@@ -209,6 +214,10 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
 - a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read
   as one that is not tied;
+- a sub of a module that has a `.tpm` gives what that declares, though another module that the file loads may put its own
+  in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
+  `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. What the
+  file itself does to the name is seen;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in
