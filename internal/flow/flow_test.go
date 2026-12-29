@@ -481,7 +481,7 @@ func TestDeclared(t *testing.T) {
 // TestReferences: how many references a `\\` gives, and to what.
 func TestReferences(t *testing.T) {
 	many := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef"
-	unseen := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]" // outside code may have blessed what it gives
+	unseen := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]" // outside code may have blessed what it gives
 	holds(t, map[string]string{
 		"a call":              "my ( $h, $k ) = \\( f() );" + unseen,
 		"a call by itself":    "my ( $h, $k ) = \\f();" + unseen,
@@ -598,6 +598,7 @@ func TestEveryWay(t *testing.T) {
 		"the last index by another name":                                          "my @a = (1, 2, []);\n$_ = 0 for $#a;\n#: $a[2]  Scalar\nmy @b = (1, []);\nmy $r = \\$#b;\n$$r = 0;\n#: $b[1]  Scalar",
 		"a glob is another name for a variable that has a glob":                   "our ( $w, @w );\nmy $r = *STDOUT;\n*w = \\$r;\n#: $w  Scalar\n$w = 5;\n#: $r  Scalar\n#: $w  Scalar\npush @STDOUT, [];\n#: $w[0]  Scalar",
 		"a glob is another name for a variable that has a handle's":               "open my $h, '<', '/dev/null';\nmy $r = $$h;\n*w = \\$r;\n#: $w  Scalar",
+		"a reference to what a pattern has":                                       "my $q = qr/a/;\nmy $p = \\$$q;\n#: $p  ScalarRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Glob]]\n$p = \\( $_[0] ? 1 : ${ qr/a/ } );\n#: $p  ScalarRef | ArrayRef | HashRef | CodeRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\nmy $x = 1;\n$p = \\$x;\n#: $p  ScalarRef",
 		"a glob for $_":                                                           "my $x = 1;\n{\nlocal *_ = \\$x;\n$_ = [];\n}\n#: $x  Scalar",
 		"a missing element as an argument":                                        "sub f { 1 }\nmy @a = (7, 8, 9);\n$a[4] = 5;\nf($a[-2]);\n#: $a[2]  Undef | Int",
 		"sort without a block":                                                    "my @l = ([], 1);\nmy @s = sort @l;\n#: $s[0]  Undef | Int | ArrayRef\n$_ = {} for sort @l;\n#: $l[0]  ArrayRef | HashRef",
