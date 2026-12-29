@@ -25,10 +25,12 @@ const maxCombinations = 64
 // line once, so what perl says as it compiles is found here.
 type compiler struct {
 	src    []byte
+	root   node
 	loaded *load.Result
 	facts  func(module string) *load.Facts
 	core   *tpm.Package
 	halt   *halt
+	known  int // 1 + where firstUnknown is, once that was asked
 
 	compiling
 	// weighing is, innermost last, the readings that the walk is in, each of which holds what is reported in it.
@@ -117,7 +119,7 @@ type frame struct {
 
 // compile walks root, the parse of src under loaded.
 func compile(root node, src []byte, loaded *load.Result, facts func(module string) *load.Facts, h *halt) *compiler {
-	c := &compiler{src: src, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
+	c := &compiler{src: src, root: root, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
 		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{},
 		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},

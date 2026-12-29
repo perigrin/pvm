@@ -4,7 +4,6 @@
 package flow
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"regexp"
@@ -412,9 +411,22 @@ func (c *compiler) lists(end int, items []node) {
 	c.brings[end] = append(c.brings[end], out...)
 }
 
+// setsHints is what may turn strict off in a BEGIN block and is not read: a write to `$^H`, and strict in a string.
+// loadsStrict is what loads it.
+var (
+	setsHints   = regexp.MustCompile(`\$(?:\^H|\{\^H\})\s*[^{|\w\s]|["']strict\b`)
+	loadsStrict = regexp.MustCompile(`\b(?:use|no|require)\s+strict\b`)
+)
+
 // begins notes what the calls of import in n, a BEGIN block, name.
 func (c *compiler) begins(n node) {
+	was := c.strict
 	c.hints(n)
+	if setsHints.MatchString(c.text(n)) {
+		c.strict = strictness{} // what is on then is not known
+	} else if !loadsStrict.Match(c.src[:n.Span().End]) {
+		c.strict = was // perl calls no import of a package that nothing loaded
+	}
 	c.each(n, func(k node) {
 		for r := range k.Readings() {
 			if kindOf(rule(k, r)) != aMethod || !slices.ContainsFunc(kids(k, r), func(m node) bool { return c.text(m) == "import" }) {
@@ -536,7 +548,7 @@ func (c *compiler) marks(n node, r int, text string, k kind) {
 	case k == aBuiltin:
 		op := strings.TrimPrefix(c.text(n.Child(r, 0)), "CORE::")
 		args := c.arguments(n, r)
-		c.handles(op, args, quote)
+		c.handles(op, args, slices.ContainsFunc(kids(n, r), func(k node) bool { return k.Symbol() == "indirob" }), quote)
 		if op == "defined" || op == "exists" || op == "undef" { // `defined &f` calls none
 			for _, a := range args {
 				if u, _, text := core(a); text == "term ::= amper" {
@@ -571,18 +583,23 @@ func (c *compiler) nameAlone(n node) {
 // dupMode is a mode of open with which perl takes the word after it for a handle.
 var dupMode = regexp.MustCompile(`^\s*(\+?[<>]|>>)&=?`)
 
-// handles quotes each argument of the builtin name that CORE.tpm gives a slot for a handle.
-func (c *compiler) handles(name string, args []node, quote func(node)) {
+// handles quotes each argument of the builtin name that CORE.tpm gives a slot for a handle. given is whether one is
+// written before them, as in `print STDERR foo`.
+func (c *compiler) handles(name string, args []node, given bool, quote func(node)) {
 	if len(args) == 3 && name == "open" {
 		u, _, _ := core(args[1])
 		if mode, ok := constantString(c.text(u)); ok && dupMode.MatchString(mode) {
 			quote(args[2])
 		}
 	}
-	if len(args) == 1 && (name == "sort" || slices.ContainsFunc(c.core.Signatures[name], func(s types.Signature) bool {
+	if len(args) == 1 && !given && (name == "sort" || slices.ContainsFunc(c.core.Signatures[name], func(s types.Signature) bool {
 		return s.Invocant != nil && s.Invocant.Type&types.FileHandle == types.FileHandle
 	})) { // `print STDERR;`
-		if u, _, text := core(args[0]); text == "term ::= BAREWORD" {
+		arg := args[0]
+		for in, ok := parenthesized(arg); ok && len(in) == 1; in, ok = parenthesized(arg) { // `print((foo))`
+			arg = in[0]
+		}
+		if u, _, text := core(arg); text == "term ::= BAREWORD" && (name != "sort" || u.Span() == arg.Span()) { // not `sort +foo`
 			c.globs[u] = true
 		}
 	}
@@ -729,45 +746,114 @@ func (c *compiler) noHandle(op string) bool {
 	return len(sigs) > 0 && !slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Invocant != nil })
 }
 
-// unnamed is whether perl surely has neither a package nor a handle name at byte at: it starts with none, no module was
-// loaded but pragmas, and the file does not say the word before, but as a variable or as what a method is called on, which make neither.
+// unnamed is whether perl surely has neither a package nor a handle name at byte at: it starts with none, nothing before
+// may make one that is not known to make none, and the file does not say the word before, but as a variable or as what a
+// method is called on.
 func (c *compiler) unnamed(name string, at int) bool {
 	name = strings.TrimPrefix(strings.TrimPrefix(colons(name), "main::"), "::")
 	ascii := !strings.ContainsFunc(name, func(r rune) bool { return r >= 0x80 }) // \b below asks for it
-	if !ascii || strings.HasSuffix(name, "::") || startPackages[name] || startsWith[name] || mainHandles[name] || c.gap(bareName(name), -1, at) ||
-		len(c.loaded.Loaded) > 0 && (pragmas[name] || name == "Carp" || name == "Config") || // what their code names
-		slices.ContainsFunc(c.loaded.Loaded, func(m string) bool { return !pragmas[m] }) {
+	if !ascii || strings.HasSuffix(name, "::") || startPackages[name] || startsWith[name] || mainHandles[name] ||
+		c.gap(bareName(name), -1, at) || at > c.firstUnknown() {
 		return false
 	}
-	before := c.src[:at]
-	if bytes.Contains(before, []byte("<<")) {
-		before = c.src // the body of a here-document, which perl reads where it is opened
-	}
 	word := regexp.MustCompile(`([$@%]?)\b` + strings.ReplaceAll(regexp.QuoteMeta(name), "::", "(?:::|')") + `\b(::|'|\s*->)?`)
-	for _, m := range word.FindAllSubmatchIndex(before, -1) {
+	for _, m := range word.FindAllSubmatchIndex(c.src[:at], -1) {
 		after := ""
 		if m[4] >= 0 {
-			after = strings.TrimSpace(string(before[m[4]:m[5]]))
+			after = strings.TrimSpace(string(c.src[m[4]:m[5]]))
 		}
-		if m[0] != at && after != "->" && (after != "" || m[2] == m[3]) {
+		if after != "->" && (after != "" || m[2] == m[3]) {
 			return false
 		}
 	}
 	return true
 }
 
-// startPackages are the packages that perl has before it reads a file, pragmas the modules that bring no package but
-// these, Carp and Config, and mainHandles the handles that perl has in main by a second name.
+// firstUnknown is the byte of the first thing in the file that is not known to make no package and no handle as perl
+// compiles it. shortcut: a builtin, a string with an escape or a variable in it, a cast and more are unknown, so that the
+// error of a word after them is lost; to say more, show with perl what each makes.
+func (c *compiler) firstUnknown() int {
+	if c.known > 0 {
+		return c.known - 1
+	}
+	first := len(c.src)
+	c.each(c.root, func(n node) {
+		plain := n.Readings() > 0 || empty(n)
+		for r := range n.Readings() {
+			plain = plain && (kindOf(rule(n, r)) != aUse || c.plainUse(n, r))
+		}
+		if !plain && !plainToken(n.Symbol(), c.text(n)) {
+			first = min(first, n.Span().Start)
+		}
+	})
+	c.known = 1 + first
+	return first
+}
+
+// plainUse is whether n is a `use` or a `no` of a version, or of a module that makes no package but usedPackages, with a
+// list that calls nothing.
+func (c *compiler) plainUse(n node, r int) bool {
+	module := ""
+	for _, k := range kids(n, r) {
+		switch {
+		case k.Symbol() == "BAREWORD" && module == "":
+			module = c.text(k)
+		case k.Symbol() == "optlistexpr":
+			for _, x := range leavesUnder(k) {
+				switch x.Symbol() {
+				case "THING", "QWLIST", "PERLY_COMMA", "PERLY_PAREN_OPEN", "PERLY_PAREN_CLOSE":
+				default:
+					return empty(x)
+				}
+			}
+		}
+	}
+	return versionWord.MatchString(module) || module == "strict" || module == "warnings" || module == "utf8" || module == "feature"
+}
+
+// plainToken is whether the token text makes no package and no handle beside what it says.
+func plainToken(symbol, text string) bool {
+	switch symbol {
+	case "THING": // no `<A>`, and no here-document, whose text stands elsewhere
+		return text[0] != '<'
+	case "BAREWORD":
+		return text != "BEGIN"
+	case "KW_SUB_named", "KW_SUB_named_sig":
+		return text == "sub"
+	case "ATTRLIST":
+		return text == "prototype"
+	case "PERLY_DOLLAR", "PERLY_SNAIL", "PERLY_PERCENT_SIGN", "DOLSHARP": // `$!{A}` loads Errno
+		return plainVariable.MatchString(text)
+	case "UNIOP", "LSTOP":
+		return text == "shift" || text == "return"
+	case "ADDOP", "MULOP": // of two constants perl makes one string
+		return text != "." && text != "x"
+	}
+	return plainTokens[symbol]
+}
+
+var plainVariable = regexp.MustCompile(`^(?:[$@%]|\$#)\w+$`)
+
+var plainTokens = map[string]bool{
+	"KW_USE_or_NO": true, "KW_PACKAGE": true, "KW_MY": true, "KW_IF": true, "KW_ELSE": true, "KW_ELSIF": true, "KW_UNLESS": true,
+	"KW_FOR": true, "KW_WHILE": true, "KW_UNTIL": true, "KW_SUB_anon": true, "KW_SUB_anon_sig": true,
+	"METHCALL0": true, "METHCALL": true, "PRIVATEREF": true, "FUNC0SUB": true, "UNIOPSUB": true, "LSTOPSUB": true, "NOAMP": true,
+	"PROTOTYPE": true, "COLONATTR": true, "QWLIST": true, "HASHBRACK": true, "ARROW": true, "REFGEN": true,
+	"PERLY_SEMICOLON": true, "PERLY_COMMA": true, "PERLY_BRACE_OPEN": true, "PERLY_BRACE_CLOSE": true, "PERLY_BRACKET_OPEN": true,
+	"PERLY_BRACKET_CLOSE": true, "PERLY_PAREN_OPEN": true, "PERLY_PAREN_CLOSE": true,
+	"PERLY_PLUS": true, "PERLY_MINUS": true, "PERLY_EXCLAMATION_MARK": true, "PERLY_QUESTION_MARK": true, "PERLY_COLON": true,
+	"PERLY_EQUAL_SIGN": true, "ASSIGNOP": true, "CHRELOP": true, "NCRELOP": true, "CHEQOP": true, "NCEQOP": true, "POSTINC": true, "POSTDEC": true,
+	"PREINC": true, "PREDEC": true, "ANDAND": true, "OROR": true, "DORDOR": true, "ANDOP": true, "OROP": true, "NOTOP": true,
+}
+
+// startPackages are the packages that perl has before it reads a file, or once it has read one of those that plainUse
+// takes, and mainHandles the handles that perl has in main by a second name.
 var (
 	startPackages = map[string]bool{
-		"CORE": true, "CORE::GLOBAL": true, "DB": true, "DynaLoader": true, "Exporter": true, "IO": true, "IO::File": true,
+		"CORE": true, "CORE::GLOBAL": true, "Carp": true, "DB": true, "DynaLoader": true, "Exporter": true, "IO": true, "IO::File": true,
 		"IO::Handle": true, "IO::Seekable": true, "Internals": true, "PerlIO": true, "PerlIO::Layer": true, "Regexp": true,
 		"Tie": true, "Tie::Hash": true, "Tie::Hash::NamedCapture": true, "UNIVERSAL": true, "builtin": true, "constant": true,
-		"main": true, "mro": true, "re": true, "utf8": true, "version": true,
-	}
-	pragmas = map[string]bool{
-		"bytes": true, "constant": true, "feature": true, "integer": true, "lib": true,
-		"strict": true, "subs": true, "utf8": true, "vars": true, "warnings": true, "warnings::register": true,
+		"feature": true, "main": true, "mro": true, "re": true, "strict": true, "utf8": true, "version": true, "warnings": true,
 	}
 	mainHandles = map[string]bool{"stderr": true, "stdin": true, "stdout": true}
 )

@@ -291,7 +291,7 @@ func TestCarriedOverNames(t *testing.T) {
 		})
 	})
 	t.Run("a class after a sub's name", func(t *testing.T) {
-		refuses(t, load.INC{}, map[string]string{ // each by both perls, but for the last three, which both refuse
+		refuses(t, load.INC{}, map[string]string{ // each by both perls, which refuse the known misses too
 			`sub f($$) {1} my $x = f foo;`:                                       "call_arity",
 			`sub f($$) {1} my $x = f Foo::Bar;`:                                  "call_arity",
 			`use warnings; sub f($$) {1} f Foo::Bar (1);`:                        "call_arity",
@@ -314,7 +314,31 @@ func TestCarriedOverNames(t *testing.T) {
 			`sub f($$) {1} my $y = <foo>; my $x = f foo;`:                        "",
 			`sub f($$) {1} BEGIN { ${"foo::x"} = 1 } my $x = f foo;`:             "",
 			`sub f($$) {1} BEGIN { $n = "fo"; ${$n."o::x"} = 1 } my $x = f foo;`: "",
-			`sub f($$) {1} my $x = f Carp;`:                                      "call_arity",
+			// what runs as perl compiles, or loads what makes packages
+			`sub f($$){1} BEGIN { my $n="f"."oo"; open $n,"<","/dev/null" } my $k = f foo;`:                                                    "",
+			`sub f($$){1} BEGIN { my $n="f"."oo"; ${$n."::x"} = 1 } my $k = f foo;`:                                                            "",
+			`sub f($$){1} BEGIN { my $n="f"."oo"; keys %{$n."::"} } my $k = f foo;`:                                                            "",
+			`sub f($$){1} use constant K => bless([],"f"."oo"); my $k = f foo;`:                                                                "",
+			`sub f($$){1} use strict eval('$foo::x = 1; "refs"'); my $k = f foo;`:                                                              "",
+			`sub f($$){1} my $z = $!{ENOENT}; my $k = f Errno;`:                                                                                "",
+			`sub f($$){1} my $z = $!{ENOENT}; my $k = f Carp;`:                                                                                 "",
+			`sub f($$){1} my $z = $!{ENOENT}; my $k = f strict;`:                                                                               "",
+			`sub f($$){1} my @z = <*.c>; my $k = f File::Glob;`:                                                                                "",
+			`sub f($$){1} my @z = glob("*.c"); my $k = f XSLoader;`:                                                                            "",
+			`sub f($$){1} my $z = "\N{DIGIT ONE}"; my $k = f _charnames;`:                                                                      "",
+			`sub f($$){1} my $z = "\N{DIGIT ONE}"; my $k = f overload;`:                                                                        "",
+			`sub f($$){1} my $z : shared; my $k = f attributes;`:                                                                               "",
+			`sub f($$){1} dbmopen(my %h, "x", 0); my $k = f AnyDBM_File;`:                                                                      "",
+			`sub f($$){1} use constant Q=>1; my $k = f Carp;`:                                                                                  "",
+			`sub f($$){1} use constant Q=>1; my $k = f strict;`:                                                                                "",
+			`sub f($$){1} use constant Q=>1; my $k = f warnings;`:                                                                              "",
+			`sub f($$){1} use strict; my $k = f Carp;`:                                                                                         "",
+			`sub f($$){1} use feature 'say'; my $k = f Carp;`:                                                                                  "",
+			`use utf8; use v5.36; use feature "say"; use warnings; no strict; sub f :prototype($$) { my ($x) = @_; return $x } my $x = f foo;`: "call_arity",
+			// known misses: a builtin, or a string that is more than its text, is before it
+			`sub f($$) {1} print "a"; my $x = f foo;`:     "",
+			`sub f($$) {1} my $y = "a\n"; my $x = f foo;`: "",
+			`sub f($$) {1} use v5.36; my $x = f strict;`:  "",
 			// known misses: the word stands before, in a place that makes neither a package nor a handle
 			`sub f($$) {1} my $y = "foo"->g; my $x = f foo;`:      "",
 			`sub f($$) {1} if (0) { print foo 1 } my $x = f foo;`: "",
@@ -323,20 +347,38 @@ func TestCarriedOverNames(t *testing.T) {
 	})
 	t.Run("a word for a handle or a glob", func(t *testing.T) {
 		refuses(t, load.INC{}, map[string]string{
-			`use strict; print STDERR;`:                      "",
-			`use strict; print(Foo);`:                        "",
-			`use strict; sort Foo;`:                          "",
-			`use strict; my $f = sub { printf Foo::Bar };`:   "",
-			`use strict; *{FOO};`:                            "",
-			`use strict; my $x = \*{ FOO };`:                 "",
-			`use strict; &{FOO}();`:                          "",
-			`use strict; BEGIN { strict->unimport } $x = 1;`: "",
-			`use strict; print Foo, 1;`:                      "strict-subs", // perl: No comma allowed after filehandle
-			`use strict; print {FOO} 1;`:                     "strict-subs",
-			`use strict; print STDERR (Foo);`:                "strict-subs",
-			`use strict; *{+FOO};`:                           "strict-subs",
-			`use strict; *{FOO . "x"};`:                      "strict-subs",
-			`use strict; warn Foo;`:                          "strict-subs",
+			`use strict; print STDERR;`:                                    "",
+			`use strict; print(Foo);`:                                      "",
+			`use strict; sort Foo;`:                                        "",
+			`use strict; my $f = sub { printf Foo::Bar };`:                 "",
+			`use strict; *{FOO};`:                                          "",
+			`use strict; my $x = \*{ FOO };`:                               "",
+			`use strict; &{FOO}();`:                                        "",
+			`use strict; BEGIN { strict->unimport } $x = 1;`:               "",
+			`use strict; print Foo, 1;`:                                    "strict-subs", // perl: No comma allowed after filehandle
+			`use strict; print {FOO} 1;`:                                   "strict-subs",
+			`use strict; print STDERR (Foo);`:                              "strict-subs",
+			`use strict; *{+FOO};`:                                         "strict-subs",
+			`use strict; *{FOO . "x"};`:                                    "strict-subs",
+			`use strict; warn Foo;`:                                        "strict-subs",
+			`use strict; print STDERR usage;`:                              "strict-subs",
+			`use strict; printf STDERR foo;`:                               "strict-subs",
+			`use strict; print {*STDERR} foo;`:                             "strict-subs",
+			`use strict; print $x::y foo;`:                                 "strict-subs",
+			`use strict; my @x = sort +foo;`:                               "strict-subs",
+			`use strict; print +foo;`:                                      "",
+			`use strict; print((foo));`:                                    "",
+			`use strict; my @x = sort((foo));`:                             "",
+			`use strict; BEGIN { $^H = 0 } $x = 1;`:                        "",
+			`use strict; BEGIN { "strict"->unimport } $x = 1;`:             "",
+			`use strict; BEGIN { my $s = "strict"; $s->unimport } $x = 1;`: "",
+			`BEGIN { strict->import } $x = 1;`:                             "",
+			`use warnings; BEGIN { strict->import } $x = 1;`:               "",
+			`BEGIN { require strict; strict->import } $x = 1;`:             "strict-vars",
+			`use strict; no strict; BEGIN { strict->import } $x = 1;`:      "strict-vars",
+			`use strict; BEGIN { $^H{foo} = 1 } $x = 1;`:                   "strict-vars",
+			`use strict; BEGIN { $^H |= 1 } $x = 1;`:                       "strict-vars",
+			`use strict; BEGIN { no strict 'refs' } $x = 1;`:               "strict-vars",
 		})
 	})
 	t.Run("strict", func(t *testing.T) {
