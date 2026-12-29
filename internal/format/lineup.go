@@ -73,10 +73,12 @@ func (w *printer) note(i int, text string) {
 func (w *printer) item(s int) (op int, whole bool, end int) {
 	starts := func(i int) bool { return w.toks[i].starts || w.startsItem(i) }
 	op, whole, end = -1, starts(s) && !w.toks[s].closes, len(w.toks)
+	parted := false              // whether the line ends in the value of a pair, outside the value's brackets
 	inside, several := -1, false // the end of the brackets that are open, and whether the line starts another item
 	for i := s; i < end; i++ {
 		t := w.toks[i]
 		if i > s && w.breaks[i] {
+			parted = whole && op >= 0 && w.toks[op].text == "=>" && i > inside && !t.closes && !starts(i) && t.text != ","
 			whole = whole && i > inside && (t.closes || starts(i)) && w.in[i] == w.in[s]
 			end = i
 			break
@@ -102,10 +104,29 @@ func (w *printer) item(s int) (op int, whole bool, end int) {
 			op = i
 		}
 	}
-	if !whole || several || op <= s || w.toks[op].sym == "ASSIGNOP" && w.toks[op-1].text == ")" || w.fixed[op] || combine(w.toks[op-1].text, w.toks[op].text) {
+	if !whole && !parted || several || op <= s || w.toks[op].sym == "ASSIGNOP" && w.toks[op-1].text == ")" || w.fixed[op] || combine(w.toks[op-1].text, w.toks[op].text) {
 		op = -1
 	}
 	return op, whole, end
+}
+
+// flat is whether the item that starts with token s is a pair over several lines, with none of the line ends in brackets: its
+// value starts on a line of its own, or is broken at operators.
+func (w *printer) flat(s int) bool {
+	if !w.startsItem(s) {
+		return false
+	}
+	pair, several := false, false
+	for i := s; ; i++ {
+		t, out := w.toks[i], w.in[i] == w.in[s]
+		if i > s && out && (t.closes || w.startsItem(i)) {
+			return pair && several
+		}
+		if strings.Contains(t.text, "\n") || i > s && w.breaks[i] && (!out || t.text == ",") {
+			return false
+		}
+		pair, several = pair || out && t.text == "=>", several || i > s && w.breaks[i]
+	}
 }
 
 // stop is a thing to line up: the blanks before key take it from col on, and its line then ends at end.
@@ -115,15 +136,34 @@ type stop struct{ key, col, end int }
 func (w *printer) lineUp() map[int]int {
 	pads := map[int]int{}
 	var ops, comments []stop
-	for i, r := range w.notes {
-		follows := i > 0 && r.next(w.notes[i-1])
-		if !follows || r.op < 0 || len(ops) > 0 && (w.toks[ops[0].key].text != w.toks[r.op].text || w.notes[i-1].kind != r.kind) {
+	w.op = -1
+	flat := map[int]bool{} // by the token a pair over several lines starts with
+	above := row{at: -1}
+	for _, r := range w.notes {
+		if r.item >= 0 {
+			if _, ok := flat[r.item]; !ok {
+				flat[r.item] = w.flat(r.item)
+			}
+		}
+		if r.item >= 0 && flat[r.item] {
+			r.item = -1
+			if r.op < 0 && r.next(above) { // the value goes on, and does not end the group
+				above.at = r.at
+				continue
+			}
+		} else if r.item >= 0 && r.op >= 0 {
+			pads[r.op] = w.blank(r.op)
+			r.op = -1
+		}
+		follows := r.next(above)
+		if !follows || r.op < 0 || len(ops) > 0 && (w.toks[ops[0].key].text != w.toks[r.op].text || above.kind != r.kind) {
 			w.level(ops, pads, 1)
 			ops = ops[:0]
 		}
 		if r.op >= 0 {
 			ops = append(ops, stop{r.op, r.col, r.end})
 		}
+		above = r
 	}
 	w.level(ops, pads, 1)
 	for i, r := range w.notes {

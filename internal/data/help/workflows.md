@@ -142,7 +142,10 @@ Formatting Workflows:
 
 There is one style, perlstyle's. Only blanks, indentation and line ends
 change, and a result is written only if it is still the same program.
-Without `line_length` no line is broken, and lines are never joined. A
+Without `line_length` no line is broken, and lines are never joined, but
+for closing brackets. The setting is taken from the nearest .pvm/pvm.toml,
+from the directory you run psc in upwards, and if that does not have it
+from your own pvm.toml. Where the file to format is does not matter. A
 file with a syntax error stays as it is. So does code between the comments
 `#<<<` and `#>>>`, each on a line of its own. Line numbers in messages can
 change with the line ends.

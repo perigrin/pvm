@@ -720,6 +720,58 @@ $name = 4;
 $x = 5; $y = 6;
 ```
 
+## A value broken at an operator, or before it starts, does not end the group in a list
+
+```perl before
+my $self = {
+    max_redirect => 5,
+    verify_SSL   =>
+        defined $args{verify_SSL}
+        ? $args{verify_SSL}
+        : _verify_SSL_default(),
+    no_proxy => $ENV{no_proxy},    # why
+    x => $first .
+        $second,
+    headers => {
+        %$headers,
+    },
+    content => 1,
+    id => go(
+        $x
+    ),
+    long =>
+        go(
+            $x
+        ),
+    y => 2
+};
+```
+
+```perl after
+my $self = {
+    max_redirect => 5,
+    verify_SSL   =>
+        defined $args{verify_SSL}
+        ? $args{verify_SSL}
+        : _verify_SSL_default(),
+    no_proxy     => $ENV{no_proxy},    # why
+    x            => $first .
+        $second,
+    headers => {
+        %$headers,
+    },
+    content => 1,
+    id => go(
+        $x
+    ),
+    long =>
+        go(
+            $x
+        ),
+    y => 2
+};
+```
+
 ## The first operator of a line that is one item, or one statement, lines up
 
 ```perl before

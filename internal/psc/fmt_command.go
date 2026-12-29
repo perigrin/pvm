@@ -37,7 +37,9 @@ func newFmtCommand() *cobra.Command {
 			"indentation, and never what a program does. A directory means the .pl, .pm and .t files under it, but for those\n" +
 			"in blib and in directories whose name starts with a dot. `-` formats a program from standard input to standard output.\n\n" +
 			"The setting line_length, under [psc.fmt] in pvm's configuration, is the most characters a line may have. A longer one\n" +
-			"is broken where that can be. Without it no line is broken, and lines are never joined.\n\n" +
+			"is broken where that can be. Without it no line is broken, and lines are never joined, but for closing brackets.\n" +
+			"It is taken from the nearest .pvm/pvm.toml, from the directory psc runs in upwards, and if that does not have it from\n" +
+			"your own pvm.toml. Where the file to format is does not matter.\n\n" +
 			"A file that psc cannot read, or whose source a module rewrites, is named and stays as it is. So does what stands\n" +
 			"between the comments #<<< and #>>>, each on a line of its own.\n\n" +
 			"What a call reads as can depend on the module it comes from. Modules are found as psc check finds them, with -I and\n" +

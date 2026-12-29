@@ -24,7 +24,21 @@ func same(a, b *program) error {
 	if len(x) != len(y) {
 		return fmt.Errorf("%d lexemes have become %d", len(x), len(y))
 	}
+	for i := 1; i < len(a.toks); i++ {
+		if a.dereferences(i) != b.dereferences(i) {
+			return fmt.Errorf("%q and %q are read together with no blank between them", a.toks[i-1].text, a.toks[i].text)
+		}
+	}
 	return sameTree(a.tree.Root(), b.tree.Root(), map[cst.ID]bool{})
+}
+
+// dereferences is whether perl reads token i as what the $ or $# that the variable before it ends with is applied to: `$$ x`
+// is $$ and x, and `$$x` what $x points to. psc's reading of it is not asked, since the same mistake may be in both.
+func (p *program) dereferences(i int) bool {
+	a, b := p.toks[i-1], p.toks[i]
+	return (a.sym == "PERLY_DOLLAR" || a.sym == "PERLY_SNAIL" || a.sym == "PERLY_PERCENT_SIGN") &&
+		(strings.HasSuffix(a.text, "$") || strings.HasSuffix(a.text, "$#")) && len(p.before(i)) == 0 &&
+		(isWord(b.text) || b.text[0] == '$' || b.text[0] == '{')
 }
 
 // lexeme is what must not change of a stretch of source.

@@ -282,6 +282,10 @@ func randomProgram(r *rand.Rand) string {
 			b.WriteString(pick(prefix) + blank())
 		}
 		for _, part := range inner.FindAllString(pick(terms), -1) {
+			if sigiled.MatchString(part) && r.Intn(8) == 0 {
+				b.WriteString(part[:1] + blank())
+				part = part[1:]
+			}
 			b.WriteString(part)
 			if r.Intn(4) == 0 && len(part) == 1 {
 				b.WriteString(blank())
@@ -301,6 +305,9 @@ func randomProgram(r *rand.Rand) string {
 	b.WriteString(blank() + ";\n")
 	return b.String()
 }
+
+// sigiled is a variable's name with its sigil, or several.
+var sigiled = regexp.MustCompile(`^[$@%&*]+\w`)
 
 // inner is the parts of a term that blanks may stand between.
 var inner = regexp.MustCompile(`'[^']*'|"[^"]*"|/a/|m\{a\}x|<[^>]*>|q\(a\)|qw\(a b\)|v?[\d.]+\w*|-e|[$@%&*]*[#]?\w+|\w+|->|=>|\s+|[$@%&*]+#?|.`)

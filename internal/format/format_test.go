@@ -224,6 +224,15 @@ func TestLeftAlone(t *testing.T) {
 			t.Errorf("%q gave %q the second time", got, again)
 		}
 	}
+	// Here psc reads the variable $$ or @$, and a word after it, where perl reads the element of what $x points to.
+	for _, sigil := range []string{"@", "%", "$", "\\@"} {
+		for _, subscript := range []string{"{qw(ab c)}", "{a}", "[1, 2]"} {
+			src := "f1(" + sigil + "\n$x" + subscript + ");\n"
+			if out, err := format(src); err == nil {
+				t.Errorf("%q gave %q", src, out)
+			}
+		}
+	}
 	if _, err := format("\xff\xfeg\x00o\x00;\x00"); err == nil || !strings.Contains(err.Error(), "UTF-16") {
 		t.Errorf("UTF-16 gave %v", err)
 	}
@@ -231,7 +240,7 @@ func TestLeftAlone(t *testing.T) {
 
 // TestCheckRefuses tampers with a result in each way that is not one of blanks.
 func TestCheckRefuses(t *testing.T) {
-	const src = "sub f { 1 }\n# why\nmy $x = f(1, 'a b');  # end\nprint <<A;\nbody\nA\n\n=pod\n\ntext\n\n=cut\n\nprint $x -1;\n"
+	const src = "sub f { 1 }\n# why\nmy $x = f(1, 'a b');  # end\nprint <<A;\nbody\nA\n\n=pod\n\ntext\n\n=cut\n\nprint $x -1;\n$$ x 2;\n"
 	of := func(src string) *program {
 		p, err := read("test.pl", []byte(src), load.INC{}, cache)
 		if err != nil {
@@ -256,6 +265,8 @@ func TestCheckRefuses(t *testing.T) {
 		{"text", "texts", false},
 		{"$x -1", "$x - 1", false},              // a filehandle no more
 		{"$x -1;\n", "$x -1;\n# more\n", false}, // the rest is the same
+		{"$$ x 2", "$$x 2", false},
+		{"$$ x 2", "$$  x 2", true},
 	} {
 		out := strings.Replace(src, c.was, c.is, 1)
 		if out == src {

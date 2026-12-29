@@ -98,7 +98,7 @@ my $id = shift;                   my $id   = shift;
 my $name = shift;                 my $name = shift;
 ```
 
-`=>`, the `=` of assignments, and comments at the end of a line line up over lines that follow each other. A blank line, a line of comment, or an item that takes several lines ends the group.
+`=>`, the `=` of assignments, and comments at the end of a line line up over lines that follow each other. A blank line, a line of comment, or an item that takes several lines ends the group. A pair in a list whose value is broken for its length does not (*the coordinator, 2026-12-29*): its `=>` lines up, and those below it with it. *A builder's choice:* that is any pair with no line end inside brackets, so where the value starts on a line of its own, or is broken at operators. One whose brackets are open, as `headers => {`, still ends the group, since nothing tells there whether the author or psc opened them.
 
 **Which `=` line up** (*perigrin, 2026-12-29*): only those of neighbours of the same kind. Two are of the same kind if they
 
@@ -224,6 +224,7 @@ A string, a pattern, a comment and a `qw` list are never broken, so some lines s
 - What the parser reads in more than one way. It moves as a whole to its indentation, and its inside stays, but for the tabs before a line, which become spaces. *Found while building:* about 3 statements in 100 of perl's library have such a piece, but the piece itself is small, often one name. So only the smallest node with several readings stays. What stands around it is formatted, and so is a block inside it that all its readings have.
 - Whether there is a blank between a word psc does not know, as from a module that is not installed, and what follows it. `foo -1` and `foo - 1` can be two programs.
 - A file in which such a word stands before what may open a here-document, a pattern or a glob: `foo <<A`, `foo / 2; $x / 3`. If psc took it for an operator and perl does not, all that follows is read wrongly, before and after formatting alike, so the check cannot see it. The message names the line, the word, the module and what to write instead; `-I` and `PERL5LIB` say where the module is. A word with its package (`Other::f <<A`) is refused unless psc knows that sub, since any code may define it. *Found while building:* that is 7 of 10,838 files of the corpora.
+- A file with a line end between a sigil and a `$x` that has a subscript, as in `f(@⏎$x{a})`. psc reads `@$` and a word `x` there, before and after formatting alike. So the check of §7 looks at the text too: a `$` at the end of a variable and a name must touch in both texts, or in neither.
 
 ## 7. How it stays safe
 
