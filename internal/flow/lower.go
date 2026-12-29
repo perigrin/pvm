@@ -70,6 +70,7 @@ type lowerer struct {
 	// nicknames is, for a sub by its name, the others that a glob gives it.
 	nicknames map[varID][]varID
 	protos    map[varID]proto   // the prototypes of the subs that were lowered
+	named     map[varID]int     // and where the first text of each sub ends: only a word after it calls it
 	heads     map[string]string // and what the text says by each name after `sub`, or "?" where that is not one thing
 	twofold   int               // how many statements that are lowered for each context are open
 
@@ -84,6 +85,7 @@ type lowerer struct {
 	wanted    map[string]bool // the names they are asked for
 	unnamed   bool            // one was asked for more than its `use` names
 	bitwise   bool            // `|` and its like work on numbers only
+	reimports bool            // the file calls an import, which may give a name another sub
 	hinted    bool            // a module may turn signatures on
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
@@ -122,7 +124,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -132,6 +134,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
 	l.tying = has("tie") || has("dbmopen")
 	l.ties = has("tie") && tiesOld.Match(src)
+	l.reimports = importedLater.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
 	l.unnamed = l.unnamed || importCalled.Match(src)
 	l.reblesses = has("bless")
@@ -234,6 +237,8 @@ var (
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
 	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
+	// importedLater is a call of an import as the program runs, `My::Module->import("floor")` or `import My::Module "floor"`.
+	importedLater = regexp.MustCompile(`->\s*(?:import|export_to_level|export)\b|\bimport\s+[\w:]*[A-Z]`)
 	// subHead has what may be the prototype of a sub. A comment in it makes it another.
 	subHead = regexp.MustCompile(`^\s+[\w:]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
 	blank   = regexp.MustCompile(`\s+`)
@@ -1399,6 +1404,9 @@ func (l *lowerer) sub(n node, named bool) varID {
 	text, some := l.protoOf(n)
 	if some && code != 0 {
 		l.Program.vars[code].proto = true
+	}
+	if named && code != 0 && l.named[code] == 0 {
+		l.named[code] = l.at + n.Span().End
 	}
 	if named && some && code != 0 {
 		l.protos[code] = proto{text: text, end: l.at + n.Span().End}

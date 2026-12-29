@@ -326,7 +326,10 @@ func (l *lowerer) leaf(n node, ctx Context) Operand {
 		if strings.HasSuffix(s, "::") {
 			return Operand{kind: literal, fixed: text(strings.TrimSuffix(s, "::"))}
 		}
-		return l.call(n, nil, ctx, s) // or a class, or a sub that is declared later
+		if end := l.named[l.codeNamed(s)]; end == 0 || end > l.at+n.Span().Start { // a text, or what a module brought
+			return l.call(n, nil, ctx, "")
+		}
+		return l.call(n, nil, ctx, s)
 	case "LOOPEX":
 		l.jumpOut(n, s, "")
 		return l.never(n)
@@ -990,7 +993,7 @@ func (l *lowerer) from(name string) []*load.Facts {
 		}
 		return []*load.Facts{l.facts(name[:at])}
 	}
-	if l.subs[name] || l.wanted[name] || l.unnamed {
+	if l.subs[name] || l.wanted[name] || l.unnamed || l.reimports {
 		return nil
 	}
 	var out []*load.Facts
@@ -1116,13 +1119,16 @@ func (l *lowerer) choosesList(n node) bool {
 	return mayFold.MatchString(l.text(n.Child(0, 0)))
 }
 
+// refDeclared is a declaration with a reference in it: `my \$x`, `my ($x, \@y)`, `local (\$x)`.
+var refDeclared = regexp.MustCompile(`^(?:(?:my|our|state)\b[^\\]*|local\b[\s(]*)\\`)
+
 // renames is whether something in to gets another name for what is there: `\my $x = \$y`.
 func (l *lowerer) renames(to node) bool {
 	parts := split(down(to, true))
 	if len(parts) > 1 {
 		return slices.ContainsFunc(parts, l.renames)
 	}
-	return is(down(to, true), "term ::= REFGEN term") || strings.HasPrefix(l.text(down(to, true)), "my \\")
+	return is(down(to, true), "term ::= REFGEN term") || refDeclared.MatchString(l.text(down(to, true)))
 }
 
 func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand {
@@ -1132,7 +1138,7 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 		}
 		x := l.notDoneNode(n, false, ctx)
 		if !l.quiet { // two elements may be one place from now on
-			l.loosened = true
+			l.loosened, l.globs = true, l.globs || strings.Contains(l.text(to), "&") // and a sub another one
 			for id := len(l.ops) - 1; id >= 0; id-- {
 				if o := &l.ops[id]; o.Kind == opNotDone {
 					for _, v := range o.lends {
@@ -2355,7 +2361,10 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	}
 	onHandle := name == "print" || name == "printf" || name == "say" ||
 		sig.Invocant != nil || slices.ContainsFunc(sig.Params, func(p types.Param) bool { return p.Sigil == '*' })
-	if len(sigs) == 0 && core.Protos[name] == "" || l.tying && onHandle { // no builtin that CORE.tpm has, or code of a class
+	if l.tying && onHandle { // code of a class
+		return l.call(n, op.Args, ctx, "")
+	}
+	if len(sigs) == 0 && core.Protos[name] == "" { // no builtin that CORE.tpm has
 		return l.call(n, op.Args, ctx, name)
 	}
 	switch name {

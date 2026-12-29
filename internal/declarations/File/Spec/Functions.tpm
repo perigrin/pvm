@@ -2,7 +2,8 @@
 # ABOUTME: Measured on perl 5.42.0 with File::Spec::Functions 3.94: each forwards to the matching File::Spec method.
 package File::Spec::Functions;
 
-sub canonpath :export(ALL) :listop (Str $path) Str;
+multi sub canonpath :export(ALL) :listop (Str $path) Str;
+multi sub canonpath :export(ALL) :listop (Str|Undef $path) Str|Undef;
 sub catdir :export(ALL) (List[Str] @dirs) Str;
 # catfile() with zero parts pops undef off its own argument list and
 # returns it unchanged (measured: catfile() is undef, matching
@@ -17,7 +18,7 @@ sub updir :export(ALL) () Str;
 # File/Spec/Unix.tpm already declare a scalar candidate for: a count
 # (no_upwards, splitdir) or the last field (splitpath), each measured
 # the same way there (audit-C.md finding 24).
-multi sub no_upwards :export(ALL) (List[Str] @names) List[Str];
+multi sub no_upwards :export(ALL) (List[Str] @names) List;
 multi sub no_upwards :export(ALL) (List[Str] @names) Int;
 sub file_name_is_absolute :export(ALL) :listop (Str $path) Boolean;
 multi sub path :export(ALL) :listop () List[Str];
@@ -25,7 +26,8 @@ multi sub path :export(ALL) :listop () Int;
 
 sub devnull :export_ok(ALL) () Str;
 sub tmpdir :export_ok(ALL) :listop () Str;
-multi sub splitpath :export_ok(ALL) :listop (Str $path, Optional[Boolean] $no_file) List[Str];
+multi sub splitpath :export_ok(ALL) :listop (Str $path) List[Str];
+multi sub splitpath :export_ok(ALL) :listop (Str $path, Boolean $no_file) List;
 multi sub splitpath :export_ok(ALL) :listop (Str $path, Optional[Boolean] $no_file) Str;
 multi sub splitdir :export_ok(ALL) :listop (Str $path) List[Str];
 multi sub splitdir :export_ok(ALL) :listop (Str $path) Int;

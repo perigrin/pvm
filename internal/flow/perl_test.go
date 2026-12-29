@@ -552,13 +552,19 @@ func randomProgram(r *rand.Rand) string {
 	src := "use v5.40; no warnings; " + m.pick([]string{"no strict 'refs'; ", ""}) + "use feature qw(try defer keyword_any keyword_all bareword_filehandles);\n" +
 		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
 		"sub id { $_[0] } sub none { return } sub poke { $_[0] = c() ? [] : 'k' if c() } sub by { $a cmp $b } sub lst { (c() ? {} : 'l', $_[0]) } my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n" +
-		"sub two { ($_[1], $_[0]) } use List::Util (); use Scalar::Util (); use POSIX (); sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
+		"sub two { ($_[1], $_[0]) } sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
 	if m.Intn(3) == 0 {
 		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}
 	body := m.fill("B", 3) + m.fill("B", 3)
 	for range m.Intn(3) {
 		body += m.fill("B", 1+m.Intn(2))
+	}
+	all := m.Intn(4) == 0 // a module that is read may bless, or set a handler, so in most programs there is none
+	for _, module := range []string{"List::Util", "Scalar::Util", "POSIX"} {
+		if all || strings.Contains(body, module) {
+			src += "use " + module + " ();\n"
+		}
 	}
 	if strings.Contains(body, "block_it") {
 		src += "use Unread qw(block_it);\n"
