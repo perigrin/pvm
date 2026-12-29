@@ -904,7 +904,8 @@ func (r *run) declared(op *Op, args []Type) Type {
 	if t.none() {
 		return notKnown(nil, 0, op)
 	}
-	if t.values().all().Members&numLeaf != 0 { // a module says so too of a string that reads as a number, "0 but true"
+	// A module says Num too of a string that reads as a number, "0 but true", and a DualVar's parts may say the same.
+	if t.values().all().Members&(numLeaf|DualVar) != 0 {
 		t = t.withAll(value{Members: Str})
 	}
 	return t
