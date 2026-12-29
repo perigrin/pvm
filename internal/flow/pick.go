@@ -5,6 +5,7 @@ package flow
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -230,7 +231,28 @@ func (l *lowerer) settleSubs() {
 			continue
 		}
 		short := name[strings.LastIndex(name, ":")+1:]
-		x.unknown = x.unknown || l.globs || len(x.codes) == 0 || l.said[short] > count[short]
+		x.unknown = x.unknown || l.globs || len(x.codes) == 0 && (l.exports || len(l.nicknames[v]) == 0) || l.said[short] > count[short]
+		if a, ok := l.globals[name[:len(name)-len(short)]+"AUTOLOAD"]; ok && len(x.codes) == 0 && !l.exports && !l.globs && l.said[short] == 0 && v != a {
+			l.nicknames[v] = append(l.nicknames[v], a) // that is called until a glob gives it one
+			x.unknown = false
+		}
+	}
+	for more := true; more; {
+		more = false
+		for v, others := range l.nicknames {
+			x := &l.Program.vars[v]
+			for _, w := range others {
+				y := &l.Program.vars[w]
+				if !x.unknown && (y.unknown || y.proto) {
+					x.unknown, more = true, true
+				}
+				for _, b := range y.codes {
+					if !slices.Contains(x.codes, b) {
+						x.codes, more = append(slices.Clip(x.codes), b), true
+					}
+				}
+			}
+		}
 	}
 }
 

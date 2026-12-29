@@ -67,9 +67,11 @@ type lowerer struct {
 	globs    bool             // something is assigned to a glob, so a name may be another's
 	met      []string         // the names of the subs that were lowered, and how often the text has each
 	said     map[string]int
-	protos   map[varID]proto   // the prototypes of the subs that were lowered
-	heads    map[string]string // and what the text says by each name after `sub`, or "?" where that is not one thing
-	twofold  int               // how many statements that are lowered for each context are open
+	// nicknames is, for a sub by its name, the others that a glob gives it.
+	nicknames map[varID][]varID
+	protos    map[varID]proto   // the prototypes of the subs that were lowered
+	heads     map[string]string // and what the text says by each name after `sub`, or "?" where that is not one thing
+	twofold   int               // how many statements that are lowered for each context are open
 
 	questions []Question
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
@@ -121,7 +123,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -1396,8 +1398,10 @@ func (l *lowerer) sub(n node, named bool) varID {
 		}
 	}
 	text, some := l.protoOf(n)
-	if named && some && code != 0 {
+	if some && code != 0 {
 		l.Program.vars[code].proto = true
+	}
+	if named && some && code != 0 {
 		l.protos[code] = proto{text: text, end: l.at + n.Span().End}
 	}
 	if b == (node{}) && n.Symbol() != "bare_statement_utilize" {

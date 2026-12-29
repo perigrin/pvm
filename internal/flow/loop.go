@@ -1009,7 +1009,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 			return Type{}, false
 		}
 		for _, ref := range op.onto.refs {
-			if r.mayMeet(r.targets(&r.ops[ref], ref), x.self) {
+			if r.mayMeet(r.reaching(op, ref), x.self) {
 				return loose, true
 			}
 		}
@@ -1019,7 +1019,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		return Type{}, false
 	}
 	var out value
-	mine := r.standing(v)
+	mine := r.passed(r.standing(v))
 	if runs {
 		out = r.ask(question{othersFact, int32(b), v}).value
 		if r.lent(v, id) {
@@ -1035,7 +1035,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	}
 	there := r.lent(v, id) || mine != x.self // whether anything can lead to it by now
 	for _, ref := range op.onto.refs {
-		if to := r.targets(&r.ops[ref], ref); there && r.mayMeet(to, mine) {
+		if to := r.reaching(op, ref); there && r.mayMeet(to, mine) {
 			out = out.or(r.stored(id, op))
 		}
 	}
@@ -1052,6 +1052,16 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		}
 	}
 	return single(out), false
+}
+
+// reaching is the places that op may write where it writes to the pick ref. One that makes or moves elements, or puts others in
+// their place, writes to no other name of them.
+func (r *run) reaching(op *Op, ref OpID) places {
+	to := r.targets(&r.ops[ref], ref)
+	if op.Kind == opFill || op.Kind == opMove || op.Kind == opMake {
+		return to
+	}
+	return r.passed(to)
 }
 
 // mayMeet is whether one of the places a may be one of b: the same, or outside code reaches both.
@@ -1109,20 +1119,31 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 		return all()
 	}
 	var out value
+	names := mine
+	if x.kind != '@' && x.kind != '%' {
+		names = r.passed(mine)
+	}
 	for _, ref := range op.onto.refs {
 		t := &r.ops[ref]
 		if t.cell == v {
 			continue // it names it
 		}
+		to := r.targets(t, ref)
+		if more := r.reaching(op, ref).minus(to); more != "" && x.kind != '$' && r.mayMeet(more, r.passed(mine)) { // by an element of another kind
+			if x.sigil == '@' {
+				return all()
+			}
+			out = out.or(r.stored(id, op))
+		}
 		switch {
 		case x.kind == '$' || t.elem == '$':
+			to = r.reaching(op, ref)
 		case (t.elem == '[' || t.elem == '@') != (x.kind == '[' || x.kind == '@'):
 			continue
 		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.ofArgs(mine):
 			continue
 		}
-		to := r.targets(t, ref)
-		if !r.mayMeet(to, mine) {
+		if !r.mayMeet(to, names) {
 			continue
 		}
 		if x.sigil == '@' || op.Kind == opFill || op.Kind == opMove && t.elem != '{' || to.has(0) { // that may be a `$#a`
@@ -1139,9 +1160,9 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 			return all()
 		}
 	}
-	if x.kind == '$' && op.Kind != opTurn && op.Kind != opDeclare {
+	if op.Kind != opTurn && op.Kind != opDeclare {
 		for _, w := range op.writes {
-			if mine.has(w) {
+			if names.has(w) && r.vars[w].sigil == '$' {
 				out = out.or(r.written(id))
 			}
 		}
@@ -1149,11 +1170,21 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 	return single(out), false
 }
 
-// ofArgs is whether to has the arguments of a sub, two of which may be one place.
+// ofArgs is whether to has the arguments of a sub, or what else has elements two of which may be one place: those that
+// are elements of a container by a refalias.
 func (r *run) ofArgs(to places) bool {
 	for i := range to.len() {
-		if r.vars[to.at(i)].argsOf != none {
+		x := &r.vars[to.at(i)]
+		if x.argsOf != none {
 			return true
+		}
+		for _, ref := range x.renamed {
+			of := r.targets(&r.ops[ref], ref)
+			for j := range of.len() {
+				if r.vars[of.at(j)].sigil != '$' {
+					return true
+				}
+			}
 		}
 	}
 	return false

@@ -1098,6 +1098,9 @@ func (l *lowerer) renames(to node) bool {
 
 func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand {
 	if l.renames(to) {
+		if x, ok := l.refalias(n, to, from); ok && op == "=" {
+			return x
+		}
 		x := l.notDoneNode(n, false, ctx)
 		if !l.quiet { // two elements may be one place from now on
 			l.loosened = true
@@ -1187,11 +1190,149 @@ func (l *lowerer) assignScalar(n, to, from node) Operand {
 		return l.state(n, d, from)
 	}
 	x := l.expr(from, ScalarContext)
+	if l.globAlias(n, to, x) {
+		return x
+	}
 	l.assigned = true
 	target := l.expr(to, ScalarContext)
 	l.assigned = false
 	l.write(n, target, x)
 	return target
+}
+
+// refalias lowers `\x = from`, by which one variable or element gets another name for what from leads to. ok is false, and
+// nothing lowered, where to is anything else.
+func (l *lowerer) refalias(n, to, from node) (x Operand, ok bool) {
+	what := down(to, false)
+	if !is(what, "term ::= REFGEN term") {
+		return x, false
+	}
+	what = down(what.Child(0, 1), false)
+	of := what
+	if is(of, "myattrterm ::= KW_MY myterm") && l.text(of.Child(0, 0)) != "state" {
+		of = down(of.Child(0, 1), false)
+	}
+	if is(of, "scalar ::= PERLY_DOLLAR", "ary ::= PERLY_SNAIL", "hsh ::= PERLY_PERCENT_SIGN") {
+		of = of.Child(0, 0)
+	}
+	ctx, v := ScalarContext, varID(0)
+	switch s := l.text(of); of.Symbol() {
+	case "PERLY_DOLLAR", "PERLY_SNAIL", "PERLY_PERCENT_SIGN":
+		if ctx = listIf(s[0] != '$'); s == "$_" || s == "@_" {
+			return x, false
+		}
+	case "subscripted":
+		if k := kids(of, 0); k[0].Symbol() == "scalar" && len(k) == 4 {
+			sigil := map[string]string{"PERLY_BRACE_OPEN": "%", "PERLY_BRACKET_OPEN": "@"}[k[1].Symbol()]
+			if base := down(k[0], false); sigil != "" && (base.Symbol() == "PERLY_DOLLAR" || is(base, "scalar ::= PERLY_DOLLAR")) {
+				v = l.holder(sigil + plainName(l.text(base))[1:])
+			}
+		}
+		if v == 0 || l.Program.vars[v].argsOf != none || l.Program.vars[v].input {
+			return x, false
+		}
+	default:
+		return x, false
+	}
+	x = l.expr(from, ScalarContext)
+	l.assigned = true
+	target := l.expr(what, ctx)
+	l.assigned = false
+	switch {
+	case l.quiet:
+	case v != 0:
+		y := &l.Program.vars[v]
+		y.renamed = append(y.renamed, l.pick(n, '$', 0, x, nil, ScalarContext).op)
+		y.loosely, l.Program.renames = y.loosely || y.sigil == '@', true
+		l.renamed(n)
+	case target.kind == variable:
+		l.standFor(n, target.v, x)
+	default:
+		if v = l.ops[target.op].in; v == 0 {
+			return x, false
+		}
+		l.standFor(n, v, x)
+	}
+	return x, true
+}
+
+// globAlias lowers `*x = from` and `local *x = from` where x is a name that is followed and from a new reference, whose
+// kind says what of the name gets another place. It is false, and nothing lowered, for any other.
+func (l *lowerer) globAlias(n, to node, from Operand) bool {
+	to = down(to, false)
+	local := is(to, "term ::= KW_LOCAL term")
+	if local {
+		to = down(to.Child(0, 1), false)
+	}
+	name, ok := l.starName(to)
+	if !ok || from.kind != resultOf || l.ops[from.op].Kind != opNew || !followed.MatchString(name) || special.MatchString(name) {
+		return false
+	}
+	op := &l.ops[from.op]
+	sigil := map[Members]byte{ScalarRef: '$', ArrayRef: '@', HashRef: '%', CodeRef: '&'}[op.Type.Members]
+	if sigil == 0 || op.Type.list != nil {
+		return false
+	}
+	if sigil == '&' {
+		v := l.codeNamed(name)
+		if v == 0 || op.Name != "sub" || l.Program.vars[op.site].proto {
+			return false
+		}
+		if !l.quiet {
+			l.nicknames[v] = append(l.nicknames[v], op.site)
+		}
+		return true
+	}
+	v := l.global(string(sigil)+name, true)
+	if v == 0 {
+		return false
+	}
+	if l.quiet {
+		return true
+	}
+	if local { // and there is nothing else of the name until the scope ends
+		l.loosened = true
+		for _, s := range "$@%" {
+			if v := l.global(string(s)+name, true); v != 0 {
+				l.Program.vars[v].loosely = true
+			}
+		}
+	}
+	if l.exports { // the name may be read as one that a module put there
+		l.emit(n, Op{Kind: opMade, Args: []Operand{from}, Type: one(Void), loses: true})
+	}
+	l.standFor(n, v, from)
+	return true
+}
+
+// standFor makes v another name for what x leads to.
+func (l *lowerer) standFor(n node, v varID, x Operand) {
+	y := &l.Program.vars[v]
+	if y.sigil == '$' {
+		to := l.pick(n, '$', 0, x, nil, ScalarContext)
+		y = &l.Program.vars[v]
+		y.standsFor.refs = append(slices.Clip(y.standsFor.refs), to.op)
+		l.emit(n, Op{Kind: opTurn, Args: []Operand{to}, Step: 1, writes: []varID{v}, lends: []varID{v}, sure: true})
+		return
+	}
+	to := l.pick(n, y.sigil, 0, x, nil, ListContext)
+	y = &l.Program.vars[v]
+	y.standsFor.refs, y.loosely = append(slices.Clip(y.standsFor.refs), to.op), y.loosely || y.sigil == '@'
+	l.renamed(n)
+}
+
+// renamed notes that what a path leads to may be another place from here on.
+func (l *lowerer) renamed(n node) { l.emit(n, Op{Kind: opMade, Type: one(Void), runs: runsPlace}) }
+
+// starName is the name of the glob n, where the source says it.
+func (l *lowerer) starName(n node) (string, bool) {
+	if !is(n, "star ::= PERLY_STAR indirob", "gelem ::= star") {
+		return "", false
+	}
+	if b := down(n.Child(0, n.Children(0)-1), false); b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD") && b.Readings() == 1 {
+		return "", false
+	}
+	return strings.Trim(l.text(n), "*{} "), true
 }
 
 // state lowers `state $x = from`, which runs once, whenever that was.
@@ -1872,6 +2013,13 @@ func (l *lowerer) copied(items []Operand) bool {
 
 // function lowers a call of builtin name.
 func (l *lowerer) function(n node, name string, args []node, ctx Context) Operand {
+	if code := l.bodies[l.body].code; strings.TrimPrefix(name, "CORE::") == "__SUB__" && code != 0 {
+		x := result(l.emit(n, Op{Kind: opNew, Name: "sub", Type: one(CodeRef), site: code}))
+		if name == "__SUB__" && l.isSub(name) { // or a sub of a module
+			return l.choice(n, []Operand{x, l.call(n, nil, ScalarContext, "")}, ScalarContext)
+		}
+		return x
+	}
 	if name = strings.TrimPrefix(name, "CORE::GLOBAL::"); l.isSub(name) {
 		x := l.each2(args)
 		switch {
@@ -1893,10 +2041,6 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		return result(l.emit(n, Op{Kind: opBuiltin, Name: name, Args: []Operand{x}, Type: one(Scalar &^ Ref), runs: runsObject}))
 	}
 	switch name {
-	case "__SUB__":
-		if code := l.bodies[l.body].code; code != 0 {
-			return result(l.emit(n, Op{Kind: opNew, Name: "sub", Type: one(CodeRef), site: code}))
-		}
 	case "return":
 		l.returns(n, args)
 		return l.never(n)

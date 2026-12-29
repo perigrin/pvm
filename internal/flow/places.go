@@ -88,12 +88,13 @@ func (r *run) spill(p varID) Type {
 		}
 	case '&':
 		for _, b := range x.codes {
+			r.leak(value{to: r.vars[r.bodies[b].code].self}) // which a glob gave this name
 			r.leakAll(r.ask(question{returnFact, int32(b), varID(ListContext)}))
 			r.leakAll(r.ask(question{returnFact, int32(b), varID(ScalarContext)}))
 		}
 	default:
 		r.leak(r.ask(question{heldFact, int32(allKeys), p}).value)
-		r.leak(value{to: r.passed(x.self)})
+		r.leak(value{to: r.passed(r.standing(p))})
 	}
 	return one(Void)
 }
@@ -116,6 +117,9 @@ func (r *run) held(key keyID, p varID) value {
 			all = all.or(given.values().all())
 		}
 	}
+	for _, ref := range x.renamed {
+		all = all.or(r.elements(r.targets(&r.ops[ref], ref), '$', 0))
+	}
 	return all
 }
 
@@ -128,13 +132,20 @@ func (r *run) given(b bodyID) places {
 	return v.to
 }
 
-// passed is to with what the caller gave, for each @_ in it: its elements are other names for that.
+// passed is to with what else the elements of those places are names for: of an @_ what the caller gave.
 func (r *run) passed(to places) places {
 	out := to
 	for i := range to.len() {
-		if b := r.vars[to.at(i)].argsOf; b != none {
-			out = out.and(r.given(b))
+		x := &r.vars[to.at(i)]
+		if x.argsOf != none {
+			out = out.and(r.given(x.argsOf))
 		}
+		for _, ref := range x.renamed {
+			out = out.and(r.targets(&r.ops[ref], ref))
+		}
+	}
+	if out != to && r.renames { // which may be in another such place
+		return r.passed(out)
 	}
 	return out
 }
@@ -175,7 +186,7 @@ func (r *run) whole(v varID) value {
 	return out
 }
 
-// standing is the places that v is a name for: itself, and what a loop variable stands for.
+// standing is the places that v is a name for: itself, and what a loop, a glob or a refalias has it stand for.
 func (r *run) standing(v varID) places {
 	x := &r.vars[v]
 	out := x.self
@@ -254,7 +265,7 @@ func (r *run) leadsTo(v value, elem byte) places {
 func (r *run) leads(v varID, b blockID, at OpID) places {
 	x := &r.vars[v]
 	if r.vars[x.base].sigil != '$' {
-		return r.vars[x.base].self
+		return r.standing(x.base)
 	}
 	from := r.before(b, at, x.base).value
 	if x.kind == '[' || x.kind == '{' {
@@ -267,7 +278,7 @@ func (r *run) leads(v varID, b blockID, at OpID) places {
 func (r *run) targets(p *Op, id OpID) places {
 	switch {
 	case p.in != 0:
-		return r.vars[p.in].self
+		return r.standing(p.in)
 	case p.elem == 0:
 		return nowhere
 	}

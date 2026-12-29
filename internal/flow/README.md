@@ -54,6 +54,9 @@ What a place holds is known in two ways.
 - **All that was ever put there**, wherever: `heldFact`, by key where that is a constant. Every write by a reference goes
   there (`put`), and what is not followed is read from there.
 
+A place may have other names. `standsFor` says what a loop variable, or a variable that a glob or a refalias gave another
+place, may be a name for; `passed` adds what the elements of an `@_`, or of an array or hash with a refaliased element, are.
+
 A place is *out* (`outFact`) when outside code can reach it, and has any value from then on. So a rule that gives
 something to code that is not known has to `leak` it. A write that goes to a place that is not known, by a string, a glob
 or a name that a glob or a loop may have moved, is one to every place that is out.
@@ -146,7 +149,8 @@ get narrower by that. It finds rules that are not monotone.
 
 `opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable that its tokens
 name (all in sight, where code is made from a string), run anything, and leave each loop around it. These are such gaps
-today: `eval` with a string, `given`, aliases made by `\my $x = ...`, `class` fields, formats.
+today: `eval` with a string, `given`, `class` fields, formats, and of the aliases that `\my $x = ...` makes those of a
+list, of a sub, in a `foreach` and of an element that is reached by a reference.
 
 These are lowered, and have a wide type:
 
@@ -157,8 +161,10 @@ These are lowered, and have a wide type:
 - after a jump out of a block with a `defer`, or a `try` with a `finally`, what these write has any value;
 - `goto` to an expression is a call of it, and may reach any label too;
 - where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
-  sub may be any code. Where it only uses `*x` as a value, that is so for the variables called `x`;
-- what is sorted by a sub that writes `$a` or `$b` has any value from then on, and so has the result;
+  sub may be any code. `*x = \$y`, `\@y`, `\%y`, `\&f` and `sub {...}` are followed, with `local` too, where `x` is a plain
+  name; `*x = *y` and `*x = $ref` are not. Where it only uses `*x` as a value, that is so for the variables called `x`;
+- what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
+  `$b`, unless it has the prototype `$$`;
 - what an overload gives to look into, and what `use` gives to a module, is out;
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;

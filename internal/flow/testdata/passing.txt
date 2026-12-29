@@ -1,5 +1,5 @@
-types 299 of 420
-widest 147 of 651
+types 304 of 420
+widest 141 of 651
 reports 0
 
 a write replaces what its own name held
@@ -40,6 +40,7 @@ grep gives the variables themselves
 a call that writes and then dies has written
 another copy of a variable is not written by this name
 an earlier turn left another copy
+two package names for one variable
 looking inside undef makes a container
 bless is seen by every reference
 an unseen call may keep a reference and write later
@@ -123,6 +124,7 @@ adding to an unseen value gives a number or an object
 comparing an unseen value gives a truth, a number or an object
 an operator does not replace an unseen operand
 what comes from outside is a string
+a sub that is assigned while the program runs is not there before
 the block of `any` may write what it looks at
 a default with `//=` replaces an undef that was given
 a signature does not stop a sub from writing its arguments
@@ -217,11 +219,13 @@ is_bool tells a boolean from a number
 while tests what readline gives for undef
 two arguments may be one variable
 two elements of a reference to the arguments may be one variable
+two refaliased elements may be one variable
 an index is a whole number
 a sub called as a method takes anything
 asking whether a sub is there proves nothing
 a constant found while the program is compiled
 an argument may be another argument
+an element refaliased to another
 a function that perl always has
 a method on a handle by its bareword
 a constant test at the end of a sub
@@ -258,6 +262,7 @@ a list is not known until it is put there again
 a name before a fat comma need not be a key
 the sub that a sort is given
 the word Inf is text
+the arguments under a third name
 looking inside an element makes it
 s///r gives a copy and writes nothing
 an argument far along is not lost

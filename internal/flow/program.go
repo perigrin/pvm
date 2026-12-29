@@ -226,7 +226,9 @@ type cell struct {
 	argsOf  bodyID   // whose @_ it is, or none
 	part    bool     // whether what is written there is put in a part of a string
 
-	standsFor stands  // a loop variable: what it may be another name for
+	// standsFor is what it may be another name for: a loop variable, or what a glob or a refalias gave another place.
+	standsFor stands
+	renamed   []OpID  // of an array or a hash, the picks of the places that a refalias made elements of it
 	aliased   bool    // a package variable whose name may stand for another place, in a loop or by a glob
 	topic     bool    // and whether its name is that of a package variable, which other code may use
 	overInput bool    // and for an element of @ARGV
@@ -294,7 +296,8 @@ type Program struct {
 	reblesses bool // it may bless a pattern that it has a copy of
 	open      bool // outside code may call its subs and write its package variables
 	topics    bool // code uses `$_` where the loop that gives it a value is not known
-	handedOn  bool // something may have a reference to an @_, whose elements are other places too
+	handedOn  bool // something may have a reference to an array or hash whose elements are other places too
+	renames   bool // a refalias made some so
 	weakens   bool // a reference may go where others to the same place do
 	loosened  bool // an element is put back at the end of a scope, and nobody knows of what
 }
@@ -387,6 +390,7 @@ func (p *Program) finish() {
 		}
 	}
 	calledEarly := false
+	p.handedOn = p.handsOn()
 	for i := range p.ops {
 		op := &p.ops[i]
 		calledEarly = calledEarly || op.Kind == opCall && p.bodies[p.blocks[op.block].body].early
@@ -473,7 +477,6 @@ func (p *Program) finish() {
 		}
 		for _, v := range lent.vars {
 			x := &p.vars[v]
-			p.handedOn = p.handedOn || x.argsOf != none
 			x.lentBy = append(x.lentBy, id)
 			x.shared = true
 			x.early = x.early || b != x.body
@@ -491,10 +494,10 @@ func (p *Program) finish() {
 		if x.base != 0 {
 			x.shared = x.shared || p.vars[x.base].sigil == '$' || p.vars[x.base].shared || p.vars[x.by].shared
 		}
-		x.shared = x.shared || x.global || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.argsOf != none
+		x.shared = x.shared || x.global || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.borrows()
 		x.anytime = x.anytime || x.shared && p.anytime
 		switch {
-		case x.kind == '$' || x.base != 0 && p.handedOn && p.vars[x.base].sigil == '$' || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.argsOf != none:
+		case x.kind == '$' || x.base != 0 && (p.renames || p.handedOn && p.vars[x.base].sigil == '$') || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.borrows():
 			x.strikes = &p.strikes[atAny]
 		case x.sigil == '@' || x.kind == '[':
 			x.strikes = &p.strikes[atArray]
@@ -515,6 +518,26 @@ func (p *Program) finish() {
 			}
 		}
 	}
+}
+
+// borrows is whether elements of x may be places that have another name.
+func (x *cell) borrows() bool { return x.argsOf != none || len(x.renamed) > 0 }
+
+// handsOn is whether a reference may lead to an array or a hash whose elements are other places.
+func (p *Program) handsOn() bool {
+	seen := map[varID]bool{}
+	var lent stands
+	for i := range p.ops {
+		for _, v := range p.ops[i].lends {
+			if !seen[v] {
+				seen[v] = true
+				lent.vars = append(lent.vars, v)
+			}
+		}
+	}
+	lent = p.allNames(lent)
+	return p.renames || slices.ContainsFunc(lent.vars, func(v varID) bool { return p.vars[v].borrows() }) ||
+		slices.ContainsFunc(lent.refs, func(ref OpID) bool { return p.vars[p.ops[ref].in].borrows() })
 }
 
 // followCopies has a path followed where the same one of a copy of what it starts from is.
@@ -581,6 +604,10 @@ func (p *Program) strike(id OpID, op *Op) {
 		kinds = [4]bool{true, true, true, true}
 	}
 	for _, ref := range op.onto.refs {
+		if in := p.ops[ref].in; in == 0 && p.handedOn || p.vars[in].borrows() || len(p.vars[in].standsFor.refs) > 0 {
+			kinds = [4]bool{true, true, true, true} // it may be a place of any kind
+			break
+		}
 		switch p.ops[ref].elem {
 		case '[', '@':
 			kinds[atArray], kinds[atAny] = true, true
@@ -631,7 +658,7 @@ func (p *Program) mayBeAny(s stands) bool {
 		slices.ContainsFunc(s.vars, func(v varID) bool { return p.vars[v].any }) ||
 		slices.ContainsFunc(s.refs, func(ref OpID) bool {
 			in := p.ops[ref].in
-			return p.vars[in].any && in != 0 || p.tied && (in == 0 || p.vars[in].argsOf != none)
+			return p.vars[in].any && in != 0 || p.tied && (in == 0 || p.vars[in].borrows())
 		})
 }
 
