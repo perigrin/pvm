@@ -71,6 +71,8 @@ type Op struct {
 	Type       Type // what the source alone says of its result
 	Index      int
 	Step       int
+	// Of an operator, Step is 1 where it assigns to its first operand too, which may be undef then.
+	//
 	// Keep is, for a test, what is left of its operand's members where it holds and where it fails; an arm has the one.
 	Keep [2]Members
 
@@ -97,7 +99,9 @@ type Op struct {
 	compares comparing
 	// declares is what the module of the called sub says of it, and plain whether it has one argument, of one value.
 	declares []types.Signature
-	plain    bool
+	// wants is, for a builtin, what CORE.tpm says that each of its operands is.
+	wants []types.Type
+	plain bool
 	// copied stands in for Args, where the module says that the sub writes none of them.
 	copied []Operand
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
@@ -789,8 +793,24 @@ func (p *Program) lent(v varID, at OpID) bool {
 	if p.gotos || x.early || x.state || first <= at || p.blocks[p.ops[at].block].body != x.body {
 		return true
 	}
+	end, ok := p.loopOf(at)
+	return ok && first < end
+}
+
+// loopOf is where the outermost loop with operation at in it ends.
+func (p *Program) loopOf(at OpID) (end OpID, ok bool) {
 	i := sort.Search(len(p.loops), func(i int) bool { return p.loops[i].end > at })
-	return i < len(p.loops) && p.loops[i].start <= at && first < p.loops[i].end
+	if i < len(p.loops) && p.loops[i].start <= at {
+		return p.loops[i].end, true
+	}
+	return 0, false
+}
+
+// mayRepeat is whether operation at, of v's own body, may run a second time with the same v.
+func (p *Program) mayRepeat(v varID, at OpID) bool {
+	x := &p.vars[v]
+	_, ok := p.loopOf(at)
+	return ok || p.gotos || x.early || x.state || p.blocks[p.ops[at].block].body != x.body
 }
 
 // reaches is whether operation id, or any before it in its block, may write v without naming it. It costs less than to ask

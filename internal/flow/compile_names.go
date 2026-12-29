@@ -189,6 +189,9 @@ func (c *compiler) fitsDeclared(name string, n node, args []node, amper, bare bo
 	if len(sigs) == 0 {
 		return
 	}
+	if rests := c.rests(name, from, n.Span().Start); rests != nil {
+		c.other[n.Span().Start] = rests
+	}
 	sigs = slices.Clone(sigs)
 	most := 0
 	for i, s := range sigs {

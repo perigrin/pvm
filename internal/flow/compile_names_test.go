@@ -14,7 +14,7 @@ import (
 	"tamarou.com/pvm/internal/source"
 )
 
-// refuses checks the codes of the errors of each program, strict's too, on inc.
+// refuses checks the codes of the errors that perl gives of each program as it compiles it, strict's too, on inc.
 func refuses(t *testing.T, inc load.INC, programs map[string]string) {
 	t.Helper()
 	for src, want := range programs {
@@ -25,7 +25,7 @@ func refuses(t *testing.T, inc load.INC, programs map[string]string) {
 		}
 		var got []string
 		for _, d := range slices.Concat(a.Diagnostics, a.Strict) {
-			if d.Severity == source.Error {
+			if d.Severity == source.Error && d.Code != source.CodeTypeMismatch && d.Code != source.CodeCoercionMismatch {
 				got = append(got, d.Code)
 			}
 		}
@@ -58,7 +58,7 @@ func TestCarriedOverNames(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, d := range a.Diagnostics {
-				if d.Severity == source.Error && d.Code != source.CodeArityMismatch {
+				if d.Severity == source.Error && d.Code != source.CodeArityMismatch && d.Code != source.CodeTypeMismatch && d.Code != source.CodeCoercionMismatch {
 					t.Errorf("%q: %v", f[0], d)
 				}
 			}

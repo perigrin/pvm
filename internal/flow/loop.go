@@ -551,7 +551,7 @@ func (r *run) before(b blockID, at OpID, v varID) Type {
 		if x.any || x.loosely || (r.weakens || r.ties) && r.out(v) || x.anytime || !x.tracked {
 			return loose
 		}
-	case x.any || (r.weakens && len(x.lentBy) > 0 || r.tiesOne && r.lent(v, at)) && r.out(v):
+	case x.any || (r.weakens && len(x.lentBy) > 0 && r.lent(v, at) && (x.lentBy[0] != at || r.mayRepeat(v, at)) || r.tiesOne && r.lent(v, at)) && r.out(v):
 		return one(Scalar)
 	case x.loosely:
 		return single(r.ask(question{wholeFact, 0, v}).with(Undef))

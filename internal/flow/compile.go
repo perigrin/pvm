@@ -41,7 +41,8 @@ type compiler struct {
 	decls   map[string][]load.Decl // what the imports bring, by the full name, or "&" and the name where it is lexical
 	defined map[string][]load.Decl // the subs that modules have, by the full name
 	blocks  map[int]int            // where each block walked so far ends, by where it starts
-	quiets  map[int]quiet          // the warnings that are off from a byte on, where they change
+	quiets  map[int]quiet          // what is quiet from a byte on, where it changes
+	other   map[int]*load.Unread   // what may give the call at a byte another sub than the one it seems to call, as rests says it
 
 	quoted map[node]bool    // the words that perl takes for strings or names, and what `defined &f` asks of
 	alone  map[node]bool    // the words that braces hold alone
@@ -81,8 +82,16 @@ type lexical struct {
 	next      *lexical
 }
 
-// quiet is the warnings that a `no warnings` in force turned off. The reports are of no others.
-type quiet struct{ uninitialized, numeric bool }
+// quiet is the warnings that a `no warnings` in force turned off, the reports are of no others, and whether `strict refs`
+// is on, and named, as strictness has it.
+type quiet struct{ uninitialized, numeric, refs, refsNamed bool }
+
+// setRefs turns `strict refs` on or off where the words name it, or nothing.
+func (q *quiet) setRefs(on bool, words []string) {
+	if len(words) == 0 || slices.Contains(words, "refs") {
+		q.refs, q.refsNamed = on, true
+	}
+}
 
 // set turns the categories words off or on. No word, or FATAL or NONFATAL alone, is all of them, and `use warnings
 // "-numeric"` turns one off.
@@ -121,7 +130,7 @@ type frame struct {
 func compile(root node, src []byte, loaded *load.Result, facts func(module string) *load.Facts, h *halt) *compiler {
 	c := &compiler{src: src, root: root, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
-		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{},
+		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{}, other: map[int]*load.Unread{},
 		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
 		xs: map[string]bool{}, named: map[node]naming{}, declares: map[node]Symbol{}, never: map[node]bool{}}
 	for _, d := range loaded.Decls {
@@ -162,12 +171,17 @@ func (c *compiler) report(d source.Diagnostic) {
 		c.strictly = append(c.strictly, d)
 		return
 	}
+	c.diagnostics = append(c.diagnostics, resting(d))
+}
+
+// resting is d, as a note where it rests on an import that was not read.
+func resting(d source.Diagnostic) source.Diagnostic {
 	if u := d.Unread; u.Module != "" {
 		d.Severity = source.Info
 		d.Kept = d.Message + ", unless " + load.WithoutLine(u.Cause()) + ", changes that"
 		d.Message += ", unless " + u.Cause() + ", changes that"
 	}
-	c.diagnostics = append(c.diagnostics, d)
+	return d
 }
 
 // refuse reports n as what perl refuses, and rules out the reading that has it, unless that rests on something that was
@@ -445,9 +459,13 @@ func (c *compiler) pragma(n node, r int) {
 		c.quiet.set(!use, words)
 	case module == "strict" && read:
 		c.strict.set(use, words)
+		c.quiet.setRefs(use, words)
+	case module == "strict" && !use: // which ones is not known
+		c.quiet.setRefs(false, nil)
 	case use && versionAtLeast(module, 11):
 		c.strict.subs = c.strict.subs || !c.strict.subsNamed
 		c.strict.vars = c.strict.vars || !c.strict.varsNamed
+		c.quiet.refs = c.quiet.refs || !c.quiet.refsNamed
 		if versionAtLeast(module, 35) {
 			c.quiet.set(false, nil)
 		}
@@ -470,11 +488,14 @@ func (c *compiler) hints(n node) {
 	for _, h := range c.loaded.Hints {
 		switch {
 		case h.Pos != n.Span().End:
+			continue
 		case h.Pragma == "warnings":
 			c.quiet.set(!h.On, h.Args)
 		case h.Pragma == "strict":
 			c.strict.set(h.On, h.Args)
+			c.quiet.setRefs(h.On, h.Args)
 		}
+		c.quiets[h.Pos] = c.quiet
 	}
 }
 

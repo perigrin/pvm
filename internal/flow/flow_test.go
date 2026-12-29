@@ -700,6 +700,9 @@ func TestProofs(t *testing.T) {
 		"value, a list":   "my $y = do { [] if ( my ($x) = @_ ) };\n#: $y  Int | ArrayRef",
 		"value, its own":  "my $x = $_[0] ? {} : 0;\nmy $y = do { ( $x ||= 1 ) unless ref $x };\n#: $y  Scalar",
 		"value, constant": "my $y = do { if (0) { [] } };\n#: $y  Int",
+		"an operand":      any + "my $y = defined $x && !ref $x && $x;\n#: $y  Str | False | DualVar | Glob | Blessed[Ref]\nmy $z = defined $x || $x;\n#: $z  Undef | True",
+		"operands":        "my ( $x, $y ) = ( $_[0] ? [] : undef, $_[1] ? {} : undef );\nmy $z = ( defined $x || defined $y ) && ( $x || $y );\n#: $z  Undef | False | ArrayRef | HashRef",
+		"what ref gives":  "my $x = $_[0] ? [] : 'C';\nmy $y = ref $x || $x;\n#: $y  Str",
 	})
 }
 
@@ -722,6 +725,8 @@ func TestDeclared(t *testing.T) {
 		"keys of a hash":      "my %h;\nmy ($x) = keys %h;\nmy $n = keys %h;\n#: $x  Undef | Str\n#: $n  Int",
 		"keys of an array":    "my @a;\nmy ($x) = keys @a;\n#: $x  Undef | Int",
 		"fields":              "my ($x) = split /,/, 'a';\nmy $n = split /,/, 'a';\n#: $x  Undef | Str\n#: $n  Int",
+		"fields' groups":      "my ( undef, $x ) = map { $_ } split /,/, 'a,b';\nmy @l = split /,/, 'a,b';\npush @l, 1;\nfor my $y (@l) {\n#: $y  Str\n}\nfor my $z ( split /(,)|b/, 'abc' ) {\n#: $z  Undef | Str\n}",
+		"shifts":              "no feature 'bitwise';\nmy $x = '8';\nmy $y = $x >> 1;\nmy $z = $x & 10;\nmy $w = $x & $x;\n#: $y  Int\n#: $z  Int\n#: $w  Str",
 		"a part of a text":    "my $x = substr 'ab', 5;\n#: $x  Undef | Str",
 		"keys of a tied one":  "tie my %h, 'T';\nmy ($x) = keys %h;\nmy $y = each %h;\nmy ($z) = each %h;\nmy $n = %h;\n#: $x  Scalar\n#: $y  Scalar\n#: $z  Scalar\n#: $n  Scalar",
 		"nothing, many times": "my @x = () x 4;\nmy ($y) = ( qw(a b) x 2, 1 );\n#: $x[0]  Undef\n#: $y  Str",

@@ -194,7 +194,8 @@ func (l *lowerer) operator(n node, name string, args ...Operand) Operand {
 		}
 	}
 	op := Op{Kind: opOperator, Name: name, Args: args, runs: runsObject}
-	if !l.bitwise {
+	number := func(a Operand) bool { return a.kind == literal && a.fixed.kind == aNumber }
+	if !l.bitwise && name != "<<" && name != ">>" && !slices.ContainsFunc(args, number) {
 		op.Index = 1
 	}
 	return result(l.emit(n, op))
@@ -286,8 +287,26 @@ func (l *lowerer) scalarMade(x Operand) {
 	}
 }
 
+// spares notes that perl may write to each of xs: it makes the container where `@$r` leads to none, and does not die.
+func (l *lowerer) spares(xs ...Operand) {
+	for _, x := range xs {
+		if x.kind != resultOf {
+			continue
+		}
+		switch op := &l.ops[x.op]; op.Kind {
+		case opList, opChoice, opArm:
+			l.spares(op.Args...)
+		case opPlace:
+			if op.in == 0 && x.op > 0 && l.ops[x.op-1].Kind == opMakeContainer && l.ops[x.op-1].Step == 0 {
+				l.ops[x.op-1].Step = 2
+			}
+		}
+	}
+}
+
 // makes has the elements that x names there, as perl does for one that it may write to.
 func (l *lowerer) makes(n node, x Operand) {
+	l.spares(x)
 	if l.elemental(x) {
 		l.emit(n, Op{Kind: opMake, Args: []Operand{x}})
 	}
@@ -327,6 +346,7 @@ func (l *lowerer) write(n node, target, x Operand) {
 			}
 		}
 		l.scalarMade(target)
+		l.spares(target)
 	}
 	l.globs = l.globs || s.glob && !l.quiet
 	if s.other {
@@ -382,8 +402,7 @@ func (l *lowerer) leaf(n node, ctx Context) Operand {
 			if strings.HasPrefix(s, "$#$$") {
 				x = l.pick(n, '$', 0, x, nil, ScalarContext)
 			}
-			l.opened(n, x, ArrayRef, false)
-			return l.lastIndex(n, l.pick(n, '@', 0, x, nil, ListContext))
+			return l.lastIndex(n, l.deref(n, '@', x, ListContext))
 		}
 		return l.lastIndex(n, l.allOf(n, plainName("@"+s[2:]), ListContext))
 	case "FUNC0SUB", "UNIOPSUB", "LSTOPSUB", "NOAMP", "PRIVATEREF":
@@ -401,6 +420,7 @@ func wordly(s string) bool {
 
 // lastIndex is `$#a` of the array that x picks.
 func (l *lowerer) lastIndex(n node, x Operand) Operand {
+	l.spares(x)
 	return result(l.emit(n, Op{Kind: opMade, Name: "$#", Args: []Operand{x}, Type: one(Int), names: stands{other: true, part: true}}))
 }
 
@@ -818,8 +838,8 @@ func (l *lowerer) exprs(n node) []Operand {
 
 // logical lowers `&&`, `||` and `//`, which give the left operand itself where they stop at it.
 func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
-	stop, on, end := l.newBlock(), l.newBlock(), l.newBlock()
 	if ctx == VoidContext && name != "//" {
+		stop, on := l.newBlock(), l.newBlock()
 		from, keep := len(l.values), truth[0]
 		if name == "&&" {
 			keep = truth[1]
@@ -834,31 +854,99 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 		l.gaveOneOf(n, from, a, b, keep)
 		return l.nothing(n, ScalarContext)
 	}
-	x, won, at := l.matchOr(a, name != "//")
-	keep, stops := l.testOf(name)
-	if x.kind == literal { // as in cond
-		l.made(a, one(Void))
-	}
-	switch {
-	case x.kind != literal:
-		test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
-		out := [2]blockID{on, on}
-		out[stops] = stop
-		l.fork(test, out, at, won)
-	case name == "//" || x.fixed.truth() == (stops == 0):
-		l.jump(stop)
-	default:
-		l.jump(on)
-	}
-	l.start(stop)
-	left := l.arm(n, x, ScalarContext, keep[stops])
-	l.jump(end)
-	l.start(on)
-	var right Operand
-	l.mayRun(func() { right = l.arm(n, l.expr(b, ctx), ctx, everything) })
+	end := l.newBlock()
+	arms := l.stops(n, name, a, end)
+	l.mayRun(func() { arms = append(arms, l.arm(n, l.expr(b, ctx), ctx, everything)) })
 	l.jump(end)
 	l.start(end)
-	return l.choice(n, []Operand{left, right}, ctx)
+	return l.choice(n, arms, ctx)
+}
+
+// stops lowers a, the left operand of n, which is a `name`, and goes on where that does not stop at it. It gives what n
+// has on each way on which it does, all of which go to end.
+func (l *lowerer) stops(n node, name string, a node, end blockID) []Operand {
+	keep, stops := l.testOf(name)
+	if left, right, ok := l.sameAgain(a, name); ok { // (a && b) && c is a && (b && c), and what a proves holds for c
+		from := len(l.values)
+		arms := l.stops(n, name, left, end)
+		l.mayRun(func() { arms = append(arms, l.stops(n, name, right, end)...) })
+		l.gaveOneOf(down(a, true), from, left, right, keep[stops])
+		return arms
+	}
+	stop, on := l.newBlock(), l.newBlock()
+	out := [2]blockID{on, on}
+	out[stops] = stop
+	var x Operand
+	if is, ok := l.tells(a); ok && name != "//" {
+		l.cond(a, out[0], out[1])
+		l.start(stop)
+		x = result(l.emit(a, Op{Kind: opMade, Name: "text", Type: one(is)}))
+	} else {
+		var won func()
+		var at int
+		x, won, at = l.matchOr(a, name != "//")
+		if x.kind == literal { // as in cond
+			l.made(a, one(Void))
+		}
+		switch {
+		case x.kind != literal:
+			l.fork(l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject}), out, at, won)
+		case name == "//" || x.fixed.truth() == (stops == 0):
+			l.jump(stop)
+		default:
+			l.jump(on)
+		}
+		l.start(stop)
+	}
+	arm := l.arm(n, x, ScalarContext, keep[stops])
+	l.jump(end)
+	l.start(on)
+	return []Operand{arm}
+}
+
+// sameAgain is the operands of a where that is the operator name too.
+func (l *lowerer) sameAgain(a node, name string) (left, right node, ok bool) {
+	a = down(a, true)
+	switch {
+	case is(a, "expr ::= expr ANDOP expr", "termbinop ::= term ANDAND term"):
+		ok = name == "&&"
+	case is(a, "expr ::= expr OROP expr", "termbinop ::= term OROR term"):
+		op := l.text(a.Child(0, 1))
+		ok = name == "||" && op != "xor" && op != "^^"
+	case is(a, "termbinop ::= term DORDOR term"):
+		ok = name == "//"
+	}
+	if ok {
+		left, right = a.Child(0, 0), a.Child(0, 2)
+	}
+	return left, right, ok
+}
+
+// tells is what n gives where it is a test that says something of its operand, which cond lets through on each way.
+func (l *lowerer) tells(n node) (Members, bool) {
+	n = down(n, true)
+	switch {
+	case is(n, "termunop ::= PERLY_EXCLAMATION_MARK term", "term ::= NOTOP listexpr"):
+		_, ok := l.tells(n.Child(0, 1))
+		return Boolean, ok && !(l.text(n.Child(0, 0)) == "not" && l.isSub("not"))
+	case is(n, "termrelop ::= term NCRELOP term"):
+		return Boolean, !l.subs["isa"]
+	case is(n, "eqopchain ::= term CHEQOP term"):
+		how := l.text(n.Child(0, 1))
+		a, _, _, one := l.asks(down(n.Child(0, 0), true))
+		b, _, _, other := l.asks(down(n.Child(0, 2), true))
+		return Boolean, (how == "eq" || how == "ne") && (one && a != "defined" || other && b != "defined")
+	}
+	name, keep, _, ok := l.asks(n)
+	switch {
+	case !ok:
+		return 0, false
+	case keep == isDefined || keep == isNumber || keep == isBoolean:
+		return Boolean, true
+	case name == "ref":
+		return Str | False, true
+	}
+	return Undef | Str, true
 }
 
 // matchOr is n as one value. Where it is a match, and tested says that a test of its truth follows, won is what is still
@@ -1353,7 +1441,11 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 	x := l.expr(to, ScalarContext)
 	l.makes(n, x)
 	y := l.expr(from, ScalarContext)
-	l.write(n, x, l.operator(n, strings.TrimSuffix(op, "="), x, y))
+	z := l.operator(n, strings.TrimSuffix(op, "="), x, y)
+	if z.kind == resultOf {
+		l.ops[z.op].Step = 1
+	}
+	l.write(n, x, z)
 	return x
 }
 
@@ -1722,6 +1814,7 @@ func (l *lowerer) local(n, what node, ctx Context) Operand {
 	l.assigned = false
 	own := l.own == n
 	x := l.expr(what, ctx)
+	l.spares(x)
 	s := l.operand(x)
 	l.input = l.input || !l.quiet && inputs.MatchString(l.text(what))
 	if l.quiet {
@@ -1987,10 +2080,10 @@ func (l *lowerer) slice(n node, k []node, ctx Context, whole bool) Operand {
 	switch {
 	case is(of, "sliceme ::= term ARROW PERLY_SNAIL", "kvslice ::= term ARROW PERLY_PERCENT_SIGN"):
 		x = l.expr(of.Child(0, 0), ScalarContext)
-		l.opened(n, x, kind, false)
+		l.opened(n, x, kind, true)
 	case of.Readings() == 1 && of.Children(0) == 2: // @$r{...}
 		x = l.expr(of.Child(0, 1), ScalarContext)
-		l.opened(n, x, kind, false)
+		l.opened(n, x, kind, true)
 	default:
 		in = l.holder(sigil + plainName(l.text(of))[1:])
 		known = in != 0
@@ -2065,6 +2158,7 @@ func (l *lowerer) callBy(n node, name string, block []Operand, args []node, ctx 
 	if x.kind == resultOf && !l.quiet {
 		op := &l.ops[x.op]
 		op.copied = copies
+		op.Name = name
 		op.declares, op.plain = l.declares(name, ctx), len(args) == 1 && len(block) == 0 && l.single(args[0])
 	}
 	return x
@@ -2120,6 +2214,7 @@ func (l *lowerer) run(n node, code varID, callee Operand, args []Operand, ctx Co
 		op.shares = l.args()
 	}
 	l.lendsEnd(n, args)
+	l.spares(args...)
 	if l.ofCaller(ctx) {
 		op.Step = 1
 	}
@@ -2616,7 +2711,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		}
 		picked = append(picked, x)
 	}
-	op.Args = picked
+	op.Args, op.wants = picked, wantedOf(sigs, len(picked))
 	if name == "defined" && len(picked) == 1 {
 		l.scalarMade(picked[0])
 	}
@@ -2663,6 +2758,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	case "write": // a format
 		op.runs = runsAny
 	case "split":
+		if ctx == ListContext && len(args) > 0 && groupless.MatchString(l.text(down(args[0], true))) {
+			op.Type = anyOf(value{Members: Str})
+		}
 		if l.evalled {
 			l.evalString(n, VoidContext)
 		}
@@ -2693,6 +2791,31 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	}
 	return result(id)
 }
+
+// wantedOf is what any of sigs takes at each of the first n positions.
+func wantedOf(sigs []types.Signature, n int) []types.Type {
+	out := make([]types.Type, n)
+	for i := range out {
+		for _, s := range sigs {
+			if len(s.Params) == 0 || i >= len(s.Params) && !s.Params[len(s.Params)-1].Slurpy() {
+				continue
+			}
+			p := s.Params[min(i, len(s.Params)-1)]
+			t := p.Type
+			if p.Element != types.Unknown {
+				t = p.Element
+			}
+			if t == types.Unknown || p.Alias {
+				t = types.Any
+			}
+			out[i] |= t
+		}
+	}
+	return out
+}
+
+// groupless is the patterns that surely have no group: a `split` by one gives no undef.
+var groupless = regexp.MustCompile(`^(?:m\s*)?["'/][^"'/($@]*["'/]\w*$`)
 
 // containers is, for each of args, whether it is an array or a hash, which decides between the candidates of a builtin.
 func (l *lowerer) containers(args []node) []types.Type {

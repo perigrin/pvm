@@ -249,6 +249,16 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 		if op.runs != runsNothing && !r.back.has(r.before(op.block, id, q.v).Members) && r.wasRuledOut(q.v, op.block, id) {
 			return cause{ruledOut, op.Start, op.End}, true
 		}
+		if t, _ := r.hit(id, q.v); t.Members&Scalar == Scalar { // it may have been written or not, by code that is not read
+			return cause{unseen, op.Start, op.End}, true
+		}
+	case wholeFact, othersFact: // whether it is there yet, or no longer, as other code reads it is not known
+		return cause{reason: unseen}, r.back.of == Undef && r.vars[q.v].group == 0
+	case afterFact:
+		op := &r.ops[q.a]
+		if r.back.of == Undef && op.Kind == opWrite && op.perhaps && r.ops[op.Args[1].op].Name == "outside" { // what a `read` that fails leaves
+			return cause{declares, op.Start, op.End}, true
+		}
 	}
 	return cause{}, false
 }

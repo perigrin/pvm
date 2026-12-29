@@ -1,0 +1,130 @@
+// ABOUTME: Tests of what is reported of values that do not fit what reads them.
+// ABOUTME: Each program was tried with perl 5.42.0 and 5.44.0: an error is what both die of or warn of.
+
+package flow
+
+import (
+	"fmt"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/source"
+)
+
+func TestReports(t *testing.T) {
+	plain, all := Options{}, Options{WarnPossibleUndef: true, WarnPossibleMismatch: true, WarnLossyCoercion: true}
+	for _, x := range []struct {
+		src  string
+		want string // each report as its severity, the text it is at, and what it says
+		o    Options
+	}{
+		// operands
+		{`my $u; my $x = $u + 1;`, `error $u: left operand of "+": expected Num, got Undef`, plain},
+		{`my $u; my $x = 1 - $u;`, `error $u: right operand of "-": expected Num, got Undef`, plain},
+		{`my $u; my $x = -$u;`, `error $u: operand of "-": expected Num, got Undef`, plain},
+		{`my $u; my $x = "a $u";`, `error $u: part of a string: expected Str, got Undef`, plain},
+		{`my $u; my $x = $u . "a";`, `error $u: left operand of ".": expected Str, got Undef`, plain},
+		{`my $u; my $x = $u == 1;`, `warning $u: left operand of "==": expected Num, got Undef`, plain},
+		{`my $u; my @x = 1 .. $u;`, `error $u: end of the range: expected Int, got Undef`, plain},
+		{`my $u; $u =~ /x/;`, `error $u: left operand of "=~": expected Str, got Undef`, plain},
+		{`my $x = "abc"; my $y = $x + 1;`, `warning $x: left operand of "+": expected Num, got Str`, plain},
+		{`my $x = "abc" * 2;`, `warning "abc": left operand of "*": expected Num, got Str`, plain},
+		{`my @l = (1, 2); my $x = "a" . $l[5];`, `error $l[5]: right operand of ".": expected Str, got Undef`, plain},
+		{`my $x = @ARGV ? 1 : undef; my $y = $x + 1;`,
+			`info $x: left operand of "+": expected Num, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
+		{`my $x = @ARGV ? 1 : "hello"; my $y = $x + 1;`, ``, plain},
+		{`my $x = @ARGV ? 1 : "hello"; my $y = $x + 1;`,
+			`info $x: left operand of "+": expected Num, got Str; line 1 gives the Str, on one path of several`, all},
+		// what perl takes without a word
+		{`my $u; $u++; my $v; $v .= "a"; my $w; $w += 1; my $x = !$u; my $y = $v // 1; my $z = defined $u;`, ``, all},
+		{`my $x = "10" + 1; $x = " 1e3 " * 2; $x = "0 but true" + 5; $x = "inf" + 1; my $y = "3"; $x = $y + 1;`, ``, all},
+		{`my $x = \*STDOUT; print $x "a"; my $n = 1 . 2; $n = "a" lt 3; $n = !!1 + 1;`, ``, all},
+		{`my $x = -"abc";`, ``, all},
+		{`my ($x) = @_; my $r = []; my $n = 0 + $x; $n = $x * 1; my $s = "" . $r; $s = $r . ""; $n = $r + 0; $n = $r / 1;`, ``, all},
+		{`my $h = {}; my $x = $h == $h ? 1 : 2;`, "warning $h: lossy coercion of HashRef to Num\nwarning $h: lossy coercion of HashRef to Num", all},
+		// arguments
+		{`my $u; my $x = lc $u;`, `error $u: call to lc: argument 1 expects Str, got Undef`, plain},
+		{`my $u; print "a", $u;`, `error $u: call to print: argument 2 expects Str, got Undef`, plain},
+		// known misses: perl warns here too, and CORE.tpm says of these lists only that they are lists
+		{`my $u; my $x = join ",", 1, $u; $x = sprintf "%s", $u;`, ``, plain},
+		{`my $u; my $x = length $u; open my $fh, "<", "x"; my $y = ref $u;`, ``, plain},
+		{`my $x = length [];`, `warning []: lossy coercion of ArrayRef to Undef|Str`, all},
+		{`use MIME::Base64; my $x = encode_base64(undef);`, `error undef: call to encode_base64: argument 1 expects Str, got Undef`, plain},
+		{`use Scalar::Util 'weaken'; weaken(5);`, `error 5: call to weaken: argument 1 expects Undef|Ref, got Int`, plain},
+		{`use Scalar::Util 'weaken'; my $n = 5; weaken($n);`, `error $n: call to weaken: argument 1 expects Undef|Ref, got Int`, plain},
+		{`use Scalar::Util 'weaken'; my $r = []; weaken($r); sub reftype { 1 } reftype(1); use Scalar::Util 'blessed'; blessed(undef);`, ``, all},
+		{`use Not::There; my $x = lc(undef); print undef;`, "info undef: call to lc: argument 1 expects Str, got Undef, unless Not::There, which is not found, changes that\nerror undef: call to print: argument 1 expects Str, got Undef", plain},
+		{`sub lc { 1 } my $x = CORE::lc(undef);`, `error undef: call to lc: argument 1 expects Str, got Undef`, plain},
+		{`my $u; close $u; my $v; eof($v); my $w; open $w, "<", "x"; close $w;`,
+			"error $u: call to close: argument 1 expects Glob, got Undef\nerror $v: call to eof: argument 1 expects Str|Glob, got Undef", plain},
+		{`my $w = @ARGV ? undef : \*STDIN; close $w;`, ``, all},
+		// what may be undef by then, or not
+		{`my $x; $x = 5; my $c = sub { print $x }; $c->();`, ``, plain},
+		{`use NoSuchModule; my $n; sub t { my ($v) = @_; ++$n; print $v ? "a" : "b", "$n" } t(1);`, ``, plain},
+		{`my $b; read(STDIN, $b, 5); print $b;`, ``, plain},
+		{`my $x = 1; sub f { $x = undef if @ARGV } f(); print $x;`, `info $x: call to print: argument 1 expects Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
+		// keys
+		{`my ($k, %h); my $x = $h{$k};`, `error $k: hash key expects Str, got Undef`, plain},
+		{`my ($k, @a); my $x = $a[$k];`, `error $k: array index expects Num, got Undef`, plain},
+		{`my %h; my @x = @h{()};`, ``, all},
+		// what is looked into
+		{`use strict; my $u; my @x = @$u;`, `error $u: Can't use an undefined value as an ARRAY reference`, plain},
+		{`use strict; my $u; my $x = $$u;`, `error $u: Can't use an undefined value as a SCALAR reference`, plain},
+		{`use strict; my $u; my @x = map { 1 } @$u; my $v; for (@$v) { } my $w; my $l = $#$w; my $q; f(@$q); my $p; push @$p, 1; my $o; my $r = \@$o; sub f { 1 }`, ``, plain},
+		{`my $x = 1; my $r = \substr($x, 0, 1); $$r = 2; $r = \(my $y = 1); $$r = 2; my $z = ${\__FILE__};`, ``, all},
+		{`use strict; my $u; my @x = @$u[0, 1]; my $v; my $x = $v->[0][1]; my $w; @$w = 1;`, ``, plain},
+		{`my $x = {}; my $y = $x->[0];`, `error $x: Not an ARRAY reference: this is a HashRef`, plain},
+		{`use strict; my $x = 5; my $y = $x->[0];`, `error $x: Can't use a string as an ARRAY ref while "strict refs" in use: this is an Int`, plain},
+		{`my $x = 5; my $y = $x->[0]; use strict;`, ``, plain},
+		{`use strict; { no strict 'refs'; my $x = "a"; my $y = @$x; }`, ``, plain},
+		// what the file turned off
+		{`no warnings; my $u; my $x = $u + 1; $x = "abc" + 1;`, ``, all},
+		{`no warnings 'numeric'; my $x = "abc" + 1;`, ``, all},
+		{`use strict; no warnings; my $u; my @x = @$u;`, `error $u: Can't use an undefined value as an ARRAY reference`, plain},
+		// one fault is one report
+		{"my $u;\nmy $x = $u + 1;\n$x = $u * 2; if ($x) { $x = \"$u\" }", `error $u: left operand of "+": expected Num, got Undef`, plain},
+		{"my $u;\nif (@ARGV) { $x = $u + 1 } else { $x = $u - 1 }",
+			"error $u: left operand of \"+\": expected Num, got Undef\nerror $u: left operand of \"-\": expected Num, got Undef", plain},
+		// what is not reached, or may not be so
+		{`my $u; if (0) { my $x = $u + 1 }`, ``, plain},
+		{`my ($x) = @_; my $y = $x + 1;`, ``, plain},
+		{`my ($x) = @_; my $y = $x + 1;`, ``, all}, // of what nothing says what it is
+		{`my ($x) = "a" =~ /b(.)?/; my $y = $x . 1;`, `info $x: left operand of ".": expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, plain},
+		{`my $x = shift @ARGV; my $y = $x . 1;`, `error $x: left operand of ".": expected Str, got Undef|Str`, Options{WarnPossibleUndef: true}},
+	} {
+		a, err := x.o.Analyze("program.pl", []byte(x.src), cache, load.INC{})
+		if err != nil {
+			t.Errorf("%s: %v", x.src, err)
+			continue
+		}
+		got := ""
+		for _, d := range a.Diagnostics {
+			got += fmt.Sprintf("\n%s %s: %s", d.Severity, x.src[d.StartByte:d.EndByte], d.Message)
+		}
+		if got = got[min(1, len(got)):]; got != x.want {
+			t.Errorf("%s:\n%s\nwant\n%s", x.src, got, x.want)
+		}
+	}
+}
+
+func TestReportCodes(t *testing.T) {
+	for src, want := range map[string]string{
+		`my $x = lc(undef);`:                              source.CodeTypeMismatch,
+		`use MIME::Base64; my $x = encode_base64(undef);`: source.CodeCoercionMismatch,
+		`my $u; my $x = $u + 1;`:                          source.CodeCoercionMismatch,
+		`my @l = (1); my $u; my $x = $l[$u];`:             source.CodeTypeMismatch,
+		`my $r = []; my $x = $r . "a";`:                   source.CodeLossyCoercion,
+	} {
+		a, err := Options{WarnLossyCoercion: true}.Analyze("program.pl", []byte(src), load.NewModuleCache(), load.INC{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range a.Diagnostics {
+			got = append(got, d.Code)
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %v, want %s", src, got, want)
+		}
+	}
+}

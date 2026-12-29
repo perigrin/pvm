@@ -356,3 +356,108 @@ In no file of the corpora, as spelled so.
 - **infer:** `listop unsettled "return $w * $h"`; the other reading is of `*$h` as a list returned to the handle `$w`.
 - **flow:** `listop` with `LSTOP "return"` and `optlistexpr "$w * $h"`. `return` takes no handle.
 - **perl:** multiplies: `print area(6, 7)` prints 42.
+
+## 13. A value that does not fit what reads it
+
+The texts are perigrin's to decide, so none of this is final. Compared over the 1,508 files of the unit corpus, without
+an option: `infer` has 353 such reports and `flow` 378; 326 are the same in place, severity and text, 27 are lost and 52
+are new. Every program below was run by perl 5.42.0 and 5.44.0 with `-w`, and both say the same.
+
+### 13.1 Lost: a conversion that the program asks for (23 places, true reports)
+
+By the specification, `$x + 0` and `"" . $x` ask for a conversion, and nothing is said of one. Perl still warns where the
+text is no number, so these are **true reports that the rule loses**, and not false ones.
+
+```perl
+my $x = "" + .0;
+my $y = " " / 0.1e1;
+my $s = "3abc"; my $z = $s + 0;
+```
+
+`code_too_large.t`, 23 places without an option; `numification.t` and others with `--warn-lossy-coercion`.
+
+- **infer:** `left operand of "+": expected Num, got Str`; for the last, `lossy coercion of Str to Num` with the option.
+- **flow:** nothing.
+- **perl:** `Argument "" isn't numeric in addition (+)`, and the like for each. A reference (`0 + $r`, `"" . $r`,
+  `"" . qr/a/`) is converted without a word: there the silence is right.
+
+### 13.2 Lost: infinity as a number (3 places)
+
+```perl
+use POSIX; my $x = POSIX::HUGE_VAL() > 1;
+```
+
+- **infer:** `left operand of ">": expected Num, got Inf`.
+- **flow:** nothing.
+- **perl:** nothing. The warning is wrong.
+
+### 13.3 Lost: a sub of a module, where anything may be assigned to a glob (1 place, a true report)
+
+```perl
+use Scalar::Util qw(weaken);
+Scalar::Util->import('unweaken');
+my $n = 42; weaken($n);
+```
+
+`refcount/weaken_edge_cases.t:19`.
+
+- **infer:** `call to weaken: argument 1 expects Undef|Ref, got Int`.
+- **flow:** nothing: a method that is not read may give `weaken` another sub. Without the second line it says the same as
+  `infer`.
+- **perl:** `Can't weaken a nonreference`.
+
+### 13.4 Lost with an option: a file handle that a sub gives
+
+```perl
+use File::Temp "tempfile"; my ($fh, $name) = tempfile(); close $fh;
+```
+
+- **infer**, with `--warn-possible-undef`: `call to close: argument 1 expects Glob, got Scalar`.
+- **flow:** nothing. That a handle may be undef is said only where it is certain (13.6).
+- **perl:** nothing. The error is wrong.
+
+### 13.5 An undef on one path: a note without an option (27 places)
+
+```perl
+my $e = @ARGV ? 1 : undef;
+my $x = "n $e";
+```
+
+- **infer:** nothing without `--warn-possible-undef`, except of an operand and an argument.
+- **flow:** the note `part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`,
+  where the program itself writes the undef, or leaves the variable without a value, and nothing in between may have
+  replaced it. What a `read` that fails leaves, and what other code may have written by then, is not such a one.
+- **perl:** `Use of uninitialized value $e in concatenation (.) or string`, when that path is taken.
+
+### 13.6 New: undef where infer does not look (25 places with 13.7)
+
+`infer` says nothing of any of these. It knows the undef of `my $u = undef;`, but not that of `my $u;`.
+
+| Program | flow | perl |
+|---|---|---|
+| `my $u; my $x = $u + 1;` | `left operand of "+": expected Num, got Undef` | `Use of uninitialized value $u in addition (+)` |
+| `my $u; my $x = "a $u";` | `part of a string: expected Str, got Undef` | `… in concatenation (.) or string` |
+| `my $u; $u =~ /x/;` | `left operand of "=~": expected Str, got Undef` | `… in pattern match (m//)` |
+| `my $u; my $x = -$u;` | `operand of "-": expected Num, got Undef` | `… in negation (-)` |
+| `my $u; my @x = 1 .. $u;` | `end of the range: expected Int, got Undef` | `… in range (or flop)` |
+| `my %h; my $u; my $x = $h{$u};` | `hash key expects Str, got Undef` | `… in hash element` |
+| `my $u; close $u;` | `call to close: argument 1 expects Glob, got Undef` | `… in ref-to-glob cast` |
+| `use strict; my $u; my @l = @$u;` | `Can't use an undefined value as an ARRAY reference` | the same, and dies |
+
+### 13.7 New: what is not the kind of reference that is asked for
+
+| Program | flow | perl |
+|---|---|---|
+| `my $r = {a => 1}; my $x = $r->[0];` | `Not an ARRAY reference: this is a HashRef` | `Not an ARRAY reference` |
+| `use strict; my $s = "abc"; my @l = @$s;` | `Can't use a string as an ARRAY ref while "strict refs" in use: this is a Str` | `Can't use string ("abc") as an ARRAY ref while "strict refs" in use` |
+| `my $s = "abc"; my $x = $s + 1;` | `left operand of "+": expected Num, got Str`, a warning | `Argument "abc" isn't numeric in addition (+)` |
+
+### 13.8 One fault, one report
+
+```perl
+my $u = undef; my $x = $u + 1; my $y = $u + 2;
+```
+
+- **infer:** two errors.
+- **flow:** one, at the first. The others say nothing new of the same value.
+- **perl:** warns twice.
