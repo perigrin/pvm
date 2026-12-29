@@ -17,9 +17,9 @@ and no types, so the other files are still analysed.
    then refuses. See [Reports](#reports).
 3. **Lower** (`lower.go`, `expressions.go`, `strings.go`). One walk over the tree writes a `Program` down: operations in
    blocks, with edges between the blocks. The tree is not looked at again. Subs are lowered after the code around them.
-   Code in a string, a here-document or a pattern is parsed by itself and lowered where it stands. Where a node has
-   several readings, `readings` drops those that a declaration rules out; what stays is lowered side by side, as arms
-   of which nobody knows the one that is taken. `pick.go` has the names of places, and `eval`, `try` and `return`.
+   Code in a string, a here-document or a pattern is parsed by itself and lowered where it stands. Where the compile walk
+   left a node several readings, they are lowered side by side, as arms of which nobody knows the one that is taken.
+   `pick.go` has the names of places, and `eval`, `try` and `return`.
 4. **Finish** (`program.go`, `graph.go`): for each place, which operations may write it by any of its names, and from
    where on other code may have a name for it; for the blocks, where versions meet.
 5. **Solve** (`loop.go`), with the rule of each kind of operation (`rules.go`) and what places hold (`places.go`).
@@ -181,6 +181,18 @@ errors are held back.
 
 `TestCarriedOver`, with `TestCarriedOverNames`, holds what was found true of the reports of `internal/infer`. Add yours
 there, with what perl says.
+
+## Several readings
+
+`f (1)` may be two calls or one, where a module that was not read may declare `f`. `compiler.readings` leaves those that no
+declaration rules out (`compiler.kept`), and `several.go` compares them once the types are finished: what each declares,
+what perl refuses of it, and what it gives. Where these are known and the same, one is taken (`Analysis.settled`); where
+they are known to differ, the report `ambiguous` says in what; else none is taken and nothing is said. `Analysis.CST` is
+the parse as one tree, in which a node that no reading was taken for has no children. That nothing shows a package `Foo`
+for `ok Foo (1)` is enough to take the call, but not to rule the other out, so no report rests on it.
+
+Known gaps: that two readings differ in the operands that are refused is not seen yet, as no operand is checked; and in
+more than 64 nested combinations no reading is taken around the innermost ones either.
 
 ## The reason beside a type
 

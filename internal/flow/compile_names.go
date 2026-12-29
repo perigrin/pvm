@@ -394,7 +394,8 @@ func (c *compiler) mayBring(u source.Undeclared) []load.Unread {
 func (c *compiler) lists(end int, items []node) {
 	var out []string
 	for _, item := range items {
-		words, _ := c.words(item)
+		words, ok := c.words(item)
+		c.partly[end] = c.partly[end] || !ok
 		for _, word := range words {
 			not, negated := strings.CutPrefix(word, "!")
 			switch name := strings.TrimPrefix(word, "&"); {
@@ -613,11 +614,21 @@ func (c *compiler) slot(n node, r int) (op, word, next node, ok bool) {
 // one that is a sub's name.
 func (c *compiler) weigh(n node, r int) {
 	f := c.weighing[len(c.weighing)-1]
+	switch rule(n, r) {
+	case "listop ::= LSTOP indirob listexpr", "listop ::= FUNC PERLY_PAREN_OPEN indirob expr PERLY_PAREN_CLOSE":
+		f.contradicts = f.contradicts || c.noHandle(c.text(n.Child(r, 0))) // `return $x * $y`
+	}
 	_, _, _, handle := c.slot(n, r)
 	for s := range n.Readings() {
 		if op, word, next, ok := c.slot(n, s); ok {
 			takes, known := c.takesHandle(op, word, next)
 			f.undecided = f.undecided || !known
+			if !known {
+				call, sure := c.likely(op, word)
+				f.either, f.unlikely = f.either || !sure, sure && call == handle
+				f.alone = sure && call && strings.HasPrefix(op.Symbol(), "METHCALL")
+				f.bare = f.alone && c.bare(word)
+			}
 			f.contradicts = f.contradicts || known && takes != handle
 			if !known && !handle && strings.HasPrefix(op.Symbol(), "METHCALL") {
 				f.object = c.pkg + " " + c.text(word)
@@ -647,13 +658,17 @@ func (c *compiler) takesHandle(op, word, next node) (takes, known bool) {
 		// shortcut: with a sub new too, it is an object where Foo is a package, and that is not looked for; upgrade when a
 		// report is missed by it
 		_, isNew := c.declaredSub(c.text(op), at)
+		if slices.Contains(c.loaded.Loaded, s) && slices.ContainsFunc(c.loaded.Defined, func(d load.Decl) bool {
+			return d.Pos <= at && strings.HasPrefix(d.Name, s+"::")
+		}) {
+			return true, true
+		}
 		return true, !isNew && !c.gap(s, -1, at)
 	}
 	name := strings.TrimPrefix(c.text(op), "CORE::")
-	sigs := c.core.Signatures[name]
 	opens := word.Span().End < len(c.src) && c.src[word.Span().End] == '('
 	switch after := next.Span().Start; {
-	case len(sigs) > 0 && !slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Invocant != nil }):
+	case c.noHandle(name):
 		return false, true
 	case name == "sort" && !(opens && op.Symbol() == "FUNC"): // what compares, declared or not
 		return true, true
@@ -663,6 +678,45 @@ func (c *compiler) takesHandle(op, word, next node) (takes, known bool) {
 		return true, false // the next word may be a class
 	}
 	return true, true
+}
+
+// likely is whether perl takes word, after op, for a call, as if each import that was not read brings what its list names
+// and nothing else. sure is false where that does not say it either.
+func (c *compiler) likely(op, word node) (call, sure bool) {
+	s, at := c.text(word), word.Span().Start
+	unsure := false
+	for _, u := range c.unread(s, -1, at) {
+		switch named := slices.Contains(c.brings[u.Pos], bareName(s)); {
+		case named && u.Module != "BEGIN" && !u.Conditional:
+			return true, true
+		case named, c.partly[u.Pos] && !startsWith[s]:
+			unsure = true
+		}
+	}
+	if unsure || !strings.HasPrefix(op.Symbol(), "METHCALL") {
+		return false, !unsure
+	}
+	if _, isNew := c.declaredSub(c.text(op), at); !isNew {
+		return false, true
+	}
+	return !c.mentions(s, at), true
+}
+
+// bare is whether nothing before word loads anything, read or not.
+func (c *compiler) bare(word node) bool {
+	return len(c.loaded.Loaded) == 0 && len(c.unread(c.text(word), -1, word.Span().Start)) == 0
+}
+
+// mentions is whether the file before byte at has name as a package's.
+func (c *compiler) mentions(name string, at int) bool {
+	name = regexp.QuoteMeta(strings.TrimSuffix(name, "::"))
+	return regexp.MustCompile(`\bpackage\s+` + name + `\b|\b(?:use|require)\s+` + name + `\b|\b` + name + `(?:::|\s*->)|['"]` + name + `['"]`).Match(c.src[:at])
+}
+
+// noHandle is whether the builtin op takes none.
+func (c *compiler) noHandle(op string) bool {
+	sigs := c.core.Signatures[strings.TrimPrefix(op, "CORE::")]
+	return len(sigs) > 0 && !slices.ContainsFunc(sigs, func(s types.Signature) bool { return s.Invocant != nil })
 }
 
 // startsWith is the handles that perl has before it reads a file.

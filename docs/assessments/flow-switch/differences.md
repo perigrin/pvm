@@ -156,7 +156,7 @@ At 712 of the 46,350 places `flow` says any value (`Scalar`) and `infer` says mo
 | places | what is there | `infer`'s answer | |
 |---|---|---|---|
 | 245 | a call of a method, or a variable that has its result | a guess | 10.2 |
-| 173 | a call by a name that other code may give another sub | false in the programs shown, but for 21 places, a loss | 10.3 |
+| 173 | a call by a name that other code may give another sub | false in the programs shown, but for 12 places, a loss | 10.3 |
 | 110 | a variable or an element that other code can write, mostly as it was given to a sub that was not read | right as a rule | 10.4 |
 | 35 | an assignment to an element | false in the program shown | 10.5 |
 | 83 | `unpack` | false | 10.6 |
@@ -206,10 +206,8 @@ package H; sub TIEHANDLE { bless [] } sub PRINT { [] } package main;
 tie *OUT, 'H'; select(OUT); my $x = print 'a'; print STDOUT ref($x), "\n";
 ```
 
-Two are a loss, 21 places in two test files:
-
-- 9 calls of `utf8::is_utf8`, which nothing declares to `flow`;
-- 12 calls in a file with `*{'audit_void'} = \&{'audit_source'};`. The names are constants there, and `flow` does not read them.
+One is a loss, 12 calls in one test file with `*{'audit_void'} = \&{'audit_source'};`. The names are constants there, and
+`flow` does not read them. The other 9 were calls of `utf8::is_utf8`, which is declared since.
 
 ### 10.4 What a sub was given
 
@@ -275,3 +273,50 @@ use Carp; my $x = shift; croak 'a' unless defined $x; print $x;
 - **infer:** `Boolean|Str|DualVar|Ref` for the last `$x`. **flow:** `Str`. **perl:** prints it, or dies.
 - `flow` takes `None` for the word only from a sub with parameters. `Fcntl::O_SHLOCK` is `None` in our files because Linux
   has none, and gives a number on a system that has it, so there `flow` says any value and `infer` says `None`.
+
+## 11. `utf8::is_utf8` is declared: what `psc` stops saying
+
+`flow` needs to know that `utf8::is_utf8` gives true or false. So `utf8` has a file of its own now, like `Carp` and `List::Util`,
+and `psc` no longer looks for `utf8.pm` itself. Of the 110 files of the corpora that call `utf8::is_utf8`, and a quarter of the
+others that name `utf8`, that takes away two notes and changes nothing else.
+
+| Where | `psc` said | perl |
+|---|---|---|
+| perl's `lib/locale.t`, line 2401, `no utf8;` | utf8 is not found, but perl may look elsewhere | run from its directory `t`, as it is meant to be: finds it |
+| perl's `lib/utf8.t`, line 18, `no utf8;` | the same | the same |
+
+It takes away one true error as well, which no file of the corpora has:
+
+```perl
+BEGIN { @INC = '../lib' } no utf8;
+```
+
+- **before:** error: Can't locate utf8.pm in @INC. **now:** nothing.
+- **perl:** refuses the program where there is no `../lib/utf8.pm`, and runs it where there is one.
+- It is so today for `use Carp` and `use List::Util`, and for each other module that has a file of its own. For `use strict`, which has
+  none, the error is there.
+
+## 12. `psc parse`: a reading taken where none was
+
+`psc parse` shows `unsettled` where it cannot tell how perl reads something. `flow` can tell in these, and takes what perl takes.
+Over the 10,491 files of the corpora that parse, 18.6 million nodes, the trees differ at two nodes, both of the first program.
+
+```perl
+use Test; use Pod::Escapes qw(:ALL); ok e2char('65') ne e2char('lt');
+```
+
+`cpan/Pod-Escapes/t/10_main.t` of perl, line 68, and `15_name2charnum.t`, line 46, with `e2charnum`.
+
+- **infer:** `term unsettled "ok e2char('65') ne e2char('lt')"`.
+- **flow:** `term` with `NOAMP "ok"` and `optlistexpr "e2char('65') ne e2char('lt')"`: `ok` is called with the comparison.
+- **perl:** the same (`-MO=Deparse`): `&ok(e2char('65') ne e2char('lt'));`
+
+```perl
+sub area { my ($w, $h) = @_; return $w * $h }
+```
+
+In no file of the corpora, as spelled so.
+
+- **infer:** `listop unsettled "return $w * $h"`; the other reading is of `*$h` as a list returned to the handle `$w`.
+- **flow:** `listop` with `LSTOP "return"` and `optlistexpr "$w * $h"`. `return` takes no handle.
+- **perl:** multiplies: `print area(6, 7)` prints 42.

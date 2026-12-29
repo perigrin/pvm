@@ -116,57 +116,35 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 		}
 	}
 	l.start(end)
+	if !l.quiet {
+		l.forks[n] = arms
+	}
 	return l.choice(n, arms, ctx)
 }
 
 // readings is the readings of n that count: those that no declaration rules out, one of those that say the same.
 func (l *lowerer) readings(n node) []int {
-	all := make([]int, n.Readings())
-	named := map[string]int{}
-	for r := range all {
-		all[r] = r
-		named[rule(n, r)] = r
-	}
-	if len(all) < 2 {
-		return all
-	}
-	one := func(name string) ([]int, bool) { r, ok := named[name]; return []int{r}, ok }
-	if r, ok := one("indirob ::= BAREWORD"); ok { // the same name as a PRIVATEREF
-		return r
-	}
-	if r, ok := one("subname ::= BAREWORD"); ok {
-		return r
-	}
-	if r, ok := one("term ::= THING"); ok { // a version, which is a word too
-		return r
-	}
-	if r, ok := one("term ::= term ARROW CAST_STAR"); ok { // `->$*` and `->**`, which read tells apart
-		return r
-	}
-	if r, ok := one("term ::= FUNC0SUB"); ok { // a sub that was declared before
-		return r
-	}
-	for handle, call := range map[string]string{
-		"listop ::= LSTOP indirob listexpr":                               "listop ::= LSTOP optlistexpr",
-		"listop ::= FUNC PERLY_PAREN_OPEN indirob expr PERLY_PAREN_CLOSE": "listop ::= FUNC PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE",
-	} {
-		h, ok := named[handle]
-		c, ok2 := named[call]
-		if !ok || !ok2 || len(all) != 2 {
-			continue
+	all := l.left(n)
+	for _, r := range all {
+		switch rule(n, r) {
+		case "indirob ::= BAREWORD", // the same name as a PRIVATEREF
+			"subname ::= BAREWORD",
+			"term ::= THING",                // a version, which is a word too
+			"term ::= term ARROW CAST_STAR": // `->$*` and `->**`, which read tells apart
+			return []int{r}
 		}
-		k := kids(n, h)
-		word := k[len(k)/2]
-		if strings.TrimPrefix(l.text(k[0]), "CORE::") == "sort" { // a name after it is always the comparison
-			return []int{h}
-		}
-		takesHandle := slices.ContainsFunc(coreSubs().Signatures[l.text(k[0])], func(s types.Signature) bool { return s.Invocant != nil })
-		if !takesHandle || l.subs[l.text(word)] {
-			return []int{c}
-		}
-		return []int{h}
 	}
 	return all
+}
+
+// left is the readings of n that the names leave, or all of them in a piece of a string, which is parsed by itself.
+func (l *lowerer) left(n node) []int {
+	if n.Readings() > 1 && l.compiled != nil {
+		if kept, ok := l.compiled[n]; ok {
+			return kept
+		}
+	}
+	return allReadings(n)
 }
 
 // --- names for places ---

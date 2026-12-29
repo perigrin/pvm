@@ -48,10 +48,11 @@ type Analysis struct {
 	SPPF       *cst.SPPF    // its parse
 	Loaded     *load.Result // and what was loaded for it
 
-	names *compiler // what each name in it means
-	run   *run
-	asked [][]OpID
-	list  []bool
+	names   *compiler // what each name in it means
+	settled map[node]int
+	run     *run
+	asked   [][]OpID
+	list    []bool
 }
 
 // Analyze is Options.Analyze with none set.
@@ -94,11 +95,12 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()
 	a.names = c
 	byPlace := func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) }
-	slices.SortStableFunc(a.Diagnostics, byPlace)
 	slices.SortStableFunc(a.Strict, byPlace)
-	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, o.Untrusted, h)
+	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, o.Untrusted, c.kept, h)
 	types := newAnalysis(p, asked, questions, nil)
 	a.run, a.asked, a.list = types.run, types.asked, types.list
+	a.settle()
+	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil
 }
 

@@ -300,6 +300,7 @@ type Program struct {
 	ops []Op
 	// values is what the expressions of the file give, for who asks by position. No rule reads it.
 	values []valueAt
+	forks  map[node][]Operand // what each reading of a node of several gives
 	blocks []block
 	bodies []body
 	vars   []cell // the first two stand for what is not known

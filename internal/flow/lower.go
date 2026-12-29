@@ -40,6 +40,9 @@ type lowerer struct {
 	// file is the whole source, for the here-documents.
 	file []byte
 
+	// compiled is the readings that are left of each node that has several, by what the names in it mean.
+	compiled map[node][]int
+
 	scope *name
 	// names is the nearest of each name in scope indexed, which seek moves to where it is asked.
 	names   map[string]*name
@@ -116,7 +119,7 @@ type lowerer struct {
 
 // lower writes down the program of root, the parse of src under loaded. facts is what is known of a module. h may stop it,
 // and what is done with the program.
-func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts, untrusted map[string]bool, h *halt) (*Program, [][]OpID) {
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts, untrusted map[string]bool, compiled map[node][]int, h *halt) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -134,7 +137,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		unread[u.Module] = unread[u.Module] || !u.Hints // else its names are known
 		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
-	l := &lowerer{Program: &Program{halt: h, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
+	l := &lowerer{compiled: compiled, Program: &Program{halt: h, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}

@@ -46,6 +46,9 @@ type compiler struct {
 	whole  map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
 	kept   map[node][]int   // the readings that are left, where there are several
 	brings map[int][]string // what the import lists of the statement that ends at a byte name
+	partly map[int]bool     // whether more is in them, which is worked out as it runs
+	passed map[node]bool    // the nodes that are nested in too many readings
+	forked map[node]weighed // what the readings that are left of a node differ in
 	xs     map[string]bool  // the packages that load C code
 
 	named    map[node]naming // what each name means, and declares what a declaration declares
@@ -103,6 +106,10 @@ type frame struct {
 	// object is the package and Foo where it has a call and perl may take `new Foo`. Then no word is certainly bare, and that
 	// nothing declares Foo is said where it is not spelled as classes are.
 	object string
+	// either is whether nothing says which reading perl takes, and unlikely whether it is not this one if what was not read
+	// brings no more than its lists name. alone is whether it is a call then for want of a package
+	// alone, and bare whether nothing in the file brings a package.
+	either, unlikely, alone, bare bool
 	// unsure is the errors that only some readings of a node below have, of which perl may take another.
 	unsure map[source.Diagnostic]bool
 }
@@ -112,7 +119,7 @@ func compile(root node, src []byte, loaded *load.Result, facts func(module strin
 	c := &compiler{src: src, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
 		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{},
-		quoted: map[node]bool{}, alone: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{},
+		quoted: map[node]bool{}, alone: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
 		xs: map[string]bool{}, named: map[node]naming{}, declares: map[node]Symbol{}, never: map[node]bool{}}
 	for _, d := range loaded.Decls {
 		name := "&" + d.Name
@@ -204,6 +211,15 @@ func (c *compiler) walk(n node) {
 		}()
 	}
 	if k == 1 {
+		// `(is Foo::bar), 1` where there is a sub Foo::bar, in a reading of `is Foo::bar, 1`
+		if op, word, next, ok := c.slot(n, 0); ok && len(c.weighing) > 0 {
+			f := c.weighing[len(c.weighing)-1]
+			if takes, known := c.takesHandle(op, word, next); known {
+				f.contradicts = f.contradicts || !takes
+			} else if call, sure := c.likely(op, word); call && sure {
+				f.unlikely, f.alone, f.bare = true, true, c.bare(word)
+			}
+		}
 		c.visit(n, 0)
 		return
 	}
@@ -519,6 +535,7 @@ func (c *compiler) readings(n node, k int) {
 			live = append(live, r)
 		}
 	}
+	c.kept[n] = live
 	if len(live) > 1 && c.product*len(live) > maxCombinations {
 		c.cut(n)
 		return
@@ -565,6 +582,9 @@ func (c *compiler) readings(n node, k int) {
 	}
 	if contradicted {
 		c.contradict()
+	}
+	if len(kept) > 1 {
+		c.forked[n] = weigh(n, live, kept, frames, left, before)
 	}
 	c.compiling = joined(left, before, n.Span().End)
 }
@@ -652,6 +672,7 @@ func both(a, b, before *lexical) *lexical {
 // cut passes over n, which is nested in too many readings. Each sub declared in it is declared, in any of the packages
 // that it may be in.
 func (c *compiler) cut(n node) {
+	c.passed[n] = true
 	pkgs := []string{c.pkg}
 	var subs []declaration
 	c.each(n, func(k node) {
@@ -697,4 +718,12 @@ func (c *compiler) each(n node, f func(node)) {
 		}
 	}
 	visit(n, false)
+}
+
+func allReadings(n node) []int {
+	out := make([]int, n.Readings())
+	for r := range out {
+		out[r] = r
+	}
+	return out
 }

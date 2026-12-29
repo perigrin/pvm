@@ -86,12 +86,13 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 	if err != nil {
 		return nil, nil, err
 	}
-	p, asked := lower(path, s.Root(), src, questions, loaded, func(module string) *load.Facts {
+	facts := func(module string) *load.Facts {
 		if f, _, ok := cache.ModuleFacts(module, inc); ok {
 			return f
 		}
 		return &load.Facts{}
-	}, nil, nil)
+	}
+	p, asked := lower(path, s.Root(), src, questions, loaded, facts, nil, compile(s.Root(), src, loaded, facts, nil).kept, nil)
 	return p, asked, nil
 }
 
