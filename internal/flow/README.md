@@ -342,20 +342,26 @@ For the stages that follow:
 eighth of it, and `TestCorpus` fails when one reaches it.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
-5.42.0's library that parse (29 December 2026, commit 16d5e1f15, one CPU, one pass, with other work on the machine):
+5.42.0's library that parse (29 December 2026, one CPU, with other work on the machine; the small files are the fastest
+of 15 passes, those that take 2 ms or more are one pass):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|
-| all files | 17.2 s | 14.9 s | 1.16 |
-| median file | 0.31 ms | 0.21 ms | 1.5 |
-| `Pod/Simple/BlackBox.pm`, the slowest | 906 ms | 92 ms | 9.9 |
+| all files | 12.4 s | 11.7 s | 1.06 |
+| median file | 0.138 ms | 0.103 ms | 1.35 |
+| slowest file of each | 906 ms (`Pod/Simple/BlackBox.pm`) | 2,018 ms (`unicore/TestNorm.pl`) | 0.45 |
+| `Pod/Simple/BlackBox.pm` | 906 ms | 92 ms | 9.9 |
 | `ExtUtils/MM_Unix.pm` | 595 ms | 147 ms | 4.0 |
 
-The target is at most 1.5 for all files together. Single files are over it, and the two named here by far. That is a known
-limit: in `BlackBox.pm` each fact is worked out about five times, because the places that a value may lead to arrive a few
-at a time, and each time all that reads them is worked out again. `MM_Unix.pm` spends its time in the same rules. To solve
-a sub before its callers may save some of that; nobody has built or measured it. Another order of the queue is no way out:
-near `maxPlaces` it may change an answer.
+The first three are to be at most 1.5, as [the design](../../docs/plans/2026-12-28-flow-analysis-design.md) has it: in
+total, for the median file and for the slowest. The slowest file and the last two rows are from a pass before the last
+change, which takes little off a large file.
+
+Single files are over it against themselves, the last two by far. That is a known limit: in `BlackBox.pm` each fact is
+worked out about five times, because the places that a value may lead to arrive a few at a time, and each time all that
+reads them is worked out again. `MM_Unix.pm` spends its time in the same rules. To solve a sub before its callers may save
+some of that; nobody has built or measured it. Another order of the queue is no way out: near `maxPlaces` it may change
+an answer.
 
 A file with 4,000 variables and 4,000 blocks takes about a second, and `TestMuchWork` has one.
 

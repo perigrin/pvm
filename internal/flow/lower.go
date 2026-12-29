@@ -159,7 +159,6 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.tying = !l.followsTies || has("dbmopen")
 	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
-	l.reimports = (has("import") || has("export") || has("export_to_level")) && importedLater.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
@@ -167,7 +166,15 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	follows := func(ids []int, what *regexp.Regexp) bool {
 		return slices.ContainsFunc(ids, func(at int) bool { return what.Match(src[at:]) })
 	}
-	l.unnamed = l.unnamed || follows(uses, usesIf) || has("BEGIN") && (has("import") || has("use_ok")) && importCalled.Match(src)
+	method := func(word string, from int) bool { // whether it is called as one
+		return slices.ContainsFunc(after(src, word, -1), func(at int) bool {
+			return at > from && bytes.HasSuffix(bytes.TrimRight(src[:at-len(word)], " \t\r\n\f"), []byte("->"))
+		})
+	}
+	l.reimports = method("import", 0) || method("export_to_level", 0) || method("export", 0) || follows(after(src, "import", -1), aClass)
+	begins := after(src, "BEGIN", 1)
+	l.unnamed = l.unnamed || follows(uses, usesIf) || len(begins) > 0 && (method("import", begins[0]) ||
+		slices.ContainsFunc(after(src, "use_ok", -1), func(at int) bool { return at > begins[0] }))
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
 	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || other
@@ -183,7 +190,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		l.wanted["hex"], l.wanted["oct"] = true, true
 	}
 	l.utf8 = has("utf8")
-	l.redirects = has("select") || has("open") && opensOut.Match(src)
+	l.redirects = has("select") || follows(after(src, "open", -1), opensOut)
 	l.bitwise = holdsForAll(src, uses, bitwise) && !follows(nos, noFeature) &&
 		!slices.ContainsFunc(uses, func(at int) bool { return perlVersion.Match(src[at:]) && !bitwise.Match(src[at:]) })
 	exports := has("import") || has("Exporter") || has("subs")
@@ -314,7 +321,7 @@ var (
 	looksInto     = regexp.MustCompile(`[{]|->|<<|[$@%&*]\$`)
 	aPod          = regexp.MustCompile(`(?m)^=[a-z]+`)
 	noStrict      = regexp.MustCompile(`^\s+strict\b`)
-	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
+	opensOut      = regexp.MustCompile(`^[\s(*\\]*STD(?:OUT|ERR)\b`)
 	evalsPatterns = regexp.MustCompile(`^\s+re\b[^;]*\beval\b`)
 	bigNumbers    = regexp.MustCompile(`^\s+big(?:int|num|rat|float)\b`)
 	constants     = regexp.MustCompile(`:constant\b`)
@@ -325,11 +332,10 @@ var (
 	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
-	importCalled = regexp.MustCompile(`(?s)\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
-	// importedLater is a call of an import as the program runs, `My::Module->import("floor")` or `import My::Module "floor"`.
-	importedLater = regexp.MustCompile(`->\s*(?:import|export_to_level|export)\b|\bimport\s+[\w:]*[A-Z]`)
+	// aClass, after `import`, is what `import My::Module "floor"` imports from as the program runs.
+	aClass = regexp.MustCompile(`^\s+[\w:]*[A-Z]`)
 	// subHead has what may be the prototype of a sub. A comment in it makes it another.
 	subHead = regexp.MustCompile(`^\s+[\w:]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
 	blank   = regexp.MustCompile(`\s+`)
@@ -1693,12 +1699,14 @@ var lexicalSub = regexp.MustCompile(`^(?:my|state)\b`)
 // protoOf is the prototype of the sub n, if it has one.
 func (l *lowerer) protoOf(n node) (text string, some bool) {
 	b := bodyOf(n)
-	for _, c := range leaves(n) {
-		if b != (node{}) && c.Span().Start >= b.Span().Start {
+	for _, k := range kids(n, 0) {
+		if b != (node{}) && k.Span().Start >= b.Span().Start { // which may be long
 			break
 		}
-		if c.Symbol() == "PROTOTYPE" {
-			return blank.ReplaceAllString(strings.Trim(l.text(c), "()"), ""), true
+		for _, c := range leaves(k) {
+			if c.Symbol() == "PROTOTYPE" {
+				return blank.ReplaceAllString(strings.Trim(l.text(c), "()"), ""), true
+			}
 		}
 	}
 	return "", false
