@@ -57,7 +57,27 @@ func mustAt(t *testing.T, src string, long int) string {
 // TestStyle and TestLongLines hold psc to the pairs of testdata/style.md.
 func TestStyle(t *testing.T) { pairs(t, 0, 30, 0) }
 
-func TestLongLines(t *testing.T) { pairs(t, 1, 10, 78) }
+func TestLongLines(t *testing.T) {
+	pairs(t, 1, 10, 78)
+	// Each was once another program, or another text on a second run, at 40 characters or 10.
+	for _, src := range []string{
+		"use Object::Pad 0.66;\nclass ObjectPadNativeBase { }\nclass ObjectPadNativeChild :isa(ObjectPadNativeBase) { }\n",
+		"ok(scalar(grep({ $_ eq \"out-msg\" } @lines, @others)), 'the message');\n",
+		"print defined $n ? $n  : \"none\",\n    \"\\n\";\nmy $x = $y  ? $step . $clean . $more :\n 1;\n",
+		"if ($x) { go($first, $second); stop(); } else { do { go($first) } while $x && $second; }\n",
+		"my %h = (one => [1, 2, 3], two => { three => 4, four => sub { return $_[0] || 5 } });\n",
+	} {
+		steady(t, src)
+	}
+}
+
+// steady formats src at each length, where mustAt has it stay the same on a second run.
+func steady(t *testing.T, src string) {
+	t.Helper()
+	for _, long := range lengths {
+		mustAt(t, src, long)
+	}
+}
 
 // pairs formats the pairs of a half of testdata/style.md, at least so many, with lines of long characters.
 func pairs(t *testing.T, half, least, long int) {
@@ -78,6 +98,7 @@ func pairs(t *testing.T, half, least, long int) {
 			if got, want := mustAt(t, seen.Replace(m[2]), long), seen.Replace(m[3]); got != want {
 				t.Errorf("got\n%s\nwant\n%s", got, want)
 			}
+			steady(t, seen.Replace(m[2]))
 		})
 	}
 	if len(sections) < least {

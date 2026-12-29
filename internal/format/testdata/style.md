@@ -1086,6 +1086,17 @@ my $x =
     ->{password_file};
 ```
 
+## Not before the `while` of a `do { ... }`
+
+```perl before
+do { $self->read_a_line; $self->{lines}++ } while $self->{open} && !$self->{at_the_end};
+```
+
+```perl after
+do { $self->read_a_line; $self->{lines}++ } while $self->{open} &&
+    !$self->{at_the_end};
+```
+
 ## A block on one line, with a line for each statement
 
 The second passage is Test2::API's.
