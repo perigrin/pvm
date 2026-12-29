@@ -97,6 +97,9 @@ All perigrin's, 2026-12-26 unless dated, in their words.
   same for 1*$x"; "The empty string is the Concat identity value …"; "!!0^^$x I think can simply be shorted to !!$x" (2026-12-29)
 - On whether `+` is associative: "This is where I think perl and Perl *should* differ … Perl wants it to be associative but perl models decimals
   with floats as the representation and so you end up inheriting float errors" (2026-12-29)
+- On guards: "looks_like_number is effectively a Pi node not a coercion"; "Like defined checks if Maybe[T] and we can assume T after that"; and of one
+  coercion inside the guard, with text reads on the original string: "Yep that works for me. It silences the type warnings but is orthogonal to the
+  representation question" (2026-12-29)
 - On whether `*` gives an Int where both operands are Ints: "The keep vs Drop is a T2 concern … in Perl Int :> Num so they're equivalent …
   if the representations are different in some target then the T2 functor is responsible for figuring out that mapping" (2026-12-29)
 - On whether the design may assume that code it cannot read leaves the variables it is
