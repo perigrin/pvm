@@ -54,7 +54,7 @@ func testCPAN(t *testing.T, dependencies map[string][]*cpan.Dependency) *cpan.Pr
 		}
 		dist := strings.ReplaceAll(name, "::", "-")
 		return &cpan.ModuleInfo{Name: name, Version: "1.0", Distribution: dist, DistributionVersion: "1.0",
-			DistributionFile: server.URL + "/" + dist + "-1.0.tar.gz"}, nil
+			DistributionFile: server.URL + "/authors/id/T/TE/TESTER/" + dist + "-1.0.tar.gz"}, nil
 	}
 	provider.GetDependenciesFunc = func(_ context.Context, name string) ([]*cpan.Dependency, error) {
 		return dependencies[name], nil

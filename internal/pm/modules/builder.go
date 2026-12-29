@@ -115,6 +115,10 @@ type ModuleBuildOptions struct {
 	// Additional arguments to pass to install commands
 	InstallArgs []string
 
+	// Where the archive came from, and its checksum, for the record of the installation
+	DistributionFile string
+	SHA256           string
+
 	// Environment variables for the build process (e.g., local::lib setup)
 	Environment map[string]string
 
@@ -477,6 +481,9 @@ func buildAndInstallModule(options *ModuleBuildOptions) (*ModuleBuildResult, err
 	// Add any user-specified install arguments
 	installCmd = append(installCmd, options.InstallArgs...)
 
+	installing.Lock()
+	defer installing.Unlock()
+
 	output, err := runCommandWithEnv(options.ModuleDir, installCmd, options.Context, options.Environment)
 	outputBuffer.WriteString(output)
 
@@ -487,6 +494,11 @@ func buildAndInstallModule(options *ModuleBuildOptions) (*ModuleBuildResult, err
 			"Failed to install module",
 			err).
 			WithLocation(options.ModuleDir)
+	}
+
+	if err := recordInstall(options); err != nil {
+		result.Errors = append(result.Errors, err.Error())
+		return result, err
 	}
 
 	// Module is now installed

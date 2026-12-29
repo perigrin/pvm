@@ -109,6 +109,9 @@ type InstallOptions struct {
 	// VersionConstraint specifies version requirements
 	VersionConstraint string
 
+	// VersionConstraints gives the version required of a module, where there are several
+	VersionConstraints map[string]string
+
 	// Force installation even if tests fail
 	Force bool
 

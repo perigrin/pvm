@@ -124,8 +124,8 @@ type ModuleInstallOptions struct {
 	// Force global installation even in project context
 	ForceGlobal bool
 
-	// The release to install, where the caller has found it already
-	release *cpan.ModuleInfo
+	// The release to install, where the caller knows it; Provider is then only for dependencies
+	Release *cpan.ModuleInfo
 }
 
 // ModuleInstallResult contains information about the installation
@@ -377,7 +377,7 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 	}
 
 	// Ensure we have a provider
-	if options.Provider == nil {
+	if options.Provider == nil && options.Release == nil {
 		return result, errors.NewSystemError(
 			ErrModuleMissing,
 			"No CPAN provider specified",
@@ -447,7 +447,7 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 		}
 	}
 
-	release, provider := options.release, options.Provider
+	release, provider := options.Release, options.Provider
 	if release == nil {
 		release, err = findRelease(options.Context, options.Provider, options.PerlPath, options.ModuleName, options.VersionConstraint)
 		if err != nil {
@@ -542,7 +542,7 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 				Context:            options.Context,
 				ProjectContext:     options.ProjectContext, // Pass along project context
 				ForceGlobal:        options.ForceGlobal,    // Pass along global preference
-				release:            depRelease,
+				Release:            depRelease,
 			}
 
 			// Install the dependency
@@ -621,20 +621,22 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 
 	// Create build options
 	buildOptions := &ModuleBuildOptions{
-		ModuleDir:    extractResult.ExtractedDir,
-		ModuleName:   options.ModuleName,
-		Distribution: extractResult.Distribution,
-		PerlPath:     options.PerlPath,
-		InstallDir:   options.InstallDir,
-		BuildDir:     buildDir,
-		RunTests:     options.RunTests && !options.NoTest,
-		NoTest:       options.NoTest,
-		Force:        options.Force,
-		Cleanup:      options.Cleanup,
-		Verbose:      options.Verbose,
-		BuildArgs:    options.BuildArgs,
-		Environment:  isolationEnv, // Use PVX isolation environment for local::lib
-		Context:      options.Context,
+		ModuleDir:        extractResult.ExtractedDir,
+		ModuleName:       options.ModuleName,
+		Distribution:     extractResult.Distribution,
+		DistributionFile: downloadResult.DistributionFile,
+		SHA256:           downloadResult.Checksum,
+		PerlPath:         options.PerlPath,
+		InstallDir:       options.InstallDir,
+		BuildDir:         buildDir,
+		RunTests:         options.RunTests && !options.NoTest,
+		NoTest:           options.NoTest,
+		Force:            options.Force,
+		Cleanup:          options.Cleanup,
+		Verbose:          options.Verbose,
+		BuildArgs:        options.BuildArgs,
+		Environment:      isolationEnv, // Use PVX isolation environment for local::lib
+		Context:          options.Context,
 		ProgressCallback: func(stage BuildProgressStage, details string, progress float64) {
 			// Map build stages to install stages
 			installStage := StageBuilding

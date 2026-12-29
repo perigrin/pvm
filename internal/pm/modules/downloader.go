@@ -108,6 +108,9 @@ type DownloadResult struct {
 	// Distribution name (module distribution on CPAN)
 	Distribution string
 
+	// Path or URL of the distribution file, as the provider gave it
+	DistributionFile string
+
 	// Author of the module
 	Author string
 }
@@ -232,44 +235,52 @@ func downloadModule(options *DownloadOptions) (*DownloadResult, error) {
 						if err == nil {
 							log.Debugf("Using cached file for %s: %s", options.ModuleName, cachePath)
 							return &DownloadResult{
-								Path:         cachePath,
-								ModuleName:   options.ModuleName,
-								Version:      moduleInfo.Version,
-								Size:         fileInfo.Size(),
-								Checksum:     checksum,
-								FromCache:    true,
-								Duration:     0,
-								Distribution: moduleInfo.Distribution,
-								Author:       moduleInfo.Author,
+								Path:             cachePath,
+								ModuleName:       options.ModuleName,
+								Version:          moduleInfo.Version,
+								Size:             fileInfo.Size(),
+								Checksum:         checksum,
+								FromCache:        true,
+								Duration:         0,
+								Distribution:     moduleInfo.Distribution,
+								Author:           moduleInfo.Author,
+								DistributionFile: moduleInfo.DistributionFile,
 							}, nil
 						}
 					} else {
 						// Skip checksum validation and use cached file
 						log.Debugf("Using cached file for %s: %s", options.ModuleName, cachePath)
 						return &DownloadResult{
-							Path:         cachePath,
-							ModuleName:   options.ModuleName,
-							Version:      moduleInfo.Version,
-							Size:         fileInfo.Size(),
-							FromCache:    true,
-							Duration:     0,
-							Distribution: moduleInfo.Distribution,
-							Author:       moduleInfo.Author,
+							Path:             cachePath,
+							ModuleName:       options.ModuleName,
+							Version:          moduleInfo.Version,
+							Size:             fileInfo.Size(),
+							FromCache:        true,
+							Duration:         0,
+							Distribution:     moduleInfo.Distribution,
+							Author:           moduleInfo.Author,
+							DistributionFile: moduleInfo.DistributionFile,
 						}, nil
 					}
 				}
 			} else {
 				// No TTL specified, use cached file
+				checksum, err := calculateFileChecksum(cachePath)
+				if err != nil {
+					return nil, errors.NewSystemError(ErrCacheFailed, "Failed to read the cached archive", err).WithLocation(cachePath)
+				}
 				log.Debugf("Using cached file for %s: %s", options.ModuleName, cachePath)
 				return &DownloadResult{
-					Path:         cachePath,
-					ModuleName:   options.ModuleName,
-					Version:      moduleInfo.Version,
-					Size:         fileInfo.Size(),
-					FromCache:    true,
-					Duration:     0,
-					Distribution: moduleInfo.Distribution,
-					Author:       moduleInfo.Author,
+					Path:             cachePath,
+					ModuleName:       options.ModuleName,
+					Version:          moduleInfo.Version,
+					Size:             fileInfo.Size(),
+					Checksum:         checksum,
+					FromCache:        true,
+					Duration:         0,
+					Distribution:     moduleInfo.Distribution,
+					Author:           moduleInfo.Author,
+					DistributionFile: moduleInfo.DistributionFile,
 				}, nil
 			}
 		}
@@ -362,15 +373,16 @@ func downloadModule(options *DownloadOptions) (*DownloadResult, error) {
 
 	// Return download result
 	result := &DownloadResult{
-		Path:         cachePath,
-		ModuleName:   options.ModuleName,
-		Version:      moduleInfo.Version,
-		Size:         fileInfo.Size(),
-		Checksum:     checksum,
-		FromCache:    false,
-		Duration:     time.Since(startTime),
-		Distribution: moduleInfo.Distribution,
-		Author:       moduleInfo.Author,
+		Path:             cachePath,
+		ModuleName:       options.ModuleName,
+		Version:          moduleInfo.Version,
+		Size:             fileInfo.Size(),
+		Checksum:         checksum,
+		FromCache:        false,
+		Duration:         time.Since(startTime),
+		Distribution:     moduleInfo.Distribution,
+		Author:           moduleInfo.Author,
+		DistributionFile: moduleInfo.DistributionFile,
 	}
 	log.Debugf("Download result: Path=%s, ModuleName=%s, Size=%d", result.Path, result.ModuleName, result.Size)
 	return result, nil
