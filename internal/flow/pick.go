@@ -242,6 +242,7 @@ const tailContext Context = 9
 // back is where a return in an eval goes, with the value it gives there.
 type back struct {
 	ctx  Context
+	asks Members // what `wantarray` says in it, with what it says of the sub where ctx is also that of the sub
 	end  blockID
 	arms []Operand
 }
@@ -259,13 +260,20 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 	}
 	if once || l.quiet || l.twofold >= maxArms {
 		x := lower(ListContext)
+		if !once && !l.quiet { // a scalar may be wanted
+			x = l.made(n, anyList)
+		}
 		emit(x, VoidContext)
 		return
 	}
 	l.twofold++
 	defer func() { l.twofold-- }()
 	list, scalar, end := l.newBlock(), l.newBlock(), l.newBlock()
-	l.either(list, scalar)
+	if code == 0 {
+		l.either(list, scalar)
+	} else {
+		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.wantarray(n)}, Keep: [2]Members{True, False | Undef}}), list, scalar)
+	}
 	l.start(list)
 	emit(lower(ListContext), ListContext)
 	l.jump(end)
@@ -273,6 +281,34 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 	emit(lower(ScalarContext), ScalarContext)
 	l.jump(end)
 	l.start(end)
+}
+
+// wantarray is what `wantarray` says here.
+func (l *lowerer) wantarray(n node) Operand {
+	op := Op{Kind: opBuiltin, Name: "wantarray", Step: 1}
+	if l.ret != nil {
+		op.Type, op.Step = one(l.ret.asks), 0
+		if l.ofCaller(l.ret.ctx) {
+			op.Step = 1
+		}
+	}
+	return result(l.emit(n, op))
+}
+
+// ofCaller is whether what is lowered in ctx may be in that of the call of the sub instead.
+func (l *lowerer) ofCaller(ctx Context) bool {
+	return l.twofold > 0 && (ctx != ListContext || l.twofold >= maxArms)
+}
+
+// wanted is what `wantarray` says in ctx.
+func wanted(ctx Context) Members {
+	switch ctx {
+	case ListContext:
+		return True
+	case VoidContext:
+		return Undef
+	}
+	return False
 }
 
 // inContext lowers args, what stands between the commas, as a list or as the last of them.
@@ -295,29 +331,48 @@ func (l *lowerer) returns(n node, args []node) {
 		x := l.arm(n, l.inContext(n, args, r.ctx), r.ctx, everything)
 		r.arms = append(r.arms, x)
 		l.leaps++
+		l.leaves(n)
 		l.jump(r.end)
 		l.start(l.newBlock())
 		return
 	}
 	l.giveBack(n, len(args) == 0 || len(args) == 1 && l.single(args[0]), func(ctx Context) Operand { return l.inContext(n, args, ctx) })
+	l.leaves(n)
 	l.leave()
 }
 
-// eval lowers a block that catches a die: then it gives nothing, and what it wrote is there. after lowers what comes
-// before that, if anything.
-func (l *lowerer) eval(n, block node, ctx Context) Operand {
-	in, failed, end := l.newBlock(), l.newBlock(), l.newBlock()
-	l.either(in, failed)
+// caught starts code that something catches where it dies. What it gives starts what runs then, once that code has gone
+// on elsewhere. how is "leaving" where that runs too as the code is left by a jump or a return.
+func (l *lowerer) caught(n node, how string) func() {
+	from, in, failed := l.cur, l.newBlock(), l.newBlock()
+	l.jump(in)
 	l.start(in)
 	first := len(l.ops)
+	return func() {
+		l.blocks[failed].preds = []edge{{from: from, test: none}}
+		l.start(failed)
+		id := l.emit(n, Op{Kind: opFailed, Name: how, Index: first, Step: len(l.ops)})
+		l.blocks[failed].preds[0].test = id // it is only there if something may die
+	}
+}
+
+// dies notes a point where code is left that something may catch.
+func (l *lowerer) dies(n node) { l.emit(n, Op{Kind: opBuiltin, Name: "die", Type: one(Void)}) }
+
+// leaves notes a point where code is left by a return.
+func (l *lowerer) leaves(n node) { l.emit(n, Op{Kind: opBuiltin, Name: "leave", Type: one(Void)}) }
+
+// eval lowers a block that catches a die: then it gives nothing.
+func (l *lowerer) eval(n, block node, ctx Context) Operand {
+	end := l.newBlock()
+	fails := l.caught(n, "")
 	around := l.ret
-	r := &back{ctx: ctx, end: end}
+	r := &back{ctx: ctx, end: end, asks: wanted(ctx)}
 	l.ret = r
 	x := l.arm(n, l.block(block, ctx, true), ctx, everything)
 	l.jump(end)
 	l.ret = around
-	l.start(failed)
-	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+	fails()
 	y := l.arm(n, l.nothing(n, ctx), ctx, everything)
 	l.jump(end)
 	l.start(end)
@@ -326,14 +381,11 @@ func (l *lowerer) eval(n, block node, ctx Context) Operand {
 
 // try lowers `try`, `catch` and `finally`. A return in it leaves the sub.
 func (l *lowerer) try(n node, k []node, ctx Context, value bool) {
-	in, failed, end := l.newBlock(), l.newBlock(), l.newBlock()
-	l.either(in, failed)
-	l.start(in)
-	first := len(l.ops)
+	end := l.newBlock()
+	fails := l.caught(n, "")
 	l.block(k[1], ctx, value)
 	l.jump(end)
-	l.start(failed)
-	l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+	fails()
 	scope := l.scope
 	for _, c := range leaves(k[4]) {
 		if c.Symbol() != "PERLY_DOLLAR" {

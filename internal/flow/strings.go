@@ -87,25 +87,67 @@ func closing(s string, i int) int {
 	return len(s)
 }
 
-// constantString is whether s, a term, is a string that interpolates nothing.
-func constantString(s string) bool {
+// escaped is what a backslash and what follows it stand for between double quotes. The others are left to str: they need
+// more than ASCII, or change what comes after them.
+var escaped = regexp.MustCompile(`^\\(?:([tnrfbae])|x([0-9a-fA-F]{1,2})|x\{([0-9a-fA-F]+)\}|([0-7]{1,3})|([!-/:-@\[-\x60{-~ \n]))`)
+
+// constantString is the string that s, a term, is, where it interpolates nothing.
+func constantString(s string) (string, bool) {
 	if s == "" || s[0] != '\'' && s[0] != '"' && !quoteLike(s) {
-		return false
+		return "", false
 	}
 	q := quoted(s)
-	switch {
-	case q.flags != "": // more than a string: `'a' . 'b'`
-		return false
-	case s[0] == '\'' || q.how == "q":
-		return !strings.Contains(q.body, "\\")
-	case s[0] == '"' || q.how == "qq":
-		return !strings.ContainsAny(q.body, "\\$@")
+	if q.flags != "" { // more than a string: `'a' . 'b'`
+		return "", false
 	}
-	return false
+	var out []byte
+	switch {
+	case s[0] == '\'' || q.how == "q":
+		for i := 0; i < len(q.body); i++ {
+			if c := q.body[i]; c == '\\' && i+1 < len(q.body) && strings.IndexByte(string([]byte{'\\', q.open, pair(q.open)}), q.body[i+1]) >= 0 {
+				i++
+			}
+			out = append(out, q.body[i])
+		}
+	case s[0] == '"' || q.how == "qq":
+		for i := 0; i < len(q.body); i++ {
+			switch c := q.body[i]; c {
+			case '$', '@':
+				return "", false
+			case '\\':
+				m := escaped.FindStringSubmatch(q.body[i:])
+				if m == nil {
+					return "", false
+				}
+				n, err := uint64(0), error(nil)
+				switch {
+				case m[1] != "":
+					n = uint64("\t\n\r\f\b\a\x1b"[strings.Index("tnrfbae", m[1])])
+				case m[4] != "":
+					n, err = strconv.ParseUint(m[4], 8, 32)
+				case m[5] != "":
+					n = uint64(m[5][0])
+				default:
+					n, err = strconv.ParseUint(m[2]+m[3], 16, 32)
+				}
+				if err != nil || n > 0x7f {
+					return "", false
+				}
+				out = append(out, byte(n))
+				i += len(m[0]) - 1
+			default:
+				out = append(out, c)
+			}
+		}
+	default:
+		return "", false
+	}
+	return string(out), true
 }
 
 // thing lowers a literal: a number, a string that interpolates nothing, or what is read from a handle.
 func (l *lowerer) thing(n node, s string, ctx Context) Operand {
+	fixed, ok := constantString(s)
 	switch {
 	case s[0] == '<' && (!strings.HasPrefix(s, "<<") || s == "<<>>"):
 		if l.isSub("readline") || l.tying {
@@ -122,8 +164,8 @@ func (l *lowerer) thing(n node, s string, ctx Context) Operand {
 		return result(l.emit(n, op))
 	case l.strings:
 		return l.unknown(n, ScalarContext)
-	case constantString(s):
-		return Operand{kind: literal, fixed: text(quoted(s).body)}
+	case ok:
+		return Operand{kind: literal, fixed: text(fixed)}
 	case s[0] >= '0' && s[0] <= '9' || s[0] == '.':
 		if l.numbers {
 			return l.unknown(n, ScalarContext)
@@ -147,6 +189,9 @@ func (l *lowerer) str(n node, s string, ctx Context) Operand {
 			return l.made(n, one(Str))
 		}
 		return l.parts(n, string(l.file[from:to]), from)
+	}
+	if fixed, ok := constantString(s); ok {
+		return Operand{kind: literal, fixed: text(fixed)}
 	}
 	q := quoted(s)
 	runs := "" // the builtin that it calls
@@ -278,7 +323,7 @@ func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand,
 			x.start, x.end = at+i, at+end
 			out = append(out, x)
 		} else if m == code {
-			l.aggregate(n, code, ListContext)
+			out, plain = append(out, l.aggregate(n, code, ListContext)), false
 		} else {
 			out = append(out, l.piece(code, at+i, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) }))
 		}
@@ -401,7 +446,7 @@ func (l *lowerer) bind(n node, k []node, ctx Context) Operand {
 		ctx = ScalarContext
 	}
 	var m Operand
-	if p.Symbol() == "PMFUNC" {
+	if p.Symbol() == "PMFUNC" && quoted(l.text(p)).how != "qr" {
 		m = l.match(p, l.text(p), x, ctx)
 	} else {
 		y := l.expr(p, ScalarContext)
@@ -466,6 +511,18 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 		l.writeText(n, x, false)
 		return l.made(n, one(Int))
 	case "s":
+		if strings.Contains(q.flags, "e") && !strings.Contains(q.flags, "r") { // what the code writes to x is lost
+			l.matched(n, args, ScalarContext)
+			there, end := l.newBlock(), l.newBlock()
+			l.either(there, end)
+			l.start(there)
+			l.writeText(n, x, false) // it is a string before the code runs
+			l.replaced(n, q, at)
+			l.writeText(n, x, x.kind == variable) // the code may have taken an element away
+			l.jump(end)
+			l.start(end)
+			return l.made(n, one(Int|False))
+		}
 		got := l.replaced(n, q, at)
 		if strings.Contains(q.flags, "r") {
 			return result(l.emit(n, Op{Kind: opBuiltin, Name: "s///r", Args: append(args, got...), Type: one(Str), runs: runsObject, names: l.operand(x)})) // x itself, where nothing is replaced
@@ -474,7 +531,14 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 		l.writeText(n, x, false)
 		return l.made(n, one(Int|False))
 	}
-	return l.matched(n, args, ctx)
+	m := l.matched(n, args, ctx)
+	if ctx == ListContext && len(args) == 1 && q.body != "" && !strings.Contains(q.body, "(") { // it has no group
+		if strings.Contains(q.flags, "g") {
+			return l.made(n, anyOf(value{Members: Str})) // the whole of each match
+		}
+		return l.made(n, list{at: []value{{Members: Int}}}.typ()) // shortcut: it is the true value of perl, but programs.md says Int
+	}
+	return m
 }
 
 // replaced lowers the second part of an `s///`.

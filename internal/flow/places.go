@@ -466,7 +466,7 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 // lose has out all that op lends and is given: outside code gets it.
 func (r *run) lose(id OpID, op *Op) {
 	r.openUp()
-	r.give(question{blessedFact, 0, 0}, one(Void))
+	r.blessed(1, 0)
 	for _, a := range op.Args {
 		r.leakAll(r.typeOf(a, id))
 		r.leak(value{to: r.placesOf(r.operand(a))})
@@ -488,12 +488,16 @@ func (r *run) makes(s stands) {
 	}
 }
 
-// fill writes the list that operand o gives to the places to, as the keys and values of each that is a hash.
-func (r *run) fill(to places, o Operand, id OpID) {
-	t := r.listOf(o, id)
-	if t.none() {
-		return
+// fill writes the list that args give to the places to, as the keys and values of each that is a hash. The first skip of
+// them are not written there.
+func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
+	parts := make([]Type, len(args))
+	for i, o := range args {
+		if parts[i] = r.listOf(o, id); parts[i].none() {
+			return
+		}
 	}
+	t := inARow(parts...)
 	var hashes, others places
 	for i := range to.len() {
 		if p := to.at(i); r.vars[p].sigil == '%' {
@@ -508,10 +512,17 @@ func (r *run) fill(to places, o Operand, id OpID) {
 	}
 	even, sure := true, true // whether an even number of values stands before, and whether that is known
 	key := anyKey
-	r.items(o, id, func(o Operand, t Type) {
-		switch p := &r.ops[max(0, o.op)]; {
-		case o.kind == resultOf && p.Kind == opPlace && p.elem == '%': // it has as many keys as values
+	each := func(o Operand, t Type) {
+		if skip > 0 && t.list == nil {
+			skip--
+			return
+		} else if skip > 0 { // what is left of it may begin with a value
+			skip, sure = 0, false
 			r.putAll(hashes, anyKey, t.list.all())
+		}
+		switch p := &r.ops[max(0, o.op)]; {
+		case even && sure && o.kind == resultOf && p.Kind == opPlace && p.elem == '%': // it has as many keys as values
+			r.putAll(hashes, anyKey, r.valuesIn(o))
 			return
 		case t.list != nil:
 			r.putAll(hashes, anyKey, t.list.all())
@@ -533,7 +544,10 @@ func (r *run) fill(to places, o Operand, id OpID) {
 			r.putAll(hashes, key, r.scalar(t))
 		}
 		even = !even
-	})
+	}
+	for _, o := range args {
+		r.items(o, id, each)
+	}
 	if !even || !sure { // the last key may have no value
 		r.putAll(hashes, key, value{Members: Undef})
 		r.putAll(hashes, anyKey, value{Members: Undef})
