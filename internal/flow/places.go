@@ -184,7 +184,7 @@ func (r *run) whole(v varID) value {
 			out = out.or(r.written(d))
 		}
 	}
-	if x.early {
+	if x.early && !x.field || x.unset {
 		out = out.with(Undef)
 	}
 	if to := r.standing(v); to != x.self {
@@ -518,12 +518,12 @@ func (r *run) makes(s stands) {
 }
 
 // fill writes the list that args give to the places to, as the keys and values of each that is a hash. The first skip of
-// them are not written there.
-func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
+// them are not written there. named is the keys that are surely among them, and ok whether there is such a list.
+func (r *run) fill(to places, id OpID, skip int, args ...Operand) (named []keyID, ok bool) {
 	parts := make([]Type, len(args))
 	for i, o := range args {
 		if parts[i] = r.listOf(o, id); parts[i].none() {
-			return
+			return nil, false
 		}
 	}
 	t := inARow(parts...)
@@ -537,9 +537,10 @@ func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
 	}
 	r.putAll(others, allKeys, t.list.all())
 	if hashes == "" {
-		return
+		return nil, true
 	}
-	even, sure := true, true // whether an even number of values stands before, and whether that is known
+	last := map[keyID]value{} // of each in named: another value for a key takes the place of the one before
+	even, sure := true, true  // whether an even number of values stands before, and whether that is known
 	key := anyKey
 	each := func(o Operand, t Type) {
 		if skip > 0 && t.list == nil {
@@ -569,18 +570,30 @@ func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
 			if o.kind == literal && o.fixed.prints() {
 				key = r.keys[o.fixed.text]
 			}
-		default:
+		case key == anyKey:
 			r.putAll(hashes, key, r.scalar(t))
+		default:
+			if _, twice := last[key]; !twice {
+				named = append(named, key)
+			}
+			last[key] = r.scalar(t)
 		}
 		even = !even
 	}
 	for _, o := range args {
 		r.items(o, id, each)
 	}
+	if !even && sure && key != anyKey { // which has no value, as below
+		named = append(named, key)
+	}
+	for _, key := range named {
+		r.putAll(hashes, key, last[key])
+	}
 	if !even || !sure { // the last key may have no value
 		r.putAll(hashes, key, value{Members: Undef})
 		r.putAll(hashes, anyKey, value{Members: Undef})
 	}
+	return named, true
 }
 
 // items calls each with the operands that make the list o, and what they have.

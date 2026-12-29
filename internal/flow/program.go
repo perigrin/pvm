@@ -55,7 +55,7 @@ const (
 	opReturn                    // gives its operand back from the sub whose body is Op.Index, for one context or, where that is void, for each
 	opFailed                    // where an eval stopped at any of the operations from Op.Index to before Op.Step
 	opTest                      // ends a block: the truth of its operand, or what Op.Keep proves of it
-	opTurns                     // ends a block: whether the list that is its operand has Op.Index values or more
+	opTurns                     // ends a block: whether the list that is its operand has Op.Index values or more, or Op.in the key Op.key
 	opTook                      // a match that succeeded: Op.Type is what each group has from now on
 	opPutBack                   // the end of a block: each group has what it had in block Op.Index before operation Op.Step
 	opAsk                       // the type of an expression at a point that somebody asked about
@@ -209,12 +209,13 @@ const strays = 2
 type body struct {
 	parent bodyID
 	named  bool
-	early  bool   // perl runs it as it compiles the file, before a `my` that it writes to
-	args   varID  // its @_, where it is a sub that has one
-	code   varID  // the place of the sub itself, where it is one
-	runs   []OpID // the operations of it that may run code
-	byName varID  // a hash of what its calls give by name, where it has parameters for that
-	before int    // how many arguments stand before those
+	early  bool    // perl runs it as it compiles the file, before a `my` that it writes to
+	args   varID   // its @_, where it is a sub that has one
+	code   varID   // the place of the sub itself, where it is one
+	runs   []OpID  // the operations of it that may run code
+	byName varID   // a hash of what its calls give by name, where it has parameters for that
+	names  []keyID // of these parameters that have a default
+	before int     // how many arguments stand before those
 	// compares is how it gets the two values that a sort has it compare, or 0 where that is not known.
 	compares comparing
 	// takes is how many of its statements name a parameter, taken how many arguments these take, and signed whether they are
@@ -237,8 +238,11 @@ type cell struct {
 	any bool
 	// loosely is whether it is put back as it was at the end of a scope, so that any read may have what it ever has.
 	loosely bool
-	group   int   // which group of the last match it is, as $1 is, or 0
-	left    varID // what the match leaves there, whatever tests prove of the group; or 0 where it says that itself
+	// field is whether it is one of a `class`, which `new` sets before anything reads it, and unset that a DESTROY may find it
+	// as it was before that, where `new` dies.
+	field, unset bool
+	group        int   // which group of the last match it is, as $1 is, or 0
+	left         varID // what the match leaves there, whatever tests prove of the group; or 0 where it says that itself
 	// restored is whether an operation puts it back so. What other names it has stay with the value it had.
 	restored bool
 	input    bool // @ARGV or %ENV

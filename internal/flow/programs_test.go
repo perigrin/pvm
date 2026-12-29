@@ -69,7 +69,10 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 	return out, nil
 })
 
-var cache = load.NewModuleCache()
+var (
+	cache   = load.NewModuleCache()
+	perl542 = load.INC{Version: "5.042000"} // of which the loader knows what `use experimental` does
+)
 
 func allPrograms(t *testing.T) []sample {
 	t.Helper()
@@ -89,7 +92,7 @@ func TestPrograms(t *testing.T) {
 			continue
 		}
 		typed++
-		a, err := Analyze("program.pl", []byte(p.src), cache, load.INC{}, p.questions...)
+		a, err := Analyze("program.pl", []byte(p.src), cache, perl542, p.questions...)
 		if err != nil {
 			t.Errorf("%s: %v", p.name, err)
 			continue
@@ -150,7 +153,7 @@ func TestPrograms(t *testing.T) {
 // one may be true, TestProgramsAgainstPerl has to say.
 func TestNothingTooNarrow(t *testing.T) {
 	for _, p := range allPrograms(t) {
-		a, err := Analyze("program.pl", []byte(p.src), cache, load.INC{}, p.questions...)
+		a, err := Analyze("program.pl", []byte(p.src), cache, perl542, p.questions...)
 		if err != nil {
 			t.Errorf("%s: %v", p.name, err)
 			continue
@@ -174,7 +177,7 @@ func TestNothingTooNarrow(t *testing.T) {
 // TestOrderDoesNotMatter: the order in which the loop works does not show in the types.
 func TestOrderDoesNotMatter(t *testing.T) {
 	shuffle := func(name, src string, questions []Question, times int64) {
-		p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+		p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
 		if err != nil {
 			return // TestPrograms says so, and of random ones some do not parse
 		}
@@ -206,7 +209,7 @@ func TestTwoRunsAreTheSame(t *testing.T) {
 	twice := func(name, src string, questions []Question) {
 		var runs [2][]string
 		for i := range runs {
-			p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+			p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
 			if err != nil {
 				return // of random ones some do not parse
 			}
@@ -246,7 +249,7 @@ func TestTwoRunsAreTheSame(t *testing.T) {
 // than with all of them and with every fact asked for, or something is only seen because somebody asks.
 func TestAskingDoesNotMatter(t *testing.T) {
 	alone := func(name, src string, questions []Question, some func(int) bool) {
-		p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+		p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
 		if err != nil {
 			return // TestPrograms says so, and of random ones some do not parse
 		}
@@ -259,7 +262,7 @@ func TestAskingDoesNotMatter(t *testing.T) {
 			}
 			return out
 		}
-		q, _, err := program("program.pl", []byte(src), cache, load.INC{}, nil)
+		q, _, err := program("program.pl", []byte(src), cache, perl542, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -275,7 +278,7 @@ func TestAskingDoesNotMatter(t *testing.T) {
 			if !some(i) {
 				continue
 			}
-			p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, []Question{q})
+			p, asked, err := program("program.pl", []byte(src), cache, perl542, []Question{q})
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -305,7 +308,7 @@ func TestLimitIsNotNarrower(t *testing.T) {
 	cut := 0
 	limited := func(name, src string, questions []Question, most int) {
 		solved := func(questions []Question, most int, seed int64, everything bool) *Analysis {
-			p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+			p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
 			if err != nil {
 				return nil
 			}
@@ -371,11 +374,11 @@ func TestLimitIsNotNarrower(t *testing.T) {
 func TestLessCertainIsNotNarrower(t *testing.T) {
 	made := 0
 	try := func(name, src string, questions []Question) {
-		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), load.INC{}), nil)
+		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), perl542), nil)
 		if err != nil {
 			return
 		}
-		a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
+		a, err := Analyze("program.pl", []byte(src), cache, perl542, questions...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -387,7 +390,7 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 					moved[k].Byte += len(now) - len(was)
 				}
 			}
-			b, err := Analyze("program.pl", []byte(src[:c.start]+now+src[c.end:]), cache, load.INC{}, moved...)
+			b, err := Analyze("program.pl", []byte(src[:c.start]+now+src[c.end:]), cache, perl542, moved...)
 			if err != nil {
 				continue // it is no program any more
 			}
@@ -438,6 +441,10 @@ func lessCertain(n cst.SPPFNode, src string) (out []change) {
 	case "THING":
 		if plain.MatchString(text) && !strings.HasPrefix(strings.TrimSpace(src[end:]), "=>") {
 			return []change{{start, end, "($ARGV[9] ? %s : %s)"}}
+		}
+	case "BAREWORD":
+		if strings.HasPrefix(strings.TrimSpace(src[end:]), "=>") && !strings.Contains(text, ":") {
+			return []change{{start, end, "($ARGV[9] ? '%s' : 'other')%.0s"}}
 		}
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional":
 		if m := named.FindStringSubmatch(text); m != nil {

@@ -98,6 +98,14 @@ sub has a class of its own that stands for that of its first argument (`body.min
 caller its own class though the sub has one body; `settled` puts all of the classes in its place where a value outlives the
 call.
 
+What the keyword `class` declares is lowered as the subs that perl makes for it (`fields.go`). `creates` writes the body of
+`new`: it makes the object, sets the fields of the classes over it and then its own, and calls their ADJUST blocks in the
+same order. A field is one variable for all objects (`cell.field`), as a parameter is one for all calls; a method finds in
+it what any object has. It has no Undef from before `new`, unless the file has a `DESTROY`, which a `new` that dies may
+leave an object to. What `new` is given goes by name, as named parameters do: `missedFact` has whether a call may leave a
+name out, and so whether the initialiser runs. A method takes its object off `@_`, and dies where that is none of its
+class. perl 5.44 leaves the object in the `@_` of a method with a signature and 5.42 does not, so both may be.
+
 What perl calls for an object by an overload is found in the loop too (`overloads.go`). The lowering makes each key of a
 `use overload` that the source says a method of the package, as perl does: `"(+"`. `looksFor` has the keys that perl
 tries for an operation, in order, `loads` finds their subs, and `overload` makes the calls, with the operands that perl
@@ -208,13 +216,19 @@ get narrower by that. It finds rules that are not monotone.
 
 `opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable that its tokens
 name (all in sight, where code is made from a string), run anything, and leave each loop around it. These are such gaps
-today: `eval` with a string, `given`, `class` fields, formats, and of the aliases that `\my $x = ...` makes those of a
+today: `eval` with a string, `given`, formats, and of the aliases that `\my $x = ...` makes those of a
 list, of a sub, in a `foreach` and of an element that is reached by a reference.
 
 These are lowered, and have a wide type:
 
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
-- tied variables, and what a class with `class` has: any value;
+- tied variables: any value;
+- the body of `new` is one for all of its calls: "a field that is given runs no initialiser" has a call that gives the field
+  and one that does not, and what the initialiser writes is seen after the first too;
+- "the names given to new may not be known" asks for no Undef, and perl gives one: a name without a value only warns
+  (`Box->new('size')`), and the field is undef. The program is as it was, and does not come out right;
+- `use experimental 'class'` is known only as perl 5.42.0 has it (`load.INC.Version`), else it is a module that is not read;
+  `use feature 'class'` is known in any case;
 - what an operator gives for an object of a class that is not known: what the operator says, or an object;
 - an overload whose sub writes to an element of what it is given, as in `${ $_[0] } = 1`, has any of its arguments in each
   element of `@_` from then on;

@@ -62,7 +62,8 @@ type lowerer struct {
 	anons map[int]varID // the subs without a name, likewise
 
 	pkg      string
-	packages map[string]bool  // those of the file
+	packages map[string]bool // those of the file
+	keywords map[string]*keyword
 	wideIn   map[string]bool  // and those that code which is not read may put subs in
 	subIn    string           // the full name of the sub around, or ""
 	callsIn  []packageCall    // of functions by their names
@@ -140,7 +141,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l := &lowerer{Program: &Program{most: maxPlaces, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, wideIn: map[string]bool{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -200,6 +201,13 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.packages[string(m[1])] = true
 		}
 	}
+	if slices.ContainsFunc(uses, func(at int) bool { return useClass.Match(src[at:]) }) {
+		for _, at := range after(src, "class", -1) {
+			if m := subName.FindSubmatch(src[at:]); m != nil {
+				l.packages[string(m[1])] = true
+			}
+		}
+	}
 	l.strict = holdsForAll(src, uses, asksStrict) && !follows(nos, noStrict)
 	l.newCell(cell{body: none, any: true})
 	l.newCell(cell{body: none, any: true}) // manyPlaces, and noClass
@@ -245,6 +253,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	for _, d := range l.loaded.Decls {
 		if d.Package != "" {
 			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
+		}
+	}
+	for _, k := range l.keywords {
+		for _, f := range k.fields { // a `new` that dies may leave a DESTROY what is not set yet
+			l.Program.vars[f.v].unset = has("DESTROY") || has("AUTOLOAD") || l.strangers || l.unseen
 		}
 	}
 	l.joinLabels(len(after(src, "goto", -1)))
@@ -999,7 +1012,7 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		}
 		return l.made(n, anyList)
 	case "bare_statement_field_declaration":
-		l.notDoneNode(n, false, VoidContext)
+		l.field(k[0])
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_phaser":
 		l.sub(n, true)
 		l.fixedSub(n)
@@ -1573,6 +1586,10 @@ func (l *lowerer) sub(n node, named bool) varID {
 			l.Program.vars[code].proto = true
 		}
 	}
+	if k := l.keywords[l.pkg]; k != nil && code == 0 && l.isMethod(n) { // an ADJUST block
+		code = l.site('&')
+		k.adjusts = append(k.adjusts, code)
+	}
 	text, some := l.protoOf(n)
 	if some && code != 0 {
 		l.Program.vars[code].proto = true
@@ -1707,11 +1724,18 @@ func bodyOf(n node) node {
 // signature declares the parameters of n's sub, and a method's $self, and writes the arguments to them.
 func (l *lowerer) signature(n node) {
 	i, some := 0, 0 // how many arguments stand before the next one, and 2 where it is some of what follows them, by name
-	if first := n.Child(0, 0); strings.Contains(first.Symbol()+rule(n, 0), "METHOD") || first.Readings() == 1 && strings.Contains(rule(first, 0), "METHOD") {
-		l.Program.vars[l.declare("$self", -1-l.at-n.Span().Start)].any = true
-		i++
-	}
+	before := 0     // the object, in what a call gives
 	b := bodyOf(n)
+	if l.isMethod(n) {
+		self := l.self(n)
+		if b != (node{}) && b.Symbol() == "sigsubbody" && !empty(b.Child(0, 1)) { // perl 5.44 leaves the object in @_ there, and 5.42 does not
+			before = 1
+			l.bodies[l.body].takes += 2 // the two readings of @_ here
+			defer l.maybe(func() {
+				l.emit(n, Op{Kind: opMove, Name: "unshift", Args: []Operand{l.allOf(n, "@_", ListContext), self}})
+			})
+		}
+	}
 	if b == (node{}) || b.Symbol() != "sigsubbody" {
 		return
 	}
@@ -1785,42 +1809,11 @@ func (l *lowerer) signature(n node) {
 				if l.write(name, target, x); byName {
 					l.gives(noPosition, false)
 				} else {
-					l.gives(at, len(how) > 1)
+					l.gives(at+before, len(how) > 1)
 				}
 			}
-			if how == "" {
-				gives(result(l.emit(name, take)))
-				return
-			}
-			take.Step = max(1, some)
-			there, not, end := l.newBlock(), l.newBlock(), l.newBlock()
-			if byName {
-				l.either(there, not)
-			} else {
-				l.branch(l.emit(name, Op{Kind: opTurns, Args: []Operand{list}, Index: at + 1}), there, not)
-			}
-			l.start(there)
-			x := result(l.emit(name, take))
-			if how != "=" { // `//=` and `||=` look at what is there
-				keep, stops := l.testOf(strings.TrimSuffix(how, "="))
-				good := l.newBlock()
-				test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
-				l.edge(good, test, uint8(stops))
-				l.edge(not, test, uint8(1-stops))
-				l.stop()
-				l.start(good)
-				x = l.arm(name, x, ScalarContext, keep[stops])
-			}
-			gives(x)
-			l.jump(end)
-			l.start(not)
-			if value == (node{}) || empty(value) {
-				gives(l.made(name, one(Undef)))
-			} else {
-				gives(l.expr(value, ScalarContext))
-			}
-			l.jump(end)
-			l.start(end)
+			take.Index = at
+			l.byDefault(name, take, how, value, gives)
 			return
 		}
 		for _, c := range k {
@@ -1828,6 +1821,49 @@ func (l *lowerer) signature(n node) {
 		}
 	}
 	walk(b.Child(0, 1))
+}
+
+// byDefault lowers how a parameter or a field gets what take gives, or the default value that how, an assignment, stands
+// before.
+func (l *lowerer) byDefault(name node, take Op, how string, value node, gives func(Operand)) {
+	if how == "" {
+		gives(result(l.emit(name, take)))
+		return
+	}
+	there, not, end := l.newBlock(), l.newBlock(), l.newBlock()
+	switch {
+	case take.in != 0:
+		b := &l.bodies[l.body]
+		b.names = append(b.names, take.key)
+		l.branch(l.emit(name, Op{Kind: opTurns, Args: take.Args, in: take.in, key: take.key}), there, not)
+	case take.Step == 2:
+		l.either(there, not)
+	default:
+		l.branch(l.emit(name, Op{Kind: opTurns, Args: take.Args, Index: take.Index + 1}), there, not)
+	}
+	take.Step = max(1, take.Step)
+	l.start(there)
+	x := result(l.emit(name, take))
+	if how != "=" { // `//=` and `||=` look at what is there
+		keep, stops := l.testOf(strings.TrimSuffix(how, "="))
+		good := l.newBlock()
+		test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
+		l.edge(good, test, uint8(stops))
+		l.edge(not, test, uint8(1-stops))
+		l.stop()
+		l.start(good)
+		x = l.arm(name, x, ScalarContext, keep[stops])
+	}
+	gives(x)
+	l.jump(end)
+	l.start(not)
+	if value == (node{}) || empty(value) {
+		gives(l.made(name, one(Undef)))
+	} else {
+		gives(l.expr(value, ScalarContext))
+	}
+	l.jump(end)
+	l.start(end)
 }
 
 // leaves is the tokens below n.
@@ -1840,14 +1876,6 @@ func leaves(n node) []node {
 		out = append(out, leaves(c)...)
 	}
 	return out
-}
-
-// byKeyword notes the class that n declares, if it does by `class`.
-func (l *lowerer) byKeyword(n node) {
-	if strings.HasPrefix(n.Symbol(), "bare_statement_class") { // shortcut: what it has is not followed, until `field` is lowered
-		l.class(l.pkg)
-		l.wideIn[l.pkg] = true
-	}
 }
 
 // packageCall is a call op of a function in pkg; itself is whether that is outside of any sub.
@@ -1870,6 +1898,11 @@ func (l *lowerer) inherits(n node, args []Operand) {
 			l.unseen = true
 		}
 	}
+	l.over(n, args)
+}
+
+// over puts args in the @ISA of the package.
+func (l *lowerer) over(n node, args []Operand) {
 	isa := l.pick(n, '@', l.global("@"+l.pkg+"::ISA", true), Operand{}, nil, ListContext)
 	l.emit(n, Op{Kind: opMove, Name: "push", Args: append([]Operand{isa}, args...)})
 }

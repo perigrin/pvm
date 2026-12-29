@@ -422,6 +422,10 @@ var (
 		// methods of classes with others over them
 		{"M1->new(E)", "M3->new(V)", "M1->new(E)->m", "M3->new(V)->m(E)", "eval { V->m }", "eval { V->n(E) }", "eval { V->get }", "eval { V->new(E) }", "eval { V->$mm(V) }", "(M1->both(V))[0]", "scalar(M2->both(V))", "(C ? 'M1' : 'M2')->new(E)", "M2->KR", "scalar(M1->KL)", "(M1->KL)[1]",
 			"M1->can('n')", "eval { V->can('m') }", "eval { V->isa('M0') }", "(M1->can('m') || E)", "eval { V->SUPER::new }", "eval { V->M0::m }", "eval { (map { $_->m } V, V)[1] }", "eval { M3->nope(E) }", "(V isa M1 ? V : E)", "M1->$sub(E)"},
+		// objects of the keyword `class`
+		{"F0->new(v => E)", "F0->new(v => E, u => V)", "F1->new(v => E, v1 => E)", "F1->new(C ? (v => E) : (v1 => V))", "eval { F0->new(E) }", "eval { F2->new }", "F2->new(z => E)", "F1->new->m", "F1->new(v => E)->m(V)", "(F0->new->l)[0]",
+			"scalar(F0->new->l)", "(F0->new->g)[1]", "F0->new(v => E)->set(V)", "F0->make(E)", "eval { V->m }", "eval { V->set(E) }", "eval { V->w }", "eval { V->set_x(E) }", "eval { V->get }", "(V isa F0 ? V->w : E)", "F1->new(v1 => E)->me",
+			"(F0->new->sig(E))[0]", "F0->new(v => 1, v => E)->m", "eval { F0::m(V) }", "eval { F1::m(F0->new) }", "eval { bless V, 'F0' }", "F0->can('new')->(V, v => E)", "${ F0->new(v => E)->at }", "eval { V->new(v => E) }", "F1->new(v => E)->inner"},
 		// operators on objects
 		{"Q1->new(E)", "Q2->new(E)", "Q3->new(E)", "Q4->new(E)", "Q5->new(E)", "Q6->new(E)", "(Q1->new(E) + V)", "(V + Q1->new(E))", "(Q4->new(E) - V)", "eval { V + E }", "eval { V - V }", "eval { E * V }", "eval { \"V\" }", "eval { \"aV\" }", "eval { \"VV\" }", "eval { V . V }", "eval { E . V }", "eval { V x 2 }", "eval { V == E }", "eval { V < V }", "eval { V <=> E }", "eval { V lt V }", "eval { V eq E }", "eval { V cmp E }", "eval { !V }", "eval { -V }", "eval { abs(V) }", "eval { int(V) }", "eval { sqrt(V) }", "eval { atan2(V, E) }", "eval { atan2(1, V) }", "(eval { -e V })", "eval { V->[0] }", "eval { V->{v} }", "eval { (@{V})[1] }", "eval { V->(E) }", "eval { ${V} }", "eval { (%{V})[1] }", "eval { $h{V} }", "eval { $a[V] }", "eval { join(V, V, V) }", "eval { V ? E : E }", "eval { V && E }", "eval { V || E }", "eval { (map { \"$_\" } V, V)[0] }", "eval { (sort { $a <=> $b } V, V)[0] }", "eval { (sort V, V)[0] }", "eval { 'ab' =~ V }", "eval { +{ V => E }->{E} }", "eval { V | V }", "eval { ~V }", "eval { V & E }", "eval { sprintf('%s', V) }", "eval { lc(V) }", "eval { length(V) }", "eval { V += E }", "eval { V -= V }", "eval { V++ }", "eval { ++V }", "eval { V-- }", "eval { V .= V }", "eval { V x= 2 }", "eval { P += E }", "eval { P . V }", "eval { ++P }", "eval { my $i = V; <$i> }", "eval { my $i = V; (<$i>)[0] }", "Q1->can('(+')", "eval { Q3->can('(\"\"')->(V) }", "overload::StrVal(V)", "eval { overload::Method(V, '+')->(V, E) }", "$main::ov", "(V isa Q1 ? V + 1 : E)", "eval { V->plain }"},
 	}
@@ -515,6 +519,12 @@ var (
 			"my $n# = C ? 'm' : 'n';\nV = eval { M1->$n#(V) };\n? W", "my $c# = eval { V->can('m') };\nV = $c# ? $c#->(V) : E;\n? W", "sub UNIVERSAL::u# { $_[0] = E if C; E }\nV = eval { V->u# };\n? W", "V = eval { V->m; 1 } ? V : E;\n? W", "my $o# = E;\neval { $o#->m; $o#->n;\n? $o#\n};\n? $o#",
 			"package N# { our @ISA = 'M1'; sub new { my ($c, $v) = @_; my $s = $c->SUPER::new($v); $s->{w} = $v; return $s } sub w { my $s = shift; $s->{w} = {} if ::c(); return $s->{w} } sub m { my $x = shift->SUPER::m(@_); $_[0] = [] if ::c(); $x } }\nmy $o# = N#->new(E);\nV = $o#->w;\n? W\nV = $o#->m(V);\n? W\nV = $o#->n;\n? W",
 			"package N# { use mro 'c3'; use parent -norequire, C ? 'M1' : 'M2'; sub m { my $s = shift; $s->maybe::next::method(@_) } }\nV = eval { N#->new(E)->m(V) };\n? W", "my $k# = 'M1';\n$k# = 'M2' if C;\nmy $o# = $k#->new(V);\nV = $o#->m;\n? W\n? $o#\nV = ref $o#;\nV = W->new(E)->m;\n? W", "V = M1->new(E);\nwhile (my $x# = shift @{ [ W->sons ] }) {\n? $x#\nV = $x#->get;\n? W\nlast }"},
+		{"V = C ? F0->new(v => E) : F1->new(v1 => E);\n? W\nV = eval { W->m };\n? W", "V = F0->new(v => V);\nV = eval { W->set(V)->w };\n? W", "my $o# = F1->new(v1 => V);\n$o#->set(V);\n? W\nV = $o#->m;\n? W\n$o#->set_x(E);\nV = $o#->x;\n? W\n? $o#",
+			"my %o# = (v => E, u => E);\nV = F0->new(%o#)->w;\n? W\nV = F0->new(%o#)->m;\n? W", "my @o# = ('v', E);\npush @o#, 'u', E if C;\nV = eval { F0->new(@o#)->m };\n? W", "my $o# = F0->new(v => E);\n${ $o#->at } = E;\nV = $o#->m;\n? W",
+			"my $o# = F1->new;\nfor my $e# ($o#->l) {\n? $e#\n}\npush @{ $o#->both }, E;\nV = ($o#->l)[-1];\n? W\nV = ($o#->g)[-1];\n? W", "V = C ? F0->new : E;\nif (ref W eq 'F0') {\n? W\nV = W->me;\n? W\n} else {\n? W\n}", "V = C ? F2->new(z => E) : F0->new;\nV = W->can('z') ? W->z : W->w;\n? W",
+			"class N# { field $a1 :param(q) = E; field $b1 = V; ADJUST { V = $a1; $b1 = $self if C;\nB\n} method g# {\n? $a1\n? $b1\nB\nreturn $b1 } }\nmy $o# = N#->new(C ? (q => V) : ());\n? W\nV = $o#->g#;\n? W",
+			"class N# :isa(F0) { field $a1 :param //= E; field @b1 = (E, V); field $c1 = sub { $a1 = E if C; @b1 }; method g#($x, $y = V) {\n? $x\n? $y\n? $self\npush @b1, $x;\nreturn $a1, $c1->() } method m { V = $self if C; $self->SUPER::m } }\nmy $o# = N#->new(a1 => E, C ? (v => E) : ());\nV = ($o#->g#(E))[C ? 0 : 1];\n? W\nV = $o#->m;\n? W",
+			"class N# { field $a1 = E; my $l1; ADJUST { $l1 = [$self, V] } my method h# ($x) { $a1 = $x; V } method g# { $self->&h#(E);\n? $a1\nreturn $l1 } sub last# { $l1 } }\nV = N#->new->g#;\n? W\nV = N#->last#;\n? W", "V = eval { F1->new(v => E, v1 => V) } // E;\n? W\nV = eval { F1::x(W) };\n? W"},
 		{"my $o# = Q4->new(E);\nmy $c# = $o#;\neval { $o#++ };\n? $o#\n? $c#\nV = eval { $o#->{v} };\n? W", "my $o# = Q4->new(E);\nmy $c# = $o#;\neval { $c# += E };\n? $o#\n? $c#\nV = eval { ++$c# };\n? W\n? $c#", "V = C ? Q2->new(E) : E;\nif (W) {\n? W\n} else {\n? W\n}\n? $main::ov", "V = C ? Q2->new(E) : E;\nwhile (!W) {\n? W\nV = E;\nlast }\n? W", "my $o# = Q2->new(E);\nV = E if eval { $o# > V };\n? $o#\n? $main::ov\nV = $main::ov;\n? W", "V = Q3->new(E);\nV = eval { V . V };\n? W\n? $p\n? $q\n? $r\n? $s\n? $main::ov", "V =~ /(.)/;\nV = eval { V . V };\nV = $1;\n? W", "my $z# = E;\npackage N# { use overload '+' => sub { $z# = E if ::c(); $_[1] = E if ::c(); $z# }, '\"\"' => 'str'; sub str { $_[0] = E if ::c(); 't' } }\nmy $o# = bless [], 'N#';\nV = $o# + V;\n? W\n? $z#\n? $p\n? $q\nV = \"$o#\";\n? $o#\n? W", "package N# { use parent -norequire, 'Q1', 'Q2'; use overload '-' => sub { [@_] }, 'x' => sub { $_[2] ? E : V } }\nmy $o# = N#->new(E);\nV = eval { $o# - V };\n? W\nV = eval { $o# + E };\n? W\nV = eval { $o# <=> E };\n? W\nV = eval { $o# x 3 };\n? W", "my $o# = bless [], C ? 'Q1' : 'Q6';\nV = eval { $o# + E };\n? W\nbless $o#, 'Q4' if C;\nV = eval { $o# * E };\n? W\nV = eval { \"$o#\" };\n? W", "my $r# = [E];\nV = eval { $r# + 0 };\n? W\nbless $r#, 'Q1' if C;\nV = eval { $r# + 0 };\n? W", "my $o# = Q5->new(E);\nV = $o#->[1];\n? W\n$o#->[0] = E;\nV = $o#->[0];\n? W\npush @$o#, E;\nfor my $e# (@$o#) {\n? $e#\n$e# = E;\n}\n? $o#\nV = $o#->(E);\n? W\n$$o# = E;\n? $o#", "my $o# = Q5->new(E);\nV = eval { local $_ = $o#; $_->[0] };\n? W\nif ('ab' =~ $o#) {\nV = $1;\n? W\n}\nwhile (defined(my $l# = <$o#>)) {\n? $l#\nlast }", "my %o# = (Q3->new(E), E);\nV = (keys %o#)[0];\n? W\n? $main::ov\nmy $k# = Q6->new(E);\n$o#{$k#} = E;\nV = $o#{$k#};\n? W\n? $k#", "sub o# { my ($x, $y) = @_; return $x + $y }\nV = eval { o#(V, Q1->new(E)) };\n? W\nV = eval { o#('3.0', E) };\n? W", "sub o# { my $x = shift || E; $x }\nV = eval { o#(Q2->new(E)) };\n? W\nV = Q2->new(E);\neval { o#(W) };\n? W", "no strict 'refs';\n*{'Q1::(-'} = sub { E };\nV = eval { Q1->new(E) - 1 };\n? W", "package N#;\noverload->import('+' => sub { E });\npackage main;\nV = eval { bless([], 'N#') + 1 };\n? W", "@Q6::ISA = 'Q1' if C;\nV = eval { Q6->new(E) + E };\n? W"},
 		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
 			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "my ($k#) = sort { $a .= 'x'; 0 } map { $_ + 1 } 1, V;\n? $k#", "sub app# { $b = [] if ::c(); 0 }\nmy ($k#) = sort app# map { $_ + 1 } 1, V;\n? $k#", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
@@ -709,6 +719,24 @@ package Q5 { sub new { my $x = $_[1]; bless \$x, $_[0] } my @in = (E, 1); use ov
 package Q6 { sub new { bless [$_[1]], $_[0] } use overload '<=>' => sub { $_[0] }, '|' => sub { [@_] }, '~' => sub { E }, neg => sub { $_[0] }, '""' => sub { ::c() ? overload::StrVal($_[0]) : 7 }, '*' => sub { return } }
 `, 0)
 	}
+	if fieldClasses.MatchString(body) {
+		start += m.fill(`use feature 'class';
+class F0 { field $v :param = E; field $w :reader :param(u) //= E; field @l :reader = (E, V); field %g :reader = (k => E, l => V); field $e; my $n = E; ADJUST { $n = $v; $e = E if ::c(); $v = V if ::c();
+? $v
+? $w
+? $e
+? $self
+} method m { return ::c() ? $v : $e } method set { $v = shift; $_[0] = [] if ::c(); $w = $n if ::c(); return $self } method sig ($x, $y = E) { $e = $x if ::c(); return ($y, $v) } method me { return ::c() ? $self : __CLASS__ }
+method both { return wantarray ? @l : \@l } method at { return \$v } sub make { my $c = shift; return $c->new(v => @_) } }
+class F1 :isa(F0) { field $v :param(v1) :reader(get) ||= E; field $x :writer :reader = $v; field $c = sub { $x = E if ::c(); $v }; method m { my $r = $self->SUPER::m(@_); return ::c() ? $r : $c->() } ADJUST {
+? $x
+? $v
+$x = $self->w if ::c(); } method inner { my $m = method { return $x }; return $self->$m } }
+class F2 { field $z :param; field $k :reader = __CLASS__; field $s = \$z; method z { $$s = E if ::c();
+? $z
+return $z } }
+`, 0)
+	}
 	if strings.Contains(body, "'D'") {
 		start += "package D { use overload '@{}' => sub { \\@a }, '%{}' => sub { \\%h }, '${}' => sub { \\$r }, '&{}' => sub { sub { $_[0] = $_[1] } } }\n"
 	}
@@ -736,9 +764,11 @@ func (m *maker) part(from []string) string {
 	}
 }
 
-// manyClasses is in a program that needs the classes M0 to M4, and manyOverloads in one that needs Q1 to Q6.
+// manyClasses is in a program that needs the classes M0 to M4, manyOverloads in one that needs Q1 to Q6, and
+// fieldClasses in one that needs F0 to F2.
 var (
 	manyOverloads = regexp.MustCompile(`\bQ\d\b`)
+	fieldClasses  = regexp.MustCompile(`\bF\d\b|\bclass N`)
 	manyClasses   = regexp.MustCompile(`\bM\d\b|\$mm\b`)
 )
 

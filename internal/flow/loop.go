@@ -33,6 +33,7 @@ const (
 	wantedFact               // a: the sub; what `wantarray` says in it, by each of its calls
 	argsFact                 // a: the sub; the list of its arguments, of every call
 	givenFact                // a: the sub; a reference to each place that stands among them
+	missedFact               // a: the key, v: the hash of what the calls of a sub give by name; whether one may leave it out
 	returnFact               // a: the sub, v: the context; what it gives
 )
 
@@ -397,6 +398,15 @@ func (r *run) taken(e edge) bool {
 	if op.Kind == opTurns {
 		if t.none() {
 			return false
+		}
+		if op.in != 0 {
+			if !r.called(r.blocks[op.block].body) {
+				return true
+			}
+			if e.arm == 0 {
+				return !r.holds(op.in, op.key).none()
+			}
+			return !r.ask(question{missedFact, int32(op.key), op.in}).none()
 		}
 		l := t.values()
 		if e.arm == 0 {
@@ -820,6 +830,9 @@ func (r *run) outside(e blockID, v varID) Type {
 			return single(value{Members: Undef}.or(r.ask(question{heldFact, int32(anyKey), v}).value)) // the first of the program
 		}
 		return single(w.with(Undef))
+	}
+	if x.field {
+		return single(w)
 	}
 	for ; b != x.body; b = r.bodies[b].parent {
 		if r.bodies[b].parent == none {

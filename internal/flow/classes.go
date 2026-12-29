@@ -253,7 +253,7 @@ func (r *run) classesOf(v value) (of places, any bool) {
 	if of = r.settled(v).is; of == "" {
 		return "", true
 	}
-	if v.Members&Blessed == 0 {
+	if v.Members&Blessed&^Object == 0 { // no bless is of an Object
 		return of, false
 	}
 	at := v.to
@@ -316,7 +316,7 @@ func (r *run) among(v value, keep func(varID) bool) value {
 	if v.is = placeOf(is...); len(is) == 0 {
 		v.is = placeOf(noClass)
 	}
-	if v.Members&leading&^Blessed != 0 || v.anywhere() || v.Members&Blessed == 0 {
+	if v.Members&leading&^Blessed != 0 || v.anywhere() || v.Members&Blessed == 0 || v.Members&Object != 0 { // as above
 		return v
 	}
 	var to []varID

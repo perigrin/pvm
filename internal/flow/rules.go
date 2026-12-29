@@ -159,6 +159,8 @@ func makeNew(r *run, id OpID, op *Op) Type {
 		if v.Members&ScalarRef != 0 && v.anywhere() { // `\${qr/a/}` is the pattern again
 			v.Members |= Regex
 		}
+	case "object":
+		v.is = placeOf(op.pkg)
 	case "\\&":
 		x := r.arg(op, id, 0)
 		if x.none() {
@@ -276,10 +278,19 @@ func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to pla
 			continue
 		}
 		r.give(question{argsFact, int32(b), 0}, r.settledList(list))
-		if x := &r.bodies[b]; x.byName != 0 && !unknown {
-			r.fill(r.vars[x.byName].self, id, x.before, args...)
-		} else if x.byName != 0 {
-			r.put(x.byName, anyKey, list.values().all())
+		if x := &r.bodies[b]; x.byName != 0 {
+			var named []keyID
+			ok := unknown
+			if !unknown {
+				named, ok = r.fill(r.vars[x.byName].self, id, x.before, args...)
+			} else {
+				r.put(x.byName, anyKey, list.values().all())
+			}
+			for _, key := range x.names {
+				if ok && !slices.Contains(named, key) {
+					r.give(question{missedFact, int32(key), x.byName}, one(Void))
+				}
+			}
 		}
 		r.give(question{wantedFact, int32(b), 0}, one(asked))
 		if to != "" {

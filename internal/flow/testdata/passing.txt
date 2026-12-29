@@ -1,5 +1,5 @@
-types 404 of 448
-widest 67 of 705
+types 415 of 448
+widest 46 of 705
 reports 0
 
 a write replaces what its own name held
@@ -42,6 +42,7 @@ grep gives the variables themselves
 a call that writes and then dies has written
 another copy of a variable is not written by this name
 an earlier turn left another copy
+a field belongs to each object
 two package names for one variable
 a method may write its invocant
 a truth test may write the object it tests
@@ -96,6 +97,7 @@ comparing references as numbers is an error perl does not report
 a reference taken for a count is an error perl does not report
 comparing addresses that were asked for is no error
 arithmetic is taken member by member
+a field may be written by new and read by a method
 an overloaded dereference is a call
 looking inside undef to read makes a container
 foreach over an undefined array makes one
@@ -116,6 +118,7 @@ foreach over a slice makes the elements
 a conversion gets undef for its other operand
 a conversion is no result of the comparison
 a tied hash passes the key as it is
+a field may be given by new of a class under it
 an append may write and then die
 every class has can
 a default by || may write the caller's object
@@ -190,6 +193,7 @@ one bless that runs twice on one object
 a call that is not given the variable keeps what a test proved
 a test narrows a variable that a closure can write
 a write through a reference ends what a test proved
+a test narrows a field
 an element with a key in a variable
 another container behind the same name
 an operand that was tested may still be written before it is read
@@ -252,6 +256,7 @@ positions that differ on two paths
 what an array assignment follows is picked after its right side
 the targets of a list assignment are picked after its right side
 a write to an argument may die
+new runs the fields and then ADJUST
 classes are looked through depth first
 a sub without a body is no method
 a my sub is no method
@@ -281,6 +286,7 @@ an argument may be another argument
 an element refaliased to another
 a function that perl always has
 a method on a handle by its bareword
+a private method
 a constant test at the end of a sub
 a sub without a body hides the one above it
 a sub without a body and no AUTOLOAD
@@ -329,6 +335,10 @@ looking inside an element makes it
 a match gives what its groups found
 s///r gives a copy and writes nothing
 an argument far along is not lost
+a field has what is given under its name
+the initialiser of a field stands in for what is not given
+a field is set before any ADJUST runs
+an array or a hash may be a field
 a sort that only compares makes no element
 an element is made through a choice
 an index from the end names another element once the array grows
@@ -376,6 +386,7 @@ vec writes a part of a string
 nomethod stands for an operator that is not overloaded
 s///ee is a string eval
 a pattern made at run time may run code
+a writer gives the field what it is passed
 a file that is run reaches package variables only
 a loop variable whose place is tied by an earlier turn
 a group that one arm of a pattern has may be undef, and one that is not there always is

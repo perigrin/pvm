@@ -2419,6 +2419,10 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 	switch name {
 	case "__PACKAGE__":
 		return Operand{kind: literal, fixed: text(l.pkg)}
+	case "__CLASS__":
+		if v, ok := l.seek("$self"); ok && v > 0 {
+			return result(l.emit(n, Op{Kind: opBuiltin, Name: "ref", Args: []Operand{{kind: variable, v: v}}, Type: one(Str)}))
+		}
 	case "wantarray":
 		return l.wantarray(n)
 	case "return":

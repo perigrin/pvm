@@ -431,7 +431,7 @@ func TestWritten(t *testing.T) {
 func TestNamed(t *testing.T) {
 	const f = "use v5.44;\nuse feature 'signatures';\nno warnings;\nmy ( $p, $q );\nsub f ( $x, :$a1, :$b1 = 'd' ) { $p = $a1; $q = $b1; 1 }\n"
 	holds(t, map[string]string{
-		"each by its own":      f + "f( {}, b1 => 1, a1 => [] );\n#: $p  Undef | ArrayRef\n#: $q  Undef | Str",
+		"each by its own":      f + "f( {}, b1 => 1, a1 => [] );\n#: $p  Undef | ArrayRef\n#: $q  Undef | Int",
 		"by a name in a value": f + "my $n = 'a1';\nf( {}, b1 => 1, $n => [] );\n#: $p  Undef | ArrayRef",
 		"from a list":          f + "my @l = ( {}, 'a1', [] );\nf(@l);\n#: $p  Undef | Str | ArrayRef | HashRef",
 		"from a hash":          f + "my %h = ( a1 => [] );\nf( 1, %h );\n#: $p  Undef | ArrayRef",
