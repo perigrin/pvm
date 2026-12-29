@@ -233,7 +233,11 @@ func giveBack(r *run, id OpID, op *Op) Type {
 
 // write is what op writes, and puts it in each place that has no name of its own there.
 func write(r *run, id OpID, op *Op) Type {
-	return single(r.store(id, op, r.arg(op, id, 1)))
+	x := r.arg(op, id, 1)
+	if op.Index > 0 {
+		x = r.readAs(op.Args[0].v, x)
+	}
+	return single(r.store(id, op, x))
 }
 
 func (r *run) store(id OpID, op *Op, x value) value {

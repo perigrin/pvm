@@ -206,6 +206,10 @@ type body struct {
 	code   varID // the place of the sub itself, where it is one
 	// compares is how it gets the two values that a sort has it compare, or 0 where that is not known.
 	compares comparing
+	// takes is how many of its statements name a parameter, taken how many arguments these take, and signed whether they are
+	// a signature.
+	takes, taken int
+	signed       bool
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`
@@ -244,6 +248,7 @@ type cell struct {
 	namedBy   []varID // the loop variables that may be another name for it
 
 	// What finish works out.
+	reads   Members   // of a parameter: what it is only read as, or 0
 	defs    []OpID    // the operations that write it by one of its names, in order
 	lentBy  []OpID    // in order
 	early   bool      // lent, or written, where it may be before any of its own body's operations
@@ -298,6 +303,8 @@ type Program struct {
 	tiesOne   bool // or a scalar by another name than its own
 	tied      bool // it ties something
 	strangers bool // it runs code that is not in the file, and that may bless what it gets
+	keyed     bool // it may tie a hash, which is given a key as it is
+	coded     bool // it has a pattern with code in it, where $_ is what is matched
 	repeats   bool // an empty pattern may match with the one before it, and set its groups
 	gotos     bool // it has a goto, which may reach any label
 	input     bool // it may write @ARGV or %ENV, which else hold strings
@@ -450,6 +457,7 @@ func (p *Program) finish() {
 			}
 		}
 	}
+	p.readOnly()
 	groups, again := p.sharedMatches()
 	for i := range p.ops {
 		id, op := OpID(i), &p.ops[i]

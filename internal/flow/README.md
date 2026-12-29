@@ -77,6 +77,12 @@ which all that a place leads to is out with it: the loop starts it for each plac
 A sub has one body for all of its calls: `argsFact` and `givenFact` join what they give, `returnFact` what it gives
 back in each context. So recursion needs no bound.
 
+A parameter that the text of its sub only reads as a number, or only as a string, has that type whatever the calls pass,
+and beside it only an object (`params.go`). `readOnly` finds them before the loop, by all operations that mention the
+variable; one that it does not know takes the value as it is. **A question is a mention too**, so a type asked of such a
+parameter is that of the arguments, and what the sub does with it shows in its result only. In `TestAgainstPerl` a sub
+that is to have such a parameter must have no probe on it.
+
 An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
 (`opPlace`) and read later.

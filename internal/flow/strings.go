@@ -491,6 +491,7 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) matching {
 	args := []Operand{x}
 	if q.how != "tr" && q.how != "y" {
 		for _, m := range codeInPattern.FindAllStringIndex(q.body, -1) { // it runs in this match, or in one with a qr// that is kept
+			l.coded = true
 			open := m[1] - 1
 			end := closing(q.body, open)
 			l.inBody(false, false, func() {

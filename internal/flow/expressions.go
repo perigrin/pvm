@@ -1275,7 +1275,10 @@ func (l *lowerer) assignScalar(n, to, from node) Operand {
 	l.assigned = true
 	target := l.expr(to, ScalarContext)
 	l.assigned = false
-	l.write(n, target, x)
+	at, takes := l.takes(l.text(to), l.text(from))
+	if l.write(n, target, x); takes {
+		l.gives(at, strings.ContainsAny(l.text(from), "/|"))
+	}
 	return target
 }
 
@@ -1478,6 +1481,7 @@ func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Ope
 		p := &l.ops[max(0, t.op)]
 		return t.kind == resultOf && p.Kind == opPlace && (p.elem == '@' || p.elem == '%') && (l.Program.vars[p.in].global || p.in == 0 && p.Args[0].kind == literal)
 	}) && slices.ContainsFunc(items, func(o Operand) bool { return o.kind != literal })
+	at, takes := l.takes(l.text(to), l.text(from))
 	sliced := false // a slice took as many as it has keys, so what is left is not known
 	for i, t := range targets {
 		sliced = sliced || asWritten && i > 0
@@ -1494,7 +1498,9 @@ func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Ope
 		} else if late && i > 0 {
 			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "()", Context: ListContext, Args: slices.Clone(values[:i+1])}))
 		}
-		l.write(n, t, values[i])
+		if l.write(n, t, values[i]); takes && i < single {
+			l.gives(at+i, false)
+		}
 		if last := &l.ops[len(l.ops)-1]; t.kind == variable && l.Program.vars[t.v].absent {
 			last.sure = false
 		}

@@ -136,6 +136,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.overloads = has("overload")
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD")
 	l.tying = has("tie") || has("dbmopen")
+	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
 	l.unnamed = l.unnamed || importCalled.Match(src)
@@ -1568,7 +1569,13 @@ func (l *lowerer) signature(n node) {
 	if b == (node{}) || b.Symbol() != "sigsubbody" {
 		return
 	}
+	defer func() {
+		if b := &l.bodies[l.body]; b.takes > 0 {
+			b.signed, b.taken = true, noPosition
+		}
+	}()
 	given := func(p node) Operand {
+		l.bodies[l.body].takes++
 		if v := l.args(); v != 0 {
 			return l.pick(p, '@', v, Operand{}, nil, ListContext)
 		}
@@ -1624,8 +1631,15 @@ func (l *lowerer) signature(n node) {
 			take := func() Operand {
 				return result(l.emit(name, Op{Kind: opTake, Args: []Operand{list}, Index: at, Step: some}))
 			}
+			gives := func(x Operand) {
+				if l.write(name, target, x); byName {
+					l.gives(noPosition, false)
+				} else {
+					l.gives(at, len(how) > 1)
+				}
+			}
 			if how == "" {
-				l.write(name, target, take())
+				gives(take())
 				return
 			}
 			there, not, end := l.newBlock(), l.newBlock(), l.newBlock()
@@ -1636,21 +1650,23 @@ func (l *lowerer) signature(n node) {
 			}
 			l.start(there)
 			x := result(l.emit(name, Op{Kind: opTake, Args: []Operand{list}, Index: at, Step: max(1, some)}))
-			l.write(name, target, x)
 			if how != "=" { // `//=` and `||=` look at what is there
 				keep, stops := l.testOf(strings.TrimSuffix(how, "="))
-				test := l.emit(name, Op{Kind: opTest, Args: []Operand{target}, Keep: keep, runs: runsObject})
-				l.edge(end, test, uint8(stops))
+				good := l.newBlock()
+				test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
+				l.edge(good, test, uint8(stops))
 				l.edge(not, test, uint8(1-stops))
 				l.stop()
-			} else {
-				l.jump(end)
+				l.start(good)
+				x = l.arm(name, x, ScalarContext, keep[stops])
 			}
+			gives(x)
+			l.jump(end)
 			l.start(not)
 			if value == (node{}) || empty(value) {
-				l.write(name, target, l.made(name, one(Undef)))
+				gives(l.made(name, one(Undef)))
 			} else {
-				l.write(name, target, l.expr(value, ScalarContext))
+				gives(l.expr(value, ScalarContext))
 			}
 			l.jump(end)
 			l.start(end)
