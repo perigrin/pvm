@@ -167,7 +167,8 @@ These are lowered, and have a wide type:
 - `goto` to an expression is a call of it, and may reach any label too;
 - where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
   sub may be any code. `*x = \$y`, `\@y`, `\%y`, `\&f` and `sub {...}` are followed, with `local` too, where `x` is a plain
-  name; `*x = *y` and `*x = $ref` are not. Where it only uses `*x` as a value, that is so for the variables called `x`;
+  name; `*x = *y` and `*x = $ref` are not, and nor is `*x = \$y` where a scalar of the file may have a glob, as perl then gives
+  `x` that glob. Where it only uses `*x` as a value, that is so for the variables called `x`;
 - what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
   `$b`, unless it has the prototype `$$`;
 - what an overload gives to look into, and what `use` gives to a module, is out;

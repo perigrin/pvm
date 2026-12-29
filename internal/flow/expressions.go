@@ -1318,6 +1318,7 @@ func (l *lowerer) globAlias(n, to node, from Operand) bool {
 		}
 		return true
 	}
+	l.starred = l.starred || sigil == '$' && !l.quiet
 	v := l.global(string(sigil)+name, true)
 	if v == 0 {
 		return false
@@ -1873,7 +1874,7 @@ func (l *lowerer) byPrototype(n node, text string, block []Operand, args []node)
 			out = append(out, l.referenceTo(n, args[i], 0, ScalarContext))
 		case i < len(args):
 			out = append(out, l.expr(args[i], ScalarContext))
-		case p == "_":
+		case p == "_" && i == len(args) && !strings.Contains(text, ";_"): // where all before it are given
 			out = append(out, l.topic(n))
 		}
 	}
@@ -2076,7 +2077,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		default:
 			x = []Operand{l.allOf(n, "@_", ListContext)}
 		}
-		return l.call(n, x, ctx, "")
+		called := l.call(n, x, ctx, "")
+		l.ops[called.op].names.part = name == "substr" || name == "vec" || name == "pos"
+		return called
 	}
 	name = strings.TrimPrefix(name, "CORE::")
 	if len(name) == 2 && name[0] == '-' { // a test of a file

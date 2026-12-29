@@ -65,6 +65,7 @@ type lowerer struct {
 	exports  bool             // a module may have put variables here
 	globbed  map[string]bool  // the names of the globs that are used as values
 	globs    bool             // something is assigned to a glob, so a name may be another's
+	starred  bool             // `*x = \$y` makes x a glob that $y has, if it has one
 	met      []string         // the names of the subs that were lowered, and how often the text has each
 	said     map[string]int
 	// nicknames is, for a sub by its name, the others that a glob gives it.
@@ -194,6 +195,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		l.later = l.later[1:]
 		f()
 	}
+	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
 	l.settleSubs()
 	l.open = l.open || l.globs
 	l.finish()
@@ -237,6 +239,8 @@ var (
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
 	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
+	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
+	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
 	// importedLater is a call of an import as the program runs, `My::Module->import("floor")` or `import My::Module "floor"`.
 	importedLater = regexp.MustCompile(`->\s*(?:import|export_to_level|export)\b|\bimport\s+[\w:]*[A-Z]`)
 	// subHead has what may be the prototype of a sub. A comment in it makes it another.

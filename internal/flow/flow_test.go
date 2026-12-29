@@ -255,6 +255,7 @@ func TestImports(t *testing.T) {
 		"a tag":              "use Unread ':all';\n" + all,
 		"a tag among words":  "use Unread qw(abs :all);\n" + all,
 		"an option":          "use Unread 'abs', -foo => [1];\n" + all,
+		"substr after all":   "use Unread map { $_ } 'abs';\nmy $s = 'abc';\nfor my $r (substr($s, 1, 1)) {\n$r = undef;\n#: $r  Undef | Str\n}",
 		"names worked out":   "use Unread map { $_ } 'abs';\n" + all,
 		"one worked out":     "use Unread 'abs', lc 'TIME';\n" + all,
 		"in a sub":           "sub f { use Unread qw(time length) }\n" + all,
@@ -475,7 +476,7 @@ func TestDeclared(t *testing.T) {
 // TestReferences: how many references a `\\` gives, and to what.
 func TestReferences(t *testing.T) {
 	many := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef"
-	unseen := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]" // outside code may have blessed what it gives
+	unseen := "\n#: $h  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\n#: $k  Undef | ScalarRef | ArrayRef | HashRef | CodeRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]" // outside code may have blessed what it gives
 	holds(t, map[string]string{
 		"a call":              "my ( $h, $k ) = \\( f() );" + unseen,
 		"a call by itself":    "my ( $h, $k ) = \\f();" + unseen,
@@ -590,6 +591,9 @@ func TestEveryWay(t *testing.T) {
 		"qq with a quote interpolates":                                            "no strict 'refs';\nmy $x;\nmy $s = qq'$x->[0][1]';\n#: $x  ArrayRef",
 		"a sub that was undefined may be found by AUTOLOAD":                       "our $AUTOLOAD;\nsub z { 1 }\nsub AUTOLOAD { [] }\nundef &z;\nmy $x = z();\n#: $x  Scalar",
 		"the last index by another name":                                          "my @a = (1, 2, []);\n$_ = 0 for $#a;\n#: $a[2]  Scalar\nmy @b = (1, []);\nmy $r = \\$#b;\n$$r = 0;\n#: $b[1]  Scalar",
+		"a glob is another name for a variable that has a glob":                   "our ( $w, @w );\nmy $r = *STDOUT;\n*w = \\$r;\n#: $w  Scalar\n$w = 5;\n#: $r  Scalar\n#: $w  Scalar\npush @STDOUT, [];\n#: $w[0]  Scalar",
+		"a glob is another name for a variable that has a handle's":               "open my $h, '<', '/dev/null';\nmy $r = $$h;\n*w = \\$r;\n#: $w  Scalar",
+		"a reference to what a pattern has":                                       "my $q = qr/a/;\nmy $p = \\$$q;\n#: $p  ScalarRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Glob]]\n$p = \\( $_[0] ? 1 : ${ qr/a/ } );\n#: $p  ScalarRef | ArrayRef | HashRef | CodeRef | Regex | Blessed[Ref[Scalar]] | Blessed[Ref[Array]] | Blessed[Ref[Hash]] | Blessed[Ref[Code]] | Blessed[Ref[Glob]]\nmy $x = 1;\n$p = \\$x;\n#: $p  ScalarRef",
 		"a glob for $_":                                                           "my $x = 1;\n{\nlocal *_ = \\$x;\n$_ = [];\n}\n#: $x  Scalar",
 		"a missing element as an argument":                                        "sub f { 1 }\nmy @a = (7, 8, 9);\n$a[4] = 5;\nf($a[-2]);\n#: $a[2]  Undef | Int",
 		"sort without a block":                                                    "my @l = ([], 1);\nmy @s = sort @l;\n#: $s[0]  Undef | Int | ArrayRef\n$_ = {} for sort @l;\n#: $l[0]  ArrayRef | HashRef",
@@ -648,6 +652,9 @@ func TestEveryWay(t *testing.T) {
 		"a word and an AUTOLOAD":                                                  "no strict;\nour $AUTOLOAD;\nsub AUTOLOAD { [] }\nmy $x = later || 1;\n#: $x  Str | DualVar | Glob | Ref",
 		"a word in a body before its sub":                                         "no strict;\nsub g { my $x = later; $x }\nsub later { [] }\nmy $y = g();\n#: $y  Scalar",
 		"a tied handle and an AUTOLOAD":                                           "no strict;\npackage T { sub TIEHANDLE { bless [] } sub EOF { \\1 } }\nour $AUTOLOAD;\nsub AUTOLOAD { [] }\ntie *F, 'T';\nmy $x = eof(F);\n#: $x  Scalar",
+		"a prototype that gives the topic last":                                   "sub two :prototype($_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Scalar",
+		"a prototype that may be left without it":                                 "sub two :prototype($;_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
+		"a prototype with one left out before it":                                 "sub two :prototype($;$_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
 		"a prototype that gives the topic":                                        "sub one :prototype(_) { $_[0] }\nmy $r = one 'a';\nfor my $x (1) { $_ = []; }\n$r = one([]);\n#: $r  Str | ArrayRef",
 		"a prototype that takes arrays":                                           "sub both :prototype(\\@\\[$@%]) { my ( $p, $q ) = @_; push @$p, {}; return }\nmy ( @a, @b ) = 1;\nboth( @a, @b );\n#: $a[1]  Undef | Int | HashRef",
 		"a prototype before it is there":                                          "my @a = ( [] );\nmy $r = &late(@a);\nsub late :prototype($) { $_[0] }\n#: $r  ArrayRef",

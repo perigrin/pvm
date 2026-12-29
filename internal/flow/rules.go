@@ -107,6 +107,9 @@ func makeNew(r *run, id OpID, op *Op) Type {
 		} else if v.to = to; to == "" { // it dies
 			return Type{}
 		}
+		if v.Members&ScalarRef != 0 && v.anywhere() { // `\${qr/a/}` is the pattern again
+			v.Members |= Regex
+		}
 	case "\\&":
 		x := r.arg(op, id, 0)
 		if x.none() {
