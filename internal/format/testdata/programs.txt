@@ -156,3 +156,7 @@ A
 sub f {1} f **=~'a'; -f **=~/a/; $x **= ~'a'; $x **=~'a'
 ==== the bitwise operators and a number
 use v5.36; no strict; $x = ~.0x1for 1.5; $x = ~.5x3; $x = ~ .5; $x = ~.5
+==== names with a leading or an old separator, and a method's class
+sub f1 {1} sub Foo::bar {1} $y = ::f1 + 1; $y = Foo'bar + 1; print x eqv1.2; print x eqv1 .2; print x eqv1 . 2; $y = main::f1 <= 2
+==== a sub's call in a chain
+sub f1 {1} print grep f1($_, 2), map $_ ? 1 : 2, @$y, @x; print map f1($_), grep f1($_), sort { $a <=> $b } @x; print sort f1 map f1($_), @x

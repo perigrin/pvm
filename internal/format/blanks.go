@@ -51,7 +51,7 @@ func (p *printer) blank(i int) int {
 		return 1
 	case a.sym == "ARROW" || b.sym == "ARROW":
 		return 0
-	case p.peeked(i), p.peeked(i - 1), a.unsure, a.unknown(), i > 1 && p.toks[i-2].unsure && a.kind == noBracket && !isWord(a.text), i > 1 && p.toks[i-2].unknown() && a.operator(), a.text == "$" && a.sym == "PERLY_DOLLAR", a.text == "$#", a.text == "$$":
+	case p.peeked(i), p.peeked(i - 1), a.unsure, p.unknown(i - 1), i > 1 && p.toks[i-2].unsure && a.kind == noBracket && !isWord(a.text), p.unknown(i-2) && a.operator(), a.text == "$" && a.sym == "PERLY_DOLLAR", a.text == "$#", a.text == "$$":
 		// Nothing says what the word is, and `foo -1` and `foo - 1` can be two programs. A signature's `$=` is one
 		// word to its reader, and neither `$# {` nor `$$ {` is the same without the blank.
 		return min(was, 1)
@@ -121,8 +121,11 @@ func (p *program) scalar(i int) bool {
 	return k >= 0 && (p.toks[k].handle || strings.HasPrefix(p.toks[k].sym, "METHCALL")) && p.toks[i].text[0] == '$'
 }
 
-// unknown is whether t is a word nothing gives a meaning.
-func (t token) unknown() bool { return t.sym == "BAREWORD" && t.rule == "term" }
+// unknown is whether token i is a word nothing gives a meaning, or the class that the method before it is called on: perl
+// reads `x Foo .2` as Foo->x(.2).
+func (p *program) unknown(i int) bool {
+	return i >= 0 && p.toks[i].sym == "BAREWORD" && (p.toks[i].rule == "term" || i > 0 && strings.HasPrefix(p.toks[i-1].sym, "METHCALL"))
+}
 
 // operator is whether t is one that stands between two terms.
 func (t token) operator() bool {
@@ -166,10 +169,10 @@ func (p *program) name(i int) bool {
 	return i > 0 && t.sym != "LSTOP" && isWord(p.toks[i-1].text) && !strings.HasPrefix(p.toks[i-1].sym, "KW_")
 }
 
-// isWord is whether text starts as a name does.
+// isWord is whether text starts as a name does, with or without the package.
 func isWord(text string) bool {
 	c := text[0]
-	return c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c >= 0x80
+	return c == ':' && len(text) > 2 || c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c >= 0x80
 }
 
 // inside is the blanks after the bracket at open, and before its mate, with something between them and was blanks there.

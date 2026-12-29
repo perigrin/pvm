@@ -148,12 +148,19 @@ func TestLeftAlone(t *testing.T) {
 		"use Unk; my $y = (unk < $x > +1);\n":        "a glob",
 		"use Unk;\nunk <<~A;\n  hello\n  A\n":        "a here-document",
 		// Any part of a program may bring a sub of any package, and it is not looked for in those psc has read.
-		"use Unk;\nOther::f <<A;\nx\nA\n":                                      "a here-document starts after `Other::f`",
-		"BEGIN { require Unk }\nOther::f <<A;\nx\nA\n":                         "write Other::f(<<A)",
-		"use strict; Other::f << 'A b';\nx\nA b\n":                             "write Other::f(<< 'A b')",
-		"Other'f <<A;\nx\nA\n":                                                 "after `Other'f`",
-		"Unk::f / 2 / 3;\nuse Unk;\n":                                          "a pattern starts after `Unk::f`, which psc does not find",
-		"use Unk; Unk::f / 2 / 3;\n":                                           "which may come from Unk, which is not found; pass its directory with -I, or write Unk::f() or Unk::f(…)",
+		"use Unk;\nOther::f <<A;\nx\nA\n":              "a here-document starts after `Other::f`",
+		"BEGIN { require Unk }\nOther::f <<A;\nx\nA\n": "write Other::f(<<A)",
+		"use strict; Other::f << 'A b';\nx\nA b\n":     "write Other::f(<< 'A b')",
+		"Other'f <<A;\nx\nA\n":                         "after `Other'f`",
+		// A name with the package of main left out, or with an old separator, or one at its end.
+		"::f1 /- $x  // 1;\n":         "a pattern starts after `::f1`",
+		"::f1 <$x+1>2;\n":             "a glob starts after `::f1`",
+		"Foo:: <$x+1>2;\n":            "a glob starts after `Foo::`",
+		"Foo'bar /- $x  // 1;\n":      "a pattern starts after `Foo'bar`",
+		"main::f1 <=\\ $x >> 1;\n":    "a glob starts after `main::f1`",
+		"print $x <=\\ $y >> 1;\n":    "a glob starts after `$x`",
+		"Unk::f / 2 / 3;\nuse Unk;\n": "a pattern starts after `Unk::f`, which psc does not find",
+		"use Unk; Unk::f / 2 / 3;\n":  "which may come from Unk, which is not found; pass its directory with -I, or write Unk::f() or Unk::f(…)",
 		"BEGIN { *{\"Other::$_\"} = sub { 1 } for 'f' } Other::f <<A;\nx\nA\n": "after `Other::f`",
 		// A sub counts where it is one of the package, and not before it or in it.
 		"use Unk; { package A; sub k() { 1 } } k / 2 / 3;\n":          "after `k`",
@@ -216,7 +223,9 @@ func TestLeftAlone(t *testing.T) {
 		"sort { $a } go (1); print {$x} (1); sort go (1);\n": "sort { $a } go(1); print {$x} (1); sort go (1);\n",
 		"print $x &go( 1 );\n":                               "print $x &go(1);\n",
 		"print $x & go( 1 );\n":                              "print $x & go(1);\n",
+		"sub f1() { 1 } $x=::f1 / 2/3;\n":                    "sub f1 () { 1 } $x = ::f1 / 2 / 3;\n",
 		// Perl may read these otherwise than psc: the glob ** and =~, and ~. and 0x1f where the bitwise operators are on.
+		"print x eqv1.2; print x eqv1 .2;\n":   "print x eqv1.2; print x eqv1 .2;\n", // .2 is what x is called with
 		"sub f { 1 } f **=~'a';\n":             "sub f { 1 } f **=~'a';\n",
 		"use v5.36; $x=~ $y; $x= ~$y;\n":       "use v5.36; $x =~ $y; $x = ~$y;\n",
 		"use v5.36; ~.0x1for 1.5; $x= ~ .5;\n": "use v5.36; ~.0x1for 1.5; $x = ~ .5;\n",

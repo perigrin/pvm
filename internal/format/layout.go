@@ -18,6 +18,7 @@ const indent = 4
 type lines struct {
 	breaks []bool // whether a line ends in it
 	fixed  []bool // whether it stays as it is
+	loose  []bool // of a fixed one: whether a long line may be broken in it all the same
 	body   []bool // whether a here-document is still to come: its body starts at the next line end, so none may be added
 	in     []int  // the bracket each token stands in, -1 for none; a closing one stands in its own pair
 	wide   []bool // of an opening bracket: whether the author ended a line before its mate
@@ -67,7 +68,7 @@ func (l *lines) keeps(at int) bool {
 // plan decides which gaps end a line.
 func (p *program) plan() *lines {
 	n := len(p.toks)
-	l := &lines{breaks: make([]bool, n+1), fixed: make([]bool, n+1), body: make([]bool, n+1), in: make([]int, n), wide: make([]bool, n), table: make([]bool, n), rows: p.tables(), kept: p.keep()}
+	l := &lines{breaks: make([]bool, n+1), fixed: make([]bool, n+1), loose: make([]bool, n+1), body: make([]bool, n+1), in: make([]int, n), wide: make([]bool, n), table: make([]bool, n), rows: p.tables(), kept: p.keep()}
 	for i, last := 0, -1; i <= n; i++ {
 		for _, t := range p.before(i) {
 			if t.Kind == lexer.HeredocBody {
@@ -102,6 +103,11 @@ func (p *program) plan() *lines {
 		}
 		l.fixed[i] = l.fixed[i] || t.sym == "FORMRBRACK" || t.frozen > 0 ||
 			i > 0 && l.keeps(p.raw[t.raw].Start) && l.keeps(p.raw[p.toks[i-1].raw].Start)
+		if i > 0 && t.frozen > 0 && !l.breaks[i] && blanks && !l.keeps(p.raw[t.raw].Start) {
+			// Where what has several readings has a comma, or a block and a blank, each of them goes on with another item.
+			a := p.toks[i-1]
+			l.loose[i] = a.text == "," || a.closes && p.toks[a.mate].kind == block && len(p.before(i)) > 0
+		}
 		if i > 0 && p.toks[i-1].kind == deref {
 			// In @{foo}, @{ foo # why } and the like, the blanks say whether foo is a name or a call.
 			end := p.toks[i-1].mate
@@ -282,7 +288,7 @@ func (p *program) write(l *lines, pads map[int]int) *printer {
 			}
 			w.brace(end)
 		}
-		if w.fixed[i] {
+		if w.fixed[i] && !(w.loose[i] && w.breaks[i]) {
 			w.verbatim(i, shifts[t.frozen])
 		} else {
 			w.gap(i)

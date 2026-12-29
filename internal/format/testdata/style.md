@@ -1669,6 +1669,29 @@ my @u =
     @names;
 ```
 
+## So where what a `grep` calls has several readings: a line may end after a comma of it
+
+```perl before
+sub f1 { 1 }
+if (grep f1($_, 2), map $_ ? $first_customer : $second_customer, @$things, @others) { 1 }
+my @r = map f1($_,  1), grep f1( $_ ), sort { $a <=> $b } @input_words, @other_words_of_the_list;
+```
+
+```perl after
+sub f1 { 1 }
+if (grep f1($_, 2),
+    map $_ ? $first_customer : $second_customer,
+    @$things, @others)
+{
+    1
+}
+my @r =
+    map f1($_,  1),
+    grep f1( $_ ),
+    sort { $a <=> $b }
+    @input_words, @other_words_of_the_list;
+```
+
 ## A block of a chain is opened only where it is too long for its own line
 
 ```perl before

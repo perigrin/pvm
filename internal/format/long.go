@@ -21,7 +21,7 @@ type stretch struct {
 // free is whether a line may be ended before token i. A block's { stays on the line of its keyword, and a table
 // of choices as it was laid out.
 func (w *printer) free(i int) bool {
-	return w.rows[i] < 0 && !w.fixed[i] && !w.body[i] && !w.breaks[i] && (w.toks[i].kind != block || w.toks[i].bare)
+	return w.rows[i] < 0 && (!w.fixed[i] || w.loose[i]) && !w.body[i] && !w.breaks[i] && (w.toks[i].kind != block || w.toks[i].bare)
 }
 
 // fit breaks the line that starts with token i, where the output now stands, until it is short enough or nothing is left
