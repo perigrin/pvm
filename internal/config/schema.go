@@ -153,7 +153,7 @@ func (sv *SchemaValidator) validateString(value reflect.Value, schema *SchemaFie
 	}
 
 	// Check pattern (simplified regex check)
-	if schema.Pattern != "" {
+	if schema.Pattern != "" && (str != "" || schema.Required) { // an empty one is not set
 		if !sv.matchesPattern(str, schema.Pattern) {
 			errors = append(errors, fmt.Errorf("field '%s' does not match required pattern '%s'", fieldPath, schema.Pattern))
 		}
