@@ -1594,6 +1594,111 @@ $self->customer_of_the_order->address_of_the_customer
     ->first_line_of_the_address->in_capitals;
 ```
 
+## Each `map`, `grep` and `sort` of a chain gets a line, and so does the list at its end
+
+```perl before
+my @r = map { [$_, length $_] } grep { defined $_ && $_ ne "" } sort { $a cmp $b } @input_list_of_words;
+return map { [$_, length $_] } grep { defined $_ && $_ ne "" } sort { $a cmp $b } @input_list_of_words;
+push @r, map { [$_, length $_] } grep { defined $_ && $_ ne "" } sort { $a cmp $b } @input_words;
+go($first, map { [$_, length $_] } grep { defined $_ && $_ ne "" } sort { $a cmp $b } @input_words);
+for my $x (map { [$_, length $_] } grep { defined $_ && $_ ne "" } sort { $a cmp $b } keys %h) { go($x) }
+my @short = map { [$_, length $_] } grep { defined $_ && $_ ne "" } @input_words;
+```
+
+```perl after
+my @r =
+    map { [$_, length $_] }
+    grep { defined $_ && $_ ne "" }
+    sort { $a cmp $b }
+    @input_list_of_words;
+return
+    map { [$_, length $_] }
+    grep { defined $_ && $_ ne "" }
+    sort { $a cmp $b }
+    @input_list_of_words;
+push @r,
+    map { [$_, length $_] }
+    grep { defined $_ && $_ ne "" }
+    sort { $a cmp $b }
+    @input_words;
+go(
+    $first,
+    map { [$_, length $_] }
+    grep { defined $_ && $_ ne "" }
+    sort { $a cmp $b }
+    @input_words
+);
+for my $x (
+    map { [$_, length $_] }
+    grep { defined $_ && $_ ne "" }
+    sort { $a cmp $b }
+    keys %h
+) {
+    go($x)
+}
+my @short =
+    map { [$_, length $_] } grep { defined $_ && $_ ne "" } @input_words;
+```
+
+## The same with expressions and names, and a word before one of them stays with it
+
+```perl before
+my @r = map lc($_) . $the_suffix_of_the_word, grep /^the_pattern_of_the_word/, @input_list_of_words;
+my @s = reverse sort { $a->{number} <=> $b->{number} } map { $by_name{$_} } sort by_name keys %by_name;
+my @t = map { $by_name{$_}{number_of_the_customer} } reverse sort by_the_name_of_the_customer @names, @others;
+my @u = sort map { $by_name{$_}{number_of_the_customer} } sort $by_the_name_of_the_customer @names;
+```
+
+```perl after
+my @r =
+    map lc($_) . $the_suffix_of_the_word,
+    grep /^the_pattern_of_the_word/,
+    @input_list_of_words;
+my @s =
+    reverse sort { $a->{number} <=> $b->{number} }
+    map { $by_name{$_} }
+    sort by_name
+    keys %by_name;
+my @t =
+    map { $by_name{$_}{number_of_the_customer} }
+    reverse sort by_the_name_of_the_customer
+    @names, @others;
+my @u =
+    sort map { $by_name{$_}{number_of_the_customer} }
+    sort $by_the_name_of_the_customer
+    @names;
+```
+
+## A block of a chain is opened only where it is too long for its own line
+
+```perl before
+my @r = map { [$_, length $_] } grep { defined $_ && $_ ne "" && $_ ne $another_word_of_the_list && length $_ } @words;
+```
+
+```perl after
+my @r =
+    map { [$_, length $_] }
+    grep {
+        defined $_ && $_ ne "" && $_ ne $another_word_of_the_list && length $_
+    }
+    @words;
+```
+
+## One `map` alone is broken before its list, or else in its block
+
+```perl before
+return map { $self->{customers_by_name}{$_}{number_of_the_customer} } @names_of_customers;
+return map { $self->{customers_by_name}{$_}{number_of_the_customer} || $self->{number} } @names;
+```
+
+```perl after
+return map { $self->{customers_by_name}{$_}{number_of_the_customer} }
+    @names_of_customers;
+return map {
+    $self->{customers_by_name}{$_}{number_of_the_customer} || $self->{number}
+} @names;
+```
+
 ## What goes on with a closing `if` on a line of its own is one level further in
 
 ```perl before

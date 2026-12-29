@@ -255,7 +255,7 @@ var (
 	terms = strings.Split("$x|$y|@x|%h|$h{a}|$x[0]|$#x|$#{$r}|$#$r|@{$r}|@{foo}|@{shift}|@$r|%$r|${$r}|$$r[0]|$r->{a}|$r->[1]|"+
 		"foo|foo($x)|foo $x|foo(@x)|one $x|one($x)|none|none()|1|.5|1.|1.5|0x1f|1e3|'a'|\"$x a\"|q(a)|-e $x|-e($x)|-foo|time|shift|"+
 		"/a/|m{a}x|<STDIN>|<$x>|[1,2]|{a=>1}|{}|sub {$x}|(1)|($x,$y)|do {1}|sort foo @x|sort(foo(@x))|sort foo(@x)|sort {$a} @x|"+
-		"map {$_} @x|map(foo($_),@x)|grep {$_ => 1} @x|join(',',@x)|join $x,@x|$$|$;|$&|$-|$+|$.|@-|%+|\\$x|\\@x|&foo|&$r|*foo|defined $x|"+
+		"map {$_} @x|map(foo($_),@x)|grep {$_ => 1} @x|map lc,grep /a/,@x|map {$_} grep {$_} @x|sort foo map {$_} @x,1|reverse sort {$a} grep foo($_,1),@x|sort $x map {$_} %h|join(',',@x)|join $x,@x|$$|$;|$&|$-|$+|$.|@-|%+|\\$x|\\@x|&foo|&$r|*foo|defined $x|"+
 		"ref $x|Foo->new|new Foo(1)|new Foo|v1.2|qw(a b)|my $z|undef|print $x|print {$x} 1|print(1)|return|eval {1}|print $x# c\n|system $x|print ${x}|Other::foo|Other::foo $x|Other::none|blk {1} 2|lc", "|")
 	between = strings.Fields("+ - * / % x . ** << >> < > <= >= == != <=> eq lt cmp && || // and or xor & | ^ |. &. ^. ~~ =~ !~ .. ... , => = += -= .= x= *= ||= //= **= <<= |= |.= ? ;")
 	prefix  = strings.Fields("- + ! ~ \\ -- ++ not - - ! ~.")

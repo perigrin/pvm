@@ -48,10 +48,11 @@ type program struct {
 	raw     []lexer.Token
 	tree    *cst.SPPF
 	toks    []token
-	choices []span // the choices over several lines, each with those that are a side of it, by their tokens
-	cols    []int  // the column each of raw starts at
-	ends    []int  // where src has its line ends
-	long    int    // the most characters a line may have, 0 for any number
+	chains  []*chain // the chain whose list starts with each token, nil for none
+	choices []span   // the choices over several lines, each with those that are a side of it, by their tokens
+	cols    []int    // the column each of raw starts at
+	ends    []int    // where src has its line ends
+	long    int      // the most characters a line may have, 0 for any number
 }
 
 // read is src as psc reads it, or why it cannot be formatted.

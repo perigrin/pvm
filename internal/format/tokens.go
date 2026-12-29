@@ -4,7 +4,6 @@
 package format
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -49,6 +48,7 @@ type token struct {
 	unsure bool    // of a word: whether a module psc has not read in full may give it a meaning
 	loose  bool    // of a .. or ...: whether a side of it is more than one token, or a pattern
 	hold   int     // of an operator: how deep in the tree it stands, 0 for none; the outermost holds weakest
+	deep   int     // of a map, grep or sort without brackets: how deep in the tree it stands, as hold; 0 for none
 	frozen int     // the piece with several readings that the gap before it lies in, 0 for none
 }
 
@@ -83,7 +83,11 @@ var handles = sync.OnceValue(func() map[string]bool {
 func (p *program) findTokens() error {
 	w := walker{p: p}
 	w.walk(p.tree.Root(), nil)
-	return cmp.Or(w.err, p.merge(w.spans))
+	if w.err != nil {
+		return w.err
+	}
+	p.findChains()
+	return p.merge(w.spans)
 }
 
 // merge sets p's lexemes to its tokens, at spans, and what the loader's stream has between them. The stream splits a
@@ -241,6 +245,9 @@ func (w *walker) leaf(sym string, sp cst.Span, above []place) {
 		t.choice = in.op == "PERLY_QUESTION_MARK"
 	}
 	t.handle = in.rule == "listop" && isWord(t.text) && handles()[t.text]
+	if sym == "LSTOP" && chained[t.text] {
+		t.deep = len(above) - 1
+	}
 	switch sym { // not the text: *( is a glob
 	case "PERLY_PAREN_OPEN", "PERLY_BRACKET_OPEN", "PERLY_BRACE_OPEN", "HASHBRACK":
 		t.kind = list

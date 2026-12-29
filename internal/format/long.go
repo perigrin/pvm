@@ -40,10 +40,16 @@ func (w *printer) split(i int) bool {
 // part breaks the tokens from from up to end, which start in the same brackets: at those that are the main part, then at
 // the operator that holds weakest, then at other brackets.
 func (s *stretch) part(from, end int) bool {
-	if s.main(from, end) {
+	c := s.chain(from, end)
+	if c == nil && s.main(from, end) {
 		return true
 	}
-	for _, at := range s.operators(from, end) {
+	at := s.operators(from, end)
+	for _, hold := range slices.Sorted(maps.Keys(at)) {
+		at := at[hold]
+		if c != nil && hold > c.deep && at[0] > c.first { // it stands in the chain
+			break
+		}
 		if at[0] > s.over && s.main(from, at[0]) { // what stands before the operator is too long by itself
 			return true
 		}
@@ -57,7 +63,7 @@ func (s *stretch) part(from, end int) bool {
 			return true
 		}
 	}
-	return s.around(from, false)
+	return c != nil && s.links(c, end) || s.around(from, false)
 }
 
 // main breaks the brackets that the tokens from from up to end end with, where they are the main part of these: no
@@ -141,8 +147,10 @@ func (s *stretch) statements() (done bool) {
 // items gives each pair of a list its line, and fills lines with the other items.
 func (s *stretch) items() bool {
 	var starts []int
+	c, linked := s.chain(s.first, s.end), false
 	for i := s.first + 1; i < s.end; i++ {
-		if !s.inside[i-s.first] && !s.toks[i].closes && s.startsItem(i) {
+		linked = linked || c != nil && s.chains[i] == c // what a chain holds stays together until it is broken
+		if !linked && !s.inside[i-s.first] && !s.toks[i].closes && s.startsItem(i) {
 			starts = append(starts, i)
 		}
 	}
@@ -313,9 +321,9 @@ func (w *printer) spread(i int, all bool) bool {
 	return true
 }
 
-// operators is where the tokens from from up to end may be broken outside their brackets, by operator, the weakest hold
-// first: before and, or, a closing if and the like, ?, : and ->, and after any other.
-func (s *stretch) operators(from, end int) (out [][]int) {
+// operators is where the tokens from from up to end may be broken outside their brackets, by operator, by
+// their hold: before and, or, a closing if and the like, ?, : and ->, and after any other.
+func (s *stretch) operators(from, end int) map[int][]int {
 	at := map[int][]int{} // by the operators' hold
 	last := from          // the last operator but ->
 	for i := from; i+1 < end; i++ {
@@ -353,12 +361,8 @@ func (s *stretch) operators(from, end int) (out [][]int) {
 			at[hold] = append(at[hold], to)
 		}
 	}
-	for _, hold := range slices.Sorted(maps.Keys(at)) {
-		if len(at[hold]) > 0 {
-			out = append(out, at[hold])
-		}
-	}
-	return out
+	maps.DeleteFunc(at, func(_ int, at []int) bool { return len(at) == 0 })
+	return at
 }
 
 // fill ends lines before those of the tokens at that would go past the line's end, where that takes them to the left,
@@ -397,6 +401,9 @@ func (s *stretch) margin(i int) int {
 		}
 		if s.startsItem(i) {
 			return l.inner
+		}
+		if s.beside(i) {
+			return l.item
 		}
 		return l.item + indent
 	}

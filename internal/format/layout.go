@@ -391,6 +391,8 @@ func (w *printer) indentation(i int) int {
 		return top.inner
 	case t.kind == block, t.follows():
 		return top.item
+	case w.beside(i):
+		return top.item
 	}
 	return top.item + indent
 }

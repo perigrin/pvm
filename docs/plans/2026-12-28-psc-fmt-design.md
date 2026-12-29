@@ -179,6 +179,26 @@ carp "Request to remove file $fname could not be completed since it is not there
 
 **After a closing `if`** or the like on a line of its own, what follows is one level further in than the `if` (*the coordinator, 2026-12-29*).
 
+**A chain of `map`, `grep` and `sort` gets a line for each** (*perigrin, 2026-12-29*), and one for the list at its end, all as deep as the first. That is where the chain does not fit in the line after the `=`, `return`, `(` or `,`. None of the blocks is opened for that; one that is too long for its own line is, by the other rules.
+
+```perl
+my @r =
+    map { [$_, length $_] }
+    grep { defined $_ && $_ ne "" }
+    sort { $a cmp $b }
+    @input_list_of_words;
+```
+
+What becomes of the other forms (*a builder's choice*, but for the last, which is the coordinator's):
+
+- `map lc, grep /x/, @y`: the same, with each comma at the end of its line.
+- `sort by_name @x` and `sort $by @x`: the name stands beside `sort`, and the list on the next line.
+- `sort @x`, `keys %h`: one line.
+- `reverse sort { ... }`, `uniq map { ... }`, `sort map { ... }`: a word that has nothing of its own but what follows stays beside it.
+- `map({ ... } @x)`: a call, broken at its brackets.
+- A chain that starts a statement: what follows the first is one level in, as after any statement's first line.
+- A single `map { ... } @list`: before the list, if both lines then fit, and otherwise in the block.
+
 What was broken is looked at again, until each line is short enough or nothing is left to break.
 
 ```perl
