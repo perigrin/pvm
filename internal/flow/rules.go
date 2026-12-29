@@ -567,7 +567,15 @@ func arm(r *run, id OpID, op *Op) Type {
 		}
 		return t
 	}
-	return single(r.scalar(t).keep(op.Keep[0]))
+	v := r.scalar(t).keep(op.Keep[0])
+	if test := OpID(op.Index - 1); r.overloads && test >= 0 && r.runsCode(test, &r.ops[test]) {
+		if op.Args[0].kind != variable {
+			return t
+		}
+		wrote, _ := r.hit(test, op.Args[0].v)
+		v = v.or(wrote.value)
+	}
+	return single(v)
 }
 
 func choice(r *run, id OpID, op *Op) Type {

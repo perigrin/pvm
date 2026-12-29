@@ -318,6 +318,13 @@ func (r *run) calledFor(id OpID, op *Op, l perlsCall, on value) Type {
 	for _, a := range op.Args {
 		to = to.and(r.passed(r.placesOf(r.operand(a))))
 	}
+	if op.Kind == opTest { // what is held of a value without a name
+		for _, v := range op.lends {
+			if r.vars[v].sigil == '$' {
+				to = to.and(r.standing(v))
+			}
+		}
+	}
 	asked := wanted(ScalarContext)
 	if l.how == itself {
 		asked |= wanted(VoidContext)
@@ -348,23 +355,6 @@ func (r *run) overload(id OpID, op *Op) (out Type, as []Members, plain bool) {
 	slices.SortStableFunc(all, func(a, b perlsCall) int { // what it copies comes first
 		return btoi(b.how == itsCopy) - btoi(a.how == itsCopy)
 	})
-	direct := func(l perlsCall) bool {
-		return l.arg == 0 && (l.how == itself || op.Step == 1 && l.name == op.Name+"=")
-	}
-	if i := slices.IndexFunc(all, direct); i >= 0 && op.Kind == opOperator && all[i].on.Members&BlessedScalar != 0 {
-		if _, some, _ := r.loaded(all[i].on, 0, copies); some { // perl copies the scalar itself
-			copied = value{Members: all[i].on.Members & (BlessedScalar | blessedLeaf), to: r.vars[op.site].self, is: all[i].on.is}
-			if all[i].on.anywhere() {
-				r.put(op.site, anyKey, value{Members: Scalar, to: nowhere})
-			}
-			for _, p := range all[i].on.to.all() {
-				if p != 0 && r.vars[p].sigil == '$' {
-					r.put(op.site, anyKey, r.holds(p, anyKey))
-				}
-			}
-			r.putAll(r.placesOf(r.operand(op.Args[0])), anyKey, copied)
-		}
-	}
 	for _, l := range all {
 		on := l.on
 		if l.arg == 0 && l.how != itsCopy {

@@ -396,7 +396,7 @@ func (r *run) parents(c varID) (above []varID, sure, any bool) {
 	if x.isa == 0 {
 		return nil, true, any
 	}
-	held := r.ask(question{heldFact, int32(allKeys), x.isa}).value
+	held := r.elements(r.standing(x.isa), '@', anyKey)
 	of, all := r.classesOf(held)
 	for i := range of.len() {
 		if p := of.at(i); p > numbers {

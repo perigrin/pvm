@@ -659,7 +659,7 @@ func (l *lowerer) notDone(start, end int, m mention, ctx Context) Operand {
 		l.matches++
 	}
 	l.topics = true
-	l.globs = l.globs || !l.quiet && (strings.Contains(m.text, "*{") || globWrite.MatchString(m.text))
+	l.globs = l.globs || !l.quiet && (strings.Contains(m.text, "*{") || strings.Contains(m.text, "ISA") || globWrite.MatchString(m.text))
 	id := l.add(Op{Kind: opNotDone, Context: ctx, Start: l.at + start, End: l.at + end, writes: writes, lends: m.vars, runs: runsAny,
 		names: stands{other: true}})
 	for q := range l.questions {
@@ -1213,7 +1213,7 @@ func (l *lowerer) tested(n, cond node, test OpID, holds bool, ctx Context) Opera
 	case op.Kind == opTurns:
 		return l.made(n, one(Int))
 	case op.Keep == truth:
-		return l.arm(n, op.Args[0], ctx, truth[left])
+		return l.after(n, test, op.Args[0], ctx, truth[left])
 	case op.Keep == isDefined:
 		return l.made(n, one(truly))
 	}
@@ -1847,12 +1847,13 @@ func (l *lowerer) byDefault(name node, take Op, how string, value node, gives fu
 	if how != "=" { // `//=` and `||=` look at what is there
 		keep, stops := l.testOf(strings.TrimSuffix(how, "="))
 		good := l.newBlock()
-		test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
+		held := l.held(name, x)
+		test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject, lends: l.lendsOf(l.operand(held))})
 		l.edge(good, test, uint8(stops))
 		l.edge(not, test, uint8(1-stops))
 		l.stop()
 		l.start(good)
-		x = l.arm(name, x, ScalarContext, keep[stops])
+		x = l.after(name, test, held, ScalarContext, keep[stops])
 	}
 	gives(x)
 	l.jump(end)

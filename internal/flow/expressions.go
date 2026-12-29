@@ -148,6 +148,13 @@ func (l *lowerer) arm(n node, x Operand, ctx Context, keep Members) Operand {
 	return result(l.emit(n, Op{Kind: opArm, Context: ctx, Args: []Operand{x}, Keep: [2]Members{keep}, names: l.operand(x)}))
 }
 
+// after is what the test, which was made of x, leaves of it: keep, and what an overload that it ran has written there.
+func (l *lowerer) after(n node, test OpID, x Operand, ctx Context, keep Members) Operand {
+	x = l.arm(n, x, ctx, keep)
+	l.ops[x.op].Index = int(test) + 1
+	return x
+}
+
 // copy is what x is now, and no name for it.
 func (l *lowerer) copy(n node, x Operand) Operand {
 	return result(l.emit(n, Op{Kind: opArm, Context: ScalarContext, Args: []Operand{x}, Keep: [2]Members{everything}}))
@@ -823,7 +830,7 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 		return l.nothing(n, ScalarContext)
 	}
 	x, won, at := l.matchOr(a, name != "//")
-	held := x
+	held, test := x, OpID(none)
 	keep, stops := l.testOf(name)
 	if x.kind == literal { // as in cond
 		l.made(a, one(Void))
@@ -831,7 +838,7 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	switch {
 	case x.kind != literal:
 		held = l.held(a, x)
-		test := l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject, lends: l.lendsOf(l.operand(held))})
+		test = l.emit(a, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject, lends: l.lendsOf(l.operand(held))})
 		out := [2]blockID{on, on}
 		out[stops] = stop
 		l.fork(test, out, at, won)
@@ -841,7 +848,7 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 		l.jump(on)
 	}
 	l.start(stop)
-	left := l.arm(n, held, ScalarContext, keep[stops])
+	left := l.after(n, test, held, ScalarContext, keep[stops])
 	l.ops[left.op].names = l.operand(x)
 	l.jump(end)
 	l.start(on)
@@ -892,9 +899,10 @@ func (l *lowerer) chain(n node) (x, last Operand) {
 	x, middle := l.chain(down(k[0], false))
 	on, stop, end := l.newBlock(), l.newBlock(), l.newBlock()
 	held := l.held(n, x)
-	l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject, lends: l.lendsOf(l.operand(held))}), on, stop)
+	test := l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject, lends: l.lendsOf(l.operand(held))})
+	l.branch(test, on, stop)
 	l.start(stop)
-	left := l.arm(n, held, ScalarContext, truth[1])
+	left := l.after(n, test, held, ScalarContext, truth[1])
 	l.jump(end)
 	l.start(on)
 	l.mayRun(func() { last = l.expr(k[2], ScalarContext) })
