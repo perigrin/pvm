@@ -2462,7 +2462,7 @@ func (l *lowerer) writeText(n node, t Operand, surely bool) {
 	if t.kind == resultOf && (l.ops[t.op].elem == '@' || l.ops[t.op].elem == '%') { // each that it has, and no more
 		t = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Args: []Operand{t}, names: l.operand(t)}))
 	}
-	l.write(n, t, l.made(n, one(Str)))
+	l.write(n, t, result(l.emit(n, Op{Kind: opMade, Name: "text", Type: one(Str)})))
 	if last := &l.ops[len(l.ops)-1]; last.Kind == opWrite && !surely {
 		last.sure, last.perhaps = false, true
 	}
@@ -2615,6 +2615,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 			continue
 		}
 		l.writeText(n, picked[i], false)
+		if w := &l.ops[len(l.ops)-1]; w.Kind == opWrite && slices.Contains(core.Tainted[name], i) {
+			l.ops[w.Args[1].op].Name = "outside"
+		}
 	}
 	if name == "formline" { // a field with a `^` takes what it prints off its variable
 		for _, x := range picked[min(1, len(picked)):] {

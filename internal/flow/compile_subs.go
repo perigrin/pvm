@@ -107,11 +107,11 @@ func (c *compiler) sub(n node, r int) {
 		}
 		c.children(n, r)
 	})
+	if h.name == "BEGIN" || c.text(n.Child(r, 0)) == "BEGIN" { // `BEGIN {}` has no name of its own
+		c.begins(n)
+	}
 	if h.name == "" {
 		return
-	}
-	if h.name == "BEGIN" {
-		c.begins(n)
 	}
 	d := declaration{proto: h.proto, name: full, pos: end, body: h.hasBody, lexical: own, parens: h.parens}
 	if own {

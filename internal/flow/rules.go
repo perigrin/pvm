@@ -170,6 +170,9 @@ func notDone(r *run, id OpID, op *Op) Type {
 // call is what the subs that a call may run give. Each hears of its arguments, and one that is not known gets them.
 // codeOf is the code that op, the opCall id, calls.
 func (r *run) codeOf(id OpID, op *Op) value {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	switch {
 	case op.code != 0:
 		return value{Members: CodeRef, to: r.vars[op.code].self}
@@ -487,7 +490,7 @@ func take(r *run, id OpID, op *Op) Type {
 	case op.Step == 1: // it is there
 		return single(l.position(op.Index))
 	}
-	return single(l.take(op.Index))
+	return single(r.pick(l, op.Index, l.take(op.Index)))
 }
 
 // turn is what variable op.Index of op.Step has in any turn over the list of op's operands. The variables among them are
@@ -897,7 +900,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 			for i, a := range op.Args[1:] {
 				v := l.all().with(Undef)
 				if at, ok := a.fixed.numeric(); ok && at >= 0 && at < 1<<20 {
-					v = l.take(int(at))
+					v = r.pick(l, int(at), l.take(int(at)))
 					if j, twice := first[int(at)]; twice { // an assignment of one may take the string out of the other
 						v = v.with(Undef)
 						out.at[j] = v

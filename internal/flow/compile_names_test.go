@@ -514,6 +514,10 @@ func TestUndeclared(t *testing.T) {
 		"my sub f {1} f(1); { my sub g {1} } g(1);":    "main g",
 		"new Foo (1);":                                 "",
 		"sub new { 2 } new UNIVERSAL (1);":             "",
+		"use NoSuchModule; BEGIN { if ($x) { require Other; Other->import('foo') } } foo(1);": "main foo < BEGIN",
+		"use NoSuchModule; BEGIN { require Other; Other->import(qw(foo bar)); } foo(1);":      "main foo < Other < Other",
+		"use NoSuchModule; BEGIN { eval { require Other; import Other 'foo' }; } foo(1);":     "main foo < Other < BEGIN",
+		"use NoSuchModule; BEGIN { eval { require Other; Other->import('foo'); 1 } } foo(1);": "main foo < Other < BEGIN",
 	} {
 		a, err := Analyze("program.pl", []byte(src), cache, load.INC{})
 		if err != nil {

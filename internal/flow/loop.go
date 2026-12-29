@@ -65,6 +65,9 @@ type run struct {
 	shuffle *rand.Rand
 	// steps is the work done, and limit that after which it is given up. depth is how many facts are being worked out.
 	steps, limit, depth int
+	// back is set while why goes back over the finished types, and givers is who gives to each fact, for that.
+	back   *lookBack
+	givers map[factID][]factID
 }
 
 const (
@@ -217,6 +220,9 @@ func (r *run) few(t Type) Type {
 
 // read is what fact f has now. The fact that is being worked out hears when it grows.
 func (r *run) read(f factID) Type {
+	if r.back != nil {
+		return r.back.see(f, r.facts[f].typ)
+	}
 	r.start(f)
 	x := &r.facts[f]
 	if n := len(x.readers); r.now != none && (n == 0 || x.readers[n-1] != r.now) {
@@ -343,6 +349,9 @@ func isTrue(b bool) Type {
 
 // taken is whether e is ever passed: its test comes out that way for some value its operand has.
 func (r *run) taken(e edge) bool {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	if !r.reached(e.from) {
 		return false
 	}
@@ -635,7 +644,7 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 		case op.copies() == v:
 			v, at = op.Args[1].v, OpID(q.a)
 		case op.Kind == opMakeContainer && op.Args[0].kind == variable && op.Args[0].v == v:
-			if t := r.arg(op, OpID(q.a), 0); t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads {
+			if t := r.asIs(op, OpID(q.a)); t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads {
 				return q, true
 			}
 			at = OpID(q.a)
@@ -822,7 +831,7 @@ func (r *run) after(id OpID, v varID) Type {
 	}
 	names := func(ref OpID) bool { return r.ops[ref].cell == v }
 	if op.Kind == opMakeContainer && x.base != 0 && !slices.ContainsFunc(op.onto.refs, names) {
-		t := r.arg(op, id, 0)
+		t := r.asIs(op, id)
 		if t.none() {
 			return Type{}
 		}
@@ -1397,6 +1406,9 @@ func (r *run) ofArgs(to places) bool {
 
 // runsCode is whether op runs code that is not its own.
 func (r *run) runsCode(id OpID, op *Op) bool {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	if op.runs != runsObject {
 		return op.runs == runsAny
 	}

@@ -175,8 +175,29 @@ Known gaps, each a program that perl refuses and of which nothing is said, by `i
 - a literal in parentheses that is written: `(1)++`;
 - `sort(f(1))` where the prototype of `f` takes two: the parse reads it as sorting by `f`.
 
+A known false one, that `internal/infer` has too: under `use strict`, the bare word `C` after
+`BEGIN { no strict 'refs'; *{"::C"} = sub () { 1 } }`, whose name stands in a string. It is one of those for which strict
+errors are held back.
+
 `TestCarriedOver`, with `TestCarriedOverNames`, holds what was found true of the reports of `internal/infer`. Add yours
 there, with what perl says.
+
+## The reason beside a type
+
+`why.go` says of an operand where the members of its type came from and how each was made: `written` in the program,
+`input`, what a builtin or a module `declares`, `computed`, `absent`, `unseen`, `ruledOut` by a test and perhaps brought
+back since, or `cut` from the end of a long list. No rule reads it, and the loop keeps nothing for it. It is asked for a
+report, once the types are finished: `run.why` answers the question of a fact again, by the same rule, while the members
+it asks after are hidden in all that the rule reads. If the answer still has them, the rule made them, and `made` says
+how. Then one read at a time keeps them, and where the answer has them again, they came by that one, and it goes on from
+there. A new kind of operation needs a line in `made` alone, and gets `unseen` without one.
+
+What decides which way a branch goes, where a reference leads or what code runs is read under `lookBack.whole`, which hides
+nothing. A rule that reads something for such an end and not for its value has to do so too.
+
+A variable may be `written` by code that may run at any time: a handler or a `DESTROY`. No rule holds that back, as it is
+rare: over perl's library, 218 of 1,457 files have such code, 1,750 operands that may be undef have it from what is written,
+and 40 of these, in 5 files, only by such code.
 
 ## The tests
 
