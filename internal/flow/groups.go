@@ -306,8 +306,8 @@ func (r *run) group(id OpID, op *Op, v varID) Type {
 }
 
 // sharedMatches is the places of the groups, and the calls that may run the sub around them once more. perl keeps what a
-// match took with the match itself: when the inner call has run it, the outer one finds what that took. shortcut: a sub
-// that only code outside the file could call back is not looked for; upgrade when a file shows one.
+// match took with the match itself: when the inner call has run it, the outer one finds what that took. Code that is not
+// known may call each sub of the file, by a callback or by its name.
 func (p *Program) sharedMatches() (groups []varID, again map[OpID]bool) {
 	for v := range p.vars {
 		if p.vars[v].group > 0 {
@@ -317,32 +317,17 @@ func (p *Program) sharedMatches() (groups []varID, again map[OpID]bool) {
 	if len(groups) == 0 {
 		return nil, nil
 	}
-	named := map[string][]bodyID{} // by the last part of the name, for methods
-	var handed []bodyID            // those that others may get a reference to
+	var all []bodyID
 	for b := range p.bodies {
-		if c := p.bodies[b].code; c != 0 {
-			name := p.vars[c].name
-			named[name[strings.LastIndex(name, ":")+1:]] = append(named[name[strings.LastIndex(name, ":")+1:]], bodyID(b))
-			if name == "" || p.anytime {
-				handed = append(handed, bodyID(b))
-			}
+		if p.bodies[b].code != 0 {
+			all = append(all, bodyID(b))
 		}
 	}
-	for i := range p.ops {
-		if op := &p.ops[i]; op.Kind == opNew && op.site != 0 && p.vars[op.site].sigil == '&' {
-			handed = append(handed, p.vars[op.site].codes...)
+	calls := func(op *Op) []bodyID {
+		if op.Kind == opCall && op.code != 0 && !p.vars[op.code].unknown {
+			return p.vars[op.code].codes
 		}
-	}
-	calls := func(op *Op) (to []bodyID) {
-		if op.Kind == opCall && op.code != 0 {
-			to = p.vars[op.code].codes
-			if !p.vars[op.code].unknown {
-				return to
-			}
-		} else if strings.HasPrefix(op.Name, "->") {
-			to = slices.Concat(named[op.Name[strings.LastIndexAny(op.Name, ":>")+1:]], named["AUTOLOAD"])
-		}
-		return append(slices.Clip(to), handed...)
+		return all
 	}
 	next := make([][]bodyID, len(p.bodies)) // what the code of each body calls
 	for i := range p.ops {

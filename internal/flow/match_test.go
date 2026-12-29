@@ -239,3 +239,19 @@ func TestGroupsOfModule(t *testing.T) {
 		}
 	}
 }
+
+// TestAMatchRunAgain: what tested $1 may have it changed by a call that comes back to the same match, from wherever.
+func TestAMatchRunAgain(t *testing.T) {
+	rec := func(call, want string) string {
+		return "sub rec {\nmy ($s, $d, $f) = @_;\n$s =~ /(a)|b/ or die;\nif (defined $1) {\n" + call + ";\n#: $1  " + want + "\n}\n}\n"
+	}
+	holds(t, map[string]string{
+		"no call":            rec("$d + 1", "Str") + "rec('a', 1);",
+		"by name":            rec("rec('b') if $d", "Undef | Str") + "rec('a', 1);",
+		"found by can":       rec("main->can('rec')->('b') if $d", "Undef | Str") + "rec('a', 1);",
+		"by a string":        "no strict 'refs';\n" + rec("&{'rec'}('b') if $d", "Undef | Str") + "rec('a', 1);",
+		"by a callback":      rec("$f->() if $d", "Undef | Str") + "rec('a', 1, sub { rec('b') });",
+		"by a module's sub":  "use Unread 'block_it';\n" + rec("$f->() if $d", "Undef | Str") + "block_it { rec('a', 1, main->can('rec')) } 1;",
+		"by a module's hand": "use List::Util ();\n" + rec("List::Util::first(sub { main->can('rec')->('b') }, 1) if $d", "Undef | Str") + "rec('a', 1);",
+	})
+}

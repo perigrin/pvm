@@ -71,6 +71,9 @@ func TestParametersByUse(t *testing.T) {
 		"what is asked about has its value":   "sub f { my ($x) = @_;\n#: $x  Int\nreturn $x * 2 }\nmy $r = f(3);\n#: $r  Int | Inf",
 		"shift after a shift":                 "sub two { my $m = shift; my $n = shift; return $m . ($n * 2) }\nsub f { my ($x, $y) = @_; two($x, $y); return $x . ($y + 1) }\nsub g { my ($x) = @_; two(1, $x); return $x . 'a' }\nsub h { my ($x) = @_; two(1, $x); return $x * 2 }\nmy ($f, $g, $h) = (f(1, 2), g('a'), h(3));\n#: $h  Num | Inf | NaN",
 		"a prototype changes what is given":   "sub p :prototype(\\$) { my ($n) = @_; return $n + 1 }\nsub f { my ($x) = @_; p($x); return $x * 2 }\nmy $r = f(3);\n#: $r  Int | Inf",
+		"passed by an ampersand":              "my $got;\nsub other { $got = $_[0]; return }\nsub f { my ($x) = @_; my $y = $x + 1; &other($x); return }\nf(3);\nf([]);\n#: $got  Undef | Int | ArrayRef",
+		"called by code that is not known":    "my $got;\nsub other { my ($n) = @_; $got = $n; return $n + 1 }\nsub f { my ($x) = @_; my $y = $x + 1; &other($x); return }\nf(3);\nmain->can('f')->([]);\n#: $got  Scalar",
+		"called back by a module":             "use Unread 'block_it';\nmy $got;\nsub other { my ($n) = @_; $got = $n; return $n + 1 }\nblock_it { other($_ ? [] : 1) } 1;\n#: $got  Scalar",
 		"a string":                            "sub f { my ($x) = @_; my %h = (a => 1); return \"$x\" . $h{$x} . ($x eq 'a') . ($x =~ /a/) }\nmy $r = f(undef);\n#: $r  Str",
 	} {
 		tests[name] = src
