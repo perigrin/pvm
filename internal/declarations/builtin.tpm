@@ -1,4 +1,4 @@
-# ABOUTME: Declares the builtin:: functions a condition proves something by: blessed, reftype and is_bool.
+# ABOUTME: Declares the builtin:: functions a condition proves something by, and refaddr.
 # ABOUTME: Measured on perl 5.42.0. `use builtin` imports them lexically, by the loader's own table, so none is exported here.
 
 package builtin;
@@ -13,6 +13,11 @@ sub blessed :guard(object) :prototype($) (Any $ref) Str|Undef;
 # undef, as Scalar::Util's.
 multi sub reftype :guard(ref) :prototype($) (Ref $ref) Str;
 multi sub reftype :guard(ref) :prototype($) (Any $ref) Str|Undef;
+
+# Measured on 5.42.0 and 5.44.0: refaddr([]) is an integer, and refaddr(1),
+# refaddr("a") and refaddr(undef) are undef, as Scalar::Util's.
+multi sub refaddr :prototype($) (Ref $ref) Int;
+multi sub refaddr :prototype($) (Any $ref) Int|Undef;
 
 # Measured on 5.42.0: is_bool(1 == 1) is true, and is_bool(1), is_bool(undef)
 # and is_bool([]) are false; each return is itself a boolean.

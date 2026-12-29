@@ -225,7 +225,9 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		r := rand.New(rand.NewSource(seed))
 		src := randomProgram(r)
-		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { return strings.Contains(q.Expr, "c()") }) // a sub that is only asked for is called
+		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { // a sub that is only asked for is called, and `ref` may be Unread's
+			return strings.Contains(q.Expr, "c()") || strings.Contains(q.Expr, "(ref ") && strings.Contains(src, "use Unread")
+		})
 		alone(fmt.Sprintf("seed %d", seed), src, questions, func(int) bool { return r.Intn(5) == 0 })
 	}
 }

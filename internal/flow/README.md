@@ -49,9 +49,13 @@ What a place holds is known in two ways.
 
 - **By versions**, as each block and operation finds it: a scalar, the list of an array, and a *path*, which is an element
   or `@$x`, where the source has it. A write by another name, or by code that runs, makes a new version too: `struck`.
-  A path is only followed where the program writes or tests it.
+  A path is only followed where the program writes or tests it, by this name or by a copy of what it starts from:
+  `origin` finds the version that a scalar was copied from, and two of one origin lead to one place.
 - **All that was ever put there**, wherever: `heldFact`, by key where that is a constant. Every write by a reference goes
   there (`put`), and what is not followed is read from there.
+
+A place may have other names. `standsFor` says what a loop variable, or a variable that a glob or a refalias gave another
+place, may be a name for; `passed` adds what the elements of an `@_`, or of an array or hash with a refaliased element, are.
 
 A place is *out* (`outFact`) when outside code can reach it, and has any value from then on. So a rule that gives
 something to code that is not known has to `leak` it. A write that goes to a place that is not known, by a string, a glob
@@ -109,7 +113,8 @@ difference in order has mostly been a value that was left out so. It must not as
 
 `internal/declarations/CORE.tpm` says what a builtin gives in each context and for an array or a hash, which arguments it
 takes whole, and which it writes; and what `++` and `--` give of each kind of operand. A module's own `.tpm` says what a
-true result of its subs proves (`:guard`). This is in Go, for these reasons:
+true result of its subs proves (`:guard`), and what a call of one gives, where a `Num` may be a string that reads as one,
+as "0 but true", and so may a `DualVar`; what the call does is not declared, so it may do anything. This is in Go, for these reasons:
 
 - **It depends on the operand in a way that no declaration can say:** `ref`, `length`, `int`, `abs`, `bless`, `reverse`,
   `sort`, `grep`, `map`, `s///r`, a slice and `..` in `builtin`; the operators in `operator`, with `use integer`; and
@@ -144,6 +149,10 @@ and add what you lower to its lists of parts. A part that binds a variable or pr
 (`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
 fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
 
+`TestDeclaredAgainstPerl` calls the subs that the shipped `.tpm` files declare, with arguments good and bad, but for those
+that end or change something. Run it after a change to a `.tpm`; a file for another module is called too, unless you
+put it in `notCalled`.
+
 `TestCodeAgainstPerl` does the same for real code: it copies a distribution, puts probes between the statements of a test
 or a module, and runs the tests. It takes some dozens of files of `T1_CORPUS` and `PERL5_CORPUS`, or those that the file
 `PVM_FLOW_FILES` lists. The corpora are their tests' own, so run it where they may write and start what they like.
@@ -155,14 +164,15 @@ get narrower by that. It finds rules that are not monotone.
 
 `opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable that its tokens
 name (all in sight, where code is made from a string), run anything, and leave each loop around it. These are such gaps
-today: `eval` with a string, `given`, aliases made by `\my $x = ...`, `class` fields, formats.
+today: `eval` with a string, `given`, `class` fields, formats, and of the aliases that `\my $x = ...` makes those of a
+list, of a sub, in a `foreach` and of an element that is reached by a reference.
 
 These are lowered, and have a wide type:
 
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - methods, objects, overloads and tied variables: any value;
-- a sub with a prototype that takes references, counts or `$_` takes any value, and so does one that outside code may
-  call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
+- a sub with a prototype takes any value where a call stands before the prototype, or the text has two of them for the
+  name, or one with `*`; and so does a sub that outside code may call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
   variables and named subs are such;
 - after a jump out of a block with a `defer`, or a `try` with a `finally`, what these write has any value;
 - `goto` to an expression is a call of it, and may reach any label too. Where the file has one, or a `goto` that is not
@@ -171,13 +181,26 @@ These are lowered, and have a wide type:
   expression or behind a test, one whose scope a `last`, `next`, `goto` or a `return` in an `eval` leaves, or one while
   something has a reference to it. The same holds for each `local` where the file loads a module;
 - where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
-  sub may be any code. Where it only uses `*x` as a value, that is so for the variables called `x`;
+  sub may be any code. `*x = \$y`, `\@y`, `\%y`, `\&f` and `sub {...}` are followed, with `local` too, where `x` is a plain
+  name; `*x = *y` and `*x = $ref` are not, and nor is `*x = \$y` where a scalar of the file may have a glob, as perl then gives
+  `x` that glob. Where it only uses `*x` as a value, that is so for the variables called `x`;
 - what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
-  `$b`;
+  `$b`, unless it has the prototype `$$`;
 - what an overload gives to look into, and what `use` gives to a module, is out;
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
+- a call of a sub of a module may write what it is given and run what it can reach, whatever its `.tpm` says of the result.
+  So these programs of `programs.md` have wider types than they ask for: "a block in a call may write what `$_` stands
+  for", "a declared sub called through a variable may lend what it is given" and "what the block of a reduce gave last
+  time" (`first` and `reduce` of `List::Util`), and the three with `weaken`: "a weak reference becomes undef",
+  "a weak reference may go after it was tested" and "weaken called through a variable". That a sub only
+  calls its block, with `$_` or with `$a` and `$b`, or that what it is given may be undef later, needs an attribute that
+  `internal/chart/tpm` does not read, and a list of such subs in Go is no place for it;
+- a name that a module is asked for has any result once the file calls an `import` itself, as `My::Module->import('f')`;
+- once other code may have a reference to what a variable leads to, it may have blessed it, and that is said for the time
+  before too: "a write before the variable is given out is not seen by others". To tell the two apart, what each place
+  holds would have to be known by point and not once for the run;
 - the variable that a call of an `:lvalue` sub stands for: a call gives a value and not the names of it, so an
   assignment to it is a write to every place that is out. Following it needs the names that each `return` has, from
   every sub, as an operand that only the loop knows (the program "an lvalue sub gives the variable");
@@ -199,8 +222,14 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
+- a `try` that ends in the declaration of a named sub, where its value is wanted as a list, as in
+  `my @z = do { try { ctx(); sub zz { 1 } } catch ($e) { } };`: perl calls `ctx` in list context, and it is taken to be void;
 - a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read
   as one that is not tied;
+- a sub of a module that has a `.tpm` gives what that declares, though another module that the file loads may put its own
+  in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
+  `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. What the
+  file itself does to the name is seen;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in

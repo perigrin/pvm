@@ -476,6 +476,11 @@ func (r *run) kept(p *Op, id, at OpID) bool {
 			return false
 		}
 	}
+	return r.steady(p, id, at)
+}
+
+// steady is whether the element that p, the operation id, picked is still at that index when operation at runs.
+func (r *run) steady(p *Op, id, at OpID) bool {
 	for d := lastIn(r.vars[p.list].defs, id+1, at); p.list != 0 && d != none; d = lastIn(r.vars[p.list].defs, id+1, d) {
 		if k := r.ops[d].Kind; k != opWrite && k != opMake && k != opMakeContainer {
 			return false
@@ -600,6 +605,68 @@ func (r *run) version(v varID, b blockID, at OpID) question {
 		return question{entryFact, int32(b), v}
 	}
 	return question{afterFact, int32(d), v}
+}
+
+// origin is the version that gave the scalar v what it has in block b where the next operation is at, seen through the
+// copies of it: two variables have the same value where that is the same version. ok is whether it is known.
+func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
+	for {
+		x := &r.vars[v]
+		_, twice := r.twiceIn(v, at)
+		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || r.ties || r.tiesOne {
+			return q, false
+		}
+		r.marked(v)
+		q = r.version(v, b, at)
+		op := &r.ops[max(0, q.a)]
+		switch {
+		case q.about == entryFact:
+			if r.over[b] == none || r.meet(v, b) {
+				return q, true
+			}
+			b = r.next(v, b)
+			at = r.blocks[b].end
+		case q.about == struckFact:
+			if t, _ := r.hit(OpID(q.a), v); !t.none() {
+				return q, true
+			}
+			at = OpID(q.a)
+		case op.copies() == v:
+			v, at = op.Args[1].v, OpID(q.a)
+		case op.Kind == opMakeContainer && op.Args[0].kind == variable && op.Args[0].v == v:
+			if t := r.arg(op, OpID(q.a), 0); t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads {
+				return q, true
+			}
+			at = OpID(q.a)
+		default:
+			return q, true
+		}
+	}
+}
+
+// copies is the variable to which op copies the whole value of another, or 0.
+func (op *Op) copies() varID {
+	if op.Kind == opWrite && op.sure && !op.part && op.Args[0].kind == variable && op.Args[1].kind == variable {
+		return op.Args[0].v
+	}
+	return 0
+}
+
+// same is whether the path w at operation atW and v at atV are one place: they start from one value, by one key.
+func (r *run) same(w varID, atW OpID, v varID, atV OpID) bool {
+	x, y := &r.vars[w], &r.vars[v]
+	if w == 0 || v == 0 || x.base == 0 || y.base == 0 || x.kind != y.kind || x.key != y.key || (x.by == 0) != (y.by == 0) {
+		return false
+	}
+	if (x.kind == '[' || x.kind == '{') && x.key == anyKey && x.by == 0 {
+		return false
+	}
+	one := func(w, v varID) bool {
+		p, ok := r.origin(w, r.ops[atW].block, atW)
+		q, too := r.origin(v, r.ops[atV].block, atV)
+		return ok && too && p == q
+	}
+	return one(x.base, y.base) && (x.by == 0 || one(x.by, y.by))
 }
 
 // twiceIn is which of v's statements that change it more than once is around at, if there is one.
@@ -920,6 +987,9 @@ func (r *run) mayDie(id OpID, op *Op) bool {
 // arrayAfter is the list of the array v once operation id has run.
 func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 	x := &r.vars[v]
+	if from := r.copied(op, v); from != 0 {
+		return r.before(op.block, id, from)
+	}
 	if op.Kind == opDeclare {
 		for x.base != 0 {
 			x = &r.vars[x.base]
@@ -941,10 +1011,16 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 		}
 		return loose
 	}
+	return r.listAfter(id, op, v, v)
+}
+
+// listAfter is the list of the array v once op, the operation id, has written to it or its elements by the name as.
+func (r *run) listAfter(id OpID, op *Op, v, as varID) Type {
+	x := &r.vars[v]
 	var only *Op
 	var ref0 OpID
 	for _, ref := range op.onto.refs {
-		if t := &r.ops[ref]; t.list == v || t.elem == '@' && t.cell == v {
+		if t := &r.ops[ref]; t.list == as || t.elem == '@' && t.cell == as {
 			if only != nil {
 				return loose
 			}
@@ -977,7 +1053,7 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 	}
 	x0 := r.written(id)
 	switch {
-	case !r.kept(only, ref0, id): // the element may be anywhere by now, or gone
+	case v == as && !r.kept(only, ref0, id) || !r.steady(only, ref0, id): // the element may be anywhere by now, or gone
 		if only.index >= was.list.sure {
 			return loose
 		}
@@ -1007,6 +1083,9 @@ func (op *Op) exact() bool {
 // pathAfter is what is where the path v leads once operation id has run, which writes that or what it starts from.
 func (r *run) pathAfter(id OpID, op *Op, v varID) value {
 	x := &r.vars[v]
+	if from := r.copied(op, v); from != 0 {
+		return r.before(op.block, id, from).value
+	}
 	for _, ref := range op.onto.refs {
 		if r.ops[ref].cell != v {
 			continue
@@ -1016,6 +1095,9 @@ func (r *run) pathAfter(id OpID, op *Op, v varID) value {
 			out = value{Members: Undef}
 		}
 		if !r.kept(&r.ops[ref], ref, id) { // it is the name of another place by now
+			if now := r.leads(v, op.block, id); x.kind != '$' && !r.mayMeet(r.targets(&r.ops[ref], ref), now) {
+				return r.before(op.block, id, v).value
+			}
 			return out.or(r.elements(r.leads(v, op.block, id+1), x.kind, x.key)).or(r.before(op.block, id, v).value)
 		}
 		if op.Kind == opMake {
@@ -1032,11 +1114,35 @@ func (r *run) pathAfter(id OpID, op *Op, v varID) value {
 	return r.elements(r.leads(v, op.block, id+1), x.kind, x.key)
 }
 
+// copied is the path that has what the path v leads to after op, which copies a variable to what v starts from, or 0.
+func (r *run) copied(op *Op, v varID) varID {
+	x := &r.vars[v]
+	if x.base == 0 || op.copies() != x.base || x.by == x.base {
+		return 0
+	}
+	from := r.paths[path{base: op.Args[1].v, by: x.by, key: x.key, kind: x.kind}]
+	if from == 0 || !r.vars[from].tracked {
+		return 0
+	}
+	return from
+}
+
 // struck is what v has once operation id has run, which may write it by another name.
 func (r *run) struck(id OpID, v varID) Type {
 	b := r.ops[id].block
 	if !r.reached(b) {
 		return Type{}
+	}
+	if op := &r.ops[id]; op.writesTo() && op.direct && r.vars[v].base != 0 && op.runs == runsNothing {
+		ref := op.Args[0].op // the one place that it writes may be v by a name that has the same value
+		switch p := &r.ops[ref]; {
+		case r.vars[v].sigil == '@' && p.elem == '@' && r.same(p.cell, ref, v, id):
+			return r.listAfter(id, op, v, p.cell)
+		case r.vars[v].sigil == '@' && p.elem == '[' && r.same(p.list, ref, v, id):
+			return r.listAfter(id, op, v, p.list)
+		case op.Kind == opWrite && r.same(p.cell, ref, v, id) && r.steady(p, ref, id):
+			return single(r.written(id))
+		}
 	}
 	t, done := r.hit(id, v)
 	if t.list != nil && t.list.loose {
@@ -1081,7 +1187,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 			return Type{}, false
 		}
 		for _, ref := range op.onto.refs {
-			if r.mayMeet(r.targets(&r.ops[ref], ref), x.self) {
+			if r.mayMeet(r.reaching(op, ref), x.self) {
 				return loose, true
 			}
 		}
@@ -1091,7 +1197,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		return Type{}, false
 	}
 	var out value
-	mine := r.standing(v)
+	mine := r.passed(r.standing(v))
 	if runs {
 		by := nowhere
 		if op.Kind == opCall && !x.anytime {
@@ -1118,7 +1224,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		if op.Kind == opMove && op.Name == "push" { // which leaves the elements that are there
 			break
 		}
-		if to := r.targets(&r.ops[ref], ref); there && r.mayMeet(to, mine) {
+		if to := r.reaching(op, ref); there && r.mayMeet(to, mine) {
 			out = out.or(r.stored(id, op))
 		}
 	}
@@ -1135,6 +1241,16 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		}
 	}
 	return single(out), false
+}
+
+// reaching is the places that op may write where it writes to the pick ref. One that makes or moves elements, or puts others in
+// their place, writes to no other name of them.
+func (r *run) reaching(op *Op, ref OpID) places {
+	to := r.targets(&r.ops[ref], ref)
+	if op.Kind == opFill || op.Kind == opMove || op.Kind == opMake {
+		return to
+	}
+	return r.passed(to)
 }
 
 // mayMeet is whether one of the places a may be one of b: the same, or outside code reaches both.
@@ -1192,20 +1308,31 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 		return all()
 	}
 	var out value
+	names := mine
+	if x.kind != '@' && x.kind != '%' {
+		names = r.passed(mine)
+	}
 	for _, ref := range op.onto.refs {
 		t := &r.ops[ref]
 		if t.cell == v {
 			continue // it names it
 		}
+		to := r.targets(t, ref)
+		if more := r.reaching(op, ref).minus(to); more != "" && x.kind != '$' && r.mayMeet(more, r.passed(mine)) { // by an element of another kind
+			if x.sigil == '@' {
+				return all()
+			}
+			out = out.or(r.stored(id, op))
+		}
 		switch {
 		case x.kind == '$' || t.elem == '$':
+			to = r.reaching(op, ref)
 		case (t.elem == '[' || t.elem == '@') != (x.kind == '[' || x.kind == '@'):
 			continue
 		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.ofArgs(mine):
 			continue
 		}
-		to := r.targets(t, ref)
-		if !r.mayMeet(to, mine) {
+		if !r.mayMeet(to, names) {
 			continue
 		}
 		if x.sigil == '@' || op.Kind == opFill || op.Kind == opMove && t.elem != '{' || to.has(0) { // that may be a `$#a`
@@ -1222,9 +1349,9 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 			return all()
 		}
 	}
-	if x.kind == '$' && op.Kind != opTurn && op.Kind != opDeclare {
+	if op.Kind != opTurn && op.Kind != opDeclare {
 		for _, w := range op.writes {
-			if mine.has(w) {
+			if names.has(w) && r.vars[w].sigil == '$' {
 				out = out.or(r.written(id))
 			}
 		}
@@ -1232,11 +1359,21 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 	return single(out), false
 }
 
-// ofArgs is whether to has the arguments of a sub, two of which may be one place.
+// ofArgs is whether to has the arguments of a sub, or what else has elements two of which may be one place: those that
+// are elements of a container by a refalias.
 func (r *run) ofArgs(to places) bool {
 	for i := range to.len() {
-		if r.vars[to.at(i)].argsOf != none {
+		x := &r.vars[to.at(i)]
+		if x.argsOf != none {
 			return true
+		}
+		for _, ref := range x.renamed {
+			of := r.targets(&r.ops[ref], ref)
+			for j := range of.len() {
+				if r.vars[of.at(j)].sigil != '$' {
+					return true
+				}
+			}
 		}
 	}
 	return false

@@ -15,7 +15,7 @@
     rel2abs               => [ [ 'b/c', 'a' ] ],
     rootdir               => [ [] ],
     splitdir              => [ [ 'a/b/c' ] ],
-    splitpath             => [ [ 'a/b/c.txt' ] ],
+    splitpath             => [ [ 'a/b/c.txt' ], [ 'a/b/', 1 ] ],
     tmpdir                => [ [] ],
     updir                 => [ [] ],
 );

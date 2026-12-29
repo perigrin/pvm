@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -262,9 +263,21 @@ func (l *lowerer) scalarMade(x Operand) {
 
 // makes has the elements that x names there, as perl does for one that it may write to.
 func (l *lowerer) makes(n node, x Operand) {
-	if slices.ContainsFunc(l.operand(x).refs, func(ref OpID) bool { return l.ops[ref].elem == '[' || l.ops[ref].elem == '{' }) {
+	if l.elemental(x) {
 		l.emit(n, Op{Kind: opMake, Args: []Operand{x}})
 	}
+}
+
+// mayMake is makes where perl may leave them out.
+func (l *lowerer) mayMake(n node, x Operand) {
+	if l.elemental(x) {
+		l.maybe(func() { l.makes(n, x) })
+	}
+}
+
+// elemental is whether x names an element.
+func (l *lowerer) elemental(x Operand) bool {
+	return slices.ContainsFunc(l.operand(x).refs, func(ref OpID) bool { return l.ops[ref].elem == '[' || l.ops[ref].elem == '{' })
 }
 
 // write writes x to target.
@@ -329,7 +342,10 @@ func (l *lowerer) leaf(n node, ctx Context) Operand {
 		if strings.HasSuffix(s, "::") {
 			return Operand{kind: literal, fixed: text(strings.TrimSuffix(s, "::"))}
 		}
-		return l.call(n, nil, ctx, s) // or a class, or a sub that is declared later
+		if end := l.named[l.codeNamed(s)]; end == 0 || end > l.at+n.Span().Start { // a text, or what a module brought
+			return l.call(n, nil, ctx, "")
+		}
+		return l.call(n, nil, ctx, s)
 	case "LOOPEX":
 		l.jumpOut(n, s, "")
 		return l.never(n)
@@ -349,7 +365,7 @@ func (l *lowerer) leaf(n node, ctx Context) Operand {
 		if x, ok := l.constantSub(s); ok {
 			return x
 		}
-		return l.call(n, nil, ctx, s)
+		return l.callBy(n, s, nil, nil, ctx)
 	}
 	return l.notDoneNode(n, false, ctx)
 }
@@ -543,10 +559,11 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			return result(l.emit(n, Op{Kind: opMade, Type: one(Glob), names: stands{glob: true}, loses: !l.strict}))
 		}
 		name := strings.Trim(l.text(k[len(k)-1]), "*{} ")
+		code := l.codeNamed(name) // what a call of the glob calls
 		name = name[strings.LastIndex(name, ":")+1:]
 		l.globbed[name] = true
 		l.topics, l.globs = l.topics || name == "_", l.globs || name == "_"
-		return result(l.emit(n, Op{Kind: opMade, Type: one(Glob), names: stands{glob: true}}))
+		return result(l.emit(n, Op{Kind: opMade, Type: single(value{Members: Glob, to: placeOf(code)}), names: stands{glob: true}}))
 	case "block ::= PERLY_BRACE_OPEN remember stmtseq PERLY_BRACE_CLOSE": // @{...}
 		return l.block(n, ctx, true)
 	case "term ::= UNIOP term", "listop ::= LSTOP optlistexpr", "term ::= FUNC1 PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE",
@@ -581,19 +598,26 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		return l.made(n, one(Boolean))
 	case "listop ::= LSTOPSUB startanonsub block optlistexpr":
 		code := result(l.emit(n, Op{Kind: opNew, Name: "sub", Type: one(CodeRef), site: l.sub(k[2], false)}))
-		return l.call(n, append([]Operand{code}, l.exprs(k[3])...), ctx, l.text(k[0]))
+		return l.callBy(n, l.text(k[0]), []Operand{code}, split(k[3]), ctx)
 	case "term ::= NOAMP optlistexpr", "term ::= UNIOPSUB term", "term ::= UNIOPSUB":
-		var args []Operand
+		var args []node
 		if len(k) == 2 {
-			args = l.exprs(k[1])
+			args = split(down(k[1], true))
 		}
-		return l.call(n, args, ctx, l.text(k[0]))
+		return l.callBy(n, l.text(k[0]), nil, args, ctx)
 	case "term ::= amper", "amper ::= PERLY_AMPERSAND indirob", "amper ::= PRIVATEREF", "term ::= amper PERLY_PAREN_OPEN PERLY_PAREN_CLOSE",
 		"term ::= amper PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "term ::= term ARROW PERLY_AMPERSAND":
 		if rl == "term ::= amper PERLY_PAREN_OPEN PERLY_PAREN_CLOSE" {
 			if x, ok := l.constantSub(l.text(k[0])); ok {
 				return x
 			}
+		}
+		if len(k) > 2 && !is(down(k[0], false), "amper ::= PERLY_AMPERSAND indirob") {
+			var args []node
+			if len(k) == 4 {
+				args = split(down(k[2], true))
+			}
+			return l.callBy(n, l.text(k[0]), nil, args, ctx)
 		}
 		of, args := n, []Operand(nil)
 		if strings.HasPrefix(rl, "term ::= amper PERLY") {
@@ -697,7 +721,9 @@ func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
 	if code == 0 {
 		l.goesOn(n, x, l.ofCode())
 	}
-	return l.run(n, code, x, args, ctx)
+	y := l.run(n, code, x, args, ctx)
+	l.ops[y.op].shaped = true // it passes the prototype by
+	return y
 }
 
 // passed is the arguments of the sub around it, as `&f;` hands them on.
@@ -976,27 +1002,55 @@ func (l *lowerer) asks(n node) (name string, keep [2]Members, arg node, ok bool)
 // guard is what the module that sub name comes from declares that a true result proves of its argument: "object", "ref"
 // or "bool". It is "" where the name may be another sub's.
 func (l *lowerer) guard(name string) string {
-	if at := strings.LastIndex(name, "::"); at >= 0 {
-		if l.subs[name] {
-			return ""
-		}
-		return l.guards(name[:at])[name[at+2:]]
-	}
-	if l.subs[name] || l.wanted[name] || l.unnamed {
-		return ""
-	}
 	kind := ""
-	for _, d := range l.loaded.Decls {
-		if d.Name != name {
-			continue
-		}
-		if k := l.guards(d.Module)[name]; k == "" || kind != "" && k != kind {
+	for i, f := range l.from(name) {
+		k := f.Guards[name[strings.LastIndex(name, ":")+1:]]
+		if k == "" || i > 0 && k != kind {
 			return ""
-		} else {
-			kind = k
 		}
+		kind = k
 	}
 	return kind
+}
+
+// from is what is known of each module that sub name may come from, and nothing where it may be another sub.
+func (l *lowerer) from(name string) []*load.Facts {
+	if at := strings.LastIndex(name, "::"); at >= 0 {
+		if l.subs[name] {
+			return nil
+		}
+		return []*load.Facts{l.facts(name[:at])}
+	}
+	if l.subs[name] || l.wanted[name] || l.unnamed || l.reimports {
+		return nil
+	}
+	var out []*load.Facts
+	for _, d := range l.loaded.Decls {
+		if d.Name == name {
+			out = append(out, l.facts(d.Module))
+		}
+	}
+	return out
+}
+
+// declares is what the `.tpm` of the module that sub name comes from says that a call in ctx gives, by its arguments:
+// each candidate that may be meant. It is nil where that is not known.
+func (l *lowerer) declares(name string, ctx Context) []types.Signature {
+	at := types.ScalarCtx
+	if ctx == ListContext {
+		at = types.ListCtx
+	}
+	var out []types.Signature
+	for _, f := range l.from(name) {
+		sigs := f.Signatures[name[strings.LastIndex(name, ":")+1:]]
+		if !f.Declared || len(sigs) == 0 {
+			return nil
+		}
+		for _, i := range types.Answering(sigs, at) {
+			out = append(out, sigs[i])
+		}
+	}
+	return out
 }
 
 // reads is whether n is a read and nothing else: what perl puts a `defined` around as the test of a `while`.
@@ -1093,20 +1147,26 @@ func (l *lowerer) choosesList(n node) bool {
 	return mayFold.MatchString(l.text(n.Child(0, 0)))
 }
 
+// refDeclared is a declaration with a reference in it: `my \$x`, `my ($x, \@y)`, `local (\$x)`.
+var refDeclared = regexp.MustCompile(`^(?:(?:my|our|state)\b[^\\]*|local\b[\s(]*)\\`)
+
 // renames is whether something in to gets another name for what is there: `\my $x = \$y`.
 func (l *lowerer) renames(to node) bool {
 	parts := split(down(to, true))
 	if len(parts) > 1 {
 		return slices.ContainsFunc(parts, l.renames)
 	}
-	return is(down(to, true), "term ::= REFGEN term") || strings.HasPrefix(l.text(down(to, true)), "my \\")
+	return is(down(to, true), "term ::= REFGEN term") || refDeclared.MatchString(l.text(down(to, true)))
 }
 
 func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand {
 	if l.renames(to) {
+		if x, ok := l.refalias(n, to, from); ok && op == "=" {
+			return x
+		}
 		x := l.notDoneNode(n, false, ctx)
 		if !l.quiet { // two elements may be one place from now on
-			l.loosened = true
+			l.loosened, l.globs = true, l.globs || strings.Contains(l.text(to), "&") // and a sub another one
 			for id := len(l.ops) - 1; id >= 0; id-- {
 				if o := &l.ops[id]; o.Kind == opNotDone {
 					for _, v := range o.lends {
@@ -1193,6 +1253,9 @@ func (l *lowerer) assignScalar(n, to, from node) Operand {
 		return l.state(n, d, from)
 	}
 	x := l.expr(from, ScalarContext)
+	if l.globAlias(n, to, x) {
+		return x
+	}
 	if is(down(to, false), "term ::= KW_LOCAL term") { // which undefs it before the write
 		x = l.copy(n, x)
 	}
@@ -1201,6 +1264,142 @@ func (l *lowerer) assignScalar(n, to, from node) Operand {
 	l.assigned = false
 	l.write(n, target, x)
 	return target
+}
+
+// refalias lowers `\x = from`, by which one variable or element gets another name for what from leads to. ok is false, and
+// nothing lowered, where to is anything else.
+func (l *lowerer) refalias(n, to, from node) (x Operand, ok bool) {
+	what := down(to, false)
+	if !is(what, "term ::= REFGEN term") {
+		return x, false
+	}
+	what = down(what.Child(0, 1), false)
+	of := what
+	if is(of, "myattrterm ::= KW_MY myterm") && l.text(of.Child(0, 0)) != "state" {
+		of = down(of.Child(0, 1), false)
+	}
+	if is(of, "scalar ::= PERLY_DOLLAR", "ary ::= PERLY_SNAIL", "hsh ::= PERLY_PERCENT_SIGN") {
+		of = of.Child(0, 0)
+	}
+	ctx, v := ScalarContext, varID(0)
+	switch s := l.text(of); of.Symbol() {
+	case "PERLY_DOLLAR", "PERLY_SNAIL", "PERLY_PERCENT_SIGN":
+		if ctx = listIf(s[0] != '$'); s == "$_" || s == "@_" {
+			return x, false
+		}
+	case "subscripted":
+		if k := kids(of, 0); k[0].Symbol() == "scalar" && len(k) == 4 {
+			sigil := map[string]string{"PERLY_BRACE_OPEN": "%", "PERLY_BRACKET_OPEN": "@"}[k[1].Symbol()]
+			if base := down(k[0], false); sigil != "" && (base.Symbol() == "PERLY_DOLLAR" || is(base, "scalar ::= PERLY_DOLLAR")) {
+				v = l.holder(sigil + plainName(l.text(base))[1:])
+			}
+		}
+		if v == 0 || l.Program.vars[v].argsOf != none || l.Program.vars[v].input {
+			return x, false
+		}
+	default:
+		return x, false
+	}
+	x = l.expr(from, ScalarContext)
+	l.assigned = true
+	target := l.expr(what, ctx)
+	l.assigned = false
+	switch {
+	case l.quiet:
+	case v != 0:
+		y := &l.Program.vars[v]
+		y.renamed = append(y.renamed, l.pick(n, '$', 0, x, nil, ScalarContext).op)
+		y.loosely, l.Program.renames = y.loosely || y.sigil == '@', true
+		l.renamed(n)
+	case target.kind == variable:
+		l.standFor(n, target.v, x)
+	default:
+		if v = l.ops[target.op].in; v == 0 {
+			return x, false
+		}
+		l.standFor(n, v, x)
+	}
+	return x, true
+}
+
+// globAlias lowers `*x = from` and `local *x = from` where x is a name that is followed and from a new reference, whose
+// kind says what of the name gets another place. It is false, and nothing lowered, for any other.
+func (l *lowerer) globAlias(n, to node, from Operand) bool {
+	to = down(to, false)
+	local := is(to, "term ::= KW_LOCAL term")
+	if local {
+		to = down(to.Child(0, 1), false)
+	}
+	name, ok := l.starName(to)
+	if !ok || from.kind != resultOf || l.ops[from.op].Kind != opNew || !followed.MatchString(name) || special.MatchString(name) {
+		return false
+	}
+	op := &l.ops[from.op]
+	sigil := map[Members]byte{ScalarRef: '$', ArrayRef: '@', HashRef: '%', CodeRef: '&'}[op.Type.Members]
+	if sigil == 0 || op.Type.list != nil {
+		return false
+	}
+	if sigil == '&' {
+		v := l.codeNamed(name)
+		if v == 0 || op.Name != "sub" || l.Program.vars[op.site].proto {
+			return false
+		}
+		if !l.quiet {
+			l.nicknames[v] = append(l.nicknames[v], op.site)
+		}
+		return true
+	}
+	l.starred = l.starred || sigil == '$' && !l.quiet
+	v := l.global(string(sigil)+name, true)
+	if v == 0 {
+		return false
+	}
+	if l.quiet {
+		return true
+	}
+	if local { // and there is nothing else of the name until the scope ends
+		l.loosened = true
+		for _, s := range "$@%" {
+			if v := l.global(string(s)+name, true); v != 0 {
+				l.Program.vars[v].loosely = true
+			}
+		}
+	}
+	if l.exports { // the name may be read as one that a module put there
+		l.emit(n, Op{Kind: opMade, Args: []Operand{from}, Type: one(Void), loses: true})
+	}
+	l.standFor(n, v, from)
+	return true
+}
+
+// standFor makes v another name for what x leads to.
+func (l *lowerer) standFor(n node, v varID, x Operand) {
+	y := &l.Program.vars[v]
+	if y.sigil == '$' {
+		to := l.pick(n, '$', 0, x, nil, ScalarContext)
+		y = &l.Program.vars[v]
+		y.standsFor.refs = append(slices.Clip(y.standsFor.refs), to.op)
+		l.emit(n, Op{Kind: opTurn, Args: []Operand{to}, Step: 1, writes: []varID{v}, lends: []varID{v}, sure: true})
+		return
+	}
+	to := l.pick(n, y.sigil, 0, x, nil, ListContext)
+	y = &l.Program.vars[v]
+	y.standsFor.refs, y.loosely = append(slices.Clip(y.standsFor.refs), to.op), y.loosely || y.sigil == '@'
+	l.renamed(n)
+}
+
+// renamed notes that what a path leads to may be another place from here on.
+func (l *lowerer) renamed(n node) { l.emit(n, Op{Kind: opMade, Type: one(Void), runs: runsPlace}) }
+
+// starName is the name of the glob n, where the source says it.
+func (l *lowerer) starName(n node) (string, bool) {
+	if !is(n, "star ::= PERLY_STAR indirob", "gelem ::= star") {
+		return "", false
+	}
+	if b := down(n.Child(0, n.Children(0)-1), false); b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD") && b.Readings() == 1 {
+		return "", false
+	}
+	return strings.Trim(l.text(n), "*{} "), true
 }
 
 // state lowers `state $x = from`, which runs once, whenever that was.
@@ -1714,6 +1913,65 @@ func (l *lowerer) call(n node, args []Operand, ctx Context, name string) Operand
 	return l.run(n, code, Operand{}, args, ctx)
 }
 
+// callBy lowers a call of the sub name with a block, if there is one, and args, as the prototype of the sub has them.
+func (l *lowerer) callBy(n node, name string, block []Operand, args []node, ctx Context) Operand {
+	code := l.codeNamed(name)
+	short := name[strings.LastIndex(name, ":")+1:]
+	if p, ok := l.protos[code]; ok && p.end <= l.at+n.Span().Start && l.heads[short] == p.text {
+		if given, ok := l.byPrototype(n, p.text, block, args); ok {
+			x := l.call(n, given, ctx, name)
+			l.ops[x.op].shaped = true
+			return x
+		}
+	}
+	x := l.call(n, append(slices.Clip(block), l.each2(args)...), ctx, name)
+	if x.kind == resultOf && !l.quiet {
+		op := &l.ops[x.op]
+		op.declares, op.plain = l.declares(name, ctx), len(args) == 1 && len(block) == 0 && l.single(args[0])
+	}
+	return x
+}
+
+// proto is the prototype that a sub has once the text at end is compiled.
+type proto struct {
+	text string
+	end  int
+}
+
+var protoParts = regexp.MustCompile(`\\\[[$@%&]+\]|\\[$@%&]|[$@%&+_;]`)
+
+// byPrototype lowers args as a sub with prototype text gets them. ok is false, and nothing lowered, where that is not known.
+func (l *lowerer) byPrototype(n node, text string, block []Operand, args []node) (out []Operand, ok bool) {
+	parts := slices.DeleteFunc(protoParts.FindAllString(text, -1), func(s string) bool { return s == ";" })
+	if protoParts.ReplaceAllString(text, "") != "" || len(block) > 0 && (len(parts) == 0 || parts[0] != "&") {
+		return nil, false
+	}
+	parts = parts[len(block):]
+	whole := func(x node) bool { // an array or a hash itself
+		x = down(x, true)
+		return slices.Contains([]string{"PERLY_SNAIL", "PERLY_PERCENT_SIGN", "ary", "hsh"}, x.Symbol()) || is(x, "term ::= term ARROW CAST_SNAIL", "term ::= term ARROW CAST_PERCENT_SIGN")
+	}
+	for i, x := range args {
+		if i >= len(parts) && (len(parts) == 0 || parts[len(parts)-1] != "@" && parts[len(parts)-1] != "%") || i < len(parts) && parts[i] == "+" && l.plural(x) && !whole(x) {
+			return nil, false
+		}
+	}
+	out = slices.Clip(block)
+	for i, p := range parts {
+		switch {
+		case p == "@" || p == "%":
+			return append(out, l.each2(args[min(i, len(args)):])...), true
+		case i < len(args) && (p[0] == '\\' || p == "+" && whole(args[i])):
+			out = append(out, l.referenceTo(n, args[i], 0, ScalarContext))
+		case i < len(args):
+			out = append(out, l.expr(args[i], ScalarContext))
+		case p == "_" && i == len(args) && !strings.Contains(text, ";_"): // where all before it are given
+			out = append(out, l.topic(n))
+		}
+	}
+	return out, true
+}
+
 // run lowers a call of code or, where that is 0 and there is a callee, of what that leads to.
 func (l *lowerer) run(n node, code varID, callee Operand, args []Operand, ctx Context) Operand {
 	op := Op{Kind: opCall, code: code, Args: args, Context: ctx, runs: runsAny, lends: l.lendsOf(l.union(args)), names: stands{other: true}}
@@ -1790,12 +2048,12 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 				l.jump(l.ret.end)
 				l.start(l.ret.end)
 			case b.Symbol() == "BAREWORD" || is(b, "indirob ::= BAREWORD"):
-				l.call(n, l.scalars(n, "$a", "$b"), ScalarContext, l.text(b)) // where it has the prototype `($$)`
-				l.call(n, l.passed(n), ScalarContext, l.text(b))
+				l.compare(l.call(n, l.scalars(n, "$a", "$b"), ScalarContext, l.text(b)), byArgs)
+				l.compare(l.call(n, l.passed(n), ScalarContext, l.text(b)), byTopics)
 			default:
 				code := l.expr(b, ScalarContext)
-				l.run(n, 0, code, l.scalars(n, "$a", "$b"), ScalarContext)
-				l.run(n, 0, code, l.passed(n), ScalarContext)
+				l.compare(l.run(n, 0, code, l.scalars(n, "$a", "$b"), ScalarContext), byArgs)
+				l.compare(l.run(n, 0, code, l.passed(n), ScalarContext), byTopics)
 			}
 			if copied {
 				for _, x := range l.scalars(n, "$a", "$b") {
@@ -1815,6 +2073,11 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 		l.printed(n)
 	}
 	return x
+}
+
+// compare notes that a sort makes the call x, if the sub gets its values so.
+func (l *lowerer) compare(x Operand, how comparing) {
+	l.ops[x.op].shaped, l.ops[x.op].compares = true, how
 }
 
 func (l *lowerer) scalars(n node, names ...string) (out []Operand) {
@@ -1899,6 +2162,13 @@ func (l *lowerer) copied(items []Operand) bool {
 
 // function lowers a call of builtin name.
 func (l *lowerer) function(n node, name string, args []node, ctx Context) Operand {
+	if code := l.bodies[l.body].code; strings.TrimPrefix(name, "CORE::") == "__SUB__" && code != 0 {
+		x := result(l.emit(n, Op{Kind: opNew, Name: "sub", Type: one(CodeRef), site: code}))
+		if name == "__SUB__" && l.isSub(name) { // or a sub of a module
+			return l.choice(n, []Operand{x, l.call(n, nil, ScalarContext, "")}, ScalarContext)
+		}
+		return x
+	}
 	if name = strings.TrimPrefix(name, "CORE::GLOBAL::"); l.isSub(name) {
 		x := l.each2(args)
 		switch {
@@ -1912,7 +2182,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		default:
 			x = []Operand{l.allOf(n, "@_", ListContext)}
 		}
-		return l.call(n, x, ctx, "")
+		called := l.call(n, x, ctx, "")
+		l.ops[called.op].names.part = name == "substr" || name == "vec" || name == "pos"
+		return called
 	}
 	name = strings.TrimPrefix(name, "CORE::")
 	if len(name) == 2 && name[0] == '-' { // a test of a file
@@ -2204,7 +2476,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	if name == "defined" && len(picked) == 1 {
 		l.scalarMade(picked[0])
 	}
-	if name == "tied" || name == "lock" {
+	if name == "tied" || name == "lock" || name == "pos" {
 		for _, x := range picked {
 			l.makes(n, x)
 		}
@@ -2217,7 +2489,10 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	}
 	onHandle := name == "print" || name == "printf" || name == "say" ||
 		sig.Invocant != nil || slices.ContainsFunc(sig.Params, func(p types.Param) bool { return p.Sigil == '*' })
-	if len(sigs) == 0 && core.Protos[name] == "" || l.tying && onHandle { // no builtin that CORE.tpm has, or code of a class
+	if l.tying && onHandle { // code of a class
+		return l.call(n, op.Args, ctx, "")
+	}
+	if len(sigs) == 0 && core.Protos[name] == "" { // no builtin that CORE.tpm has
 		return l.call(n, op.Args, ctx, name)
 	}
 	switch name {

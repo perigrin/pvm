@@ -53,7 +53,8 @@ sub qualify_to_ref :export (Str|GlobRef|BlessedRef $name, Optional[Str] $pkg) Gl
 # `ref \delete_package("Foo")` is GLOB, a Glob, not a GlobRef: no
 # reference was ever taken of it); a package not found returns undef.
 # Prototype is "$".
-sub delete_package :export_ok (Str $pkg) Glob|Undef;
+multi sub delete_package :export_ok (Str $pkg) List[Glob];
+multi sub delete_package :export_ok (Str $pkg) Glob|Undef;
 # geniosym forces the IO slot of a fresh anonymous glob and returns it,
 # always blessed: measured on 5.42.0, prototype() reports "".
 sub geniosym :export_ok () BlessedRef;

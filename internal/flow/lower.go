@@ -65,21 +65,28 @@ type lowerer struct {
 	exports  bool             // a module may have put variables here
 	globbed  map[string]bool  // the names of the globs that are used as values
 	globs    bool             // something is assigned to a glob, so a name may be another's
+	starred  bool             // `*x = \$y` makes x a glob that $y has, if it has one
 	met      []string         // the names of the subs that were lowered, and how often the text has each
 	said     map[string]int
-	twofold  int // how many statements that are lowered for each context are open
+	// nicknames is, for a sub by its name, the others that a glob gives it.
+	nicknames map[varID][]varID
+	protos    map[varID]proto   // the prototypes of the subs that were lowered
+	named     map[varID]int     // and where the first text of each sub ends: only a word after it calls it
+	heads     map[string]string // and what the text says by each name after `sub`, or "?" where that is not one thing
+	twofold   int               // how many statements that are lowered for each context are open
 
 	questions []Question
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 
 	loaded    *load.Result
-	guards    func(module string) map[string]string
+	facts     func(module string) *load.Facts
 	subs      map[string]bool // the names of the file's subs and of those its imports that were read put in a builtin's place
 	unread    map[string]bool // the modules whose exports are not known
 	wanted    map[string]bool // the names they are asked for
 	unnamed   bool            // one was asked for more than its `use` names
 	bitwise   bool            // `|` and its like work on numbers only
+	reimports bool            // the file calls an import, which may give a name another sub
 	hinted    bool            // a module may turn signatures on
 	patterns  bool            // a pattern may hold code
 	evalled   bool            // so may one that is made at run time
@@ -102,9 +109,8 @@ type lowerer struct {
 	deferred  []func()        // what runs where the block that is lowered now is left
 }
 
-// lower writes down the program of root, the parse of src under loaded. guards is what the subs of a module prove, as
-// load.Facts has it.
-func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, guards func(module string) map[string]string) (*Program, [][]OpID) {
+// lower writes down the program of root, the parse of src under loaded. facts is what is known of a module.
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -124,7 +130,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -134,6 +140,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD") || has("PROPAGATE") || has("sigtrap")
 	l.tying = has("tie") || has("dbmopen")
 	l.ties = has("tie") && tiesOld.Match(src)
+	l.reimports = importedLater.Match(src)
 	l.computed = has("BEGIN") && globComputed.Match(src)
 	l.unnamed = l.unnamed || importCalled.Match(src)
 	l.reblesses = has("bless")
@@ -164,6 +171,14 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			name := string(m[1])
 			short := name[strings.LastIndex(name, ":")+1:]
 			subs[name], subs[short] = true, true
+			head := ""
+			if h := subHead.FindSubmatch(src[at:]); h != nil {
+				head = blank.ReplaceAllString(string(h[1]), "")
+			}
+			if was, ok := l.heads[short]; ok && was != head {
+				head = "?"
+			}
+			l.heads[short] = head
 			l.said[short]++
 			l.wanted[short] = l.wanted[short] || exports // another package of the file may import it
 		}
@@ -185,6 +200,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		l.later = l.later[1:]
 		f()
 	}
+	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
 	l.settleSubs()
 	l.joinLabels(len(after(src, "goto", -1)))
 	l.open = l.open || l.globs
@@ -229,8 +245,15 @@ var (
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
 	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
-	subName      = regexp.MustCompile(`^\s+([\w:]+)`)
-	tiesOld      = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
+	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
+	// importedLater is a call of an import as the program runs, `My::Module->import("floor")` or `import My::Module "floor"`.
+	importedLater = regexp.MustCompile(`->\s*(?:import|export_to_level|export)\b|\bimport\s+[\w:]*[A-Z]`)
+	// subHead has what may be the prototype of a sub. A comment in it makes it another.
+	subHead = regexp.MustCompile(`^\s+[\w:]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
+	blank   = regexp.MustCompile(`\s+`)
+	subName = regexp.MustCompile(`^\s+([\w:]+)`)
+	tiesOld = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // after is where the first n places end at which src has word as a word of its own, or all of them where n is -1. A
@@ -1255,19 +1278,21 @@ func (l *lowerer) loopNames(n node) []loopName {
 // that has then.
 func (l *lowerer) foreach(n node, label string, names []loopName, items []Operand, body, cont func()) {
 	list := result(l.emit(n, Op{Kind: opList, Context: ListContext, Args: items}))
+	least := 1
 	for _, x := range items {
-		if names[0].at >= 0 { // a sort makes nothing
+		if names[0].at < 0 { // the comparison of a sort: `{ $a cmp $b }` makes nothing
+			l.mayMake(n, x)
+		} else {
 			l.makes(n, x)
 		}
+	}
+	if names[0].at < 0 { // one value is compared to nothing
+		least = 2
 	}
 	l.lendsEnd(n, items)
 	over := l.union(items)
 	overInput := l.overInput(items)
 	head, turn, next, end := l.newBlock(), l.newBlock(), l.newBlock(), l.newBlock()
-	least := 1
-	if names[0].at < 0 { // a sort compares two
-		least = 2
-	}
 	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: least})
 	l.branch(some, head, end)
 	scope := l.scope
@@ -1442,6 +1467,16 @@ func (l *lowerer) sub(n node, named bool) varID {
 			l.Program.vars[code].proto = true
 		}
 	}
+	text, some := l.protoOf(n)
+	if some && code != 0 {
+		l.Program.vars[code].proto = true
+	}
+	if named && code != 0 && l.named[code] == 0 {
+		l.named[code] = l.at + n.Span().End
+	}
+	if named && some && code != 0 {
+		l.protos[code] = proto{text: text, end: l.at + n.Span().End}
+	}
 	if b == (node{}) && n.Symbol() != "bare_statement_utilize" {
 		return code
 	}
@@ -1467,10 +1502,33 @@ func (l *lowerer) sub(n node, named bool) varID {
 		}
 	})
 	l.bodies[id].code = code
+	name := l.Program.vars[code].name
+	name = name[strings.LastIndex(name, ":")+1:]
+	switch {
+	case n.Readings() > 1:
+	case some && text == "$$":
+		l.bodies[id].compares = byArgs
+	case some || !named || l.heads[name] == "" && l.said[name] == 1:
+		l.bodies[id].compares = byTopics
+	}
 	if code != 0 {
 		l.Program.vars[code].codes = append(l.Program.vars[code].codes, id)
 	}
 	return code
+}
+
+// protoOf is the prototype of the sub n, if it has one.
+func (l *lowerer) protoOf(n node) (text string, some bool) {
+	b := bodyOf(n)
+	for _, c := range leaves(n) {
+		if b != (node{}) && c.Span().Start >= b.Span().Start {
+			break
+		}
+		if c.Symbol() == "PROTOTYPE" {
+			return blank.ReplaceAllString(strings.Trim(l.text(c), "()"), ""), true
+		}
+	}
+	return "", false
 }
 
 // inBody has inside lower code that others run, as a body of its own, once the code around it is lowered.

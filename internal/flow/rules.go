@@ -141,6 +141,9 @@ func makeNew(r *run, id OpID, op *Op) Type {
 		} else if v.to = to; to == "" { // it dies
 			return Type{}
 		}
+		if v.Members&ScalarRef != 0 && v.anywhere() { // `\${qr/a/}` is the pattern again
+			v.Members |= Regex
+		}
 	case "\\&":
 		x := r.arg(op, id, 0)
 		if x.none() {
@@ -216,7 +219,7 @@ func call(r *run, id OpID, op *Op) Type {
 			r.put(op.shares, allKeys, value{Members: Scalar})
 		}
 	}
-	if op.code != 0 && r.vars[op.code].proto && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
+	if op.code != 0 && r.vars[op.code].proto && !op.shaped && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
 		r.leakAll(list)
 		r.leak(value{to: to})
 		list, to, unknown = anyList, to.and(nowhere), true
@@ -229,7 +232,7 @@ func call(r *run, id OpID, op *Op) Type {
 		r.openUp()
 		r.blessed(1, 0)
 		if op.Type.none() {
-			out = notKnown(r, id, op)
+			out = r.declared(op, given)
 		} else {
 			out = op.Type
 		}
@@ -239,6 +242,10 @@ func call(r *run, id OpID, op *Op) Type {
 		asked |= r.wantedAt(op.block)
 	}
 	for _, b := range bodies {
+		if by := r.bodies[b].compares; op.compares != 0 && by != 0 && by != op.compares {
+			out = join(out, one(Scalar)) // the sort calls it the other way, and goes on
+			continue
+		}
 		r.give(question{argsFact, int32(b), 0}, list)
 		if x := &r.bodies[b]; x.byName != 0 && !unknown {
 			r.fill(r.vars[x.byName].self, id, x.before, args...)
@@ -991,6 +998,44 @@ func rangeOf(op *Op, m Members) Type {
 		return anyOf(value{Members: Int})
 	}
 	return anyOf(value{Members: Str})
+}
+
+// declared is what the module of the sub that op calls says that it gives for args: what the candidates do that take an
+// only argument, up to one that takes all it may be, or all of them where none takes some of that.
+func (r *run) declared(op *Op, args []Type) Type {
+	var is Members // of the only argument
+	if op.plain {
+		is = args[0].values().all().Members
+	}
+	var fit, all Type
+	left, covered := is, false
+	for _, sig := range op.declares {
+		t := declared(sig.Returns, sig.ReturnElement, op.Context)
+		all = join(all, t)
+		if covered {
+			continue
+		}
+		if op.plain && len(sig.Params) == 1 && !sig.Params[0].Slurpy() {
+			takes := members(sig.Params[0].Type)
+			if is&takes == 0 {
+				continue
+			}
+			left, covered = left&^takes, is&^takes == 0
+		}
+		fit = join(fit, t)
+	}
+	t := fit
+	if left != 0 || t.none() { // to say less of an argument that is taken by none would not be monotone
+		t = all
+	}
+	if t.none() {
+		return notKnown(nil, 0, op)
+	}
+	// A module says Num too of a string that reads as a number, "0 but true", and a DualVar's parts may say the same.
+	if t.values().all().Members&(numLeaf|DualVar) != 0 {
+		t = t.withAll(value{Members: Str})
+	}
+	return t
 }
 
 // coreSubs is what CORE.tpm says of the builtins.
