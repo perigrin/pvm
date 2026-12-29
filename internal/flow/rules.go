@@ -69,13 +69,47 @@ func (r *run) shared(v value) value {
 	blessed := v.anywhere()
 	for i := range v.to.len() {
 		p := v.to.at(i)
-		blessed = blessed || !r.ask(question{blessedFact, 0, p}).none() || r.out(p) && (r.strangers || !r.ask(question{blessedFact, 0, 0}).none())
+		blessed = blessed || r.blesses(0, p)
 	}
+	return r.asBlessed(v, blessed)
+}
+
+// blessed notes that p is, by what runs now; again is 1 where a test of it may have come before, and else 0.
+func (r *run) blessed(again int32, p varID) {
+	for a := range again + 1 {
+		r.give(question{blessedFact, a, p}, one(Void))
+	}
+}
+
+// blesses is whether something blesses p, or with again, something that a test of it may have come before.
+func (r *run) blesses(again int32, p varID) bool {
+	return !r.ask(question{blessedFact, again, p}).none() || r.out(p) && (r.strangers || !r.ask(question{blessedFact, again, 0}).none())
+}
+
+// proved is v, which a test has just kept keep of, with what it is once another reference to the same place has it
+// blessed: that is no write to what was tested.
+func (r *run) proved(v value, keep Members) value {
+	v = v.keep(keep)
+	if keep&Blessed == Blessed || v.Members&leading == 0 {
+		return v
+	}
+	blessed := v.anywhere() && (r.strangers || !r.ask(question{blessedFact, 1, 0}).none())
+	for i := range v.to.len() {
+		blessed = blessed || r.blesses(1, v.to.at(i))
+	}
+	if !blessed {
+		return v
+	}
+	return r.asBlessed(v, true)
+}
+
+// asBlessed is v with what its references are if they may be blessed, or tied.
+func (r *run) asBlessed(v value, blessed bool) value {
 	for _, k := range kinds {
 		switch {
 		case v.Members&k.plain != k.plain:
 		case r.ties && k.plain&(ArrayRef|HashRef) != 0:
-			return value{Members: Ref, to: v.to}
+			v.Members |= Ref
 		case blessed:
 			v.Members |= k.blessed
 		}
@@ -94,7 +128,7 @@ func makeNew(r *run, id OpID, op *Op) Type {
 		if t := r.listOf(op.Args[0], id); t.none() {
 			return t
 		}
-		r.fill(v.to, op.Args[0], id)
+		r.fill(v.to, id, 0, op.Args[0])
 	case "\\":
 		t := r.typeOf(op.Args[0], id)
 		if t.none() {
@@ -132,19 +166,24 @@ func notDone(r *run, id OpID, op *Op) Type {
 }
 
 // call is what the subs that a call may run give. Each hears of its arguments, and one that is not known gets them.
-func call(r *run, id OpID, op *Op) Type {
-	args := op.Args
-	var code value
+// codeOf is the code that op, the opCall id, calls.
+func (r *run) codeOf(id OpID, op *Op) value {
 	switch {
 	case op.code != 0:
-		code = value{Members: CodeRef, to: r.vars[op.code].self}
+		return value{Members: CodeRef, to: r.vars[op.code].self}
 	case op.Index == 1:
-		if code = r.arg(op, id, 0); code.none() {
-			return Type{}
-		}
+		return r.arg(op, id, 0)
+	}
+	return value{Members: CodeRef}
+}
+
+func call(r *run, id OpID, op *Op) Type {
+	args, code := op.Args, r.codeOf(id, op)
+	if code.none() {
+		return Type{}
+	}
+	if op.code == 0 && op.Index == 1 {
 		args = args[1:]
-	default:
-		code = value{Members: CodeRef}
 	}
 	given := make([]Type, len(args))
 	var to places
@@ -167,7 +206,7 @@ func call(r *run, id OpID, op *Op) Type {
 			}
 		}
 	}
-	list := inARow(given...)
+	list, unknown := inARow(given...), false
 	bodies, other := r.bodiesOf(code)
 	if op.shares != 0 { // what a sub puts in the @_ it was handed on is in that of its caller
 		for _, b := range bodies {
@@ -183,7 +222,7 @@ func call(r *run, id OpID, op *Op) Type {
 	if op.code != 0 && r.vars[op.code].proto && !op.shaped && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
 		r.leakAll(list)
 		r.leak(value{to: to})
-		list, to = anyList, to.and(nowhere)
+		list, to, unknown = anyList, to.and(nowhere), true
 	}
 	var out Type
 	if other {
@@ -191,12 +230,16 @@ func call(r *run, id OpID, op *Op) Type {
 		r.leak(value{to: to})
 		r.leak(code)
 		r.openUp()
-		r.give(question{blessedFact, 0, 0}, one(Void))
+		r.blessed(1, 0)
 		if op.Type.none() {
 			out = r.declared(op, given)
 		} else {
 			out = op.Type
 		}
+	}
+	asked := wanted(op.Context)
+	if op.Step == 1 {
+		asked |= r.wantedAt(op.block)
 	}
 	for _, b := range bodies {
 		if by := r.bodies[b].compares; op.compares != 0 && by != 0 && by != op.compares {
@@ -204,6 +247,12 @@ func call(r *run, id OpID, op *Op) Type {
 			continue
 		}
 		r.give(question{argsFact, int32(b), 0}, list)
+		if x := &r.bodies[b]; x.byName != 0 && !unknown {
+			r.fill(r.vars[x.byName].self, id, x.before, args...)
+		} else if x.byName != 0 {
+			r.put(x.byName, anyKey, list.values().all())
+		}
+		r.give(question{wantedFact, int32(b), 0}, one(asked))
 		if to != "" {
 			r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))
 		}
@@ -223,10 +272,11 @@ func giveBack(r *run, id OpID, op *Op) Type {
 	if t.none() {
 		return Type{}
 	}
-	if op.Context != ScalarContext {
+	asked := r.wantedAt(op.block)
+	if op.Context != ScalarContext && asked&True != 0 {
 		r.give(question{returnFact, body, varID(ListContext)}, t.values().typ())
 	}
-	if op.Context != ListContext {
+	if op.Context != ListContext && asked&(False|Undef) != 0 {
 		r.give(question{returnFact, body, varID(ScalarContext)}, single(r.scalar(t)))
 	}
 	return one(Void)
@@ -286,7 +336,7 @@ func fill(r *run, id OpID, op *Op) Type {
 		r.leakAll(t)
 	}
 	for _, ref := range op.onto.refs {
-		r.fill(r.targets(&r.ops[ref], ref), op.Args[1], id)
+		r.fill(r.targets(&r.ops[ref], ref), id, 0, op.Args[1])
 	}
 	return t
 }
@@ -406,6 +456,13 @@ func take(r *run, id OpID, op *Op) Type {
 	t := r.typeOf(op.Args[0], id)
 	if t.none() {
 		return t
+	}
+	if op.in != 0 { // what is given by a name
+		v := r.holds(op.in, op.key)
+		if !r.called(r.blocks[op.block].body) { // others may give it anything as well
+			v = v.with(Scalar)
+		}
+		return single(v)
 	}
 	l := t.values()
 	switch {
@@ -685,7 +742,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 		t := r.typeOf(op.Args[0], id).values()
 		return anyOf(t.all())
 	}
-	for i, a := range op.Args {
+	for i, a := range op.Args[:len(op.Args)-op.Index] {
 		t := r.typeOf(a, id)
 		if t.none() {
 			return t
@@ -697,8 +754,21 @@ func builtin(r *run, id OpID, op *Op) Type {
 	if len(op.Args) == 0 {
 		x = Scalar
 	}
+	if op.Name == "wantarray" {
+		x = op.Type.Members
+		if op.Step == 1 {
+			x |= r.wantedAt(op.block)
+		}
+		return one(x)
+	}
 	if len(op.Name) == 2 && op.Name[0] == '-' {
 		return one(op.Type.Members | r.overloaded(x, 0))
+	}
+	switch op.Name {
+	case "keys", "values", "each":
+		if len(op.Args) == 0 { // no program
+			return notKnown(r, id, op)
+		}
 	}
 	switch op.Name {
 	case "s///r": // a copy, where nothing is replaced
@@ -753,11 +823,15 @@ func builtin(r *run, id OpID, op *Op) Type {
 			m |= Blessed
 		}
 		v := r.arg(op, id, 0)
+		again := int32(1)
+		if a := op.Args[0]; a.kind == resultOf && r.ops[a.op].Kind == opNew && (r.ops[a.op].Name == "[" || r.ops[a.op].Name == "{") { // nothing else has it yet
+			again = 0
+		}
 		if v.anywhere() {
-			r.give(question{blessedFact, 0, 0}, one(Void))
+			r.blessed(again, 0)
 		}
 		for i := range v.to.len() {
-			r.give(question{blessedFact, 0, v.to.at(i)}, one(Void))
+			r.blessed(again, v.to.at(i))
 		}
 		if r.anytime { // a DESTROY gets it
 			r.leak(v)
@@ -768,32 +842,66 @@ func builtin(r *run, id OpID, op *Op) Type {
 			return one(Int)
 		}
 		if op.Name == "values" {
-			return r.within(op, id)
+			return r.within(op)
 		}
 		return anyOf(value{Members: r.keysOf(op)})
 	case "each":
 		if op.Context == ListContext {
-			if t := r.within(op, id); !t.none() {
+			if t := r.within(op); !t.none() {
 				return list{at: []value{{Members: r.keysOf(op)}, t.list.rest}}.typ()
 			}
 			return list{}.typ()
 		}
 		return one(r.keysOf(op) | Undef)
-	case "reverse", "sort", "grep":
+	case "reverse", "sort", "grep": // the last op.Index operands are what code made of the values of those before them
 		if op.Context != ListContext && op.Name == "grep" {
 			return one(Int)
 		}
 		if op.Context == ListContext {
-			t := inOrder(r, id, op)
-			if !t.none() {
-				if l := t.values(); !l.all().none() {
-					return anyOf(l.all())
-				}
+			own := len(op.Args) - op.Index
+			parts := make([]Type, own)
+			for i, a := range op.Args[:own] {
+				parts[i] = r.typeOf(a, id)
 			}
-			return t
+			l := inARow(parts...).values()
+			v := l.all()
+			for _, a := range op.Args[own:] { // none where that code does not run
+				v = v.or(r.typeOf(a, id).values().all())
+			}
+			if op.Name == "grep" {
+				return anyOf(v)
+			}
+			l.at = slices.Repeat([]value{v}, len(l.at)) // as many, in any order
+			if !l.rest.none() {
+				l.rest = v
+			}
+			return l.typ()
 		}
-	case "[]": // a slice of a list
+	case "[]": // a slice of a list, with the positions where they are known
 		l := r.typeOf(op.Args[0], id).values()
+		if len(op.Args) > 1 && op.Context == ListContext {
+			var out list
+			first := map[int]int{}
+			for i, a := range op.Args[1:] {
+				v := l.all().with(Undef)
+				if at, ok := a.fixed.numeric(); ok && at >= 0 && at < 1<<20 {
+					v = l.take(int(at))
+					if j, twice := first[int(at)]; twice { // an assignment of one may take the string out of the other
+						v = v.with(Undef)
+						out.at[j] = v
+					} else {
+						first[int(at)] = i
+					}
+				}
+				out.at = append(out.at, v)
+			}
+			if l.sure > 0 {
+				out.sure = len(out.at)
+			} else if l.all().none() { // that of an empty list is empty
+				out.at = nil
+			}
+			return out.typ()
+		}
 		if op.Context == ListContext {
 			return anyOf(l.all().with(Undef))
 		}
@@ -825,16 +933,21 @@ func builtin(r *run, id OpID, op *Op) Type {
 }
 
 // within is any number of what the array or hash that op's operand picks holds.
-func (r *run) within(op *Op, id OpID) Type {
+func (r *run) within(op *Op) Type {
+	return anyOf(r.valuesIn(op.Args[0]))
+}
+
+// valuesIn is what the arrays and hashes hold that o picks.
+func (r *run) valuesIn(o Operand) value {
 	var v value
-	s := r.operand(op.Args[0])
+	s := r.operand(o)
 	for _, ref := range s.refs {
 		v = v.or(r.elements(r.targets(&r.ops[ref], ref), r.ops[ref].elem, allKeys))
 	}
 	if s.other || len(s.refs) == 0 {
 		v.Members = Scalar
 	}
-	return anyOf(v)
+	return v
 }
 
 // keysOf is what the keys are of what op's operand picks: the indexes of an array, and the strings of a hash, but those of

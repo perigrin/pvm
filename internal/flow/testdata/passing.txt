@@ -1,5 +1,5 @@
-types 305 of 420
-widest 140 of 651
+types 324 of 420
+widest 138 of 651
 reports 0
 
 a write replaces what its own name held
@@ -12,8 +12,10 @@ redo goes back to the top with what the turn wrote
 defer runs on the way out
 a list assignment reads before it writes
 an eval that dies keeps what it wrote
+a return in an eval keeps what it wrote
 code after die is never reached
 a variable read before its first write
+local gives the old value back however the scope is left
 a variable is read when its operator runs, not where it is written
 a sub that calls itself is typed by its other arms
 two subs that call each other
@@ -154,6 +156,7 @@ text that reads as a number, and a word after a minus
 code that cannot be read may write what it is given
 the names that ref gives a plain reference
 an accessor called as a function makes a container
+a test narrows a variable that a closure can write
 a write through a reference ends what a test proved
 an element with a key in a variable
 another container behind the same name
@@ -178,6 +181,7 @@ an assignment hands its variable on
 a method named at run time
 a copy of a reference makes the same path
 two copies of what a match wrote are two keys
+the right side of an assignment comes first
 a module that is declared says nothing of what is inside
 a function named at run time or a default
 a counter that is reset if it is tested
@@ -214,6 +218,7 @@ blessed tells an object from what is none
 use integer gives an Int of anything
 a constant key by whatever name is one place
 a sub has a result for each context
+a dereference that came back proves its reference
 a string is a number only if perl prints it so
 a write to pos leaves the string alone
 is_bool tells a boolean from a number
@@ -260,11 +265,18 @@ the end of a local element
 an element by an index from the end
 two values that trade places in a loop
 a list is not known until it is put there again
+a foreach sees what is pushed while it runs
 a name before a fat comma need not be a key
 the sub that a sort is given
+a sorted list has the types of what was sorted
+asking a scalar through undef makes it
 the word Inf is text
 the arguments under a third name
+a named parameter has what is given by its name
+lists that builtins give
+a sub that asks for its context
 looking inside an element makes it
+a match gives what its groups found
 s///r gives a copy and writes nothing
 an argument far along is not lost
 a sort that only compares makes no element
@@ -272,7 +284,9 @@ an element is made through a choice
 an index from the end names another element once the array grows
 a sub that pushes moves what an index from the end names
 a sub that reads its argument may write the array by its name
+a hash that is spread into another keeps the keys after it
 a builtin without an operand tests the topic
+wantarray in an eval asks of the eval
 a pattern in a variable may have groups
 an empty pattern stands for the last one that matched
 a constant before an or leaves the element itself
@@ -283,6 +297,7 @@ a list after an or may make its elements
 an empty string is an empty pattern
 a call written with & gives a list where a list is wanted
 the code to call may stand in braces
+an escape in a string stands for another character
 a list may be repeated a number of times that is not known
 a function of perl may be called by its name alone
 a state array or hash is given its value on the first call only
@@ -298,12 +313,16 @@ a list after one that may end early
 an if in a do gives the variable
 an argument is written after a shift
 tr/// that finds nothing calls STORE
+a catch has what the variables had where the body died
 a return in a try leaves the sub
 a finally runs on both ways
+a goto back meets what comes before its label
+a goto forward passes what it jumps over
 the step of a for (;;) comes after next and before the test
 a for (;;) without a test ends only by last
 last with a label leaves the outer loop
 vec writes a part of a string
+s///ee is a string eval
 a pattern made at run time may run code
 a file that is run reaches package variables only
 a loop variable whose place is tied by an earlier turn

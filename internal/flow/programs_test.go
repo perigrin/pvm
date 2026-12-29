@@ -6,6 +6,7 @@ package flow
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"regexp"
@@ -257,6 +258,9 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 				continue // it is no program any more
 			}
 			made++
+			if !maps.EqualFunc(a.run.twice, b.run.twice, func(x, y []span) bool { return len(x) == len(y) }) {
+				continue // where a test splits a statement that changes a variable twice, the order of the changes is known
+			}
 			for k, q := range questions {
 				if !within(a.Type(k), b.Type(k)) {
 					t.Errorf("%s: line %d, %s made %s: %s was %s and is %s\n%s", name, 1+strings.Count(src[:c.start], "\n"), was, now, q.Expr, a.Type(k), b.Type(k), src)
