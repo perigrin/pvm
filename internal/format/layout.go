@@ -19,7 +19,10 @@ type lines struct {
 	breaks []bool // whether a line ends in it
 	fixed  []bool // whether it stays as it is
 	body   []bool // whether a here-document is still to come: its body starts at the next line end, so none may be added
-	wide   []bool // of an opening bracket: whether a line ends before its mate
+	in     []int  // the bracket each token stands in, -1 for none; a closing one stands in its own pair
+	wide   []bool // of an opening bracket: whether the author ended a line before its mate
+	table  []bool // of an opening bracket: whether it stands in a list over several lines, or is one
+	rows   []int  // of each token of a choice laid out by hand as a table: the token that starts it, -1 for the others
 	kept   []span // the stretches between #<<< and #>>>
 }
 
@@ -64,7 +67,7 @@ func (l *lines) keeps(at int) bool {
 // plan decides which gaps end a line.
 func (p *program) plan() *lines {
 	n := len(p.toks)
-	l := &lines{breaks: make([]bool, n+1), fixed: make([]bool, n+1), body: make([]bool, n+1), wide: make([]bool, n), kept: p.keep()}
+	l := &lines{breaks: make([]bool, n+1), fixed: make([]bool, n+1), body: make([]bool, n+1), in: make([]int, n), wide: make([]bool, n), table: make([]bool, n), rows: p.tables(), kept: p.keep()}
 	for i, last := 0, -1; i <= n; i++ {
 		for _, t := range p.before(i) {
 			if t.Kind == lexer.HeredocBody {
@@ -121,7 +124,7 @@ func (p *program) plan() *lines {
 		if l.breaks[i] {
 			ends++
 		}
-		upTo[i] = ends
+		upTo[i], l.in[i] = ends, top.at
 		ends += strings.Count(t.text, "\n")
 		switch {
 		case t.kind != noBracket:
@@ -138,7 +141,40 @@ func (p *program) plan() *lines {
 			open[len(open)-1].broken = open[len(open)-1].broken || top.broken
 		}
 	}
+	for i, t := range p.toks {
+		if t.kind != noBracket && t.kind != block {
+			l.table[i] = l.wide[i] || l.in[i] >= 0 && l.table[l.in[i]]
+		}
+	}
 	return l
+}
+
+// tables is lines.rows. A choice over several lines is a table where several blanks stand before a ?, or after a ? or :.
+func (p *program) tables() []int {
+	rows := make([]int, len(p.toks))
+	for i := range rows {
+		rows[i] = -1
+	}
+	for _, c := range p.choices {
+		table, mate := false, -1
+		for i := c.start; i < c.end-1; i++ {
+			if t := p.toks[i]; mate < i && t.kind != noBracket {
+				mate = t.mate
+			} else if mate < i && t.choice {
+				table = table || p.was(i+1) > 1 || t.sym == "PERLY_QUESTION_MARK" && p.was(i) > 1
+			}
+		}
+		mate = -1
+		for i := c.start; i < c.end && table; i++ {
+			if i <= mate {
+				continue
+			}
+			if rows[i] = c.start; p.toks[i].kind != noBracket {
+				mate = p.toks[i].mate
+			}
+		}
+	}
+	return rows
 }
 
 // closesDo is whether token i is the } of a do's block.
@@ -155,6 +191,7 @@ type level struct {
 	outer int // of the line it opens on, and so of one that starts with its mate
 	inner int // of what starts inside it: a statement, or an item of a list
 	item  int // of the line the statement or item around the next token starts on
+	first int // the token that statement or item starts with
 }
 
 // printer writes a program out.
@@ -165,14 +202,30 @@ type printer struct {
 	bom    int // the bytes of a byte order mark
 	eol    string
 	levels []level
-	line   int // the indentation of the line being written
+	line   int         // the indentation of the line being written
+	col    int         // the column the output has come to
+	begun  int         // where its line starts
+	at     int         // the number of that line, where a comment that goes on with the one above has none of its own
+	op     int         // the line's operator that lines up with those around it, -1 for none
+	moved  map[int]int // how far the line that each table of choices starts on has gone to the right
+	notes  []row
+	open   bool // whether the last of notes is the line being written
+	// pads is the blanks before what lines up, by its token or, for a comment, by the gap it stands in, as ^gap; nil
+	// for as long as lines are still being broken
+	pads map[int]int
 	// side is where the comment at the end of the line above stood and stands, for one below it that goes on with it
 	side struct{ was, is int }
 }
 
-// render is p laid out.
+// render is p laid out: once to break its lines and measure them, and again with what lines up.
 func (p *program) render() []byte {
-	w := &printer{program: p, lines: p.plan(), eol: "\n", levels: []level{{open: -1}}}
+	w := p.write(p.plan(), nil)
+	return p.write(w.lines, w.lineUp()).out.Bytes()
+}
+
+// write writes p out with the line ends l and the blanks pads. Without pads it breaks long lines, which it adds to l.
+func (p *program) write(l *lines, pads map[int]int) *printer {
+	w := &printer{program: p, lines: l, pads: pads, op: -1, moved: map[int]int{}, eol: "\n", levels: []level{{open: -1}}}
 	if i := bytes.IndexByte(p.src, '\n'); i > 0 && p.src[i-1] == '\r' {
 		w.eol = "\r\n"
 	}
@@ -187,19 +240,28 @@ func (p *program) render() []byte {
 			w.gap(i)
 		}
 		if t.starts || w.startsItem(i) {
-			w.top().item = w.line
+			w.top().item, w.top().first = w.line, i
 		}
-		if i > 0 && !w.breaks[i] && w.lined(i-1) {
-			w.top().inner, w.top().item = w.column(), w.column()
+		if w.breaks[i] {
+			w.begin(i)
+		} else if w.lined(i - 1) {
+			w.top().inner, w.top().item = w.col, w.col
+			w.begin(i)
+		}
+		if n := len(w.notes) - 1; i == w.op {
+			w.notes[n].col = w.col
+		}
+		if w.rows[i] == i {
+			w.moved[i] = start(w.out.Bytes()[w.begun:]) - w.start(w.raw[t.raw].Start)
 		}
 		if i+1 < len(p.toks) {
 			if next := p.toks[i+1].frozen; next > 0 {
 				if _, ok := shifts[next]; !ok {
-					shifts[next] = start(w.out.Bytes(), w.out.Len()) - start(p.src, p.raw[t.raw].Start)
+					shifts[next] = start(w.out.Bytes()[w.begun:]) - w.start(p.raw[t.raw].Start)
 				}
 			}
 		}
-		w.out.WriteString(t.text)
+		w.put(t.text)
 		switch {
 		case t.kind != noBracket:
 			w.levels = append(w.levels, level{open: i, outer: w.line, inner: w.line + indent, item: w.line + indent})
@@ -208,36 +270,55 @@ func (p *program) render() []byte {
 		}
 	}
 	w.gap(len(p.toks))
-	return w.out.Bytes()
+	return w
+}
+
+// put writes text.
+func (w *printer) put(text string) {
+	if text == "" {
+		return
+	}
+	at := strings.LastIndexByte(text, '\n') + 1
+	if at > 0 {
+		w.at += strings.Count(text, "\n")
+		w.begun, w.col, w.open = w.out.Len()+at, 0, false
+	}
+	w.out.WriteString(text)
+	w.col = width(text[at:], w.col)
+	if w.open {
+		w.notes[len(w.notes)-1].end = w.col
+	}
 }
 
 func (w *printer) top() *level { return &w.levels[len(w.levels)-1] }
 
 // startsItem is whether token i is the first of an item in brackets.
 func (w *printer) startsItem(i int) bool {
-	if o := w.top().open; o < 0 || w.toks[o].kind == block {
+	if o := w.in[i]; o < 0 || w.toks[o].kind == block {
 		return false
 	}
 	a := w.toks[i-1]
 	return a.kind != noBracket || a.text == "," || a.text == ";"
 }
 
-// lined is whether the bracket at open is followed by several blanks on its line, to stand its first item above others.
-// shortcut: they keep that column, until 7bef930c settles what is lined up by hand.
+// led is whether token i led a line of the source.
+func (p *program) led(i int) bool {
+	return p.lineAt(p.raw[p.toks[i-1].raw].End) < p.lineAt(p.raw[p.toks[i].raw].Start)
+}
+
+// lined is whether the bracket at open is followed by several blanks on its line, to stand its first item above others,
+// which then keep that column.
 func (w *printer) lined(open int) bool {
 	o := w.toks[open]
-	if o.kind != list && o.kind != hash || !w.wide[open] || o.mate == open+1 {
+	if o.kind != list && o.kind != hash || !w.wide[open] || o.mate == open+1 || w.breaks[open+1] || w.was(open+1) < 2 {
 		return false
 	}
-	col := func(i int) int { return column(w.src, w.raw[w.toks[i].raw].Start) }
+	col := func(i int) int { return w.column(w.raw[w.toks[i].raw].Start) }
 	first := col(open + 1)
-	if w.breaks[open+1] || first-column(w.src, w.raw[o.raw].End) < 2 {
-		return false
-	}
 	for i := open + 1; i < o.mate; i++ {
 		if w.toks[i].kind != noBracket {
 			i = w.toks[i].mate
-		} else if w.toks[i].text == "," && w.breaks[i+1] && i+1 < o.mate && col(i+1) == first {
+		} else if w.toks[i].text == "," && i+1 < o.mate && col(i+1) == first && w.led(i+1) {
 			return true
 		}
 	}
@@ -251,6 +332,8 @@ func (w *printer) indentation(i int) int {
 		return top.inner
 	}
 	switch t := w.toks[i]; {
+	case w.rows[i] >= 0 && w.rows[i] < i && w.led(i):
+		return max(0, w.column(w.raw[t.raw].Start)+w.moved[w.rows[i]]) // as the author laid it out
 	case t.closes:
 		return top.outer
 	case t.starts, w.startsItem(i), t.text == "," && top.open >= 0 && w.toks[top.open].kind != block:
@@ -285,15 +368,15 @@ func (w *printer) gap(i int) {
 		switch {
 		case as:
 		case ends == 0:
-			w.out.WriteString(strings.Repeat(" ", blanks))
+			w.put(strings.Repeat(" ", blanks))
 		default:
 			if !w.atStart() {
-				w.out.WriteString(w.eol)
+				w.put(w.eol)
 			}
 			if ends > 1 && w.out.Len() > w.bom {
-				w.out.WriteString(w.eol)
+				w.put(w.eol)
 			}
-			w.out.WriteString(strings.Repeat(" ", at))
+			w.put(strings.Repeat(" ", at))
 		}
 		ends, as = 0, false
 	}
@@ -301,7 +384,7 @@ func (w *printer) gap(i int) {
 		text := w.textOf(r)
 		switch {
 		case w.keeps(r.Start):
-			w.out.WriteString(text)
+			w.put(text)
 			as = true
 			continue
 		case r.Kind == lexer.Whitespace:
@@ -315,7 +398,7 @@ func (w *printer) gap(i int) {
 		case r.Kind == lexer.HeredocBody || r.Kind == lexer.Pod:
 			next(0, 0)
 		}
-		w.out.WriteString(text)
+		w.put(text)
 		if strings.HasSuffix(text, "\n") {
 			ends = 1
 		}
@@ -327,7 +410,7 @@ func (w *printer) gap(i int) {
 	switch {
 	case last:
 		if !w.atStart() && !as && w.raw[len(w.raw)-1].Kind != lexer.FormatBody { // a format may end in a dot
-			w.out.WriteString(w.eol)
+			w.put(w.eol)
 		}
 		return
 	case !w.breaks[i]:
@@ -346,23 +429,22 @@ func (w *printer) gap(i int) {
 		w.line = col
 	}
 	if as := w.breaks[i] && !fresh; as {
-		w.line = w.column()
+		w.line = w.col
 	}
 }
 
-// column is the column the output has come to.
-func (w *printer) column() int { return column(w.out.Bytes(), w.out.Len()) }
-
-// start is the column of the first text on the line of src that the byte at stands on.
-func start(src []byte, at int) int {
-	line := string(src[bytes.LastIndexByte(src[:at], '\n')+1 : at])
-	return width(line[:len(line)-len(strings.TrimLeft(line, " \t"))], 0)
+// start is the column of the first text of line.
+func start(line []byte) int {
+	return width(string(line[:len(line)-len(bytes.TrimLeft(line, " \t"))]), 0)
 }
+
+// start is that of the line of the source that the byte at stands on.
+func (p *program) start(at int) int { return start(p.src[p.lineStart(at):at]) }
 
 // comment writes the comment r in the gap before token i, whose line is indented by col. own is whether it stands on a
 // line of its own.
 func (w *printer) comment(i int, r lexer.Token, col int, own bool, next func(at, blanks int)) {
-	text, was := trimmed(w.textOf(r)), column(w.src, r.Start)
+	text, was := trimmed(w.textOf(r)), w.column(r.Start)
 	if w.keeps(r.End) {
 		text = w.textOf(r) // a #<<<, whose line end is kept, and before that a carriage return
 	}
@@ -371,22 +453,17 @@ func (w *printer) comment(i int, r lexer.Token, col int, own bool, next func(at,
 		next(0, 0) // with a blank, what follows would make another thing of print's scalar: see peeked
 		w.side.is = 0
 	case !own:
-		// shortcut: what an author lined up stays, until 7bef930c lines these up itself. It keeps its column on the
-		// line, since what stands before it may have become longer or shorter.
-		blanks := was
-		if i > 0 {
-			blanks -= column(w.src, w.raw[w.toks[i-1].raw].End)
+		if w.pads == nil {
+			w.note(i, text)
 		}
-		if blanks > 1 {
-			blanks = was + start(w.out.Bytes(), w.out.Len()) - start(w.src, r.Start) - w.column()
-		}
-		next(0, max(1, blanks))
-		w.side.was, w.side.is = was, w.column()
+		next(0, max(1, w.pads[^i]))
+		w.side.was, w.side.is = was, w.col
 	case directive.MatchString(text):
 		next(was, 0) // in another column it would set the line number, or no longer do so
 		w.side.is = 0
 	case w.side.is > 0 && was == w.side.was:
 		next(w.side.is, 0) // it goes on with the comment above
+		w.at--
 	default:
 		if i < len(w.toks) && w.toks[i].closes {
 			col = w.top().inner
@@ -394,7 +471,7 @@ func (w *printer) comment(i int, r lexer.Token, col int, own bool, next func(at,
 		next(col, 0)
 		w.side.is = 0
 	}
-	w.out.WriteString(text)
+	w.put(text)
 }
 
 // verbatim writes what stands before token i as it is, with each line of a piece with several readings indented by shift
@@ -408,10 +485,10 @@ func (w *printer) verbatim(i, shift int) {
 		if piece && r.Kind == lexer.Whitespace && (at > 0 || w.atStart()) && !w.keeps(r.Start) && !w.stays(gap[k+1:]) {
 			text = text[:at] + strings.Repeat(" ", max(0, width(text[at:], 0)+shift))
 		}
-		w.out.WriteString(text)
+		w.put(text)
 	}
 	if w.breaks[i] {
-		w.line = w.column()
+		w.line = w.col
 	}
 }
 

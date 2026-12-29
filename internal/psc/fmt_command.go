@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/config"
 	"tamarou.com/pvm/internal/format"
 	"tamarou.com/pvm/internal/infer"
 )
@@ -35,6 +36,8 @@ func newFmtCommand() *cobra.Command {
 		Long: "Format Perl files where they are, and name those that changed. The style is perlstyle's: it sets blanks and\n" +
 			"indentation, and never what a program does. A directory means the .pl, .pm and .t files under it, but for those\n" +
 			"in blib and in directories whose name starts with a dot. `-` formats a program from standard input to standard output.\n\n" +
+			"The setting line_length, under [psc.fmt] in pvm's configuration, is the most characters a line may have. A longer one\n" +
+			"is broken where that can be. Without it no line is broken, and lines are never joined.\n\n" +
 			"A file that psc cannot read, or whose source a module rewrites, is named and stays as it is. So does what stands\n" +
 			"between the comments #<<< and #>>>, each on a line of its own.\n\n" +
 			"What a call reads as can depend on the module it comes from. Modules are found as psc check finds them, with -I and\n" +
@@ -43,6 +46,10 @@ func newFmtCommand() *cobra.Command {
 			"file has several hard links, the others keep the old text.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			long, err := config.FmtLineLength()
+			if err != nil {
+				return err
+			}
 			w, errW := cmd.OutOrStdout(), cmd.ErrOrStderr()
 			var failed, differs bool
 			// left names a file that stays as it is and says why.
@@ -59,7 +66,7 @@ func newFmtCommand() *cobra.Command {
 			}
 			// one formats src, the text at path, and gives put the result, where --check does not ask for the difference.
 			one := func(c *chartChecker, path string, src []byte, put func(out []byte) error) {
-				out, err := c.format(path, src)
+				out, err := c.format(path, src, long)
 				switch {
 				case err != nil:
 				case !check:
@@ -129,11 +136,12 @@ func newFmtCommand() *cobra.Command {
 	return cmd
 }
 
-// format is source, the file at path, formatted, on the @INC psc check reads it with.
-func (c *chartChecker) format(path string, source []byte) ([]byte, error) {
+// format is source, the file at path, formatted with lines of at most long characters, 0 for any number, on the @INC psc
+// check reads it with.
+func (c *chartChecker) format(path string, source []byte, long int) ([]byte, error) {
 	inc := c.inc
 	inc.Include = withShebang(source, c.perlPath, inc.Include)
-	return format.Source(path, source, inc, c.cache)
+	return format.Source(path, source, long, inc, c.cache)
 }
 
 // writeDiff prints what formatting changes of the file at path.

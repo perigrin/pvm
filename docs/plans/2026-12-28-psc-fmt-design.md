@@ -101,7 +101,13 @@ my $name = shift;                 my $name = shift;
 
 The price: a longer name in the group changes the lines around it, so a diff shows more lines than were edited. perlstyle asks for it, and gofmt does it too for fields and comments.
 
-*Found while building:* tests and tables are often lined up after their commas, as in perl's `t/op/sprintf2.t`. Inside a list over several lines, more than one blank after a comma stays, until step 2 settles how such a table lines up. In a list on one line it becomes one. Items that stand below a first one after several blanks (`(   red => 1,`) keep that column, and so do the blanks before the `?` and after the `?` and `:` of a choice over several lines.
+*Found while building* (each a builder's choice, not perigrin's):
+
+- **What lines up:** the first `=>` or `=` of a line that holds one whole statement, or one whole item of a list. A line without one, with another operator (`.=` after `=`) or with several items ends the group, too. For comments, a line without one does not.
+- **Comments** stand four blanks after the longest line of the group, as in the example, and one that stands alone four after its line. Lines below one another inside one long item have their comments lined up among themselves. A comment that goes on below the one at the end of a line, in its column, moves with it and does not end the group.
+- **A table laid out by hand stays.** Inside a list over several lines, the author's blanks after a comma stay, and those before a `=>` that does not line up. They are kept as they are and not lined up anew, since numbers are often lined up at their right. So a cell that itself becomes longer or shorter moves those after it. In a list on one line they become one.
+- **Items below a first one after several blanks** (`(   red => 1,`) keep that column.
+- **A choice over several lines is a table** where several blanks stand before a `?`, or after a `?` or a `:`, as in Test2::API's `context_do`. It moves as a whole: each line stays where it stood below the first, and the blanks around `?`, `:` and `=` stay. Its lines are not broken at the `?` and `:`.
 
 ### Blank lines and comments
 
@@ -143,6 +149,15 @@ open(my $handle, '<', $configuration_file)
 ```
 
 There is no comma after `'USD'`, because the author wrote none.
+
+*Found while building* (each a builder's choice, not perigrin's):
+
+- **Breaking goes first, lining up last.** Lines are measured with one blank before what may line up. A line that lining up would make too long does not take part, and ends the group. Comments first come nearer, to one blank instead of four. So the second run sees the lines the first one saw, and gives the same.
+- **When a break helps.** Brackets help where the line gets too long inside them, or right after them, at a `;`, a `,` or the `{` of a block. In the second example those of `open( ... )` close at column 42, so they do not, and the line is broken before `or`.
+- **"The weakest hold" counts `?`, `:` and `->`, too.** A choice is broken before the operators inside it, and an assignment or an `or` around it before the choice. A line is broken at as many of the weakest operators as it needs, but at each `?` and `:` of a choice.
+- **Several statements** on a line each get a line, first of all. So do those of a block that is broken. In a list that already takes several lines, a long line is broken between its items before the brackets inside them.
+- **A line that is too long by its comment alone is not broken.** The code before the comment would be taken apart for nothing.
+- **Not broken either:** at brackets that hold a simple subscript, in an attribute, and where a break could mean something, as between a word psc does not know and what follows it, or before a here-document's text has come. Other subscripts and `@{ ... }` come last of all.
 
 A string, a pattern, a comment and a `qw` list are never broken, so some lines stay long. In perl's library one line in fifty is over 78; of those, a fifth are comments, and one in forty has a `qw`. A line's length is counted in characters, not bytes.
 

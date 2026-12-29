@@ -46,7 +46,7 @@ func (p *program) lexemes() []lexeme {
 		l := lexeme{text: p.textOf(t)}
 		if t.Kind == lexer.Comment {
 			l.text = trimmed(l.text)
-			l.directive = directive.MatchString(l.text) && column(p.src, t.Start) == 0
+			l.directive = directive.MatchString(l.text) && p.column(t.Start) == 0
 		}
 		out = append(out, l)
 	}

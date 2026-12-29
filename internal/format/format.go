@@ -8,6 +8,7 @@ package format
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
@@ -18,13 +19,15 @@ import (
 // layout gives a program's formatted text. A test puts another in its place, to see that Source checks what it gives.
 var layout = (*program).render
 
-// Source is src, the file at path, formatted. The modules it uses are found on inc and kept in cache. A file psc cannot
+// Source is src, the file at path, formatted. A line of more than long characters is broken where that can be, unless
+// long is 0. The modules it uses are found on inc and kept in cache. A file psc cannot
 // read is an *source.Refusal, and any other error says why the file stays as it is.
-func Source(path string, src []byte, inc load.INC, cache *load.ModuleCache) ([]byte, error) {
+func Source(path string, src []byte, long int, inc load.INC, cache *load.ModuleCache) ([]byte, error) {
 	before, err := read(path, src, inc, cache)
 	if err != nil {
 		return nil, err
 	}
+	before.long = long
 	out := layout(before)
 	if string(out) == string(src) {
 		return src, nil
@@ -41,10 +44,14 @@ func Source(path string, src []byte, inc load.INC, cache *load.ModuleCache) ([]b
 
 // program is a source as psc reads it: every lexeme, blanks and comments included, the tree, and the tree's tokens.
 type program struct {
-	src  []byte
-	raw  []lexer.Token
-	tree *cst.SPPF
-	toks []token
+	src     []byte
+	raw     []lexer.Token
+	tree    *cst.SPPF
+	toks    []token
+	choices []span // the choices over several lines, each with those that are a side of it, by their tokens
+	cols    []int  // the column each of raw starts at
+	ends    []int  // where src has its line ends
+	long    int    // the most characters a line may have, 0 for any number
 }
 
 // read is src as psc reads it, or why it cannot be formatted.
@@ -58,8 +65,23 @@ func read(path string, src []byte, inc load.INC, cache *load.ModuleCache) (*prog
 		return nil, errors.New("it is written in UTF-16")
 	}
 	p := &program{src: src, raw: loaded.File.Stream.Raw, tree: tree}
+	for i, c := range src {
+		if c == '\n' {
+			p.ends = append(p.ends, i)
+		}
+	}
 	if err := p.findTokens(); err != nil {
 		return nil, err
+	}
+	col := 0
+	for _, t := range p.raw {
+		p.cols = append(p.cols, col)
+		text := p.textOf(t)
+		at := strings.LastIndexByte(text, '\n') + 1
+		if at > 0 {
+			col = 0
+		}
+		col = width(text[at:], col)
 	}
 	return p, p.findUnsure(loaded)
 }

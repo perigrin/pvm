@@ -249,7 +249,7 @@ my $total = $price
 open(my $in, '<', $file)
   || die "Can't open $file: $!";
 my $size = $n > 10 ? 'big'
-         : $n > 5  ? 'medium'
+         : $n > 5 ? 'medium'
          : 'small';
 $object->first
        ->second;
@@ -261,7 +261,7 @@ my $total = $price
 open(my $in, '<', $file)
     || die "Can't open $file: $!";
 my $size = $n > 10 ? 'big'
-    : $n > 5  ? 'medium'
+    : $n > 5 ? 'medium'
     : 'small';
 $object->first
     ->second;
@@ -370,8 +370,8 @@ $less = $m - - $n;
 ```
 
 ```perl after
-$x = !$y;
-$ref = \@list;
+$x    = !$y;
+$ref  = \@list;
 $bits = ~$mask;
 $less = -$n;
 $less = $m - -$n;
@@ -435,10 +435,10 @@ my @some = @h{'a', 'b'};
 ```
 
 ```perl after
-$a[$i] = $a[ $i + 1 ];
-$h{name} = $h{ lc $name };
+$a[$i]        = $a[ $i + 1 ];
+$h{name}      = $h{ lc $name };
 $h{'a b'}[-1] = $h{-x};
-my @some = @h{ 'a', 'b' };
+my @some      = @h{ 'a', 'b' };
 ```
 
 ## The same in what is dereferenced
@@ -511,34 +511,126 @@ sub max (\@) { 1 }
 sub value : lvalue { $value }
 ```
 
-## What the author lined up stays lined up
+## `=>`, `=` and comments line up over lines that follow each other
 
-Psc will line these up itself one day (issue 7bef930c). Until then more than one blank before `=>`, `=` or a comment stays.
+A comment stands four blanks after the longest line, or less where that would make a line too long.
 
 ```perl before
-my $id   = shift;    # a number
-my $name = shift;    # a string
 my %colour = (
-  red   => 1,
-  green=> 2, # not blue
+  red => 1,
+  green => 22,  # not blue
+  teal => 3, # nearly
+);
+
+my $id = shift;
+my $name = shift;
+```
+
+```perl after
+my %colour = (
+    red   => 1,
+    green => 22,    # not blue
+    teal  => 3,     # nearly
+);
+
+my $id   = shift;
+my $name = shift;
+```
+
+## A blank line, a line of comment, and an item over several lines end the group
+
+```perl before
+my $id = 1;
+my $name = 2;
+
+my $x = 3;
+# why
+my $length = 4;
+my $of = go(5,
+  6);
+my $y = 7; # one
+my $size = 8; # two
+```
+
+```perl after
+my $id   = 1;
+my $name = 2;
+
+my $x = 3;
+# why
+my $length = 4;
+my $of = go(5,
+    6);
+my $y    = 7;    # one
+my $size = 8;    # two
+```
+
+## So does a line without the operator, or with another, but not one without a comment
+
+```perl before
+$id = 1; # one
+$total += 2;
+$n += 3; # two
+go();
+$name = 4;
+$x = 5;    $y = 6;
+```
+
+```perl after
+$id = 1;        # one
+$total += 2;
+$n     += 3;    # two
+go();
+$name = 4;
+$x = 5; $y = 6;
+```
+
+## The first operator of a line that is one item, or one statement, lines up
+
+```perl before
+push @pairs, id => [is => 'ro'];
+push @pairs, name => [is => 'rw', isa => 'Str'];
+my %h = (a => 1,
+  one => { x => 1, yy => 2 },
+  three => { x => 3 }, four => 4,
+  five=>5,
 );
 ```
 
 ```perl after
-my $id   = shift;    # a number
-my $name = shift;    # a string
-my %colour = (
-    red   => 1,
-    green => 2, # not blue
+push @pairs, id   => [is => 'ro'];
+push @pairs, name => [is => 'rw', isa => 'Str'];
+my %h = (a => 1,
+    one => { x => 1, yy => 2 },
+    three => { x => 3 }, four => 4,
+    five => 5,
 );
 ```
 
-## So does a table laid out by hand, in a list over several lines
+## A comment that goes on below the one at the end of a line moves with it, and does not end the group
+
+```perl before
+my $id = 1; # the first
+            # of them
+my $name = 2; # the second
+```
+
+```perl after
+my $id   = 1;    # the first
+                 # of them
+my $name = 2;    # the second
+```
+
+## A table laid out by hand stays, in a list over several lines
+
+Blanks after a comma, and before a `=>` that does not line up, stay as they are.
 
 ```perl before
 my @tests = (
   [ '%5s',   'a',   1 ],
   [ '%-10s', 'abc', 22 ],
+  [ a   => 1 ],
+  [ abc => 2 ],
 );
 my @one = (1,  2,   3);
 go(sub { stop(1,   2) },
@@ -549,36 +641,63 @@ go(sub { stop(1,   2) },
 my @tests = (
     ['%5s',   'a',   1],
     ['%-10s', 'abc', 22],
+    [a   => 1],
+    [abc => 2],
 );
 my @one = (1, 2, 3);
 go(sub { stop(1, 2) },
     3);
 ```
 
-## And items lined up below the first, and a table of choices
+## So do items that stand below a first one after several blanks
 
 ```perl before
 my %size = ( small  => 1,
              big=>2 );
 my %colour = (   red => 1,
-                 blue => [ 2,
-                    3 ],
+                 blue=>2,
              );
-my $n = $x==1  ? 'one'
-      : $x==20 ? 'twenty'
-      :          'many';
 ```
 
 ```perl after
-my %size = (small  => 1,
+my %size = (small => 1,
     big => 2);
-my %colour = (   red => 1,
-                 blue => [2,
-                     3],
+my %colour = (   red  => 1,
+                 blue => 2,
 );
+```
+
+## And a choice laid out as a table
+
+It is one where several blanks stand before a `?`, or after a `?` or a `:`. It moves as a whole. The second passage is
+Test2::API's.
+
+```perl before
+  my $n = $x==1  ? 'one'
+        : $x==20 ? 'twenty'
+        :          'many';
+{
+        $want          ? @out    = $code->($ctx, @args) :
+        defined($want) ? $out[0] = $code->($ctx, @args) :
+                                   $code->($ctx, @args) ;
+}
+my $m = $x==1 ? 'one'
+      : $x==20 ? 'twenty'
+      : 'many';
+```
+
+```perl after
 my $n = $x == 1  ? 'one'
+      : $x == 20 ? 'twenty'
+      :          'many';
+{
+    $want          ? @out    = $code->($ctx, @args) :
+    defined($want) ? $out[0] = $code->($ctx, @args) :
+                               $code->($ctx, @args);
+}
+my $m = $x == 1 ? 'one'
     : $x == 20 ? 'twenty'
-    :          'many';
+    : 'many';
 ```
 
 # Blank lines and comments
@@ -687,10 +806,10 @@ else {
 ```
 
 ```perl after
-if ($x) # why
+if ($x)    # why
 {
     go();
-} # so
+}    # so
 else {
     stop();
 }
@@ -897,4 +1016,207 @@ my Dog  $spot=1;
 ```perl after
 package Dog;
 my Dog  $spot = 1;
+```
+
+# Long lines, at 78 characters
+
+Without the setting `line_length` no line is broken. TestLongLines formats these with 78.
+
+## At the outermost brackets: pairs each get a line, and other items fill the lines
+
+```perl before
+my $report = build_report($customer, $start_date, $end_date, include_refunds => 1, currency => 'USD');
+my @names = ($first_name, $second_name, $third_name, $fourth_name, $fifth_name, $sixth_name, $seventh);
+```
+
+```perl after
+my $report = build_report(
+    $customer, $start_date, $end_date,
+    include_refunds => 1,
+    currency        => 'USD'
+);
+my @names = (
+    $first_name, $second_name, $third_name, $fourth_name, $fifth_name,
+    $sixth_name, $seventh
+);
+```
+
+## Not at brackets that close before the line gets too long, but at the operator that holds weakest
+
+```perl before
+open(my $handle, '<', $configuration_file) or die "Can't read the configuration: $!";
+$self->{written} = $self->write_to_the_file($handle) if defined $handle && $self->{open};
+```
+
+```perl after
+open(my $handle, '<', $configuration_file)
+    or die "Can't read the configuration: $!";
+$self->{written} = $self->write_to_the_file($handle)
+    if defined $handle && $self->{open};
+```
+
+## After an operator, and before `and`, `or` and a closing `if`; what follows is one level in
+
+```perl before
+my $message = "The first part of a message " . $first . " and the second " . $second . " and a third " . $third;
+print STDERR "something went wrong with ", $self->name, " in ", $self->file, " at ", $self->line, "\n";
+```
+
+```perl after
+my $message =
+    "The first part of a message " . $first . " and the second " . $second .
+    " and a third " . $third;
+print STDERR "something went wrong with ", $self->name, " in ", $self->file,
+    " at ", $self->line, "\n";
+```
+
+## Before each `?` and `:` of a choice, and before `->`
+
+```perl before
+return $self->{customers_by_name}{$name} ? $self->{customers_by_name}{$name} : $self->{nobody};
+my $x = $self->{configuration}->{connection_parameters}->{authentication}->{password_file};
+```
+
+```perl after
+return $self->{customers_by_name}{$name}
+    ? $self->{customers_by_name}{$name}
+    : $self->{nobody};
+my $x =
+    $self->{configuration}->{connection_parameters}->{authentication}
+    ->{password_file};
+```
+
+## A block on one line, with a line for each statement
+
+The second passage is Test2::API's.
+
+```perl before
+if ($self->is_ready) { $self->start_the_engine; $self->{started} = time; return $self }
+sub test2_add_callback_context_release   { $INST->add_context_release_callback(@_) }
+```
+
+```perl after
+if ($self->is_ready) {
+    $self->start_the_engine;
+    $self->{started} = time;
+    return $self
+}
+sub test2_add_callback_context_release {
+    $INST->add_context_release_callback(@_)
+}
+```
+
+## Where a condition takes several lines, its `{` stands below
+
+```perl before
+if ($self->{customers_by_name}{$name} && $self->{customers_by_number}{$number}) {
+  go();
+}
+```
+
+```perl after
+if (
+    $self->{customers_by_name}{$name} && $self->{customers_by_number}{$number}
+)
+{
+    go();
+}
+```
+
+## What was broken is looked at again
+
+The first passage is Test2::API's.
+
+```perl before
+($pkg, $file, $line, $sub, @other) = caller(--$level) while ($level >= 0 && !$pkg && $depth < 100);
+my $result = $self->process({ name => $name, options => { verbose => 1, colour => $colour, width => $terminal_width } }, $input);
+```
+
+```perl after
+($pkg, $file, $line, $sub, @other) = caller(--$level) while (
+    $level >= 0 && !$pkg && $depth < 100
+);
+my $result = $self->process(
+    {
+        name => $name,
+        options => {
+            verbose => 1,
+            colour  => $colour,
+            width   => $terminal_width
+        }
+    },
+    $input
+);
+```
+
+## Lining up comes last, and stops short of the length
+
+A line that lining up would make too long does not take part, and ends the group. A comment comes nearer first.
+
+```perl before
+my %help = (
+  h => "help",
+  notest => "run a (usually install) command but leave out the tests",
+  look => "open a subshell in a distribution's directory",
+  install_tested => "install all distributions tested OK",
+);
+my $first = 1; # one blank is before it, since four would be too many for it
+my $second = 2; # short
+```
+
+```perl after
+my %help = (
+    h => "help",
+    notest => "run a (usually install) command but leave out the tests",
+    look           => "open a subshell in a distribution's directory",
+    install_tested => "install all distributions tested OK",
+);
+my $first  = 1; # one blank is before it, since four would be too many for it
+my $second = 2; # short
+```
+
+## A line that is too long by its comment alone stays, and so does what cannot be broken
+
+```perl before
+my $file = shift; # where the configuration is kept, unless the environment says that it is elsewhere
+my @words = qw(alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi);
+print <<A, $self->customer_name, $self->customer_address, $self->customer_number, $self->total;
+text
+A
+```
+
+```perl after
+my $file = shift;    # where the configuration is kept, unless the environment says that it is elsewhere
+my @words =
+    qw(alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi);
+print <<A, $self->customer_name, $self->customer_address, $self->customer_number, $self->total;
+text
+A
+```
+
+## Nor are the brackets of a simple subscript
+
+```perl before
+$self->{customers_by_name_and_address}{$name}{$address_of_the_customer}{first}{x};
+```
+
+```perl after
+$self
+    ->{customers_by_name_and_address}{$name}{$address_of_the_customer}{first}{x};
+```
+
+## psc never joins lines
+
+```perl before
+go(
+  1,
+  2
+);
+```
+
+```perl after
+go(
+    1,
+    2
+);
 ```

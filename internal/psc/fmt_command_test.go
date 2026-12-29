@@ -16,6 +16,19 @@ import (
 	"tamarou.com/pvm/internal/psc"
 )
 
+// runFmt is what psc fmt with args prints and returns, with in on its standard input.
+func runFmt(in string, args ...string) (out, errs string, err error) {
+	cmd := psc.NewCommand()
+	var o, e strings.Builder
+	cmd.SetArgs(append([]string{"fmt"}, args...))
+	cmd.SetIn(strings.NewReader(in))
+	cmd.SetOut(&o)
+	cmd.SetErr(&e)
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err = cmd.Execute()
+	return o.String(), e.String(), err
+}
+
 func TestFmtCommand(t *testing.T) {
 	const before, after = "if($x){\n  go( );\n}\n", "if ($x) {\n    go();\n}\n"
 	long := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -31,17 +44,8 @@ func TestFmtCommand(t *testing.T) {
 		}
 		return dir
 	}
-	run := func(in string, args ...string) (out, errs string, err error) {
-		cmd := psc.NewCommand()
-		var o, e strings.Builder
-		cmd.SetArgs(append([]string{"fmt"}, args...))
-		cmd.SetIn(strings.NewReader(in))
-		cmd.SetOut(&o)
-		cmd.SetErr(&e)
-		cmd.SilenceUsage, cmd.SilenceErrors = true, true
-		err = cmd.Execute()
-		return o.String(), e.String(), err
-	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // not the settings of whoever runs this
+	run := runFmt
 	text := func(t *testing.T, path string) string {
 		b, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -192,4 +196,58 @@ func TestFmtCommand(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, after, text(t, at(".git")))
 	})
+}
+
+// TestFmtLineLength has where line_length is read from, and what is no length.
+func TestFmtLineLength(t *testing.T) {
+	const long = "open($handle) or die \"\u00fc\u00fc\u00fc\u00fc\";\n" // 28 characters, 32 bytes
+	const broken = "open($handle)\n    or die \"\u00fc\u00fc\u00fc\u00fc\";\n"
+	person, project := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", person)
+	below := filepath.Join(project, "lib")
+	require.NoError(t, os.MkdirAll(below, 0o755))
+	t.Chdir(below)
+	set := func(t *testing.T, path, value string) {
+		text := "[pvm]\ndefault_perl = \"system\"\n"
+		if value != "" {
+			text += "[psc.fmt]\nline_length = " + value + "\n"
+		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o644))
+	}
+	for _, c := range []struct{ person, project, want string }{
+		{"", "", long},
+		{"27", "", broken},
+		{"28", "", long},
+		{"", "27", broken},
+		{"27", "100", long},
+		{"100", "27", broken},
+	} {
+		set(t, filepath.Join(person, "pvm", "pvm.toml"), c.person)
+		set(t, filepath.Join(project, ".pvm", "pvm.toml"), c.project)
+		out, _, err := runFmt(long, "-")
+		require.NoError(t, err)
+		assert.Equal(t, c.want, out, "%q for the person and %q for the project", c.person, c.project)
+	}
+	// psc fmt never joins lines.
+	out, _, err := runFmt(broken, "-")
+	require.NoError(t, err)
+	assert.Equal(t, broken, out)
+
+	path := filepath.Join(below, "a.pl")
+	require.NoError(t, os.WriteFile(path, []byte("go( );\n"), 0o644))
+	for _, value := range []string{"0", "-78", "7.5", `"78"`} {
+		for _, file := range []string{filepath.Join(person, "pvm", "pvm.toml"), filepath.Join(project, ".pvm", "pvm.toml")} {
+			set(t, filepath.Join(person, "pvm", "pvm.toml"), "")
+			set(t, filepath.Join(project, ".pvm", "pvm.toml"), "")
+			set(t, file, value)
+			out, _, err := runFmt("", path)
+			assert.ErrorContains(t, err, "line_length", value)
+			assert.ErrorContains(t, err, file)
+			assert.Empty(t, out)
+			text, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, "go( );\n", string(text), "a file is not formatted in another way than was asked for")
+		}
+	}
 }

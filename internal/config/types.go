@@ -373,6 +373,15 @@ type PSCConfig struct {
 
 	// LSP server configuration
 	LSP *PSCLSPConfig `toml:"lsp" json:"lsp"`
+
+	// Fmt is what psc fmt reads
+	Fmt *PSCFmtConfig `toml:"fmt,omitempty" json:"fmt,omitempty"`
+}
+
+// PSCFmtConfig represents configuration for psc fmt
+type PSCFmtConfig struct {
+	// LineLength is the most characters a line may have before psc fmt breaks it; nil breaks none
+	LineLength *int `toml:"line_length,omitempty" json:"line_length,omitempty"`
 }
 
 // PSCLSPConfig represents configuration for PSC LSP server
@@ -1254,7 +1263,19 @@ func (c *PSCConfig) Validate() []error {
 		errors = append(errors, c.LSP.Validate()...)
 	}
 
+	if c.Fmt != nil {
+		errors = append(errors, c.Fmt.Validate()...)
+	}
+
 	return errors
+}
+
+// Validate checks if the PSCFmtConfig is valid
+func (c *PSCFmtConfig) Validate() []error {
+	if c.LineLength != nil && *c.LineLength < 1 {
+		return []error{ValidateError(fmt.Sprintf("psc.fmt.line_length must be a number of characters, 1 or more, not %d", *c.LineLength))}
+	}
+	return nil
 }
 
 // Validate checks if the PSCLSPConfig is valid

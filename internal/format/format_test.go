@@ -5,6 +5,7 @@ package format
 
 import (
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"io/fs"
 	"math/rand"
@@ -24,33 +25,49 @@ const perlLib = "/opt/perl-5.42.0/lib/5.42.0"
 
 var cache = load.NewModuleCache()
 
-func format(src string) (string, error) {
-	out, err := Source("test.pl", []byte(src), load.INC{Default: []string{perlLib}}, cache)
+// lengths are the line lengths the corpora are formatted with; 0 breaks no line, and 10 whatever can be broken.
+var lengths = []int{0, 78, 40, 10}
+
+func format(src string) (string, error) { return formatAt(src, 0) }
+
+func formatAt(src string, long int) (string, error) {
+	out, err := Source("test.pl", []byte(src), long, load.INC{Default: []string{perlLib}}, cache)
 	return string(out), err
 }
 
 // must is format where src has to have a result, and one that formats to itself.
 func must(t *testing.T, src string) string {
 	t.Helper()
-	out, err := format(src)
+	return mustAt(t, src, 0)
+}
+
+func mustAt(t *testing.T, src string, long int) string {
+	t.Helper()
+	out, err := formatAt(src, long)
 	if err != nil {
 		t.Errorf("%v\nof\n%s", err, src)
 		return ""
 	}
-	if again, err := format(out); err != nil || again != out {
+	if again, err := formatAt(out, long); err != nil || again != out {
 		t.Errorf("formatted again it is another (%v)\nwas\n%s\nis\n%s", err, out, again)
 	}
 	return out
 }
 
-func TestStyle(t *testing.T) {
+// TestStyle and TestLongLines hold psc to the pairs of testdata/style.md.
+func TestStyle(t *testing.T) { pairs(t, 0, 30, 0) }
+
+func TestLongLines(t *testing.T) { pairs(t, 1, 10, 78) }
+
+// pairs formats the pairs of a half of testdata/style.md, at least so many, with lines of long characters.
+func pairs(t *testing.T, half, least, long int) {
 	doc, err := os.ReadFile("testdata/style.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	pair := regexp.MustCompile("(?s)^(.*?)\n.*?```perl before\n(.*?)```\n\n```perl after\n(.*?)```\n")
 	seen := strings.NewReplacer("→", "\t", "·", " ")
-	sections := strings.Split(string(doc), "\n## ")[1:]
+	sections := strings.Split(strings.Split(string(doc), "\n# Long lines")[half], "\n## ")[1:]
 	for _, s := range sections {
 		m := pair.FindStringSubmatch(s)
 		if m == nil {
@@ -58,12 +75,12 @@ func TestStyle(t *testing.T) {
 			continue
 		}
 		t.Run(m[1], func(t *testing.T) {
-			if got, want := must(t, seen.Replace(m[2])), seen.Replace(m[3]); got != want {
+			if got, want := mustAt(t, seen.Replace(m[2]), long), seen.Replace(m[3]); got != want {
 				t.Errorf("got\n%s\nwant\n%s", got, want)
 			}
 		})
 	}
-	if len(sections) < 30 {
+	if len(sections) < least {
 		t.Errorf("%d sections, so some were not read", len(sections))
 	}
 }
@@ -159,7 +176,7 @@ func TestLeftAlone(t *testing.T) {
 		"@{foo };\n@{ foo};\n@{ foo#c\n };\n@{ $x };\n": "@{foo };\n@{ foo};\n@{ foo#c\n };\n@{$x};\n",
 		"@{#c\nshift(1) };\n":                           "@{#c\nshift(1) };\n",
 		// After a scalar that may be print's filehandle, the blanks say what & is.
-		"print $x #c\n&join( 1 );\n":                         "print $x #c\n    &join(1);\n",
+		"print $x #c\n&join( 1 );\n":                         "print $x    #c\n    &join(1);\n",
 		"print $n# count\n    %h;\n":                         "print $n# count\n    %h;\n",
 		"print $n# count\n    &f;\n":                         "print $n# count\n    &f;\n",
 		"print( $n# count\n    .1);\n":                       "print($n# count\n    .1);\n",
@@ -167,7 +184,7 @@ func TestLeftAlone(t *testing.T) {
 		"print $x -#c\n1;\n":                                 "print $x -#c\n    1;\n",
 		"system $x -#c\n1;\n":                                "system $x -#c\n    1;\n",
 		"print( $x %2 );\n":                                  "print($x %2);\n",
-		"go( 1 );# why\n":                                    "go(1); # why\n",
+		"go( 1 );# why\n":                                    "go(1);    # why\n",
 		"print ${x} %2; print ${x} % 2;\n":                   "print ${x} %2; print ${x} % 2;\n",
 		"print ${x}# count\n    %h;\n":                       "print ${x}# count\n    %h;\n",
 		"sub foo { 1 } --Other::foo $x  *lc = lc;\n":         "sub foo { 1 } --Other::foo $x *lc = lc;\n",
@@ -315,8 +332,12 @@ func TestCorpus(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if corpusFile(t, path, string(src), rand.New(rand.NewSource(int64(sumOf(path)))), &shook) {
-				formatted++
+			sum := sumOf(path)
+			for k, long := range lengths {
+				if (all || int(sum/c.share)%len(lengths) == k) &&
+					corpusFile(t, path, string(src), long, rand.New(rand.NewSource(int64(sum))), &shook) {
+					formatted++
+				}
 			}
 			return nil
 		})
@@ -344,9 +365,11 @@ func sumOf(path string) uint32 {
 	return sum.Sum32()
 }
 
-// corpusFile formats src, the file at path, and src with other blanks, which it counts in shook, and is whether psc can
-// read it.
-func corpusFile(t *testing.T, path, src string, r *rand.Rand, shook *int) bool {
+// corpusFile formats src, the file at path, and src with other blanks, which it counts in shook, with lines of long
+// characters, and is whether psc can read it.
+func corpusFile(t *testing.T, path, src string, long int, r *rand.Rand, shook *int) bool {
+	format := func(src string) (string, error) { return formatAt(src, long) }
+	path = fmt.Sprintf("%s at %d", path, long)
 	out, err := format(src)
 	if err != nil {
 		if strings.Contains(err.Error(), "fault") || strings.Contains(err.Error(), "two ways") {
@@ -355,7 +378,7 @@ func corpusFile(t *testing.T, path, src string, r *rand.Rand, shook *int) bool {
 		return false
 	}
 	if again, err := format(out); err != nil || again != out {
-		t.Errorf("%s: formatted again it is another (%v)", path, err)
+		t.Errorf("%s: formatted again it is another (%v)\n%s", path, err, firstDiff(out, again))
 	}
 	inc := load.INC{Default: []string{perlLib}}
 	p, err := read(path, []byte(src), inc, cache)
@@ -374,9 +397,20 @@ func corpusFile(t *testing.T, path, src string, r *rand.Rand, shook *int) bool {
 		return true
 	}
 	if again, err := format(out); err != nil || again != out {
-		t.Errorf("%s: with other blanks, formatted again it is another (%v)", path, err)
+		t.Errorf("%s: with other blanks, formatted again it is another (%v)\n%s", path, err, firstDiff(out, again))
 	}
 	return true
+}
+
+// firstDiff is the first lines a and b differ in, with the one above.
+func firstDiff(a, b string) string {
+	x, y := strings.Split(a, "\n"), strings.Split(b, "\n")
+	for i := range min(len(x), len(y)) {
+		if x[i] != y[i] {
+			return strings.Join(x[max(0, i-1):min(i+3, len(x))], "\n") + "\nis now\n" + strings.Join(y[max(0, i-1):min(i+3, len(y))], "\n")
+		}
+	}
+	return ""
 }
 
 // shaken is p's source with other blanks between the tokens of a line, or a line end, at random. A here-document's
