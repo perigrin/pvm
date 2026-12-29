@@ -63,6 +63,8 @@ func TestStaticPerl(t *testing.T) {
 		{"@latest needs MetaCPAN", map[string]string{".perl-version": "@latest\n"}, "", `names "@latest", which only MetaCPAN can resolve`},
 		{"unknown alias", map[string]string{".perl-version": "@mine\n"}, "", `names the unknown alias "@mine"`},
 		{"pvm.toml", map[string]string{".pvm/pvm.toml": "[pvm]\ndefault_perl = \"5.42.0\"\n"}, installedPerl, ""},
+		{"pvm.toml that has psc fmt's setting alone", map[string]string{
+			".pvm/pvm.toml": "[pvm]\ndefault_perl = \"5.42.0\"\n", "lib/.pvm/pvm.toml": "[psc.fmt]\nline_length = 78\n"}, installedPerl, ""},
 		{"pvm.toml that names none", map[string]string{
 			".pvm/pvm.toml": "[pvm]\ndefault_perl = \"5.42.0\"\n", "lib/.pvm/pvm.toml": "[pm]\ndefault_library = \"x\"\n"}, installedPerl, ""},
 		{"pvm.toml alias", map[string]string{".pvm/pvm.toml": "[pvm]\ndefault_perl = \"mine\"\n[pvm.version_aliases]\nmine = \"5.42.0\"\n"}, installedPerl, ""},
