@@ -197,7 +197,12 @@ are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` 
 `TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
 `PVM_FLOW_PROGRAMS` for how many, `PVM_FLOW_SEED` for the first, and `PVM_FLOW_PART` for a text whose group of parts each has. Run some thousands after a change to the lowering,
-and add what you lower to its lists of parts. A part that binds a variable or proves something of it has to read it too
+and add what you lower to its lists of parts. See too that it notices: break the rule on purpose, and count the programs
+that fail. **What stands in the frame of every program may hide a fault from all of them.** It had a helper that lent `@_`,
+by which every array and hash was taken to have places of others, and the call `::c()` was not known inside a package, so
+that each program with a class had any value everywhere. The counts of programs that were run before that prove little for
+elements of elements and for objects. So the frame has only the helpers and classes that a program uses, and the test prints
+how many types are not the widest. A part that binds a variable or proves something of it has to read it too
 (`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
 fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
 
@@ -241,7 +246,13 @@ These are lowered, and have a wide type:
 - what an operator gives for an object of a class that is not known: what the operator says, or an object;
 - an overload whose sub writes to an element of what it is given, as in `${ $_[0] } = 1`, has any of its arguments in each
   element of `@_` from then on;
-- a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to;
+- a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to, and
+  a method that no class of the file has, on an object or a name whose class is not known: code that is not known, which
+  gives any value. That a call dies for want of a method is said only of a class that is known, with all over it;
+- `can` with the full name of a sub (`A->can("B::m")`): a CodeRef or undef;
+- where the file calls `overload->import` in any form, each class may have any overload;
+- where the file calls a method by a name that is worked out (`M->$m`) and has a `BEGIN`, that may bring a sub in the place
+  of any builtin that gives way to one;
 - what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
   may have a number for a name" and "a bless into a class that is not known";
 - a call that writes one element of what it is given writes each one of the same key: "an element is narrowed until a sub
@@ -326,7 +337,7 @@ One more is an assumption. After a bare `use Unread;` of a module that could not
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
 tag, an option or a name that is worked out, so is every builtin whose place a sub can take. The same holds after a
 bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is, after
-`use if`, and where a `BEGIN` may call an `import`. One that a sub of another file brings by such a call is missed.
+`use if`, and where the file has a `BEGIN` and calls an `import`, there or in a sub. One that a sub of another file brings by such a call is missed.
 Nothing is reported yet; stage 3 has to lower a report that rests on the assumption to a note, as `psc` does today.
 
 For the stages that follow:

@@ -94,7 +94,7 @@ func (l *lowerer) tie(n node, v Operand, args []Operand) Operand {
 			l.write(n, v, l.call(n, []Operand{l.copy(n, object)}, ScalarContext, "->FETCH"))
 		})
 		l.maybe(func() {
-			l.call(n, []Operand{l.copy(n, object), l.copy(n, v)}, VoidContext, "->STORE")
+			l.call(n, []Operand{l.copy(n, object), v}, VoidContext, "->STORE") // it may write what the variable has once it is untied
 		})
 		l.maybe(func() {
 			l.call(n, []Operand{l.copy(n, object), l.made(n, one(Int))}, VoidContext, "->UNTIE")

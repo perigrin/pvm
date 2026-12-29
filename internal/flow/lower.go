@@ -173,7 +173,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.reimports = method("import", 0) || method("export_to_level", 0) || method("export", 0) || follows(after(src, "import", -1), aClass)
 	begins := after(src, "BEGIN", 1)
-	l.unnamed = l.unnamed || follows(uses, usesIf) || len(begins) > 0 && (method("import", begins[0]) ||
+	l.unnamed = l.unnamed || follows(uses, usesIf) || len(begins) > 0 && (l.reimports || callsAny.Match(src) ||
 		slices.ContainsFunc(after(src, "use_ok", -1), func(at int) bool { return at > begins[0] }))
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
@@ -263,7 +263,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
-	l.anyClass = l.globs || l.overloads && (follows(after(src, "overload", -1), overloadsLater) || follows(nos, noOverload))
+	l.anyClass = l.globs || l.overloads && (overloadsLater.Match(src) || follows(nos, noOverload))
 	l.settleSubs()
 	l.settleOverloads()
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
@@ -275,6 +275,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	for name := range l.wideIn {
 		l.class(name).wide, l.wide = true, true
+	}
+	l.wide = l.wide || l.anyClass
+	for _, v := range l.classes {
+		c := l.Program.vars[v].class
+		l.wide = l.wide || c.asked && !c.here && c.isa == 0
 	}
 	for _, d := range l.loaded.Decls {
 		if d.Package != "" {
@@ -340,7 +345,9 @@ var (
 	subHead = regexp.MustCompile(`^\s+[\w:]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
 	blank   = regexp.MustCompile(`\s+`)
 	subName = regexp.MustCompile(`^\s+([\w:]+)`)
-	tiesOld = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	// callsAny is the call of a method whose name is worked out, and may be that of an import.
+	callsAny = regexp.MustCompile(`->\s*\$\w`)
+	tiesOld  = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // after is where the first n places end at which src has word as a word of its own, or all of them where n is -1. A

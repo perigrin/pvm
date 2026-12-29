@@ -16,6 +16,8 @@ type class struct {
 	c3   bool             // whether methods are looked for in the order of C3
 	wide bool             // whether code that is not read may put subs in it, or classes over it
 	here bool             // whether the file has code in it
+	// asked is whether a method is called on it by its name.
+	asked bool
 	// above is the classes over it in order, where told says that the file writes them once, as constants. early is whether
 	// that is done before anything looks for a method.
 	above       []varID
@@ -75,7 +77,7 @@ func className(name string) string {
 // settled is v with the classes that its classes stand for, where one is that of whatever a sub was called on. That holds
 // while one call of the sub runs, and v may outlive it.
 func (r *run) settled(v value) value {
-	if v.Members&naming == 0 {
+	if v.Members&(naming|asNumbers) == 0 {
 		v.is = ""
 		return v
 	}
@@ -114,9 +116,9 @@ func (p places) withoutAny(of *Program) places {
 // classesWith is the classes to with those of v, which stands for one of them.
 func classesWith(to places, v value) places {
 	switch {
-	case v.Members&naming == 0 && v.Members&asNumbers != 0:
+	case v.Members&naming == 0 && v.Members&asNumbers != 0 && v.is == "":
 		return allClasses(to, placeOf(numbers))
-	case v.Members&naming == 0:
+	case v.Members&(naming|asNumbers) == 0:
 		return to
 	case v.is == "":
 		return ""
@@ -406,8 +408,15 @@ func (r *run) parents(c varID) (above []varID, sure, any bool) {
 	return above, false, all || any
 }
 
-// reads is whether all code of class x is in the file: one that is not there has none, unless a module may bring it.
-func (r *run) reads(x *class) bool { return !r.anyClass && (x.here || !r.unseen) }
+// reads is whether all code of class x is in the file. One that a method is called on and that is not there is not known.
+func (r *run) reads(x *class) bool {
+	return !r.anyClass && (x.here || !r.unseen && (!x.asked || x.isa != 0))
+}
+
+// moreCode is whether some class may have code that is not known.
+func (r *run) moreCode() bool {
+	return r.unseen || r.wide || !r.ask(question{openFact, 1, 0}).none()
+}
 
 // found is what a search for a method finds: subs, code that is not read, and what perl's own method gives.
 type found struct {
@@ -425,6 +434,14 @@ func (f found) and(g found) found {
 	}
 	f.sure = g.sure
 	return f
+}
+
+// inAny is what a class that is not known has under name. Where the file has no sub of that name, that is code that is
+// not known: the file calls it, so it is somewhere.
+func (r *run) inAny(name string) found {
+	subs := r.subsNamed(name)
+	none := subs == "" && r.methods["AUTOLOAD"] == "" && perlsMethods[name] == 0 && name != "AUTOLOAD" && name[0] != '('
+	return found{subs: subs, other: none || r.moreCode()}
 }
 
 // own is what class c itself has under name.
@@ -472,7 +489,9 @@ func (r *run) find(c varID, name string, over, c3 bool, under []varID) found {
 		return f
 	}
 	above, sure, any := r.parents(c)
-	f.other = f.other || any
+	if any { // the class over it may be each
+		f = f.and(r.inAny(name))
+	}
 	for _, p := range above {
 		if f = f.and(r.find(p, name, false, c3, append(slices.Clip(under), c))); f.sure && sure && !c3 {
 			return f
@@ -576,7 +595,7 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 		}
 		if code.Members&(Str|DualVar) != 0 {
 			all = append(all, callee{value{Members: CodeRef, to: r.allSubs}, on})
-			if gives = notKnown(r, id, op); r.unseen {
+			if gives = notKnown(r, id, op); r.moreCode() {
 				all = append(all, callee{unknown, on})
 			}
 		}
@@ -591,6 +610,7 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 	}
 	gives = op.Type // of the operator `isa`
 	name := strings.TrimPrefix(op.Name, "->")
+	last := name[strings.LastIndex(name, ":")+1:]
 	add := func(f found, on value) {
 		if on.none() {
 			return
@@ -602,7 +622,7 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 			all = append(all, callee{unknown, on})
 		}
 		if f.gives != 0 {
-			gives = join(gives, r.perls(id, op, name, on))
+			gives = join(gives, r.perls(id, op, last, on))
 		}
 	}
 	if i := strings.LastIndex(name, "::"); i >= 0 {
@@ -627,7 +647,8 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 	}
 	of, any := r.classesOf(on)
 	if any {
-		f := found{subs: r.subsNamed(name).and(r.methods["AUTOLOAD"]), other: r.unseen || r.wide, gives: perlsMethods[name]}
+		f := r.inAny(name)
+		f.subs, f.gives, f.other = f.subs.and(r.methods["AUTOLOAD"]), perlsMethods[name], f.other && op.declares == nil || r.moreCode() // or it is a handle
 		add(f, on.keep(naming))
 		return all, gives, true
 	}
@@ -703,7 +724,7 @@ func (r *run) qualified(op *Op, in, name string, on value, add func(found, value
 		c = r.classNamed(in)
 	}
 	if c == 0 {
-		add(found{other: r.unseen}, on)
+		add(found{other: in != "UNIVERSAL" || r.unseen, gives: perlsMethods[name]}, on)
 		return Type{}
 	}
 	add(r.orElse(c, name, true, over, r.find(c, name, over, r.vars[c].class.c3, nil)), on)
@@ -719,7 +740,7 @@ func (r *run) nextOf(op *Op, on value) (f found) {
 	in, name := r.classNamed(op.within[:i]), op.within[i+2:]
 	of, any := r.classesOf(on)
 	if any {
-		return found{subs: r.subsNamed(name), other: r.unseen || r.wide}
+		return r.inAny(name)
 	}
 	for j := range of.len() {
 		if of.at(j) <= numbers {
@@ -727,7 +748,7 @@ func (r *run) nextOf(op *Op, on value) (f found) {
 		}
 		order, ok := r.linear(of.at(j), nil)
 		if !ok {
-			return found{subs: r.subsNamed(name), other: r.unseen || r.wide}
+			return r.inAny(name)
 		}
 		for _, c := range order[slices.Index(order, in)+1:] {
 			own := r.own(c, name)
@@ -754,11 +775,14 @@ func (r *run) perls(id OpID, op *Op, name string, on value) Type {
 		}
 		return one(Boolean)
 	case "can":
-		if len(op.Args) != 2 || op.Args[1].kind != literal {
+		if len(op.Args) != 2 || op.Args[1].kind != literal || strings.ContainsAny(op.Args[1].fixed.text, ":'") { // or it is of another class
 			return one(perlsMethods[name])
 		}
 	default:
-		return one(perlsMethods[name])
+		if m, ok := perlsMethods[name]; ok {
+			return one(m)
+		}
+		return notKnown(r, id, op)
 	}
 	of, any := r.classesOf(on)
 	name = op.Args[1].fixed.text
@@ -767,7 +791,7 @@ func (r *run) perls(id OpID, op *Op, name string, on value) Type {
 		if out.to = r.subsNamed(name); out.to != "" {
 			out.Members |= CodeRef
 		}
-		if r.unseen || r.wide || perlsMethods[name] != 0 || r.stubs[name] {
+		if r.inAny(name).other || perlsMethods[name] != 0 || r.stubs[name] {
 			out = out.with(CodeRef)
 		}
 	}
@@ -845,8 +869,16 @@ func (p *Program) classify() {
 	}
 	lent := map[varID]bool{}
 	for i := range p.ops {
-		for _, v := range p.ops[i].lends {
+		op := &p.ops[i]
+		for _, v := range op.lends {
 			lent[v] = true
+		}
+		if op.Kind == opTurn || op.Kind == opCall || op.Kind == opNotDone || op.Name == "\\" { // each element has another name then
+			for _, a := range op.Args {
+				for _, ref := range p.operand(a).refs {
+					lent[p.ops[ref].in] = true
+				}
+			}
 		}
 	}
 	for _, v := range p.classes {

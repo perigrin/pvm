@@ -196,6 +196,8 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	for _, p := range allPrograms(t) {
 		shuffle(p.name, p.src, p.questions, 5)
 	}
+	late := "my $x = [undef, {a => undef, b => 1}]; my $y = [{a => !!0, b => !!0}, $g]; ($x->[0], $x->[0]) = ($y->[0], $x->[$i]); $x->[1]{a} = $g->{b}; $y->[0]{b} = !!0;\n#? $x->[1]\n"
+	shuffle("an undef that comes late", late, probesOf(late), 20)
 	for i := range setting("PVM_FLOW_PROGRAMS", 150) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		src := randomProgram(rand.New(rand.NewSource(seed)))
@@ -295,8 +297,8 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		r := rand.New(rand.NewSource(seed))
 		src := randomProgram(r)
-		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { // a sub that is only asked for is called, and `ref` may be Unread's
-			return strings.Contains(q.Expr, "c()") || strings.Contains(q.Expr, "(ref ") && strings.Contains(src, "use Unread")
+		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { // a sub that is only asked for is called, and `ref` may be Unread's, or one that a BEGIN imports
+			return strings.Contains(q.Expr, "c()") || strings.Contains(q.Expr, "(ref ") && (strings.Contains(src, "use Unread") || strings.Contains(src, "BEGIN"))
 		})
 		alone(fmt.Sprintf("seed %d", seed), src, questions, func(int) bool { return r.Intn(5) == 0 })
 	}
@@ -356,6 +358,10 @@ func TestLimitIsNotNarrower(t *testing.T) {
 			questions = append(questions, Question{Byte: len(src), Expr: x})
 		}
 		limited(fmt.Sprintf("%d places", n), src, questions, maxPlaces)
+	}
+	for most := 1; most < 4; most++ { // where a class may be any, so may what is over the known ones
+		src := "{ {n} @{\"D::ISA\"} }\n{ { *{$nm} = sub { [] } } }\nmy $o = bless({}, \"A\");\n{ sub A::set { $_[0] } $o->set; $x = $o->m }\n#? $x\n"
+		limited("any class", src, probesOf(src), most)
 	}
 	for i := range setting("PVM_FLOW_PROGRAMS", 150) / 3 {
 		seed := setting("PVM_FLOW_SEED", 1) + i

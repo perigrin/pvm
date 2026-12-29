@@ -96,7 +96,7 @@ func (l *lowerer) creates(n node, k *keyword) {
 	for _, c := range all {
 		for _, f := range c.fields {
 			l.scope, l.pkg = f.scope, f.pkg
-			l.bring("$self", self.v) // which no initialiser names, but `__CLASS__` asks for
+			l.bring("__CLASS__", self.v) // `$self` is not there yet
 			l.fills(f, args)
 		}
 	}

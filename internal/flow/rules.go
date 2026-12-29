@@ -245,6 +245,7 @@ func call(r *run, id OpID, op *Op) Type {
 // gift is a call of the subs that a value leads to, and handed what it gave them.
 type gift struct {
 	id       OpID
+	arg      int // the operand whose overload it is, plus one
 	code     places
 	compares comparing
 }
@@ -286,10 +287,14 @@ func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to pla
 	if other {
 		r.leak(c.code)
 	}
-	call, now := gift{id, c.code.to, op.compares}, handed{bodies, r.settledList(list), to, asked}
+	call, now := gift{id, op.Step, c.code.to, op.compares}, handed{bodies, r.settledList(list), to, asked}
 	last := r.gave[call]
 	news := !slices.Equal(last.bodies, bodies) || !same(last.list, now.list) || last.to != to || last.asked != asked
 	r.gave[call] = now // what is not news they have
+	ctx, on := op.Context, list.values().position(0)
+	if ctx == VoidContext {
+		ctx = ScalarContext
+	}
 	for _, b := range bodies {
 		if by := r.bodies[b].compares; op.compares != 0 && by != 0 && by != op.compares {
 			out = join(out, one(Scalar)) // the sort calls it the other way, and goes on
@@ -316,13 +321,40 @@ func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to pla
 				}
 			}
 		}
-		ctx := op.Context
-		if ctx == VoidContext {
-			ctx = ScalarContext
+		if len(bodies) <= maxPlaces || op.compares != 0 {
+			out = join(out, r.ofCall(r.ask(question{returnFact, int32(b), varID(ctx)}), b, on))
 		}
-		out = join(out, r.ofCall(r.ask(question{returnFact, int32(b), varID(ctx)}), b, list.values().position(0)))
+	}
+	if len(bodies) > maxPlaces && op.compares == 0 {
+		out = r.anyOf(bodies, ctx, on)
 	}
 	return out
+}
+
+// called is subs that are called on a value of which only the classes say something.
+type called struct {
+	bodies []bodyID
+	on     value
+}
+
+// setOf tells one of run.sets from the others: by where its bodies stand in run.codes, which has them once.
+type setOf struct {
+	bodies  *bodyID
+	Members // whether the value names a class or is a number
+	is      places
+}
+
+// anyOf is what any of bodies, which are many, gives where it is called on that value. Where a class that is not known has a
+// method that each class of the file has, each of these methods may make such a call: what they all give is joined once and
+// not by each.
+func (r *run) anyOf(bodies []bodyID, ctx Context, on value) Type {
+	key := setOf{&bodies[0], on.Members & (naming | asNumbers), on.is}
+	at, ok := r.setAt[key]
+	if !ok {
+		at = int32(len(r.sets))
+		r.setAt[key], r.sets = at, append(r.sets, called{bodies, on})
+	}
+	return r.ask(question{anyOfFact, at, varID(ctx)})
 }
 
 // giveBack has the sub that op leaves give op's operands, for the contexts that it says.
@@ -360,6 +392,9 @@ func (r *run) store(id OpID, op *Op, x value) value {
 	}
 	if r.inPart(op) {
 		x = x.with(Str)
+	}
+	if op.looks { // a question changes nothing
+		return x
 	}
 	if op.onto.other || op.onto.glob || slices.ContainsFunc(op.writes, func(v varID) bool { return r.vars[v].any }) { // or a STORE gets it
 		r.leak(x)

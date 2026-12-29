@@ -583,6 +583,9 @@ func (p *Program) finish() {
 		default:
 			x.strikes = &p.strikes[atOne]
 		}
+		if y := &p.vars[x.base]; y.base != 0 && y.strikes != x.strikes { // what writes an element of a hash may put another array there
+			x.strikes = &p.strikes[atAny]
+		}
 	}
 	p.graph = graphOf(p.blocks)
 	for b := range p.blocks {

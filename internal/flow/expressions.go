@@ -554,6 +554,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		if strings.HasPrefix(l.text(k[2]), "$") {
 			return l.deref(n, '$', x, ScalarContext)
 		}
+		l.looks(n, "*{}", x)
 		return l.made(n, one(Glob))
 	case "arylen ::= CAST_DOLSHARP indirob", "arylen ::= term ARROW DOLSHARP":
 		x := k[0]
@@ -563,7 +564,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		return l.lastIndex(n, l.deref(n, '@', l.expr(x, ScalarContext), ListContext))
 	case "star ::= PERLY_STAR indirob", "gelem ::= star", "gelem ::= term ARROW PERLY_STAR":
 		if b := down(k[len(k)-1], false); b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD") && b.Readings() == 1 {
-			l.expr(b, ScalarContext)
+			l.looks(n, "*{}", l.expr(b, ScalarContext))
 			return result(l.emit(n, Op{Kind: opMade, Type: one(Glob), names: stands{glob: true}, loses: !l.strict}))
 		}
 		name := strings.Trim(l.text(k[len(k)-1]), "*{} ")
@@ -690,8 +691,14 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 // invocant lowers what a method is called on: a bare word is a class.
 func (l *lowerer) invocant(n node) Operand {
 	if n = down(n, false); l.word(n) {
-		name := strings.TrimSuffix(l.text(n), "::")
-		l.unseen = l.unseen || !l.class(name).here && name[0] >= 'a' // perl has some of its own
+		name, isClass := strings.CutSuffix(l.text(n), "::")
+		if x, ok := l.constantSub(name); ok && !isClass { // perl calls a sub that it has met
+			return x
+		} else if end := l.named[l.codeNamed(name)]; !isClass && end != 0 && end <= l.at+n.Span().Start {
+			return l.call(n, nil, ScalarContext, name)
+		}
+		c := l.class(name)
+		c.asked, l.unseen = true, l.unseen || !c.here && name[0] >= 'a' // perl has some of its own
 		return Operand{kind: literal, fixed: text(name)}
 	}
 	return l.expr(n, ScalarContext)
@@ -747,6 +754,13 @@ func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
 	y := l.run(n, code, x, args, ctx)
 	l.ops[y.op].shaped = true // it passes the prototype by
 	return y
+}
+
+// looks notes that perl looks into x as the overload name does, and nothing else is known of what it finds.
+func (l *lowerer) looks(n node, name string, x Operand) {
+	if l.overloads {
+		l.emit(n, Op{Kind: opBuiltin, Name: name, Args: []Operand{x}, Type: one(Void), runs: runsObject})
+	}
 }
 
 // passed is the arguments of the sub around it, as `&f;` hands them on.
@@ -1027,7 +1041,7 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 			if _, k, of, ok := l.asks(inner); ok && k == isObject {
 				return l.expr(of, ScalarContext), [2]Members{Blessed, ^Blessed}, true
 			}
-			if s := inner.Symbol(); s == "amper" || s == "ary" || s == "hsh" {
+			if s := inner.Symbol(); s == "amper" || s == "ary" || s == "hsh" || is(inner, "term ::= term ARROW PERLY_AMPERSAND") {
 				return Operand{}, keep, false
 			}
 		}
@@ -1890,6 +1904,7 @@ func (l *lowerer) referenceTo(n, x node, each Members, ctx Context) Operand {
 			if y == (Operand{}) {
 				return l.made(n, one(CodeRef))
 			}
+			l.looks(n, "&{}", y)
 		}
 		return result(l.emit(n, op))
 	case symbol == "PERLY_STAR", symbol == "star", symbol == "gelem", strings.HasSuffix(l.text(what), "->**"):
@@ -2200,6 +2215,9 @@ func (l *lowerer) run(n node, code varID, callee Operand, args []Operand, ctx Co
 	op := Op{Kind: opCall, code: code, Args: args, Context: ctx, runs: runsAny, lends: l.lendsOf(l.union(args)), names: stands{other: true}}
 	if code == 0 && callee != (Operand{}) {
 		op.Args, op.Index = append([]Operand{callee}, args...), 1
+		if l.overloads { // the sub of its `&{}` is given it
+			op.lends = l.lendsOf(l.union(op.Args))
+		}
 	}
 	if len(args) == 1 && args[0].kind == resultOf && l.ops[args[0].op].Name == "&" {
 		op.shares = l.args()
@@ -2250,6 +2268,7 @@ func (l *lowerer) goesOn(n node, x Operand, keep Members) {
 func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) Operand {
 	b := down(block, false)
 	isBlock := b.Readings() == 1 && b.Symbol() == "block"
+	var handle Operand
 	switch {
 	case isBlock && (name == "map" || name == "grep"):
 		return l.each(n, name, l.exprs(args), func() Operand { return l.block(b, listIf(name == "map"), true) }, ctx)
@@ -2297,11 +2316,14 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 		l.ret = ret
 		return result(l.emit(n, op))
 	case isBlock:
-		l.block(b, ScalarContext, true)
+		handle = l.block(b, ScalarContext, true)
 	case b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD"):
-		l.expr(b, ScalarContext)
+		handle = l.expr(b, ScalarContext)
 	}
 	x := l.function(n, name, split(down(args, true)), ctx)
+	if handle != (Operand{}) {
+		l.looks(n, "*{}", handle)
+	}
 	if h := l.text(b); h != "STDOUT" && h != "STDERR" || l.redirects {
 		l.printed(n)
 	}
@@ -2428,7 +2450,11 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 	case "__PACKAGE__":
 		return Operand{kind: literal, fixed: text(l.pkg)}
 	case "__CLASS__":
-		if v, ok := l.seek("$self"); ok && v > 0 {
+		v, ok := l.seek("__CLASS__")
+		if !ok {
+			v, ok = l.seek("$self")
+		}
+		if ok && v > 0 {
 			return result(l.emit(n, Op{Kind: opBuiltin, Name: "ref", Args: []Operand{{kind: variable, v: v}}, Type: one(Str)}))
 		}
 	case "wantarray":
@@ -2484,8 +2510,10 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		}
 		return l.made(n, one(Undef))
 	case "defined":
-		if len(args) == 1 && strings.HasPrefix(l.text(args[0]), "&") {
-			l.callee(args[0])
+		if len(args) == 1 && (strings.HasPrefix(l.text(args[0]), "&") || is(down(args[0], false), "term ::= term ARROW PERLY_AMPERSAND")) {
+			if _, x := l.callee(args[0]); x != (Operand{}) {
+				l.looks(n, "&{}", x)
+			}
 			return l.made(n, one(Boolean))
 		}
 	case "map", "grep":

@@ -24,7 +24,7 @@ func TestCallsOfPerl(t *testing.T) {
 		"a signal handler has the name":            "my $x = 1.5;\n$SIG{USR1} = sub { $x = [@_] };\nkill USR1 => $$;\nmy $y = ref $x ? $x->[0] : 1;\n#: $x  Num | ArrayRef\n#: $y  Undef | Str",
 		"a handler by its name":                    "my $x = 1;\nsub on { $x = $_[0] }\n$SIG{__WARN__} = \"main::on\";\nwarn \"a\";\n#: $x  Scalar",
 		"handlers in a list":                       "my $x = 1;\n%SIG = (%SIG, __WARN__ => sub { $x = {} });\nwarn \"a\";\n#: $x  Int | HashRef",
-		"a tied scalar":                            "package S { sub TIESCALAR { my ($c, $v) = @_; bless [], $c } sub FETCH { return @ARGV ? 1.5 : [] } sub STORE { } }\ntie my $t, \"S\", 1;\nmy $x = $t;\n#: $x  Undef | Num | ArrayRef",
+		"a tied scalar":                            "package S { sub TIESCALAR { my ($c, $v) = @_; bless [], $c } sub FETCH { return @ARGV ? 1.5 : [] } sub STORE { } }\ntie my $t, \"S\", 1;\nmy $x = $t;\n#: $x  Undef | Num | ArrayRef | Blessed[Ref[Array]]",
 		"STORE has the value":                      "my $x = 1;\npackage S { sub TIESCALAR { bless [] } sub FETCH { return 1 } sub STORE { $x = $_[1] } }\ntie my $t, \"S\";\n$t = {};\n#: $x  Undef | Int | HashRef | Blessed[Ref[Array]]",
 		"UNTIE is called":                          "my $x = [];\npackage S { sub TIESCALAR { bless [] } sub FETCH { return 1 } sub UNTIE { $x = $_[1] } }\ntie my $t, \"S\";\nuntie $t;\n#: $x  Undef | Int | ArrayRef | Blessed[Ref[Array]]",
 		"a tied scalar after a test":               "my $n = 0;\npackage S { sub TIESCALAR { bless [] } sub FETCH { return $n++ % 2 ? {} : 1.5 } }\ntie my $t, \"S\";\nmy $x = \"a\";\n$x = $t unless ref $t;\n$x = $t || 1;\n#: $x  Num | HashRef",

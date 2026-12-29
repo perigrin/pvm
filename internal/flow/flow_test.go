@@ -445,6 +445,8 @@ func TestNamed(t *testing.T) {
 // TestOtherNames: a write by another name for a variable, and by code that a call or a pattern runs.
 func TestOtherNames(t *testing.T) {
 	holds(t, map[string]string{
+		"a hash that has another array":    "my $x = {};\nmy $y = $x;\n$y->{a}[1] = 5;\n$x->{a} = [undef, [1.5]];\nmy $z = $y->{a}[1];\n#: $z  Undef | Int | ArrayRef",
+		"a key that may be the same":       "my $x = {};\nmy $k = 'a';\n$x->{a} = [1.5];\n$x->{$k} = ['s'];\nmy $z = $x->{a}[0];\n#: $z  Undef | Str",
 		"->$*":                             "my $x = 1;\nmy $r = \\$x;\n$r->$* = [];\n#: $x  Int | ArrayRef",
 		"foreach over ->$*":                "my $x = 1;\nmy $r = \\$x;\n$_ = [] for $r->$*;\n#: $x  Int | ArrayRef",
 		"foreach over reverse":             "my ( $x, $y ) = ( 1, 1 );\nfor ( reverse $x, $y ) { $_ = [] }\n#: $x  Int | ArrayRef",

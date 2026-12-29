@@ -190,14 +190,19 @@ func (l *lowerer) codeNamed(name string) varID {
 		return max(v, 0)
 	}
 	name = strings.ReplaceAll(name, "'", "::")
+	if strings.HasPrefix(name, "::") {
+		name = "main" + name
+	}
 	if !followed.MatchString(name) {
 		return 0
 	}
-	full := strings.TrimPrefix(name, "::")
-	if !strings.Contains(full, "::") {
-		full = l.pkg + "::" + full
+	if !strings.Contains(name, "::") {
+		name = l.pkg + "::" + name
 	}
-	return l.codeIn(full)
+	if in, ok := strings.CutPrefix(name, "main::"); ok && strings.Contains(in, "::") {
+		name = in
+	}
+	return l.codeIn(name)
 }
 
 // codeIn is the sub whose full name that is.

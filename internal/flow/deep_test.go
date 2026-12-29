@@ -85,6 +85,23 @@ func TestDepth(t *testing.T) {
 	}
 }
 
+// TestManyClasses: where a class is not known, each operator may call a sub of each class. The work grows with these
+// pairs, and each sub is not asked by each operator again whenever one of them gives more.
+func TestManyClasses(t *testing.T) {
+	src := `«package C# { use overload '+' => sub { my ($s, $o) = @_; bless [$s->[0] + 1], 'C#' }, '""' => sub { "c" }; sub new { my $c = shift; bless [@_], $c } }
+»my @o = («C#->new(#), »); for my $o (@o) { my $x = $o + 1; my $s = "$o"; }`
+	steps := func(n int) int {
+		a, err := Analyze("program.pl", []byte(repeated(t, src, n)), cache, load.INC{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.run.steps
+	}
+	if one, two := steps(50), steps(100); two > 5*one/2 {
+		t.Errorf("%d steps for 50 classes and %d for 100", one, two)
+	}
+}
+
 // repeated is src with what it repeats standing there n times.
 func repeated(t *testing.T, src string, n int) string {
 	var out strings.Builder

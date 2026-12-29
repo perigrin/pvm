@@ -38,6 +38,7 @@ const (
 	givenFact                // a: the sub; a reference to each place that stands among them
 	missedFact               // a: the key, v: the hash of what the calls of a sub give by name; whether one may leave it out
 	returnFact               // a: the sub, v: the context; what it gives
+	anyOfFact                // a: the place in run.sets of many subs, v: the context; what any of them gives
 )
 
 type question struct {
@@ -57,6 +58,9 @@ type fact struct {
 // run is one run of the loop over a program.
 type run struct {
 	*Program
+	// sets are those of many subs that are called for one kind of object, and setAt where each is.
+	sets  []called
+	setAt map[setOf]int32
 	facts []fact
 	// index finds the facts about variables: at the slot of a question, or after it, is its fact, and 0 ends the search.
 	// A map took a third of the time. The results come first in facts, by operation, then the blocks.
@@ -96,7 +100,7 @@ func (r *run) step() bool {
 
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), gave: map[gift]handed{}, codes: map[places]subsAt{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
+	r := &run{Program: p, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), gave: map[gift]handed{}, setAt: map[setOf]int32{}, codes: map[places]subsAt{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
 	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
@@ -341,6 +345,12 @@ func (r *run) answer(q question) Type {
 		if to := r.leadsTo(r.arg(p, OpID(q.a), 0), p.elem); to != "" {
 			return single(value{Members: ScalarRef, to: to})
 		}
+	case anyOfFact:
+		var out Type
+		for of, i := r.sets[q.a], 0; i < len(of.bodies) && !r.step(); i++ {
+			out = join(out, r.ofCall(r.ask(question{returnFact, int32(of.bodies[i]), q.v}), of.bodies[i], of.on))
+		}
+		return out
 	case othersFact:
 		return r.others(bodyID(q.a), q.v, nowhere)
 	case ranFact:
@@ -892,9 +902,15 @@ func (r *run) after(id OpID, v varID) Type {
 			return Type{}
 		}
 		was := r.before(op.block, id, v) // it leads where it did, unless that was undef
-		if x.sigil == '$' && (t.Members&Undef != 0 || r.runsCode(id, op)) {
+		switch {
+		case x.sigil == '$' && (t.Members&Undef != 0 || r.runsCode(id, op)):
 			return join(was, single(r.pathAfter(id, op, v)))
-		} else if x.sigil == '$' || t.Members&Undef == 0 && !r.runsCode(id, op) {
+		case x.sigil == '$' || was.none():
+			return was
+		case t.Members&Undef == 0 && !r.runsCode(id, op):
+			if l := r.arrayAfter(id, op, v); l.list != nil && !l.list.loose { // the undef of the element may be known in was alone so far
+				return l
+			}
 			return was
 		}
 	}

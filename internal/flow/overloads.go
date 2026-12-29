@@ -12,9 +12,8 @@ import (
 )
 
 var (
-	// overloadsLater, after the name, is what may give a class overloads as the program runs, and noOverload, after a `no`,
-	// takes them.
-	overloadsLater = regexp.MustCompile(`^(?:\s*->|::(?:OVERLOAD|import)\b)`)
+	// overloadsLater is what may give a class overloads as the program runs, and noOverload, after a `no`, takes them.
+	overloadsLater = regexp.MustCompile(`\boverload(?:\s*->|::\s*->|::(?:OVERLOAD|import)\b)|["']overload(?:::)?["']|\bimport\s+overload\b`)
 	noOverload     = regexp.MustCompile(`^\s+overload\b`)
 	// asksOverloads is what hands out the sub of an overload.
 	asksOverloads = regexp.MustCompile(`\boverload::(?:Method|ov_method|mycan)\b`)
@@ -109,8 +108,10 @@ var copies = []step{{"=", itsCopy}, {"nomethod", itsCopy}}
 var standsIn = map[string][]step{
 	"neg": {{"-", itsResult}},
 	"abs": {{"<", nothing}, {"<=>", nothing}, {"neg", orObject}, {"-", orObject}},
-	"++":  {{"+=", itsResult}, {"+", itsResult}},
-	"--":  {{"-=", itsResult}, {"-", itsResult}},
+	"++":  {{"+=", itself}, {"+", itsResult}},
+	"--":  {{"-=", itself}, {"-", itsResult}},
+	// A sort takes only how the two compare.
+	"sort": {{"cmp", nothing}, {"nomethod", nothing}},
 }
 
 // looksFor is what perl looks for as it runs op, in order: each stands for those after it.
@@ -171,13 +172,13 @@ func (r *run) loaded(v value, arg int, steps []step) (out []perlsCall, some, oth
 		for _, s := range steps {
 			subs := r.subsNamed("(" + s.name)
 			for _, w := range subs.all() {
-				for _, name := range r.vars[w].calls {
-					subs = subs.and(r.subsNamed(name))
+				for _, name := range r.vars[w].calls { // which the class of the object may have or not
+					subs, other = subs.and(r.subsNamed(name)), true
 				}
 			}
 			add(s, subs, v)
 		}
-		return out, true, r.unseen || r.wide
+		return out, true, other || r.moreCode()
 	}
 	type group struct {
 		step
@@ -226,23 +227,17 @@ func (r *run) loaded(v value, arg int, steps []step) (out []perlsCall, some, oth
 // itsValue give, and on an object as it is for each operand that bare says.
 func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare []bool) {
 	bare = make([]bool, len(op.Args))
-	object := func(i int) value {
-		t := r.typeOf(op.Args[i], id)
-		if t.list != nil {
-			return t.list.all().keep(Blessed)
-		}
-		return t.keep(Blessed)
-	}
+	object := func(i int) value { return r.anyArg(op, id, i).keep(Blessed) }
 	add := func(i int, steps []step) bool {
 		more, some, unknown := r.loaded(object(i), i, steps)
 		out, other = append(out, more...), other || unknown
 		return some
 	}
-	open := func(name string) {
-		add(0, []step{{name, itsPlace}})
+	open := func(name string, i int) {
+		add(i, []step{{name, itsPlace}})
 		for next, n := out, 0; len(next) > 0 && n < 4; n++ { // what that gives may have one too
 			got, _ := r.places(next)
-			next, _, _ = r.loaded(got, 0, []step{{name, itsPlace}})
+			next, _, _ = r.loaded(got, i, []step{{name, itsPlace}})
 			next = slices.DeleteFunc(next, func(l perlsCall) bool {
 				return slices.ContainsFunc(out, func(o perlsCall) bool { return o.code.to == l.code.to && o.on.is == l.on.is })
 			})
@@ -255,11 +250,29 @@ func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare [
 		if strings.HasPrefix(op.Name, "old") {
 			return nil, true, false, bare
 		}
+		if strings.HasSuffix(op.Name, "{}") { // the builtin that only looks into it
+			open(op.Name, 0)
+			return out, true, other, bare
+		}
 		steps := r.looksFor(op)
 		if op.Name == "++" || op.Name == "--" || op.Step == 1 && op.Kind == opOperator {
 			add(0, copies)
 		}
+		if op.Kind == opBuiltin && takesHandle(op.Name) {
+			for i := range op.Args {
+				open("*{}", i)
+			}
+		}
+		if op.Name == "sort" {
+			for i := range op.Args {
+				add(i, steps)
+			}
+			break
+		}
 		for i := range min(len(op.Args), 2) {
+			if i == 1 && op.Step == 1 && op.Kind == opOperator { // only what is on the left has a `+=`
+				steps = steps[1:]
+			}
 			some := add(i, steps)
 			if x := r.typeOf(op.Args[i], id); !some && x.list == nil && x.Members&^Blessed == 0 && (op.Kind == opOperator || len(op.Args) == 1) {
 				plain = false
@@ -276,14 +289,14 @@ func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare [
 		}
 	case opCall:
 		if op.Index == 1 && !op.method || op.Index == 1 && len(op.Args) > 1 {
-			open("&{}")
+			open("&{}", 0)
 		}
 		return out, true, other, bare
 	case opPlace, opMakeContainer:
 		if name := opened(op.elem); op.Kind == opPlace && op.in == 0 && name != "" {
-			open(name)
+			open(name, 0)
 		} else if op.Kind == opMakeContainer {
-			open(opened(map[Members]byte{ArrayRef: '@', HashRef: '%', ScalarRef: '$'}[op.Type.Members]))
+			open(opened(map[Members]byte{ArrayRef: '@', HashRef: '%', ScalarRef: '$'}[op.Type.Members]), 0)
 			return out, true, other, bare
 		}
 	}
@@ -297,10 +310,30 @@ func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare [
 	return out, plain, other, bare
 }
 
+// anyArg is any value that operand i of op has.
+func (r *run) anyArg(op *Op, id OpID, i int) value {
+	t := r.typeOf(op.Args[i], id)
+	if t.list != nil {
+		return t.list.all()
+	}
+	return t.value
+}
+
+// takesHandle is whether the builtin name works on a handle, which an object may give it.
+func takesHandle(name string) bool {
+	return name == "readline" || slices.ContainsFunc(coreSubs().Signatures[name], func(s types.Signature) bool {
+		return s.Invocant != nil || slices.ContainsFunc(s.Params, func(p types.Param) bool { return p.Sigil == '*' })
+	})
+}
+
 // calledFor is what the call of l gives, which perl makes for operation id.
 func (r *run) calledFor(id OpID, op *Op, l perlsCall, on value) Type {
 	list := list{at: []value{on, {Members: Undef}, {Members: Boolean | Undef}}, sure: 3}
 	switch direct := l.how != itsValue && l.how != itsCopy; {
+	case op.Name == "sort": // any two of the values
+		for i := range op.Args {
+			list.at[1] = list.at[1].or(r.anyArg(op, id, i))
+		}
 	case direct && len(op.Args) == 2 && op.Kind != opPlace:
 		list.at[1] = r.arg(op, id, 1-l.arg)
 	case direct && len(op.Args) == 1 && op.Kind == opOperator && l.name != strings.TrimPrefix(op.Name, "integer "): // 0 or 1
@@ -333,7 +366,7 @@ func (r *run) calledFor(id OpID, op *Op, l perlsCall, on value) Type {
 	} else if l.name == "<>" {
 		asked = wanted(op.Context)
 	}
-	o := &Op{Kind: opCall, Context: ScalarContext, block: op.block}
+	o := &Op{Kind: opCall, Context: ScalarContext, block: op.block, Step: l.arg + 1}
 	if l.name == "<>" {
 		o.Context = op.Context
 	}
@@ -418,6 +451,10 @@ func (r *run) places(all []perlsCall) (got value, other bool) {
 	for _, l := range all {
 		bodies, unknown := r.bodiesOf(l.code)
 		other = other || unknown
+		if len(bodies) > maxPlaces {
+			got = got.or(r.scalar(r.anyOf(bodies, ScalarContext, l.on)))
+			continue
+		}
 		for _, b := range bodies {
 			got = got.or(r.scalar(r.ofCall(r.ask(question{returnFact, int32(b), varID(ScalarContext)}), b, l.on)))
 		}
