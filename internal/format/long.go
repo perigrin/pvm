@@ -334,7 +334,7 @@ func (s *stretch) operators(from, end int) (out [][]int) {
 		hold := t.hold
 		switch {
 		case t.sym == "ARROW": // which holds strongest
-			if hold = len(s.src); i > 0 && (isWord(s.toks[i-1].text) || s.scalar(i-1)) {
+			if hold = len(s.src); i > 0 && !s.toks[i-1].closes && (i < 2 || s.toks[i-2].sym != "ARROW") { // the first after a variable or a class
 				continue
 			}
 		case t.rule == "sideff", t.rule == "expr", t.sym == "PERLY_QUESTION_MARK", t.sym == "PERLY_COLON":

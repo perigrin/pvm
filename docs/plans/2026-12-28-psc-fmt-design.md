@@ -49,7 +49,7 @@ line_length = 78
 
 **Not set, no line is broken.** The project's value goes before the person's.
 
-A person can have a setting that the project does not have, without a fight over it. A formatter that also joins lines would undo at one desk what it did at the other. `psc fmt` never joins lines, so what is broken at 78 also passes where 100 is set, or nothing.
+A person can have a setting that the project does not have, without a fight over it. A formatter that also joins lines would undo at one desk what it did at the other. `psc fmt` never joins lines, but for closing brackets and braces (§4), so what is broken at 78 also passes where 100 is set, or nothing.
 
 ## 4. The style
 
@@ -71,6 +71,7 @@ if($x>1){                         if ($x > 1) {
 - The `{` stands on the line of its keyword. Where the condition takes several lines, the `{` stands on a line of its own, below the keyword, unless the last of them has only closing brackets (§5).
 - `else`, `elsif` and `continue`, and also `catch` and `finally` (*ours*), start a line. In perl's own library it is nearly even: 2,593 times `} else`, 2,097 times on a line of its own. The `while` of a `do { … } while` stays beside its `}`.
 - A block written on one line stays on one line, while it is not too long.
+- Where brackets that open on one line close on lines of their own, their closers stand on one, `});`, if only blanks are between them (*the coordinator, 2026-12-29*).
 - A label stands one level further out than its loop's body.
 
 ### Inside a line
@@ -172,7 +173,9 @@ carp "Request to remove file $fname could not be completed since it is not there
     if $^W;
 ```
 
-**A match stays with its pattern** (*the coordinator, 2026-12-29*): `=~` and `!~` are no place to break. Nor is a `->` before them.
+**A match stays with its pattern** (*the coordinator, 2026-12-29*): `=~` and `!~` are no place to break. Nor is a `->` before them, and brackets before them that stand around an operator, or are a condition's, stay whole.
+
+**A variable or a class stays with its first `->`** (*the coordinator, 2026-12-29*): `$xml->findvalue(...)` and `Foo->new(...)` stay together. A chain is broken from its second call on.
 
 **After a closing `if`** or the like on a line of its own, what follows is one level further in than the `if` (*the coordinator, 2026-12-29*).
 

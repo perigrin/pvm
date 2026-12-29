@@ -166,14 +166,27 @@ func (l *lines) apart(p *program, i int) bool {
 	return false
 }
 
+// join puts the closing bracket at i beside the one before it, where that starts a line and they open on one line.
+func (w *printer) join(i int) {
+	t, last := w.toks[i], w.toks[i-1]
+	if t.closes && last.closes && !w.fixed[i] && w.rows[i] < 0 && w.toks[t.mate].kind != block && !w.commented(i) &&
+		!slices.Contains(w.breaks[t.mate+1:last.mate+1], true) {
+		w.breaks[i] = false
+	}
+}
+
+// commented is whether more than blanks stands before token i.
+func (w *printer) commented(i int) bool {
+	return slices.ContainsFunc(w.before(i), func(r lexer.Token) bool { return r.Kind != lexer.Whitespace })
+}
+
 // brace puts the { at i where it stands now that lines before it are broken.
 func (w *printer) brace(i int) {
 	if t := w.toks[i]; t.kind != block || t.head < 0 || w.fixed[i] {
 		return
 	}
 	apart := w.apart(w.program, i)
-	comment := slices.ContainsFunc(w.before(i), func(r lexer.Token) bool { return r.Kind != lexer.Whitespace })
-	w.breaks[i] = apart && !w.body[i] || comment && w.breaks[i]
+	w.breaks[i] = apart && !w.body[i] || w.commented(i) && w.breaks[i]
 }
 
 // tables is lines.rows. A choice over several lines is a table where several blanks stand before a ?, or after a ? or :.
@@ -264,7 +277,8 @@ func (p *program) write(l *lines, pads map[int]int) *printer {
 		if pads == nil {
 			end := i
 			for w.breaks[i] && end+1 < len(p.toks) && p.toks[end].closes {
-				end++ // the line's length depends on the { after the brackets it starts with
+				end++ // the line's length depends on what follows the brackets it starts with
+				w.join(end)
 			}
 			w.brace(end)
 		}

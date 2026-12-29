@@ -302,6 +302,73 @@ go($first,
     });
 ```
 
+## Brackets that open on one line close on one, if no comment stands between
+
+```perl before
+return $self->request('POST', $url, {
+    content => $data,
+    }
+);
+go(sub {
+    stop();
+}
+
+);
+go([{
+    x => 1
+}
+]
+);
+go({
+    x => 1
+}    # why
+);
+go(
+    {
+        x => 1
+    }
+);
+go($x, { x => 1,
+    y => 2 }
+);
+if (go({
+    x => 1
+})
+)
+{
+    stop();
+}
+```
+
+```perl after
+return $self->request('POST', $url, {
+    content => $data,
+});
+go(sub {
+    stop();
+});
+go([{
+    x => 1
+}]);
+go({
+    x => 1
+}    # why
+);
+go(
+    {
+        x => 1
+    }
+);
+go($x, { x => 1,
+    y => 2 }
+);
+if (go({
+    x => 1
+})) {
+    stop();
+}
+```
+
 # Inside a line
 
 ## A space on both sides of an operator
@@ -1294,8 +1361,7 @@ $self->{customers_by_name_and_address}{$name}{$address_of_the_customer}{first}{x
 ```
 
 ```perl after
-$self
-    ->{customers_by_name_and_address}{$name}{$address_of_the_customer}{first}{x};
+$self->{customers_by_name_and_address}{$name}{$address_of_the_customer}{first}{x};
 ```
 
 ## Nor those of a `print (` or `sort (`, where perl warns of one that its line does not close
@@ -1460,6 +1526,20 @@ if ($first_customer &&
 if ((substr $line_of_the_file, 0, $start_of_the_rest) =~ /^\|*[blc]\s+((postpone|compile)\s+)?$/) {
     go()
 }
+```
+
+## A variable or a class stays with its first `->`
+
+```perl before
+my $date = $xml->findvalue("//*[local-name(.) = 'RDF']/*[local-name(.) = 'channel']/*[local-name(.) = 'date']");
+$self->customer_of_the_order->address_of_the_customer->first_line_of_the_address->in_capitals;
+```
+
+```perl after
+my $date =
+    $xml->findvalue("//*[local-name(.) = 'RDF']/*[local-name(.) = 'channel']/*[local-name(.) = 'date']");
+$self->customer_of_the_order->address_of_the_customer
+    ->first_line_of_the_address->in_capitals;
 ```
 
 ## What goes on with a closing `if` on a line of its own is one level further in
