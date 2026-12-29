@@ -342,16 +342,21 @@ For the stages that follow:
 eighth of it, and `TestCorpus` fails when one reaches it.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
-5.42.0's library that parse (28 December 2026, commit 1f5da4b52, 4 CPUs of which 2 were used, nothing else running,
-fastest of three; much was added since, and it was not measured again):
+5.42.0's library that parse (29 December 2026, commit 16d5e1f15, one CPU, one pass, with other work on the machine):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|
-| all files | 4.67 s | 8.68 s | 0.54 |
-| median file | 0.075 ms | 0.113 ms | 0.66 |
-| slowest file | 508 ms (`Pod/Simple/BlackBox.pm`) | 1,388 ms (`unicore/TestNorm.pl`) | 0.37 |
+| all files | 17.2 s | 14.9 s | 1.16 |
+| median file | 0.31 ms | 0.21 ms | 1.5 |
+| `Pod/Simple/BlackBox.pm`, the slowest | 906 ms | 92 ms | 9.9 |
+| `ExtUtils/MM_Unix.pm` | 595 ms | 147 ms | 4.0 |
 
-The target is at most 1.5 for each. Single files may be over it: `BlackBox.pm` takes infer 72 ms. Lowering is about
-half of the time. A file with 4,000 variables and 4,000 blocks takes about a second, and `TestMuchWork` has one.
+The target is at most 1.5 for all files together. Single files are over it, and the two named here by far. That is a known
+limit: in `BlackBox.pm` each fact is worked out about five times, because the places that a value may lead to arrive a few
+at a time, and each time all that reads them is worked out again. `MM_Unix.pm` spends its time in the same rules. To solve
+a sub before its callers may save some of that; nobody has built or measured it. Another order of the queue is no way out:
+near `maxPlaces` it may change an answer.
+
+A file with 4,000 variables and 4,000 blocks takes about a second, and `TestMuchWork` has one.
 
 `grep -rn shortcut: internal/flow` lists the smaller ones.
