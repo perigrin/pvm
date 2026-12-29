@@ -76,6 +76,10 @@ All perigrin's, 2026-12-26 unless dated, in their words.
 - On giving a `:param` field the type of what is given under its name, before the projects check the spec again: "Yes, fix the field types first" (2026-12-27)
 - On whether a parameter's type comes from what callers pass or from how the sub uses
   it: "From how it's used … we want to minimize coercions" (2026-12-27)
+- On an argument that is a Str where the sub wants a Num: "Pvm needs to warn on Str too … chalk needs to put a coercion node before
+  area …". On why: "Working out the types is so we can float that coercion in the graph", "Or better eliminate it with DCE" (2026-12-29)
+- On where that coercion is: "Perl is typed by operators not by values … if nothing uses $w as a Str inside area it shouldn't ever be typed
+  as Str inside area and the coercion should happen outside area …" (2026-12-29)
 - On whether the design may assume that code it cannot read leaves the variables it is
   passed alone, unless a declaration says otherwise: "Yeah", then "I kinda like the older
   stricter rule though", and "Yes" to going back to it (2026-12-27). So such code may
