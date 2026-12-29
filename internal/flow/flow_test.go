@@ -285,6 +285,8 @@ func TestPositions(t *testing.T) {
 		"a hash in a hash":          "my %d = ( a => 1 );\nmy %h = ( %d, n => [] );\n#: $h{n}  Undef | Int | ArrayRef\n#: $h{a}  Undef | Int",
 		"a hash behind an odd list": "my %d = ( a => 1 );\nmy %h = ( 'k', %d );\n#: $h{k}  Undef | Str",
 		"matches of the whole":      "my ($x) = $ARGV[0] =~ /a/g;\n#: $x  Undef | Str\nfor my $e ( $ARGV[0] =~ /a/g ) {\n#: $e  Str\n}",
+		"a match without a group":   "my ( $x, $y ) = $ARGV[0] =~ /a/;\n#: $x  Undef | Int\n#: $y  Undef",
+		"a match with one":          "my ($x) = $ARGV[0] =~ /(a)/;\n#: $x  Undef | Str",
 		"matches of a group":        "for my $e ( $ARGV[0] =~ /a|(b)/g ) {\n#: $e  Undef | Str\n}",
 		"matches of what is kept":   "my $p = qr/a|(b)/;\nfor my $e ( $ARGV[0] =~ /$p/g ) {\n#: $e  Undef | Str\n}",
 		"matches of the last again": "for my $e ( $ARGV[0] =~ //g ) {\n#: $e  Undef | Str\n}",

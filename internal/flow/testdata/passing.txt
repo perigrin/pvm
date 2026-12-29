@@ -1,4 +1,4 @@
-types 310 of 420
+types 311 of 420
 widest 149 of 651
 reports 0
 
@@ -263,6 +263,7 @@ a named parameter has what is given by its name
 lists that builtins give
 a sub that asks for its context
 looking inside an element makes it
+a match gives what its groups found
 s///r gives a copy and writes nothing
 an argument far along is not lost
 a sort that only compares makes no element

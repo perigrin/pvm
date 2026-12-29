@@ -183,8 +183,8 @@ These are lowered, and have a wide type:
   every sub, as an operand that only the loop knows (the program "an lvalue sub gives the variable");
 - where the file loads a module that is not read, that may call each named sub, and what these write has any value a call
   may give ("wantarray in a sort block is undef", which loads `List::Util`);
-- a match in a list whose pattern has no group gives `Str | Undef`. Perl gives its true value there, and the program "a
-  match gives what its groups found" wants `Int`: one of the two is to change first;
+- a match in a list whose pattern has no group gives `Int`, as the program "a match gives what its groups found" says.
+  Perl gives its true value there, which is an `Int` too;
 - a slice keeps the positions of its keys where all are constants, and one that is deleted keeps none;
 - a string with `\N`, `\c`, `\U` and the like, or with an escape for a character that is not ASCII, is any string;
 - a value that may lead to more than 30 places may lead anywhere, and lists keep 8 positions.

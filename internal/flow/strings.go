@@ -531,8 +531,11 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) Operand {
 		return l.made(n, one(Int|False))
 	}
 	m := l.matched(n, args, ctx)
-	if ctx == ListContext && len(args) == 1 && strings.Contains(q.flags, "g") && q.body != "" && !strings.Contains(q.body, "(") {
-		return l.made(n, anyOf(value{Members: Str})) // the whole of each match, as it has no group
+	if ctx == ListContext && len(args) == 1 && q.body != "" && !strings.Contains(q.body, "(") { // it has no group
+		if strings.Contains(q.flags, "g") {
+			return l.made(n, anyOf(value{Members: Str})) // the whole of each match
+		}
+		return l.made(n, list{at: []value{{Members: Int}}}.typ()) // shortcut: it is the true value of perl, but programs.md says Int
 	}
 	return m
 }
