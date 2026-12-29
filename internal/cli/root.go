@@ -14,6 +14,7 @@ import (
 
 	"github.com/charmbracelet/fang"
 	"github.com/charmbracelet/lipgloss/v2"
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 	"tamarou.com/pvm/internal/cli/ui"
 	"tamarou.com/pvm/internal/current"
@@ -283,10 +284,12 @@ func FangExecuteWithPager(ctx context.Context, rootCmd *cobra.Command) error {
 	styles := ui.Styles()
 
 	// Detect terminal background and create adapted Fang color scheme.
-	// Only query the terminal when attached to a tty to avoid a 2-second
-	// timeout in non-responsive environments (screen, some containers).
+	// Only query the terminal when both ends are attached to it. On Windows
+	// lipgloss opens the console itself for an end that is not, and then its
+	// 2-second timeout cannot end the read: two programs on one console can
+	// take each other's answer, and one of them waits for ever.
 	isDark := true
-	if isTerminal(os.Stdin) || isTerminal(os.Stdout) {
+	if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
 		isDark = lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
 	}
 	colorScheme := styles.FangColorScheme(isDark)
@@ -387,11 +390,7 @@ func shouldEnablePagerForOutput(contentLines int) bool {
 
 // isTerminal checks if the given file is a terminal
 func isTerminal(f *os.File) bool {
-	fileInfo, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (fileInfo.Mode() & os.ModeCharDevice) != 0
+	return term.IsTerminal(f.Fd())
 }
 
 // detectColorMode determines the color mode based on environment variables
