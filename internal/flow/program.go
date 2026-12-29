@@ -241,8 +241,12 @@ type cell struct {
 	// field is whether it is one of a `class`, which `new` sets before anything reads it, and unset that a DESTROY may find it
 	// as it was before that, where `new` dies.
 	field, unset bool
-	group        int   // which group of the last match it is, as $1 is, or 0
-	left         varID // what the match leaves there, whatever tests prove of the group; or 0 where it says that itself
+	// tied is whether a tie of it is followed, so that a read of it after a test may give something else.
+	tied bool
+	// given is whether perl calls it, a sub, with objects that are not of the file.
+	given bool
+	group int   // which group of the last match it is, as $1 is, or 0
+	left  varID // what the match leaves there, whatever tests prove of the group; or 0 where it says that itself
 	// restored is whether an operation puts it back so. What other names it has stay with the value it had.
 	restored bool
 	input    bool // @ARGV or %ENV

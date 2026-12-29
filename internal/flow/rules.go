@@ -558,7 +558,7 @@ func turn(r *run, id OpID, op *Op) Type {
 
 func arm(r *run, id OpID, op *Op) Type {
 	t := r.typeOf(op.Args[0], id)
-	if a := op.Args[0]; r.anytime && (a.kind == variable && r.vars[a.v].any || a.kind == resultOf && r.ops[a.op].Kind == opPlace) {
+	if a := op.Args[0]; r.anytime && (a.kind == variable && (r.vars[a.v].any || r.vars[a.v].tied) || a.kind == resultOf && r.ops[a.op].Kind == opPlace) {
 		return t // it may be tied, and is read once more after the test
 	}
 	if op.Context == ListContext || t.none() {
@@ -913,9 +913,6 @@ func givesItself(r *run, id OpID, op *Op) Type {
 		}
 		for i := range v.to.len() {
 			r.blessed(again, v.to.at(i), by)
-		}
-		if r.anytime { // a DESTROY gets it
-			r.leak(v)
 		}
 		return single(value{Members: m, to: v.to, is: by.is})
 	case "keys", "values":

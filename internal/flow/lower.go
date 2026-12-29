@@ -61,19 +61,22 @@ type lowerer struct {
 	vars  map[int]varID // by the byte they are declared at, as one declaration may be lowered in several readings
 	anons map[int]varID // the subs without a name, likewise
 
-	pkg      string
-	packages map[string]bool // those of the file
-	keywords map[string]*keyword
-	wideIn   map[string]bool  // and those that code which is not read may put subs in
-	subIn    string           // the full name of the sub around, or ""
-	callsIn  []packageCall    // of functions by their names
-	globals  map[string]varID // the package variables and the subs, by sigil and full name
-	exports  bool             // a module may have put variables here
-	globbed  map[string]bool  // the names of the globs that are used as values
-	globs    bool             // something is assigned to a glob, so a name may be another's
-	starred  bool             // `*x = \$y` makes x a glob that $y has, if it has one
-	met      []string         // the names of the subs that were lowered, and how often the text has each
-	said     map[string]int
+	pkg         string
+	packages    map[string]bool // those of the file
+	keywords    map[string]*keyword
+	handlers    varID            // %SIG, where the file names it
+	followsTies bool             // each `tie` in the file is of a scalar by its name
+	destroys    bool             // whether the file may have a sub that perl calls as an object goes
+	wideIn      map[string]bool  // and those that code which is not read may put subs in
+	subIn       string           // the full name of the sub around, or ""
+	callsIn     []packageCall    // of functions by their names
+	globals     map[string]varID // the package variables and the subs, by sigil and full name
+	exports     bool             // a module may have put variables here
+	globbed     map[string]bool  // the names of the globs that are used as values
+	globs       bool             // something is assigned to a glob, so a name may be another's
+	starred     bool             // `*x = \$y` makes x a glob that $y has, if it has one
+	met         []string         // the names of the subs that were lowered, and how often the text has each
+	said        map[string]int
 	// nicknames is, for a sub by its name, the others that a glob gives it.
 	nicknames map[varID][]varID
 	loading   []overloaded
@@ -148,8 +151,12 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	})
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
-	l.anytime = has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD") || has("PROPAGATE") || has("sigtrap")
-	l.tying = has("tie") || has("dbmopen")
+	l.destroys = has("DESTROY") || has("AUTOLOAD")
+	other := has("PROPAGATE") || has("sigtrap")
+	l.anytime = other || l.destroys || has("SIG") || has("tie")
+	ties := after(src, "tie", -1)
+	l.followsTies = !has("tied") && !has("TIEHANDLE") && !slices.ContainsFunc(ties, func(at int) bool { return !tiesScalar.Match(src[at:]) })
+	l.tying = !l.followsTies || has("dbmopen")
 	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
 	l.reimports = importedLater.Match(src)
@@ -163,9 +170,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
-	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.anytime
+	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || other
 	l.required = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t")
 	l.strangers = l.required || len(unread) > 0 || l.exports
+	l.followsTies = l.followsTies && !l.strangers
 	l.gotos = has("goto")
 	l.evalled = has("re") && evalsPatterns.Match(src)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
@@ -219,7 +227,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(l.packages)) {
-		here := !brought[name]
+		here := !brought[name] && (name == "main" || name[0] < 'a') // perl has some of its own
 		for i := range len(name) {
 			here = here && !(name[i] == ':' && brought[name[:i]])
 		}
@@ -229,6 +237,17 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.flagged = has("re") && flagsAsUsed.Match(src)
 	l.bodies = append(l.bodies, body{parent: none})
 	l.start(l.entry(0))
+	if has("SIG") {
+		l.handlers = l.newCell(cell{name: "%SIG", sigil: '%', body: none, global: true})
+		l.signals(root)
+	}
+	if l.destroys {
+		l.inBody(true, true, func() { // perl has blessed each qr// itself
+			class := Operand{kind: literal, fixed: text("Regexp")}
+			l.class("Regexp")
+			l.destroyed(root, result(l.emit(root, Op{Kind: opBuiltin, Name: "bless", Context: ScalarContext, Args: []Operand{l.made(root, one(Regex)), class}, site: l.site('&')})))
+		})
+	}
 	l.statements(root, 0, len(src), VoidContext, false)
 	l.stop()
 	for len(l.later) > 0 {
@@ -260,8 +279,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.Program.vars[f.v].unset = has("DESTROY") || has("AUTOLOAD") || l.strangers || l.unseen
 		}
 	}
+	l.othersObjects()
 	l.joinLabels(len(after(src, "goto", -1)))
-	l.open = l.open || l.globs
+	l.tiedElsewhere()
+	l.open = l.open || l.globs || has("tie") && !l.followsTies || l.Program.tied
 	l.finish()
 	return l.Program, l.asked
 }

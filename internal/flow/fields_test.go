@@ -12,6 +12,7 @@ func TestClasses(t *testing.T) {
 		"ADJUST is given the object":        "my ($n, $s);\nclass A { ADJUST { $n = [@_]; $s = $self } }\nA->new;\nmy $e = $n->[0];\n#: $e  Undef\n#: $s  Undef | Object",
 		"the last of two values":            "class A { field $x :param :reader; }\nmy $x = A->new(x => {}, x => [])->x;\n#: $x  ArrayRef",
 		"an odd number of values":           "class A { field $x :param :reader = 1; }\nmy $x = A->new('x')->x;\n#: $x  Undef",
+		"names that are not known":          "class A { field $x :param :reader = []; }\nmy $x = A->new(@ARGV)->x;\n#: $x  Undef | Str | ArrayRef",
 		"names in a list":                   "class A { field $x :param :reader = 1; }\nmy @l = ('x', []);\nmy $x = A->new(@l)->x;\n#: $x  Str | ArrayRef",
 		"names in a hash":                   "class A { field $x :param :reader = 1.5; }\nmy %h = (x => []);\nmy $x = A->new(%h)->x;\n#: $x  Num | ArrayRef",
 		"a name of its own":                 "class A { field $x :param(size) :reader(get); }\nmy $x = A->new(size => [])->get;\n#: $x  ArrayRef",

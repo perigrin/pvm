@@ -81,7 +81,7 @@ func (x *cell) named() bool {
 // spill answers outFact, and has out all that such a place holds.
 func (r *run) spill(p varID) Type {
 	x := &r.vars[p]
-	if r.facts[r.now].typ.none() && !(x.topic && r.topics) && !(x.named() && r.opened()) {
+	if r.facts[r.now].typ.none() && !(x.topic && r.topics) && !(x.named() && r.opened()) && !x.given {
 		return Type{}
 	}
 	switch x.sigil {

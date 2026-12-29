@@ -80,6 +80,7 @@ func (l *lowerer) creates(n node, k *keyword) {
 	l.moved(n, "shift", nil, ScalarContext)
 	self := Operand{kind: variable, v: l.declare("$self", -1-l.at-n.Span().Start)}
 	l.write(n, self, result(l.emit(n, Op{Kind: opNew, Name: "object", Type: one(Object), site: l.site('$'), pkg: l.newClass(pkg)})))
+	l.destroyed(n, self)
 	args := l.allOf(n, "@_", ListContext)
 	b := &l.bodies[l.body]
 	b.byName, b.before = l.site('%'), 1

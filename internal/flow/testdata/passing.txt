@@ -1,5 +1,5 @@
-types 415 of 448
-widest 46 of 705
+types 420 of 448
+widest 40 of 705
 reports 0
 
 a write replaces what its own name held
@@ -56,6 +56,7 @@ chop writes
 a signal handler may write between any two operations
 DESTROY may write where a value is dropped
 an overloaded operator is a call
+reading a tied variable is a call
 looking at a variable through a reference does not write it
 defined removes undef, and only undef
 or die proves its test for what follows
@@ -125,6 +126,7 @@ a default by || may write the caller's object
 bits of undef are a string without the bitwise feature
 a tied array is no array
 a default drops the undef of an element
+a default does not drop the undef of a tied variable
 counting up from undef gives a number
 a list after => can add keys of its own
 a list in scalar context keeps its last value
@@ -143,6 +145,7 @@ an operator does not replace an unseen operand
 an unseen value may be of a class known to break the contract
 an overload that breaks its operator's contract is an error perl does not report
 what comes from outside is a string
+a method missing from an object's class runs its `AUTOLOAD`
 a sub that is assigned while the program runs is not there before
 the block of `any` may write what it looks at
 a default with `//=` replaces an undef that was given
@@ -193,6 +196,7 @@ one bless that runs twice on one object
 a call that is not given the variable keeps what a test proved
 a test narrows a variable that a closure can write
 a write through a reference ends what a test proved
+a signal handler may write at any time
 a test narrows a field
 an element with a key in a variable
 another container behind the same name
@@ -344,6 +348,7 @@ an element is made through a choice
 an index from the end names another element once the array grows
 a sub that pushes moves what an index from the end names
 a sub that reads its argument may write the array by its name
+a new that dies leaves unset fields to DESTROY
 a hash that is spread into another keeps the keys after it
 a builtin without an operand tests the topic
 wantarray in an eval asks of the eval

@@ -129,6 +129,9 @@ func (l *lowerer) global(text string, ours bool) varID {
 		}
 		return v
 	}
+	if sigil == '%' && name == "SIG" {
+		return l.handlers
+	}
 	l.globs = l.globs || strings.HasSuffix(text, "::") && !l.quiet // the names of a package, each with its glob
 	if !followed.MatchString(name) || special.MatchString(name) || sigil == '$' && sortName.MatchString(name) {
 		return 0

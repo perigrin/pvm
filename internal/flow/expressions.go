@@ -2441,6 +2441,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		for _, a := range args {
 			all = append(all, l.expr(a, ListContext))
 		}
+		if name == "die" {
+			l.warned(n, all)
+		}
 		op := Op{Kind: opBuiltin, Name: name, Args: all, lends: l.lendsOf(l.union(all)), loses: true}
 		if l.anytime || l.strangers { // a handler
 			op.runs = runsAny
@@ -2492,7 +2495,15 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 	case "eval":
 		return l.evalString(n, ctx, l.topicOr(n, args, 0))
 	case "tie", "untie", "dbmopen", "do", "require", "dump":
+		if l.followsTies && !l.quiet && name == "tie" && len(args) > 1 {
+			if v := l.expr(args[0], ScalarContext); v.kind == variable {
+				return l.tie(n, v, l.each2(args[1:]))
+			}
+		}
 		all := l.each2(args)
+		if l.followsTies && name == "untie" { // whose calls `tie` has
+			return l.made(n, one(Scalar))
+		}
 		l.tied(all)
 		return l.call(n, all, ctx, "")
 	case "shift", "pop", "push", "unshift", "splice", "delete":
@@ -2768,6 +2779,8 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		}
 	case "write": // a format
 		op.runs = runsAny
+	case "warn":
+		l.warned(n, op.Args)
 	case "split":
 		if l.evalled {
 			l.evalString(n, VoidContext)
@@ -2793,6 +2806,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		if s := l.operand(op.Args[0]); len(s.vars) > 0 || len(s.refs) > 0 {
 			l.write(n, op.Args[0], result(id))
 		}
+		l.destroyed(n, result(id))
 	}
 	return result(id)
 }

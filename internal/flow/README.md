@@ -222,7 +222,16 @@ list, of a sub, in a `foreach` and of an element that is reached by a reference.
 These are lowered, and have a wide type:
 
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
-- tied variables: any value;
+- tied variables: any value, but for a scalar that is tied by its own name (`tie my $x, ...`) to a class of the file, where
+  no other kind of `tie`, no `tied` and no `TIEHANDLE` is in the file: that has what `FETCH` gives, at any time
+  (`perlcalls.go`). So these programs come out wider than they ask for: "a tied hash gives what FETCH gives", "a tied handle
+  calls its class", "a read before the tie" and "a STORE that dies ends the path";
+- what perl calls by itself (a `DESTROY`, an `AUTOLOAD` in its place, a handler in `%SIG`) may run between any two
+  operations, and what it writes is seen everywhere. It is given each object that the file makes, and each message or object
+  of a `warn` or a `die`. A `DESTROY` in a class whose objects perl makes itself (`UNIVERSAL`, those of a handle, and those
+  whose names start with a small letter), or in any class where code that is not in the file runs, is given any value.
+  "perl calls a warn handler" has an Undef that it does not ask for, as elements of `@_` are not followed in such a file;
+- a name as a handler (`$SIG{INT} = "main::f"`, and `"IGNORE"` too) may be that of any sub;
 - the body of `new` is one for all of its calls: "a field that is given runs no initialiser" has a call that gives the field
   and one that does not, and what the initialiser writes is seen after the first too;
 - "the names given to new may not be known" asks for no Undef, and perl gives one: a name without a value only warns
@@ -235,8 +244,6 @@ These are lowered, and have a wide type:
 - a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to;
 - what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
   may have a number for a name" and "a bless into a class that is not known";
-- a file with an `AUTOLOAD` runs it at any time, as a `DESTROY` may be missing: "a method missing from an object's class
-  runs its `AUTOLOAD`";
 - a call that writes one element of what it is given writes each one of the same key: "an element is narrowed until a sub
   that may write it runs";
 - a sub with a prototype takes any value where a call stands before the prototype, or the text has two of them for the
