@@ -261,8 +261,8 @@ type moment struct {
 
 func (l *lowerer) now() moment { return moment{l.cur, OpID(len(l.ops)), l.matches} }
 
-// putBack has each group what it had at m, as perl does at the end of a block.
-func (l *lowerer) putBack(n node, m moment) {
+// putGroupsBack has each group what it had at m, as perl does at the end of a block.
+func (l *lowerer) putGroupsBack(n node, m moment) {
 	if len(l.groups) > 0 && l.matches > m.matches && !l.quiet {
 		l.setsGroups(n, l.putsBack(m))
 	}
@@ -279,7 +279,7 @@ func (l *lowerer) scoped(n node, inside func() Operand) Operand {
 	if l.matches > from.matches && x != (Operand{}) && slices.ContainsFunc(l.operand(x).vars, func(v varID) bool { return l.Program.vars[v].group > 0 }) {
 		x = result(l.emit(n, Op{Kind: opArm, Context: ListContext, Args: []Operand{x}, Keep: [2]Members{everything}})) // a copy
 	}
-	l.putBack(n, from)
+	l.putGroupsBack(n, from)
 	return x
 }
 

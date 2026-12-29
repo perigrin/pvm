@@ -406,7 +406,7 @@ var (
 		{"L#: for (V, E) {\nB}", "L#: foreach my V (V, V) {\nB}", "$_ = E for V, V;", "$_ = E for reverse V, V;", "$_ = E for (V, V) x 2;",
 			"$_ = E for grep { C } V, V;", "$_ = E for sort { 0 } V, V;", "L#: for my (V, V) (V, E, V) {\nB}", "$_ = E for map { $_ } V;", "J if C;"},
 		{"my $f# = sub {\nB};\n$f#->();", "$fn = sub { V = E } if C;", "$fn->();", "poke(V);", "f#(V);\nsub f# {\nB}", "sub f# {\nB}\nf#();", "$ref = \\V;\n$$ref = E;", "$ref->$* = E if ref $ref;"},
-		{"push A => E;", "A = (V => E);", "bless V => 'K' if ref V;", "pipe(my ($p#, $q#));\nV = $q#;", "pipe(V, V);", "pipe((V, P));", "my %b#;\nBEGIN { $b#{k} = E }\nV = $b#{k};", "BEGIN { V = E }",
+		{"push A => E;", "A = (V => E);", "bless V => 'K' if ref V;", "{\nmy $t# = V;\nif (!defined builtin::blessed($t#)) {\nmy @t# = ($t#);\nbless V => 'K' if ref V;\n? $t#\n? $t#[0]\n}\n}", "pipe(my ($p#, $q#));\nV = $q#;", "pipe(V, V);", "pipe((V, P));", "my %b#;\nBEGIN { $b#{k} = E }\nV = $b#{k};", "BEGIN { V = E }",
 			"V = b#();\nmy (@b#, $b#);\nsub b# { $b#[0] = E; $b# = E }\nV = $b#[0];\nV = $b#;", "for my $o# (pos(V), V) { $o# = E; V = $o# }"},
 		{"G#:\nmy $g#;\nmy @g#;\nV = $g#;\nV = $g#[0];\n$g# = E;\n$g#[0] = E;\ngoto G# if C && $main::n++ < 60;", "G#:\nmy V;\nB goto G# if C && $main::n++ < 60;"},
 		{"V = block_it { V = E; return E if C; E } V;", "block_it { V = E; die if C; V = E } 1;", "my @l# = block_it { V = $_[0]; E } V, E;\nV = $l#[1];"},
@@ -508,6 +508,36 @@ var (
 			"for my $k# ($1, $2) {\n? $k#\nV =~ /(a)|(.)/;\n? $k#\n}", "my $k# = \\$1;\nV =~ /(a)|(.)/;\n? $$k#", "sub { V =~ /(a)|(.)/;\nV = $_[0];\n? $1\n}->($1);\n? $2", "V = 'ab';\nV =~ s{(a)|(.)}{B$2 // 'z'}e;\n? $1\n? $2", "V =~ $re;\n? $1", "V =~ //;\n? $1", "{\ndefer {\nV =~ /(a)|(.)/;\n? $1\n}\nV =~ /(.)/;\n? $1\n}\n? $1",
 			"my $k# = 'x1, y2';\nwhile ($k# =~ s/(\\w)(\\d)?//) {\n? $1\n? $2\n}\n? $1", "my @k# = map { /(a)|(.)/; $1 } V, V;\n? $k#[0]\n? $1", "my ($k#) = sort { V =~ /(a)|(.)/; $1 ? 1 : 0 } 1, 2;\n? $1", "eval q{V =~ /(a)|(.)/};\n? $1", "V .= 'b' if (V =~ /(a)|(.)/)[1];\n? $1\n? $2"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
+		{"our $u# = E;\n{\nlocal $u# = E;\nB\nV = $u#;\n}\nV = $u#;", "our $u# = E;\neval {\nlocal $u# = E;\nV = $u#;\nB\ndie if C;\n};\nV = $u#;",
+			"our $u# = E;\nsub u# { V = $u# }\nfor (1, 2) {\nlocal $u# = $u#;\nV = $u#;\n$u# = E if C;\nu#();\nlast if C;\n}\nV = $u#;", "our $u# = E;\n{\nlocal $u#;\nV = $u#;\nlocal $u# = E;\nV = $u#;\n}\nV = $u#;",
+			"our $u# = E;\nmy $v# = \\$u#;\n{\nlocal $u# = E;\n$$v# = E;\n}\nV = $u#;", "our $u# = E;\nV = do { local $u# = E; $u# };\nV = $u#;", "our $u# = E;\nsub u# { local $u# = E; return $u# if C; E }\nV = u#();\nV = $u#;",
+			"our $u# = E;\nV = eval { local $u# = E; return $u# if C; die if C; $u# };\nV = $u#;", "our $u# = E;\n{\nlocal $u# = E if C;\nV = $u#;\n}\nV = $u#;", "our $u# = E;\nsub u# { $u# = E }\n{\nlocal $u# = E;\nu#();\nV = $u#;\n}\nV = $u#;"},
+		{"my $x# = E;\neval {\n$x# = E;\nmy $t# = OP;\n$x# = E;\nV = $x#;\n1 };\n? $x#", "my $x# = E;\neval {\n$x# = E;\nOP;\n$x# = E;\nOP;\n$x# = E if C;\n1 };\n? $x#", "my $x# = E;\ntry {\n$x# = E;\nOP if C;\n$x# = E;\n} catch ($e) {\n? $x#\n}\n? $x#",
+			"my $x# = E;\nfor my $t# (E, 1) {\neval { $x# = E; $t# = E; $x# = E };\n? $x#\n}", "my $x# = E;\neval { eval { $x# = E; OP; $x# = E }; $x# = E if C; OP };\n? $x#", "my $x# = E;\neval { $x# = [E, $x#]; $x# = { a => $x# }; $x# = \\$x#; 1 };\n? $x#",
+			"my @x# = E;\neval { @x# = (E, E); OP; $x#[0] = E; OP; push @x#, E };\n? $x#[0]\n? $x#[1]", "eval {\nV->();\n? W\nB};", "eval {\nV->isa('X');\n? W\nV = E;\n};\n? W", "eval {\n$h{k}->(E);\n? $h{k}\n&{$h{k}}(V);\n? $h{k}\n};",
+			"eval {\nV->(V = E);\n? W\n};", "my $t#;\nV = defined $$t# ? 1 : 0;\nV = $t#;", "my $t#;\neval { V = ref $$t#; V = E };\nV = $t#;\n? $p\n? $q\n? $r\n? $s"},
+		{"WS\nV = w#();\n(V) = w#();\nw#();\nV = V;", "WS\nsub x# { TW }\nV = x#();\n(V) = x#();\nx#();\n? $w#", "WS\nsub x# { TW; }\nx#();\n? $w#", "WS\nsub x# { TW }\nV = [x#()];\n? $w#", "WS\nsub x# { return TW }\nsub y# { x#() }\nV = (y#())[0];\n? $w#",
+			"WS\nV = do { TW };\n? $w#", "my $w# = 1;\nmy $x# = sub { $w# = wantarray; TW };\nV = $x#->();\n? $w#\n(V) = $x#->();\n? $w#\n$x#->();\n? $w#\nsub w# { wantarray ? E : E }", "WS\nfor (1) { TW }\n? $w#", "WS\nsub x# { for (1) { TW } }\nV = x#();\n? $w#"},
+		{"(V, V) = @a[KX, KX];", "(V, V) = @a[KX, C ? 0 : 1];", "(V, V) = @h{qw(k l)};", "(V, V) = @$d[KX, KX];", "(V, V) = @{$d->[1]}{'k', 'l'};", "V = @a[KX, KX];", "@a[KX, KX] = (E, V);", "@h{'l', 'k'} = (E, E);", "(@h{'l', 'k'}, V) = (E, E, V);",
+			"(V, V) = (E, V, E)[KX, KX];", "(V, V) = ((@a, A)[KX, KX], E);", "V = [(A)[KX, KX], E];\n(V, V) = @{[(grep { C } V, E)[KX, KX], E]};", "V = (E, V)[KX, KX];", "for my $e# (@a[KX, KX], @h{'k', 'l'}) {\n? $e#\n$e# = E if C;\n}", "poke(@a[KX, KX], V);",
+			"(V, V) = (sort { $a <=> $b } A, V);", "(V, V) = (reverse(V, E), E);", "(V, V) = (sort(grep { C } A), E);", "(V, V) = reverse sort { V = E; 0 } V, E;", "($p, V) = (reverse, E) for V;", "(V, V) = ((sort { $a cmp $b } 'k', V), E);"},
+		{"my %d# = (k => E, x => V);\n%h = (%d#, l => E);\n? $h{k}\n? $h{x}", "%h = (l => V, %h);\n? $h{k}\n? $h{l}", "%h = (E, %h);\n? $h{k}\nV = (values %h)[0];", "%h = (A, %h, k => E);\n? $h{k}\nV = (values %h)[1];", "V = {%h, (C ? (k => E) : ()), %h, x => V};", "%h = (%{$d->[1]}, k => E);", "%h = ((C ? () : V), %h);\nV = (values %h)[0];"},
+		{"(V, V) = (V =~ /a/g, E);", "(V, V) = ('aba' =~ /a/g, V);", "(V, V) = 'aba' =~ /a|(b)/g;", "V = qr/(b)|a/;\n(V, V) = 'aab' =~ /V/g;", "for my $e# (V =~ /./g) {\n? $e#\n}", "'xy' =~ /(y)|x/;\n(V, V) = 'xy' =~ //g;", "(V, V) = ('ab' =~ /a/, E);", "for my $e# ('aba' =~ /a|(b)/g) {\n? $e#\n}", "(V, V) = ('ab' =~ /b/x, V =~ /z/);"},
+		{"sub m#($x, :$k = E, :$l) {\n? $x\n? $k\n? $l\nV = $k; $l }\nV = m#(V, l => E, k => E);\nV = m#(E, l => V);", "sub m#($x, :$k //= E, :$l ||= V) {\n? $k\n? $l\n[$k, $l] }\nm#(V, %h);\nmy @m# = (V, 'l', E);\nm#(@m#);\nV = m#(C ? (E, k => V) : (V, l => V));", "sub m#(:$k = E, %r) {\n? $k\n? $r{l}\n$k }\nm#(%h, l => E);\nm#((C ? 'k' : 'l') => V, l => V);\nV = \\&m#;",
+			"sub m#($x, :$k = V) {\n? $k\n$k = E; $x }\nmy %m# = (V, 'k');\nm#(%m#, E);\nsub n# { &m# }\nn#(V, k => E);\nm#(V, k => V, k => E);"},
+		{"V =~ s/a/V = E; 'b'/e;", "V =~ s/./V = E; E/ge;", "for my $e# (1, 2) { V =~ s/./V = E; last if C; 1/e }", "eval { V =~ s/a/V = E; die if C; 1/e };", "$a[1] =~ s/^/V = E; @a = () if C; 1/e;", "$h{k} =~ s/^/%h = (); 1/e;", "V = '$p = E; 1';\nV =~ s/^/$q/ee;", "V =~ s/z/V = []/e;", "V = V =~ s/a/V = E/er;", "sub { $_[0] =~ s/^/V = E; 1/e }->(V);"},
+		{"V = \"\\x30\" ? E : E;", "V = \"\\60\" || E;", "V = \"\\\\\" eq '\\\\' ? E : E;", "V = '\\'' eq \"'\" && E;", "V = \"\\x{30}\\0\" ? E : E;", "V = \"\\t5\" + 0;", "V = \"\\n\" == 0 ? E : E;", "V = $h{\"\\x6b\"};", "$h{\"\\154\"} = E;", "V = \"\\$p\" eq '$p' ? E : E;"},
+		{"sub d# {\ndefer {\nV = E;\n}\nV = E if C;\nreturn 5 }\nd#();\n? W", "my $d# = 1;\nsub d# { defer { $d# = [] } return 5 }\nd#();\n? $d#", "my $d# = 1;\nmy $f# = sub { defer { $d# = V } $d# = 'a'; return };\n$f#->();\n? $d#", "my @d#;\nsub d# { try { return 1 } catch ($e) { } finally { push @d#, V } }\nd#();\n? $d#[0]", "my $d# = 1;\nsub d# { defer { $d# = {} } eval { return 1 }; return $d# }\nmy $e# = d#();\n? $d#\n? $e#",
+			"my $d# = sub {\ndefer { poke(V) }\nV = E;\nreturn };\n$d#->();\n? W", "sub d# {\ntry {\nV = E;\nreturn 1 } catch ($e) { } finally {\nV = E;\n} }\nd#();\n? W",
+			"sub d# { defer { V = E } goto &two }\nV = d#(V, E);\n? W", "for my $e# (1, 2) {\ndefer { V = E }\neval { V = E; last if C };\nV = E;\n}\n? W", "sub d# {\ndefer { V = E }\nfor my $e# (1, 2) { eval { return 1 if C }; return V }\n}\nV = d#();\n? W"},
+		{"my @q# = (E);\nfor my $e# (@q#) {\n? $e#\npush @q#, E if @q# < 4;\n}\nV = $q#[2];\n? W", "my @q# = (E);\nmy $r# = \\@q#;\nfor my $e# (@$r#) {\nV = $e#;\npush @$r#, E if @q# < 4;\n}\n? $q#[2]\n? W", "my @q# = (V);\nfor my $e# (@q#) {\nunshift @q#, E if @q# < 4;\n}\n? $q#[2]",
+			"my $q# = [V];\nsub more# { push @$q#, E if @$q# < 4 }\nfor my $e# (@$q#) {\nmore#();\nV = $e#;\n}\n? $q#->[2]\n? W", "my @q# = (V, E);\nfor my ($e#, $f#) (@q#) {\n? $f#\n$q#[@q#] = E if @q# < 5;\n}\n? $q#[4]"},
+		{"my $w#;\nsub w# { $w# = wantarray; E }\nV = do { try { w#() } catch ($e) { } };\n? $w#", "my $w#;\nsub w# { $w# = wantarray; E }\nV = do { V = E; w#(); sub u# { } };\n? $w#\n? W", "my $w#;\nsub w# { $w# = wantarray; E }\nV = [do { ::w#(); package main; }];\n? $w#", "my $w#;\nsub w# { $w# = wantarray; E }\nV = [do { w#(); sub u# { } }];\n? $w#\n? W", "my $w#;\nsub w# { $w# = wantarray; E }\nsub u# { package main { w#() } }\nV = u#();\n? $w#\n? W",
+			"V = V =~ qr/a/;\n? W", "(V, V) = 'ab' =~ qr/(b)|z/;\n? W", "V = 'ab' !~ qr/b/;\n? W", "V = E if 'ab' =~ qr/z/;", "(V, V) = ('ab' =~ qr/b/, E);\n? W"},
+		{"my @p# = ('(b)');\n(V, V) = 'ab' =~ /@p#/;\n? W", "our @p# = ('a|(b)');\n(V, V) = 'ab' =~ /@main::p#/;\n? W", "my @p# = ('(b)', E);\nfor my $e# ('abb' =~ /@{p#}/g) {\n? $e#\n}", "my @p# = (E, V);\nV = \"@p#\";\nV =~ s/a/@p#/;\n? W"},
+		{"for my $e# (A) {\npush A, E if $main::n++ < 60;\n? $e#\nV = $e#;\n}", "my $y# = E;\nmy $z# = sub { $y# = E };\nif (defined $y#) {\nid(E);\n? $y#\n$z#->() if C;\n? $y#\n}", "my $y# = E;\nsub y# { $y# = E if C }\nsub z# { y#() if C; 1 }\n$y# = E;\ntwo(E, V);\n? $y#\nz#();\n? $y#",
+			"my $y# = E;\nsub y# { $_[0]->() if ref $_[0] }\n$y# = E;\ny#(E);\n? $y#\ny#(sub { $y# = E });\n? $y#", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\nst#();\nV = E;\n}\n? $p\n? $q\n? $r\n? $s\nsub st# { last if C }", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\n}\n? $p\n? $q\n? $r\n? $s"},
+		{"sub g# { my $t# = E; goto M# if C; $t# = E; goto N# if C; $t# = E;\nM#:\n? $t#\n$t# = [$t#] if C;\nN#: $t# }\nV = g#();", "eval {\nV = E;\ngoto M# if C;\nB};\nV = E;\nM#:\n? $p\n? $q\nV = E;", "V = E;\nM#:\n? $p\n? $q\nif (C && $main::n++ < 60) { V = E; goto M# }"},
 		// ways to reach a place that is not named: each writes, and is read after
 		{"sub n# { $_ = E if C }\nn#() for V, A;", "sub n# { $_ = E }\nfor (V) {\nn#();\nV = $_;\n}", "sub n# { chop; tr/a/b/ }\nn#() for V;", "$_ = V;\nsub n# { $_ = E }\nn#();\nV = $_;", "sub n# { $_ = E }\nn#() for values %h;",
 			"for (P) {\n$fn->();\nmy $n# = sub { $_ = E };\n$n#->();\n}", "our $j#;\nsub n# { $j# = E }\nfor $j# (V, A) { n#() }", "{\nlocal *_ = \\V;\n$_ = E;\n}", "my @t# = map { sub { $_ = E }->(); $_ } A;\nV = $t#[0];"},
@@ -549,6 +579,17 @@ var (
 		`(?:\bA\b|@[ab]\b|@main::a\b|'main::a'\}|@w#|%h)[^=;{\n]* = `)
 )
 var constantName = regexp.MustCompile(`\bN[013SENU]\b`)
+
+// asking is a sub w# that has what it is asked for, and tails are what may end one that calls it.
+var (
+	asking = strings.Split("my $w#;\nsub w# { $w# = wantarray; return E if $w#; E }|my $w#;\nsub w# { $w# = wantarray ? [] : defined(wantarray) ? 1 : 'a'; $w# }|my $w#;\nsub w# { if (wantarray) { return ([], E) } unless (defined wantarray) { $w# = E; return } $w# = {}; 1 }|"+
+		"my $w#;\nsub w# { $w# = eval { wantarray ? E : [] }; wantarray ? {} : 'a' }|my $w#;\nsub w# { my @l = sort { $w# = wantarray // {}; 0 } 1, 2; !wantarray and return []; ($w#, 1) }|my $w#;\nsub w# { eval { $w# = wantarray // {}; $w# } }", "|")
+	tails = strings.Split("w#()|return w#()|C ? w#() : E|w#() || w#()|(w#(), w#())|goto &w#|&w#|eval { w#() }|return eval { w#() }|do { w#(); w#() }|[w#()]|!w#()|(w#())[0]|if (C) { w#() } else { E }|w#() if C|w#() or w#()|"+
+		"eval { w#(); 1 } or w#()|return (1, w#())|my ($x) = w#()|my $x = w#()|scalar(w#())|reverse w#()|try { w#() } catch ($e) { }|$w# = wantarray|w#() // w#()|(w#()) x 2|\"@{[ w#() ]}\"|w#() && w#()|{ w#() }|unless (w#()) { w#() }|map { w#() } 1|return map { $w# = wantarray } 1|eval { return w#() }|return do { 1; return do { 1; return do { 1; return do { 1; w#() } } } }", "|")
+)
+
+// dying is what may die, in an eval of the statements above.
+var dying = strings.Split("die|@{V}|%{V}|${V}|${id(E)}|@{id(E)}|id(E)->[0]|V->[0]|V->{k}|(V = E)|sqrt(V)|V % V|V->()|(V . 'a')|$sub->(V, E)|c()|sort(@{V})|[@{V}]|$ref->$*|push(@{V}, 1)|(P = E)|(local $_ = E)", "|")
 
 // maker makes one random program.
 type maker struct {
@@ -637,7 +678,7 @@ func (m *maker) part(from []string) string {
 	}
 }
 
-var part = regexp.MustCompile(`\b[VWPAECJB]\b|\$#a|#|(?m:^\? )`)
+var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|KX|WS|TW)\b|\$#a|#|(?m:^\? )`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
@@ -668,6 +709,14 @@ func (m *maker) fill(s string, depth int) string {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
 			}
 			return m.fill(m.part(m.exprs), depth-1)
+		case "KX":
+			return m.pick([]string{"0", "1", "0", "1", "2", "-1", "7"})
+		case "WS":
+			return strings.ReplaceAll(m.fill(strings.ReplaceAll(m.pick(asking), "#", "~"), 1), "~", own)
+		case "TW":
+			return strings.ReplaceAll(m.fill(strings.ReplaceAll(m.pick(tails), "#", "~"), 1), "~", own)
+		case "OP":
+			return m.fill(m.part(dying), 0)
 		case "C":
 			if depth <= 0 {
 				return "c()"

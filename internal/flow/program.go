@@ -113,6 +113,7 @@ type Op struct {
 	direct, perhaps bool
 	// loses is whether outside code gets all that it lends.
 	loses bool
+	looks bool // whether it is of a question, and no part of the program
 	// until is where the loop ends that op, the start of a turn, is in.
 	until OpID
 	// made is, for an opPlace, whether something is to be written there, so that perl makes it where there is none.
@@ -197,13 +198,19 @@ type edge struct {
 	arm  uint8
 }
 
+// strays is the arm by which a call leaves a loop around it.
+const strays = 2
+
 // body is the program's file or one sub. named is whether it may be called before the code around it has run.
 type body struct {
 	parent bodyID
 	named  bool
-	early  bool  // perl runs it as it compiles the file, before a `my` that it writes to
-	args   varID // its @_, where it is a sub that has one
-	code   varID // the place of the sub itself, where it is one
+	early  bool   // perl runs it as it compiles the file, before a `my` that it writes to
+	args   varID  // its @_, where it is a sub that has one
+	code   varID  // the place of the sub itself, where it is one
+	runs   []OpID // the operations of it that may run code
+	byName varID  // a hash of what its calls give by name, where it has parameters for that
+	before int    // how many arguments stand before those
 	// compares is how it gets the two values that a sort has it compare, or 0 where that is not known.
 	compares comparing
 	// takes is how many of its statements name a parameter, taken how many arguments these take, and signed whether they are
@@ -224,8 +231,10 @@ type cell struct {
 	any bool
 	// loosely is whether it is put back as it was at the end of a scope, so that any read may have what it ever has.
 	loosely bool
-	input   bool // @ARGV or %ENV
-	group   int  // which group of the last match it is, as $1 is, or 0
+	group   int // which group of the last match it is, as $1 is, or 0
+	// restored is whether an operation puts it back so. What other names it has stay with the value it had.
+	restored bool
+	input    bool // @ARGV or %ENV
 
 	self places // it alone
 
@@ -235,6 +244,7 @@ type cell struct {
 	codes   []bodyID // of a sub: what has its name
 	unknown bool     // and whether something else may
 	proto   bool     // whether a prototype changes what it is given
+	callee  bool     // whether something calls it by its name
 	argsOf  bodyID   // whose @_ it is, or none
 	part    bool     // whether what is written there is put in a part of a string
 
@@ -307,6 +317,7 @@ type Program struct {
 	coded     bool // it has a pattern with code in it, where $_ is what is matched
 	required  bool // it is a module, which other code loads
 	repeats   bool // an empty pattern may match with the one before it, and set its groups
+	strays    bool // it may leave a loop from a sub that is called in it
 	gotos     bool // it has a goto, which may reach any label
 	input     bool // it may write @ARGV or %ENV, which else hold strings
 	strict    bool // a string is no reference
@@ -468,6 +479,9 @@ func (p *Program) finish() {
 				p.defines(id, v)
 			}
 		}
+		if op.Kind == opCall {
+			p.vars[op.code].callee = true
+		}
 		def := func(v varID) {
 			p.defines(id, v)
 			x := &p.vars[v]
@@ -518,6 +532,7 @@ func (p *Program) finish() {
 		if x.base != 0 {
 			x.shared = x.shared || p.vars[x.base].sigil == '$' || p.vars[x.base].shared || p.vars[x.by].shared
 		}
+		x.loosely = x.loosely || x.restored && (len(x.lentBy)+len(x.namedBy) > 0 || x.aliased || x.standsFor.some() || p.strangers || p.anytime || p.strays)
 		x.shared = x.shared || x.global || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.borrows()
 		x.anytime = x.anytime || x.shared && p.anytime
 		if x.group > 0 { // it is written by matches alone, and those of other code are its own
@@ -626,6 +641,10 @@ func (p *Program) again(id, d OpID) {
 
 // strike notes which kinds of place op may write without their names.
 func (p *Program) strike(id OpID, op *Op) {
+	if op.runs >= runsObject {
+		b := &p.bodies[p.blocks[op.block].body]
+		b.runs = append(b.runs, id)
+	}
 	var kinds [4]bool
 	if op.runs != runsNothing || op.onto.other || len(op.onto.taken) > 0 {
 		kinds = [4]bool{true, true, true, true}

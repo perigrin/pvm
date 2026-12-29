@@ -77,7 +77,10 @@ which all that a place leads to is out with it: the loop starts it for each plac
 `TestAskingDoesNotMatter` compares a question alone with all questions and all facts.
 
 A sub has one body for all of its calls: `argsFact` and `givenFact` join what they give, `returnFact` what it gives
-back in each context. So recursion needs no bound.
+back in each context. So recursion needs no bound. `wantedFact` is what the calls want of it, by which `wantarray` is
+known there (`saysFact` for each block, as a test of it leaves less), and only what is reached for a context is given
+back in it. What a call gives by name, to a sub with named parameters, is written to a hash of the sub (`body.byName`),
+as a list is to a hash in `fill`.
 
 A parameter that the text of its sub only reads as a number, or only as a string, has that type whatever the calls pass,
 and beside it only an object (`params.go`). `readOnly` finds them before the loop, by all operations that mention the
@@ -88,6 +91,13 @@ that is to have such a parameter must have no probe on it.
 An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
 (`opPlace`) and read later.
+
+A call runs the subs that its operand leads to, and those that they call: `ranFact` has them for each sub. Only what
+these write is written by it, unless one of them runs code that is not known.
+
+What an `eval`, a `try` or a scope with a `defer` or a `local` does where it is left by a `die` starts with an `opFailed`.
+It has what the variables have at each operation of the code before it that may die. `mayDie` (`loop.go`) names those
+that do not, and takes any other to.
 
 A test ends a block. `Op.Keep` is what is left of its operand where it holds and where it fails, and each edge knows by
 which arm it leaves.
@@ -175,12 +185,17 @@ list, of a sub, in a `foreach` and of an element that is reached by a reference.
 
 These are lowered, and have a wide type:
 
+- `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - methods, objects, overloads and tied variables: any value;
 - a sub with a prototype takes any value where a call stands before the prototype, or the text has two of them for the
   name, or one with `*`; and so does a sub that outside code may call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
   variables and named subs are such;
 - after a jump out of a block with a `defer`, or a `try` with a `finally`, what these write has any value;
-- `goto` to an expression is a call of it, and may reach any label too;
+- `goto` to an expression is a call of it, and may reach any label too. Where the file has one, or a `goto` that is not
+  lowered, each variable has at each label what it ever has; and so at a label that a `goto` in another sub names;
+- a package variable has what it ever has, wherever it is read, where the file has a `local` of it in a list, in an
+  expression or behind a test, one whose scope a `last`, `next`, `goto` or a `return` in an `eval` leaves, or one while
+  something has a reference to it. The same holds for each `local` where the file loads a module;
 - where the file assigns to a glob or looks into a package (`$main::{x}`), a package variable has any value, and a named
   sub may be any code. `*x = \$y`, `\@y`, `\%y`, `\&f` and `sub {...}` are followed, with `local` too, where `x` is a plain
   name; `*x = *y` and `*x = $ref` are not, and nor is `*x = \$y` where a scalar of the file may have a glob, as perl then gives
@@ -202,6 +217,15 @@ These are lowered, and have a wide type:
 - once other code may have a reference to what a variable leads to, it may have blessed it, and that is said for the time
   before too: "a write before the variable is given out is not seen by others". To tell the two apart, what each place
   holds would have to be known by point and not once for the run;
+- the variable that a call of an `:lvalue` sub stands for: a call gives a value and not the names of it, so an
+  assignment to it is a write to every place that is out. Following it needs the names that each `return` has, from
+  every sub, as an operand that only the loop knows (the program "an lvalue sub gives the variable");
+- where the file loads a module that is not read, that may call each named sub, and what these write has any value a call
+  may give ("wantarray in a sort block is undef", which loads `List::Util`);
+- a match in a list whose pattern has no group gives `Int`, as the program "a match gives what its groups found" says.
+  Perl gives its true value there, which is an `Int` too;
+- a slice keeps the positions of its keys where all are constants, and one that is deleted keeps none;
+- a string with `\N`, `\c`, `\U` and the like, or with an escape for a character that is not ASCII, is any string;
 - a value that may lead to more than 30 places may lead anywhere, and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
@@ -209,10 +233,14 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a number or a string as it is written may be an object, where a module that the file uses calls `overload::constant`
   for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen;
 - `use integer` is seen only in the file, and not where a module turns it on for the file;
+- a value that a test shows to be no object may be one all the same where something blesses what it leads to, unless that
+  is `bless {}` or `bless []`: which comes first is not looked at;
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
 - a group (`$1`) after a call by which code outside the file calls the same sub again;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
+- a `try` that ends in the declaration of a named sub, where its value is wanted as a list, as in
+  `my @z = do { try { ctx(); sub zz { 1 } } catch ($e) { } };`: perl calls `ctx` in list context, and it is taken to be void;
 - a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read
   as one that is not tied;
 - a sub of a module that has a `.tpm` gives what that declares, though another module that the file loads may put its own
@@ -223,6 +251,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in
   `($x xor (undef $y))` too. The list is taken to have all of them;
+- `my $x = undef $g;` leaves what `$g` had where that is a package variable, an element or `$$r`, and so does an
+  assignment to a variable that is there (perl 5.42.0 and 5.44.0). `$g` is taken to be undef after it, as it is after
+  `undef $g;` and `[undef $g]`;
 - a module that cannot be seen to do so may weaken a reference that it was given;
 - a loop over a list such as `reverse @x` that takes elements out of `@x`: the loop variable may be a freed scalar that
   perl has used again, and have any value. This is to stay so, as perl's own documentation warns against such code:

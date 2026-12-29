@@ -269,8 +269,8 @@ func (l *lowerer) pragma(how, module string, list node) {
 		}
 		for i := 0; i+1 < len(parts) && (all || len(parts) == 2); i += 2 {
 			name := l.text(down(parts[i], true))
-			if constantString(name) {
-				name = quoted(name).body
+			if s, ok := constantString(name); ok {
+				name = s
 			}
 			l.fix(name, l.lookAt(parts[i+1]), 0)
 		}
