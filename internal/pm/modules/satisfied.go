@@ -18,10 +18,16 @@ use Config;
 use Module::Metadata;
 my $self_contained = shift @ARGV;
 my @inc = @INC;
+# On Windows @INC has slashes and Config has backslashes for the same directory.
+sub plain {
+	my ($dir) = @_;
+	$dir = lc($dir) =~ tr{\\}{/}r if $^O eq "MSWin32";
+	return $dir;
+}
 if ($self_contained eq "true") {
-	my @own = split /\Q$Config{path_sep}\E/, $ENV{PERL5LIB} // "";
-	my %core = map { $_ => 1 } @Config{qw(privlibexp archlibexp)};
-	@inc = grep { my $dir = $_; $core{$dir} || grep { length && index($dir, $_) == 0 } @own } @INC;
+	my @own = map { plain($_) } grep { length } split /\Q$Config{path_sep}\E/, $ENV{PERL5LIB} // "";
+	my %core = map { plain($_) => 1 } @Config{qw(privlibexp archlibexp)};
+	@inc = grep { my $dir = plain($_); $core{$dir} || grep { index($dir, $_) == 0 } @own } @INC;
 }
 sub have {
 	my ($name, $needed) = @_;
