@@ -2137,7 +2137,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		default:
 			x = []Operand{l.allOf(n, "@_", ListContext)}
 		}
-		return l.call(n, x, ctx, "")
+		called := l.call(n, x, ctx, "")
+		l.ops[called.op].names.part = name == "substr" || name == "vec" || name == "pos"
+		return called
 	}
 	name = strings.TrimPrefix(name, "CORE::")
 	if len(name) == 2 && name[0] == '-' { // a test of a file

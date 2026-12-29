@@ -260,6 +260,7 @@ func TestImports(t *testing.T) {
 		"a tag":              "use Unread ':all';\n" + all,
 		"a tag among words":  "use Unread qw(abs :all);\n" + all,
 		"an option":          "use Unread 'abs', -foo => [1];\n" + all,
+		"substr after all":   "use Unread map { $_ } 'abs';\nmy $s = 'abc';\nfor my $r (substr($s, 1, 1)) {\n$r = undef;\n#: $r  Undef | Str\n}",
 		"names worked out":   "use Unread map { $_ } 'abs';\n" + all,
 		"one worked out":     "use Unread 'abs', lc 'TIME';\n" + all,
 		"in a sub":           "sub f { use Unread qw(time length) }\n" + all,
