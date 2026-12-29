@@ -294,10 +294,10 @@ func (r *run) group(id OpID, op *Op, v varID) Type {
 		}
 		return single(x)
 	case opPutBack:
-		t := r.before(blockID(op.Index), OpID(op.Step), v)
-		if t.none() && r.gotos { // it came in by a label
+		if r.rematches[id] { // a label in between leads here too
 			return r.callers(v)
 		}
+		t := r.before(blockID(op.Index), OpID(op.Step), v)
 		if r.repeats && !t.none() { // an empty pattern may have used the one that set them
 			t.value = t.with(maybeText)
 		}
@@ -404,6 +404,9 @@ func (p *Program) matchesRun() (groups []varID) {
 	for i := range p.ops {
 		op := &p.ops[i]
 		b := p.blocks[op.block].body
+		if op.Kind == opPutBack && p.gotos {
+			p.rematches[OpID(i)] = p.entered(op, OpID(i))
+		}
 		codes, any := calls(op)
 		if any {
 			codes = append(slices.Clip(codes), 0)
@@ -415,4 +418,18 @@ func (p *Program) matchesRun() (groups []varID) {
 		}
 	}
 	return groups
+}
+
+// entered is whether a goto may lead to a label between op, which puts groups back, at id and the moment that they are
+// taken from, from outside of that.
+func (p *Program) entered(op *Op, id OpID) bool {
+	at, from := blockID(op.Index), OpID(op.Step)
+	for i, x := range p.blocks {
+		if x.start < x.end && blockID(i) != at && x.body == p.blocks[at].body && from <= x.start && x.start <= id && (x.entry || slices.ContainsFunc(x.preds, func(e edge) bool {
+			return e.from != at && p.blocks[e.from].end <= from || p.blocks[e.from].start > id
+		})) {
+			return true
+		}
+	}
+	return false
 }
