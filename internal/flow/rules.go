@@ -835,10 +835,17 @@ func builtin(r *run, id OpID, op *Op) Type {
 		l := r.typeOf(op.Args[0], id).values()
 		if len(op.Args) > 1 && op.Context == ListContext {
 			var out list
-			for _, a := range op.Args[1:] {
+			first := map[int]int{}
+			for i, a := range op.Args[1:] {
 				v := l.all().with(Undef)
 				if at, ok := a.fixed.numeric(); ok && at >= 0 && at < 1<<20 {
 					v = l.take(int(at))
+					if j, twice := first[int(at)]; twice { // an assignment of one may take the string out of the other
+						v = v.with(Undef)
+						out.at[j] = v
+					} else {
+						first[int(at)] = i
+					}
 				}
 				out.at = append(out.at, v)
 			}

@@ -272,6 +272,7 @@ func TestPositions(t *testing.T) {
 		"a slice that is written":   "my @a = ( 1, 2, 3 );\n@a[ 0, 1 ] = ( [], {} );\n#: $a[0]  Undef | Int | ArrayRef | HashRef\n#: $a[2]  Undef | Int | ArrayRef | HashRef",
 		"a slice with a sub's key":  "my @a = ( 1, [] );\nmy ( $x, $y ) = @a[ 0, $ARGV[0] ];\n#: $x  Undef | Int | ArrayRef",
 		"of a list":                 "my ( $x, $y, $z ) = ( 1, [], 'a' )[ 1, 0, 7 ];\n#: $x  ArrayRef\n#: $y  Int\n#: $z  Undef",
+		"of a list, twice the same": "sub f { my $t = \"a$ARGV[0]\"; $t }\nmy ( $x, $y ) = ( f() )[ 0, 0 ];\n#: $x  Undef | Str\n#: $y  Undef | Str",
 		"of a list, from its end":   "my ( $x, $y ) = ( 1, [] )[ -1, 0 ];\n#: $x  Undef | Int | ArrayRef\n#: $y  Int",
 		"of an empty list":          "my ( $x, $y ) = ( ()[ 0, 1 ], [] );\n#: $x  ArrayRef\n#: $y  Undef",
 		"of one that may be empty":  "my @e = 1;\npop @e if $ARGV[0];\nmy ($x) = ( ( @e, () )[0], [] );\n#: $x  Undef | Int | ArrayRef",
