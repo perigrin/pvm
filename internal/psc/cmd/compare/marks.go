@@ -90,7 +90,8 @@ func (m *marks) holds(line, perl string) verdict {
 	var said strings.Builder
 	cmd.Stderr = &said
 	err := cmd.Run()
-	if slices.Contains(strings.Split(said.String(), "\n"), why.says) {
+	lines := strings.Split(strings.ReplaceAll(said.String(), "\r\n", "\n"), "\n") // perl on Windows ends a line so
+	if slices.Contains(lines, why.says) {
 		return verdict{true, fmt.Sprintf("perl says of `%s`: %s", why.program, why.says)}
 	}
 	if said.Len() == 0 && err != nil {
