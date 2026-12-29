@@ -613,7 +613,7 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 	for {
 		x := &r.vars[v]
 		_, twice := r.twiceIn(v, at)
-		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || r.ties || r.tiesOne {
+		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || x.group > 0 && r.anytime || r.ties || r.tiesOne {
 			return q, false
 		}
 		r.marked(v)
@@ -777,7 +777,7 @@ func (r *run) outside(e blockID, v varID) Type {
 		if b == 0 && len(r.blocks[e].preds) == 0 && !r.gotos && !r.required { // the first of the program
 			return one(Undef)
 		}
-		return one(maybeText)
+		return r.callers(v)
 	}
 	if x.argsOf != none && x.argsOf == b && (e == 0 || r.blocks[e-1].body != b) && len(r.blocks[e].preds) == 0 {
 		return r.ask(question{argsFact, int32(b), 0})
@@ -967,7 +967,7 @@ func (r *run) mayDie(id OpID, op *Op) bool {
 		}
 	case opWrite:
 		if op.Args[0].kind == variable {
-			return r.renamed(op.Args[0].v)
+			return r.renamed(op.Args[0].v) || r.vars[op.Args[0].v].group > 0 // `$1 = 2`
 		}
 	case opMakeContainer:
 		if o := op.Args[0]; o.kind == variable && !r.renamed(o.v) {

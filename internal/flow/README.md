@@ -63,12 +63,14 @@ A place is *out* (`outFact`) when outside code can reach it, and has any value f
 something to code that is not known has to `leak` it. A write that goes to a place that is not known, by a string, a glob
 or a name that a glob or a loop may have moved, is one to every place that is out.
 
-`$1` and its like are places of their own (`groups.go`), which only two operations write: `opTook`, on the way out of a
-match that is for its success, with what the pattern's text says of each group, and `opPutBack`, which gives them what
+`$1` and its like are places of their own (`groups.go`), which two operations write by name: `opTook`, on the way out of
+a match that is for its success, with what the pattern's text says of each group, and `opPutBack`, which gives them what
 they had at an earlier point. perl does that at the end of each block and loop, and at a jump out of one; `scoped` and
-`putBack` lower it, and `TestWhatAMatchLeaves` has the list, as perl 5.42.0 and 5.44.0 do it. No call writes them, but
-one that may run the same match again before it is back: perl keeps what a match took with the match and not with the
-call, so the outer one then finds what the inner took (`sharedMatches`).
+`putGroupsBack` lower it, and `TestWhatAMatchLeaves` has the list, as perl 5.42.0 and 5.44.0 do it. perl keeps what a
+match took with the match and not with the call, so an operation that may run the match once more writes them too
+(`matchesRun`): from then on a group has what the match leaves, which a second place of each group (`cell.left`) knows,
+and no longer what a test proved. In a sub that has not matched yet the groups are of a caller's match, and any match may
+be that one. Where code may run between any two operations, a test of a group in a sub proves nothing.
 
 A write is seen though nobody asks for it. The rule of every operation is worked out in any case, and what it writes
 elsewhere it hands over itself (`give`, `put`, `leak`). The one other fact that hands something over is `outFact`, by
@@ -237,7 +239,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   is `bless {}` or `bless []`: which comes first is not looked at;
 - `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
   one of `builtin` or `Scalar::Util`;
-- a group (`$1`) after a call by which code outside the file calls the same sub again;
+- where one statement declares a name twice (`my $x = [ my $x = 1 ]`, of which perl warns), the last one in the text has the
+  name from there on in perl, and the first one here;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
 - a `try` that ends in the declaration of a named sub, where its value is wanted as a list, as in
   `my @z = do { try { ctx(); sub zz { 1 } } catch ($e) { } };`: perl calls `ctx` in list context, and it is taken to be void;
@@ -245,8 +248,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   as one that is not tied;
 - a sub of a module that has a `.tpm` gives what that declares, though another module that the file loads may put its own
   in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
-  `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. What the
-  file itself does to the name is seen;
+  `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. The same
+  holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in

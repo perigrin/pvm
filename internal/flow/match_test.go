@@ -240,18 +240,40 @@ func TestGroupsOfModule(t *testing.T) {
 	}
 }
 
-// TestAMatchRunAgain: what tested $1 may have it changed by a call that comes back to the same match, from wherever.
+// TestAMatchRunAgain: what a test proved of $1 does not hold after a call that comes back to the same match, from
+// wherever; what the match leaves does.
 func TestAMatchRunAgain(t *testing.T) {
 	rec := func(call, want string) string {
 		return "sub rec {\nmy ($s, $d, $f) = @_;\n$s =~ /(a)|b/ or die;\nif (defined $1) {\n" + call + ";\n#: $1  " + want + "\n}\n}\n"
 	}
+	const either, start = "Undef | Str", "sub start {\nif (defined $1) {\nCALL;\n#: $1  WANT\n}\n}\nm1('a', 1);"
+	const m1 = "sub m1 { $_[0] =~ /(a)|b/ or die; start() if $_[1] }\n"
+	begins := func(call, want string) string {
+		return m1 + strings.NewReplacer("CALL", call, "WANT", want).Replace(start)
+	}
 	holds(t, map[string]string{
-		"no call":            rec("$d + 1", "Str") + "rec('a', 1);",
-		"by name":            rec("rec('b') if $d", "Undef | Str") + "rec('a', 1);",
-		"found by can":       rec("main->can('rec')->('b') if $d", "Undef | Str") + "rec('a', 1);",
-		"by a string":        "no strict 'refs';\n" + rec("&{'rec'}('b') if $d", "Undef | Str") + "rec('a', 1);",
-		"by a callback":      rec("$f->() if $d", "Undef | Str") + "rec('a', 1, sub { rec('b') });",
-		"by a module's sub":  "use Unread 'block_it';\n" + rec("$f->() if $d", "Undef | Str") + "block_it { rec('a', 1, main->can('rec')) } 1;",
-		"by a module's hand": "use List::Util ();\n" + rec("List::Util::first(sub { main->can('rec')->('b') }, 1) if $d", "Undef | Str") + "rec('a', 1);",
+		"no call":               rec("$d + 1", "Str") + "rec('a', 1);",
+		"another match":         rec("other()", "Str") + "sub other { 'b' =~ /(a)|b/ }\nrec('a', 1);",
+		"by name":               rec("rec('b') if $d", either) + "rec('a', 1);",
+		"by another sub":        rec("other() if $d", either) + "sub other { rec('b') }\nrec('a', 1);",
+		"found by can":          rec("main->can('rec')->('b') if $d", either) + "rec('a', 1);",
+		"by a string":           "no strict 'refs';\n" + rec("&{'rec'}('b') if $d", either) + "rec('a', 1);",
+		"by a callback":         rec("$f->() if $d", either) + "rec('a', 1, sub { rec('b') });",
+		"by a module's sub":     "use Unread 'block_it';\n" + rec("$f->() if $d", either) + "block_it { rec('a', 1, main->can('rec')) } 1;",
+		"by a module's hand":    "use List::Util ();\n" + rec("List::Util::first(sub { main->can('rec')->('b') }, 1) if $d", either) + "rec('a', 1);",
+		"by a DESTROY":          "sub D::DESTROY { rec('b') }\n" + strings.Replace(rec("undef $o", either), "$s =~", "my $o = $d && bless [], 'D';\n$s =~", 1) + "rec('a', 1);",
+		"by a tie":              "sub T::TIESCALAR { bless [] }\nsub T::STORE { rec('b') if $_[1] }\ntie my $o, 'T';\n" + rec("$o = $d", either) + "rec('a', 1);",
+		"by a handler":          "local $SIG{__WARN__} = sub { rec('b') };\n" + rec("warn 'x' if $d", either) + "rec('a', 1);",
+		"a write dies":          "my $x = 1;\neval { $x = []; $1 = 'a'; $x = 3 };\n#: $x  Int | ArrayRef",
+		"in the program itself": "sub D::DESTROY { 'b' =~ /(a)|b/ }\nmy $o = bless [], 'D';\n'a' =~ /(a)|b/ or die;\nif (defined $1) {\nundef $o;\n#: $1  Str\n}",
+		"it takes part":         "sub rec {\nmy ($s, $d) = @_;\n$s =~ /(a|1)/ or die;\nif ($1 =~ /^[0-9]+$/) { die }\nrec('1') if $d;\n#: $1  Str\n}\nrec('a', 1);",
+		"a number is a text":    "sub rec {\nmy ($s, $d) = @_;\n$s =~ /(a|1)/ or die;\nif (Scalar::Util::looks_like_number($1)) {\n#: $1  Clean\nrec('a') if $d;\n#: $1  Str\n}\n}\nuse Scalar::Util;\nrec('1', 1);",
+		"a caller's match":      begins("m1('b', 0)", either),
+		"a caller's by another": begins("other()", either) + "\nsub other { m1('b', 0) }",
+		"a caller's by a name":  begins("main->can('m1')->('b', 0)", either),
+		"a caller's by DESTROY": "sub D::DESTROY { m1('b', 0) }\n" + strings.Replace(begins("undef $o", either), "if (defined", "my $o = bless [], 'D';\nif (defined", 1),
+		"none runs":             begins("other()", "Str") + "\nsub other { 1 }",
+		"a match of its own":    strings.Replace(begins("other()", "Str"), "if (defined", "'a' =~ /(a)|b/ or die;\nif (defined", 1) + "\nsub other { 'b' =~ /(a)|b/ }",
+		"maybe one of its own":  strings.Replace(begins("other()", either)+"\nsub other { 'b' =~ /(a)|b/ }", "if (defined", "'a' =~ /(a)|b/ if $ARGV[0];\nif (defined", 1),
 	})
 }

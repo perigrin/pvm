@@ -1,5 +1,5 @@
-types 349 of 445
-widest 138 of 701
+types 352 of 448
+widest 138 of 705
 reports 0
 
 a write replaces what its own name held
@@ -351,3 +351,6 @@ looks_like_number leaves a Str that reads as a number a Str
 looks_like_number tells what is no number at all
 a pattern that only a number matches proves the variable defined
 a sub that coerces its parameter itself takes whatever is passed
+a call that may run the same match again undoes the test of a group
+the same match may run again by way of another sub
+a group that must take part is still a Str when the same match has run again

@@ -42,7 +42,8 @@ func (l *lowerer) groupNames(src []byte, questions []Question) {
 	name := func(text []byte) {
 		for _, m := range aGroup.FindAllSubmatch(text, -1) {
 			if n, err := strconv.Atoi(string(m[1])); err == nil && l.groups["$"+string(m[1])] == 0 {
-				l.groups["$"+string(m[1])] = l.newCell(cell{name: "$" + string(m[1]), sigil: '$', body: none, group: n})
+				left := l.newCell(cell{name: "$" + string(m[1]), sigil: '$', body: none, group: n})
+				l.groups["$"+string(m[1])] = l.newCell(cell{name: "$" + string(m[1]), sigil: '$', body: none, group: n, left: left})
 			}
 		}
 	}
@@ -246,7 +247,7 @@ func (l *lowerer) setsGroups(n node, op Op) {
 
 func (l *lowerer) groupPlaces() (out []varID) {
 	for _, v := range l.groups {
-		out = append(out, v)
+		out = append(out, v, l.Program.vars[v].left)
 	}
 	slices.Sort(out)
 	return out
@@ -283,11 +284,11 @@ func (l *lowerer) scoped(n node, inside func() Operand) Operand {
 	return x
 }
 
-// group is what group number i has after operation id, which may set it.
+// group is what group v has after operation id, which may set it.
 func (r *run) group(id OpID, op *Op, v varID) Type {
-	switch op.Kind {
+	switch x := &r.vars[v]; op.Kind {
 	case opTook:
-		x := op.Type.list.position(r.vars[v].group - 1)
+		x := op.Type.list.position(x.group - 1)
 		if x.none() {
 			x.Members = Undef
 		}
@@ -295,49 +296,76 @@ func (r *run) group(id OpID, op *Op, v varID) Type {
 	case opPutBack:
 		t := r.before(blockID(op.Index), OpID(op.Step), v)
 		if t.none() && r.gotos { // it came in by a label
-			return one(maybeText)
+			return r.callers(v)
 		}
 		if r.repeats && !t.none() { // an empty pattern may have used the one that set them
 			t.value = t.with(maybeText)
 		}
 		return t
+	default:
+		if slices.Contains(op.writes, v) {
+			return r.callers(v)
+		}
+		left := r.before(op.block, id, x.left).Members
+		switch {
+		case left&^maybeText != 0:
+			return one(maybeText)
+		case r.rematches[id]:
+			return one(left)
+		}
+		return r.before(op.block, id, v)
+	}
+}
+
+// callers is what group v has where it may be of a match that is not in this sub. One that says what a match leaves has a
+// Scalar there, which no match leaves: any match that runs may be that one.
+func (r *run) callers(v varID) Type {
+	if r.vars[v].left == 0 {
+		return one(Scalar)
 	}
 	return one(maybeText)
 }
 
-// sharedMatches is the places of the groups, and the calls that may run the sub around them once more. perl keeps what a
-// match took with the match itself: when the inner call has run it, the outer one finds what that took. Code that is not
-// known may call each sub of the file, by a callback or by its name.
-func (p *Program) sharedMatches() (groups []varID, again map[OpID]bool) {
+// matchesRun has a group written by each operation that may run a match, as perl keeps what a match took with the match
+// itself: when a call has run it once more, the one around it finds what that took. Program.rematches says whether the match
+// may be one of the sub that the operation is in; else it is one of a caller. Code that is not known may call each sub of
+// the file, by a callback or by its name.
+func (p *Program) matchesRun() (groups []varID) {
 	for v := range p.vars {
-		if p.vars[v].group > 0 {
+		if p.vars[v].left != 0 {
 			groups = append(groups, varID(v))
 		}
 	}
 	if len(groups) == 0 {
-		return nil, nil
+		return nil
 	}
-	var all []bodyID
+	unknown := []bodyID{0} // which stands for code that is not in the file too
+	matches := make([]bool, len(p.bodies))
+	matches[0] = true
 	for b := range p.bodies {
 		if p.bodies[b].code != 0 {
-			all = append(all, bodyID(b))
+			unknown = append(unknown, bodyID(b))
 		}
 	}
 	calls := func(op *Op) []bodyID {
-		if op.Kind == opCall && op.code != 0 && !p.vars[op.code].unknown {
+		switch {
+		case op.runs == runsNothing || op.runs == runsObject && !p.overloads:
+			return nil
+		case op.Kind == opCall && op.code != 0 && !p.vars[op.code].unknown:
 			return p.vars[op.code].codes
 		}
-		return all
+		return unknown
 	}
-	next := make([][]bodyID, len(p.bodies)) // what the code of each body calls
+	next := make([]map[bodyID]bool, len(p.bodies)) // what the code of each body calls
+	for b := range next {
+		next[b] = map[bodyID]bool{}
+	}
 	for i := range p.ops {
-		if op := &p.ops[i]; op.runs == runsAny || op.runs == runsObject && p.overloads {
-			b := p.blocks[op.block].body
-			for _, c := range calls(op) {
-				if !slices.Contains(next[b], c) {
-					next[b] = append(next[b], c)
-				}
-			}
+		op := &p.ops[i]
+		b := p.blocks[op.block].body
+		matches[b] = matches[b] || op.Kind == opTook
+		for _, c := range calls(op) {
+			next[b][c] = true
 		}
 	}
 	leads := make([]map[bodyID]bool, len(p.bodies)) // to which bodies a call of each may lead
@@ -345,25 +373,26 @@ func (p *Program) sharedMatches() (groups []varID, again map[OpID]bool) {
 	follow = func(from, b bodyID) {
 		if !leads[from][b] {
 			leads[from][b] = true
-			for _, c := range next[b] {
+			for c := range next[b] {
 				follow(from, c)
 			}
 		}
 	}
-	again = map[OpID]bool{}
+	p.rematches = map[OpID]bool{}
 	for i := range p.ops {
 		op := &p.ops[i]
 		b := p.blocks[op.block].body
-		if b == 0 || op.runs != runsAny && (op.runs != runsObject || !p.overloads) {
-			continue
-		}
-		again[OpID(i)] = slices.ContainsFunc(calls(op), func(c bodyID) bool {
+		for _, c := range calls(op) {
 			if leads[c] == nil {
 				leads[c] = map[bodyID]bool{}
 				follow(c, c)
 			}
-			return leads[c][b]
-		})
+			for to := range leads[c] {
+				if matches[to] {
+					p.rematches[OpID(i)] = p.rematches[OpID(i)] || b != 0 && to == b
+				}
+			}
+		}
 	}
-	return groups, again
+	return groups
 }

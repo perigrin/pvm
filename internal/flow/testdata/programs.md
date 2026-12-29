@@ -5744,3 +5744,48 @@ sub half ($v) {
 }
 half( $ARGV[0] );
 ```
+
+## a call that may run the same match again undoes the test of a group
+
+```perl
+use v5.44;
+sub other { 'b' =~ /(a)|b/ or die; return 1 }
+sub f ( $s, $deep ) {
+    $s =~ /(a)|b/ or return 1;
+    defined $1 or return 1;
+    other();
+    #: $1  Str
+    f( 'b', 0 ) if $deep;
+    #~ $1  Str | Undef
+    return 1;
+}
+f( 'a', 1 );
+```
+
+## the same match may run again by way of another sub
+
+```perl
+use v5.44;
+sub outer ( $s, $deep ) {
+    $s =~ /(a)|b/ or return 1;
+    defined $1 or return 1;
+    between() if $deep;
+    #~ $1  Str | Undef
+    return 1;
+}
+sub between { return outer( 'b', 0 ) }
+outer( 'a', 1 );
+```
+
+## a group that must take part is still a Str when the same match has run again
+
+```perl
+use v5.44;
+sub must ( $s, $deep ) {
+    $s =~ /(a|b)/ or return 1;
+    must( 'b', 0 ) if $deep;
+    #: $1  Str
+    return 1;
+}
+must( 'a', 1 );
+```

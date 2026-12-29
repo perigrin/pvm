@@ -1221,7 +1221,15 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 		}
 		x := l.notDoneNode(n, false, ctx)
 		if !l.quiet { // two elements may be one place from now on
-			l.loosened, l.globs = true, l.globs || strings.Contains(l.text(to), "&") // and a sub another one
+			l.loosened = true
+			if strings.Contains(l.text(to), "&") { // and a sub another one
+				l.globs = true
+				for x := l.scope; x != nil; x = x.next {
+					if x.v > 0 && x.text[0] == '&' {
+						l.Program.vars[x.v].unknown = true
+					}
+				}
+			}
 			for id := len(l.ops) - 1; id >= 0; id-- {
 				if o := &l.ops[id]; o.Kind == opNotDone {
 					for _, v := range o.lends {
