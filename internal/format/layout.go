@@ -91,7 +91,6 @@ func (p *program) plan() *lines {
 		broken bool
 	}
 	open := []pair{{at: -1}}
-	ends, upTo := 0, make([]int, n+1) // the line ends so far, and those before each token
 	for i := range n {
 		t := &p.toks[i]
 		blanks := true
@@ -111,21 +110,17 @@ func (p *program) plan() *lines {
 			l.fixed[end] = l.fixed[end] || word
 		}
 		if !l.fixed[i] && i > 0 {
-			long := t.head >= 0 && ends > upTo[t.head]
+			apart := t.kind == block && l.apart(p, i)
 			switch {
-			case t.kind == block && !t.bare && !long, p.closesDo(i-1) && t.rule == "sideff":
+			case t.kind == block && !t.bare && !apart, p.closesDo(i-1) && t.rule == "sideff":
 				l.breaks[i] = l.breaks[i] && !blanks
-			case t.kind == block && long, t.follows():
+			case apart, t.follows():
 				l.breaks[i] = l.breaks[i] || !l.body[i]
 			}
 		}
 		top := &open[len(open)-1]
 		top.broken = top.broken || l.breaks[i]
-		if l.breaks[i] {
-			ends++
-		}
-		upTo[i], l.in[i] = ends, top.at
-		ends += strings.Count(t.text, "\n")
+		l.in[i] = top.at
 		switch {
 		case t.kind != noBracket:
 			open = append(open, pair{at: i})
@@ -147,6 +142,38 @@ func (p *program) plan() *lines {
 		}
 	}
 	return l
+}
+
+// apart is whether the { at i stands on a line of its own: where its condition takes several lines, and the last of them
+// is not the closing brackets of what opened on the first.
+func (l *lines) apart(p *program, i int) bool {
+	head := p.toks[i].head
+	if head < 0 {
+		return false
+	}
+	to := i - 1
+	for to > head && p.toks[to].closes && !l.breaks[to] {
+		to--
+	}
+	if p.toks[to].closes && l.breaks[to] && !slices.Contains(l.breaks[head+1:p.toks[to].mate+1], true) {
+		return false
+	}
+	for j := head; j < i; j++ {
+		if j > head && l.breaks[j] || strings.Contains(p.toks[j].text, "\n") {
+			return true
+		}
+	}
+	return false
+}
+
+// brace puts the { at i where it stands now that lines before it are broken.
+func (w *printer) brace(i int) {
+	if t := w.toks[i]; t.kind != block || t.head < 0 || w.fixed[i] {
+		return
+	}
+	apart := w.apart(w.program, i)
+	comment := slices.ContainsFunc(w.before(i), func(r lexer.Token) bool { return r.Kind != lexer.Whitespace })
+	w.breaks[i] = apart && !w.body[i] || comment && w.breaks[i]
 }
 
 // tables is lines.rows. A choice over several lines is a table where several blanks stand before a ?, or after a ? or :.
@@ -234,6 +261,13 @@ func (p *program) write(l *lines, pads map[int]int) *printer {
 	}
 	shifts := make(map[int]int) // how far each piece with several readings moves
 	for i, t := range p.toks {
+		if pads == nil {
+			end := i
+			for w.breaks[i] && end+1 < len(p.toks) && p.toks[end].closes {
+				end++ // the line's length depends on the { after the brackets it starts with
+			}
+			w.brace(end)
+		}
 		if w.fixed[i] {
 			w.verbatim(i, shifts[t.frozen])
 		} else {
@@ -241,6 +275,9 @@ func (p *program) write(l *lines, pads map[int]int) *printer {
 		}
 		if t.starts || w.startsItem(i) {
 			w.top().item, w.top().first = w.line, i
+		}
+		if w.breaks[i] && t.rule == "sideff" && t.hold > 0 {
+			w.top().item = w.line // what goes on with a closing if stands further in than it
 		}
 		if w.breaks[i] {
 			w.begin(i)

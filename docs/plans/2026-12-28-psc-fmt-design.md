@@ -68,7 +68,7 @@ if($x>1){                         if ($x > 1) {
 ```
 
 - Four columns to a level, with spaces and no tabs.
-- The `{` stands on the line of its keyword. Where the condition takes several lines, the `{` stands on a line of its own, below the keyword.
+- The `{` stands on the line of its keyword. Where the condition takes several lines, the `{` stands on a line of its own, below the keyword, unless the last of them has only closing brackets (§5).
 - `else`, `elsif` and `continue`, and also `catch` and `finally` (*ours*), start a line. In perl's own library it is nearly even: 2,593 times `} else`, 2,097 times on a line of its own. The `while` of a `do { … } while` stays beside its `}`.
 - A block written on one line stays on one line, while it is not too long.
 - A label stands one level further out than its loop's body.
@@ -153,15 +153,28 @@ Only with `line_length` set. A line that is longer is broken at the first of the
 
 **Brackets are the main part** if they end the line, but for a `;` or a `,`, and no operator stands outside them but an assignment, a `=>` or a `->`. After an assignment they must hold more than one word, variable or string: `my $x = caller($level)` breaks after `=`. So `foo($x, $y)`, `my %h = (...)` and `my $x = Foo->new(...)` open. `$end ? caller(0) : caller($level)`, `go($x) while ($y)` and `$x == 5 || die(...)` do not, since they have an operator that comes first. After a comma outside the brackets, as in `push @list, { ... }`, only a hash or an array is the main part.
 
-**A condition stays closed** (*perigrin, 2026-12-29*): the brackets after `if`, `elsif`, `unless`, `while` and `until` are never opened. The line is broken inside them, by the same rules, one level in. So are brackets in a condition that stand around an operator, as in `$x && ($y || $z)`. After a condition over several lines the `{` stands on a line of its own.
+**A condition stays closed** (*perigrin, 2026-12-29*): the brackets after `if`, `elsif`, `unless`, `while` and `until` are never opened. The line is broken inside them, by the same rules, one level in. So are brackets in a condition that stand around an operator, as in `$x && ($y || $z)`. After a condition over several lines the `{` stands on a line of its own, if the last of them has text of the condition. Where that has only closing brackets, as after a condition that is one call, the `{` follows them (*the coordinator, 2026-12-29*). That is for brackets that open on the line of the `if` (*a builder's choice*); others close further in, where a `{` would be lost:
 
 ```perl
 if (length $user &&
     !defined $request->{headers}{'proxy-authorization'})
 {
+
+if (_match_codeblock(
+    $textref, qr/\G\s*/, $ldel_inner, qr/\G\s*($rdel_inner)/, $ldel_inner
+)) {
 ```
 
-**A piece that will not fit anyway breaks nothing** (*perigrin, 2026-12-29*). A string, or another token, may be too long for a line of its own where the breaks would put it: one level in, or more where it stands in several brackets. If the line would be short enough without it, the line stays as it is: a break would add lines, and leave one that is too long.
+**Brackets around a text that will not fit anyway stay closed** (*perigrin, 2026-12-29*; that it is for these alone is the coordinator's reading). That is where all they hold is one string, or another single token, that is too long for a line of its own, also with a `. "\n"` after it, or a call that holds just that. Any other break is made if it takes something off the line, also where a line stays too long:
+
+```perl
+carp "Request to remove file $fname could not be completed since it is not there!\n"
+    if $^W;
+```
+
+**A match stays with its pattern** (*the coordinator, 2026-12-29*): `=~` and `!~` are no place to break. Nor is a `->` before them.
+
+**After a closing `if`** or the like on a line of its own, what follows is one level further in than the `if` (*the coordinator, 2026-12-29*).
 
 What was broken is looked at again, until each line is short enough or nothing is left to break.
 

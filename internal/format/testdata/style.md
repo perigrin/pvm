@@ -77,8 +77,7 @@ while ($line = next_line() and
 }
 if (
     $x
-)
-{ stop(); }
+) { stop(); }
 ```
 
 ## A sub's brace follows its signature, however long that is
@@ -1280,8 +1279,9 @@ A
 ```
 
 ```perl after
-my $file  = shift;    # where the configuration is kept, unless the environment says that it is elsewhere
-my @words = qw(alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi);
+my $file = shift;    # where the configuration is kept, unless the environment says that it is elsewhere
+my @words =
+    qw(alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi);
 print <<A, $self->customer_name, $self->customer_address, $self->customer_number, $self->total;
 text
 A
@@ -1393,30 +1393,85 @@ return $self->{name}
         $self->{customers_by_number}{$number});
 if ($self->check_the_customer(
     $first_customer, $second_customer, $third_one
-))
-{
+)) {
     go()
 }
 ```
 
-## A text that will not fit anyway breaks nothing, but what is too long without it is broken
+## Brackets around nothing but a text that will not fit anyway stay closed
 
 ```perl before
 die(qq/Line size exceeds the maximum allowed size of the line, $self->{max_line_size}\n/);
-@_ == 3 || @_ == 4 || die(q/Usage: $handle->read_content_body(callback, response, [length])/ . "\n");
-warn "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}" if $x;
-go("The line size exceeds the maximum allowed size of the line, $self->{max_line_size}", $first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth);
+$x == 5 || die(q/Usage: $handle->write_request_header(method, request_uri, headers, case)/ . "\n");
+$x = Carp::croak(lc("Line size exceeds the maximum allowed size of the line, $self->{max_size}"));
 ```
 
 ```perl after
 die(qq/Line size exceeds the maximum allowed size of the line, $self->{max_line_size}\n/);
+$x == 5 ||
+    die(q/Usage: $handle->write_request_header(method, request_uri, headers, case)/ . "\n");
+$x =
+    Carp::croak(lc("Line size exceeds the maximum allowed size of the line, $self->{max_size}"));
+```
+
+## But any other break that takes something off the line is made
+
+```perl before
+@_ == 3 || @_ == 4 || die(q/Usage: $handle->read_content_body(callback, response, [length])/);
+print "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}" if $^W;
+warn $ok ? "The line size exceeds the maximum allowed size of the line, $self->{max_size}" : $err;
+$self->{fh} or die "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}";
+go("The line size exceeds the maximum allowed size of the line, $self->{max_line_size}", $first, $second);
+```
+
+```perl after
 @_ == 3 || @_ == 4 ||
-    die(
-        q/Usage: $handle->read_content_body(callback, response, [length])/ .
-            "\n"
-    );
-warn "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}" if $x;
-go("The line size exceeds the maximum allowed size of the line, $self->{max_line_size}", $first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth);
+    die(q/Usage: $handle->read_content_body(callback, response, [length])/);
+print "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}"
+    if $^W;
+warn $ok
+    ? "The line size exceeds the maximum allowed size of the line, $self->{max_size}"
+    : $err;
+$self->{fh}
+    or die "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}";
+go(
+    "The line size exceeds the maximum allowed size of the line, $self->{max_line_size}",
+    $first, $second
+);
+```
+
+## A match stays with its pattern
+
+```perl before
+if ($self->{line_of_the_file} =~ /^[SMTWF][a-z]+, +(\d\d)-($MoY)-(\d{2,4}) +GMT$/) { go() }
+if ($first_customer && $self->{line_of_the_file} !~ /^[SMTWF][a-z]+, +(\d\d) GMT$/) { go() }
+if ((substr $line_of_the_file, 0, $start_of_the_rest) =~ /^\|*[blc]\s+((postpone|compile)\s+)?$/) { go() }
+```
+
+```perl after
+if ($self->{line_of_the_file} =~ /^[SMTWF][a-z]+, +(\d\d)-($MoY)-(\d{2,4}) +GMT$/) {
+    go()
+}
+if ($first_customer &&
+    $self->{line_of_the_file} !~ /^[SMTWF][a-z]+, +(\d\d) GMT$/)
+{
+    go()
+}
+if ((substr $line_of_the_file, 0, $start_of_the_rest) =~ /^\|*[blc]\s+((postpone|compile)\s+)?$/) {
+    go()
+}
+```
+
+## What goes on with a closing `if` on a line of its own is one level further in
+
+```perl before
+$self->{written} = 1 if $self->{customers_by_name}{$name} && $self->{customers_by_number}{$number} && $x;
+```
+
+```perl after
+$self->{written} = 1
+    if $self->{customers_by_name}{$name} &&
+        $self->{customers_by_number}{$number} && $x;
 ```
 
 ## A table of choices is not broken

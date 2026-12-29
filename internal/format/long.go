@@ -14,15 +14,8 @@ type stretch struct {
 	*printer
 	first, end int
 	cols       []int  // of each token, on one line
-	over       int    // the first token that ends too far right, -1 for none, as if those too long for any line were not there
+	over       int    // the first token that ends too far right, -1 for none
 	inside     []bool // of each token, whether it stands in brackets that open on the line
-}
-
-// reach is how far to the left the breaks could bring a token in open brackets.
-type reach struct {
-	mate  int // the brackets' end, -1 outside all
-	left  int // the column of a line inside them, once they and those around them are open
-	shift int // how far a token goes otherwise, where only some of those around it are, as a number below 0
 }
 
 // free is whether a line may be ended before token i. A block's { stays on the line of its keyword, and a table
@@ -98,14 +91,12 @@ func (w *printer) measure(first int) *stretch {
 	op, _, end := w.item(first)
 	s := &stretch{printer: w, first: first, end: end, over: -1}
 	w.op = op
-	col, mate, unfit := w.col, -1, 0
-	open := []reach{{mate: -1, left: w.line + indent}}
-	after := 0 // indent behind an operator outside all brackets, since the line would be broken there first
+	col, mate := w.col, -1
 	for i := first; i < end; i++ {
 		t := w.toks[i]
 		if i > first {
-			if t.kind == block && t.head >= 0 && t.head < first && !w.fixed[i] && !w.body[i] {
-				w.breaks[i], s.end = true, i // its condition takes several lines
+			if t.kind == block && t.head < first && !w.fixed[i] && !w.body[i] && w.apart(w.program, i) {
+				s.end = i // its condition takes several lines
 				break
 			}
 			if w.fixed[i] {
@@ -118,33 +109,13 @@ func (w *printer) measure(first int) *stretch {
 		if mate < i && t.kind != noBracket {
 			mate = t.mate
 		}
-		first, rest, several := strings.Cut(t.text, "\n")
-		piece := width(first, 0)
-		if i+1 < end && (w.toks[i+1].text == "," || w.toks[i+1].text == ";") {
-			piece++
-		}
-		if open[len(open)-1].mate == i {
-			open = open[:len(open)-1]
-		}
-		in := &open[len(open)-1]
-		left := min(in.left, col+in.shift)
-		if col = width(first, col); left+piece > w.long {
-			unfit += width(first, 0)
-		} else if col-unfit > w.long && s.over < 0 {
-			s.over = i
-		}
-		if several {
-			col, unfit = width(rest[strings.LastIndexByte(rest, '\n')+1:], 0), 0
-		}
-		switch {
-		case t.kind != noBracket && t.kind != subscript && !w.closed(i):
-			left := w.line + after + len(open)*indent
-			open = append(open, reach{mate: t.mate, left: left, shift: min(in.shift, left-col)})
-		case t.hold > 0 && (len(open) > 1 || t.sym != "ASSIGNOP" && t.sym != "PERLY_COMMA"):
-			if len(open) == 1 {
-				after = indent
+		for k, part := range strings.Split(t.text, "\n") {
+			if k > 0 {
+				col = 0
 			}
-			in.shift = min(in.shift, in.left-col-1)
+			if col = width(part, col); k == 0 && col > w.long && s.over < 0 {
+				s.over = i // a text's other lines stay as they are
+			}
 		}
 	}
 	return s
@@ -278,9 +249,27 @@ func (w *printer) closed(i int) bool {
 // open breaks the brackets at i, and is whether it did: closed ones inside, and others as spread does.
 func (s *stretch) open(i int, all bool) bool {
 	if s.closed(i) {
-		return s.toks[i].mate < s.end && s.part(i+1, s.toks[i].mate)
+		mate := s.toks[i].mate
+		return mate < s.end && s.toks[mate+1].sym != "MATCHOP" && s.part(i+1, mate)
 	}
-	return s.spread(i, all)
+	return !s.hopeless(i) && s.spread(i, all)
+}
+
+// hopeless is whether all that the brackets at i hold is one token, or one and a "\n", that is too long for a line of its
+// own, or a call that holds just that.
+func (s *stretch) hopeless(i int) bool {
+	in, out := i+1, s.toks[i].mate
+	if in == out {
+		return false
+	}
+	if out == in+1 || out == in+3 && s.toks[in+1].text == "." && s.toks[in+2].text == `"\n"` {
+		text, _, several := strings.Cut(s.toks[in].text, "\n")
+		return several && s.over != in || s.line+indent+width(text, 0) > s.long
+	}
+	for in < out && s.toks[in].kind == noBracket && s.toks[in].hold == 0 && s.toks[in].text != "," {
+		in++
+	}
+	return in < out && s.toks[in].kind == list && s.toks[in].mate == out-1 && s.hopeless(in)
 }
 
 // spread puts what the brackets at i hold on lines of its own, and is whether it did. all is as for around.
@@ -328,6 +317,7 @@ func (w *printer) spread(i int, all bool) bool {
 // first: before and, or, a closing if and the like, ?, : and ->, and after any other.
 func (s *stretch) operators(from, end int) (out [][]int) {
 	at := map[int][]int{} // by the operators' hold
+	last := from          // the last operator but ->
 	for i := from; i+1 < end; i++ {
 		t, to := s.toks[i], i
 		if t.kind != noBracket {
@@ -335,6 +325,10 @@ func (s *stretch) operators(from, end int) (out [][]int) {
 			continue
 		}
 		if t.hold == 0 && t.sym != "ARROW" {
+			continue
+		}
+		if t.sym == "MATCHOP" { // a match stays with its pattern, and in one piece before it
+			at[len(s.src)] = slices.DeleteFunc(at[len(s.src)], func(j int) bool { return j > last })
 			continue
 		}
 		hold := t.hold
@@ -352,12 +346,17 @@ func (s *stretch) operators(from, end int) (out [][]int) {
 		default:
 			to++
 		}
+		if t.sym != "ARROW" {
+			last = i
+		}
 		if to > s.first && s.free(to) && (to == i && t.sym == "ARROW" || s.blank(to) > 0) {
 			at[hold] = append(at[hold], to)
 		}
 	}
 	for _, hold := range slices.Sorted(maps.Keys(at)) {
-		out = append(out, at[hold])
+		if len(at[hold]) > 0 {
+			out = append(out, at[hold])
+		}
 	}
 	return out
 }
