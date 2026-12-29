@@ -62,6 +62,7 @@ func (l *lowerer) pick(n node, elem byte, in varID, base Operand, key *Operand, 
 			switch {
 			case key.kind == variable:
 				where.by, named = key.v, true
+			case key.kind == literal && elem == '{' && !key.fixed.prints():
 			case key.kind == literal && elem == '{':
 				op.key, named = l.keyOf(key.fixed.text), true
 			case key.kind == literal:

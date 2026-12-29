@@ -16,8 +16,8 @@ const compares = `(?:<=>|<=|>=|==|!=|<\b|>\b|<\s|>\s|\b(?:cmp|eq|ne|lt|gt|le|ge)
 var (
 	fatComma = regexp.MustCompile(`^(?:\s|#.*\n)*=>`)
 	aWord    = regexp.MustCompile(`^[\w\p{L}\p{N}]+$`)
-	// bare is what stands before `=>` as a string.
-	bare      = regexp.MustCompile(`^[\p{L}_][\w\p{L}\p{N}]*(?:(?:::|')[\w\p{L}\p{N}]+)*$`)
+	// bare is what stands before `=>` as a string. A name with a package is one only where there is no such sub.
+	bare      = regexp.MustCompile(`^[\p{L}_][\w\p{L}\p{N}]*$`)
 	writesOne = regexp.MustCompile(`=|\bundef\b|\+\+|--`)
 )
 
@@ -1566,7 +1566,7 @@ func (l *lowerer) subscript(n node, k []node, ctx Context) Operand {
 // key lowers what stands in the brackets of an element: a word is a string between those of a hash.
 func (l *lowerer) key(n node, elem byte) Operand {
 	n = down(n, false)
-	if elem == '{' && (n.Symbol() == "BAREWORD" || is(n, "term ::= BAREWORD") || n.Readings() > 1 && aWord.MatchString(l.text(n))) {
+	if elem == '{' && aWord.MatchString(l.text(n)) && (n.Symbol() == "BAREWORD" || is(n, "term ::= BAREWORD") || n.Readings() > 1) {
 		return Operand{kind: literal, fixed: text(l.text(n))}
 	}
 	return l.expr(n, ScalarContext)
@@ -1687,6 +1687,9 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 				}
 			}
 		}, func() {})
+		for i := len(x); i < len(op.Args); i++ {
+			op.Args[i] = l.left(n, op.Args[i])
+		}
 		l.ret = ret
 		return result(l.emit(n, op))
 	case isBlock:
@@ -1758,10 +1761,15 @@ func (l *lowerer) each(n node, name string, items []Operand, turn func() Operand
 	op := Op{Kind: opBuiltin, Name: name, Context: ctx, Args: []Operand{x}}
 	if name == "grep" { // the values themselves
 		if op.Args, op.names = items, l.union(items); left != (Operand{}) {
-			op.Args = append(slices.Clip(items), left)
+			op.Args = append(slices.Clip(items), l.left(n, left))
 		}
 	}
 	return result(l.emit(n, op))
+}
+
+// left is what the turns of a loop leave of x, any number of values: none where no turn runs.
+func (l *lowerer) left(n node, x Operand) Operand {
+	return result(l.emit(n, Op{Kind: opBuiltin, Name: "map", Context: ListContext, Args: []Operand{x}}))
 }
 
 // copied is whether a value among items is no variable's: what is written to it in a turn is only seen in what the turns
@@ -1984,7 +1992,7 @@ func (l *lowerer) writeText(n node, t Operand, surely bool) {
 	}
 	l.write(n, t, l.made(n, one(Str)))
 	if last := &l.ops[len(l.ops)-1]; last.Kind == opWrite && !surely {
-		last.sure = false
+		last.sure, last.perhaps = false, true
 	}
 }
 
@@ -2046,6 +2054,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		for _, a := range args {
 			if d := down(a, false); is(d, "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE") || d.Symbol() == "myattrterm" && l.plural(d) {
 				parts = append(parts, l.targets(a)...)
+			} else if is(d, "term ::= KW_LOCAL term") && l.plural(d) {
+				l.expr(a, ListContext)
+				parts = append(parts, l.targets(d.Child(0, 1))...)
 			} else {
 				parts = append(parts, a)
 			}
