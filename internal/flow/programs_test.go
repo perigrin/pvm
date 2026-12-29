@@ -91,7 +91,7 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 			return f
 		}
 		return &load.Facts{}
-	}, nil)
+	}, nil, nil)
 	return p, asked, nil
 }
 

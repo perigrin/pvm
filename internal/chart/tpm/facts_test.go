@@ -887,6 +887,12 @@ func TestCOREWrites(t *testing.T) {
 		t.Errorf("Writes %v, want %v", core.Writes, want)
 	}
 	sameSignatures(t, "sub f :writes(x) (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	sameSignatures(t, "sub f :writes(none) (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	if none, err := ReadFacts([]byte("package P;\nsub f :writes(none) (Scalar $x) Int;\nsub g (Scalar $x) Int;\n")); err != nil {
+		t.Fatal(err)
+	} else if got := none.Packages["P"].Writes; len(got) != 1 || got["f"] == nil || len(got["f"]) != 0 {
+		t.Errorf(":writes(none): %v, want f with no slot", got)
+	}
 	bad, err := ReadFacts([]byte("package P;\nsub f :writes(z) (Scalar $x) Int;\n"))
 	if err != nil {
 		t.Fatal(err)

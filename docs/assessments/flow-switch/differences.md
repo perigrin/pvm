@@ -135,3 +135,143 @@ library, `B/Terse.pm`.
 - **perl:** an import list is what the program asks a module for by name. With an `Auto` whose `import` does nothing and a
   `Maint` that exports `%Modules` on demand, perl prints its element. Without the list, or with another name in it, perl
   refuses the program. So the program itself says that `Maint` brings `%Modules`.
+
+## 10. The type under the cursor
+
+Counted over 62 files, 24 of perl's library and 38 of the PerlOnJava tests, at the first byte of every word: 46,350 places.
+Of those, `infer` has a type at 13,297 and `flow` at 14,616.
+
+At first `flow` said nothing at 1,055 places where `infer` says something:
+
+| places | why | now |
+|---|---|---|
+| 962 | a call of code that was not read; at 411 of them `infer` shows the type of the expression around it | any value, or what is declared |
+| 87 | a real loss: conditions, matches, `return`, subs that nothing calls | built |
+| 6 | code that no run comes to | nothing, see 10.1 |
+
+Asked at every punctuation mark as well, `infer` has a type at 20,642 places and `flow` has none at 13 of them: all are 10.1.
+
+At 712 of the 46,350 places `flow` says any value (`Scalar`) and `infer` says more:
+
+| places | what is there | `infer`'s answer | |
+|---|---|---|---|
+| 245 | a call of a method, or a variable that has its result | a guess | 10.2 |
+| 173 | a call by a name that other code may give another sub | false in the programs shown, but for 21 places, a loss | 10.3 |
+| 110 | a variable or an element that other code can write, mostly as it was given to a sub that was not read | right as a rule | 10.4 |
+| 35 | an assignment to an element | false in the program shown | 10.5 |
+| 83 | `unpack` | false | 10.6 |
+| 31 | `eval` of a string | the same | 10.8 |
+| 28 | an expression whose value nobody takes, such as `push` as a statement | right | 10.7 |
+| 7 | `//` and `caller`, each for a cause above | | |
+
+### 10.1 Code that no run comes to
+
+```perl
+sub f { return 1; my $g = sub { die }; }
+```
+
+- **infer:** `CodeRef` for the inner `sub`. **flow:** nothing. **perl:** never comes there.
+
+### 10.2 The result of a method
+
+```perl
+package P; sub new { bless {}, shift } package main; my $o = P->new;
+```
+
+- **infer:** `BlessedRef`, for `new` of any class, read or not, whatever it gives. **flow:** any value.
+- **perl:** an object of `P`. For a class that is read this comes back with methods and objects (`feat/flow-objects`).
+
+### 10.3 A sub that other code may replace
+
+Each program prints `ARRAY` on perl 5.42.0 and 5.44.0, where `infer` says `Int`, or `Undef|Boolean` for `print`.
+
+An `import` puts its own sub in the place of a builtin: 76 places, all in `Storable.pm`, where a `BEGIN` block imports from
+`Log::Agent`, which is not there to be read.
+
+```perl
+# Log2.pm: package Log2; sub import { *{caller() . '::ord'} = sub { [] } } 1;
+BEGIN { require Log2; Log2->import } my $x = ord 'a'; print ref($x), "\n";
+```
+
+The file itself puts a sub in place, by a name or a text that is made as it runs: 71 places.
+
+```perl
+sub f { 1 } my $n = 'f'; *{$n} = sub { [] }; my $x = f(); print ref($x), "\n";
+```
+
+A handle is tied, and `print` gives what the class says: 5 places.
+
+```perl
+package H; sub TIEHANDLE { bless [] } sub PRINT { [] } package main;
+tie *OUT, 'H'; select(OUT); my $x = print 'a'; print STDOUT ref($x), "\n";
+```
+
+Two are a loss, 21 places in two test files:
+
+- 9 calls of `utf8::is_utf8`, which nothing declares to `flow`;
+- 12 calls in a file with `*{'audit_void'} = \&{'audit_source'};`. The names are constants there, and `flow` does not read them.
+
+### 10.4 What a sub was given
+
+```perl
+use Scalar::Util 'blessed'; my $x = 'a'; blessed($x); print $x;
+```
+
+- **infer:** `Str` for the last `$x`. **flow:** any value, as a sub may write to its arguments through `@_`.
+- **perl:** `blessed` does not write to `$x`. A file that describes a module can say so of a sub, with a mark. The ten subs of
+  `Test::More` that compare or judge have it, each after reading its source, and are held to it on both perls. Others may get
+  it as they are read.
+
+### 10.5 An assignment to an element
+
+```perl
+package T; sub TIEHASH { bless {} } sub STORE { } sub FETCH { [] } package main;
+sub f { my $self = shift; my $x = ($self->{mode} = '=='); print ref($x), "\n" }
+tie my %h, 'T'; f(\%h);
+```
+
+- **infer:** `Str` at the `=`. **flow:** any value. **perl:** `ARRAY`: the value of an assignment is the element, which is
+  read again.
+- At the `=` of an assignment to a scalar by its name, or to a handler in `%SIG`, `flow` shows what was written, as `infer`
+  does. Both are wrong there for a variable that other code has tied; `flow` sees a `tie` in the file itself.
+
+### 10.6 `unpack`
+
+```perl
+my $u = unpack('a5', 'hello');
+```
+
+- **infer:** `Int`. **flow:** any value. **perl:** `hello`. `infer` is wrong: `Int` is not what this format gives.
+
+### 10.7 A value that nobody takes
+
+```perl
+push @INC, 'a'; 1;
+```
+
+- **infer:** `Int`. **flow:** any value, or `Void`. **perl:** throws the value away.
+
+### 10.8 `eval` of a string
+
+```perl
+my $r = eval '5';
+```
+
+- **infer:** `Any`. **flow:** `Scalar`. The two say the same.
+
+### 10.9 Both say something, and not the same
+
+At 3,290 places. Mostly two spellings (`Boolean` and `True | False`), or `flow` says the more: a reference may have been
+blessed since (`HashRef | Blessed[Ref[Hash]]`), `s///` gives a count or false and not `Str`. In the pairs that contradict each
+other (`HashRef` and `Str`, `Str` and `Num`), `infer` shows the type of the expression around the word: on the key in
+`{ exec => $x }` it shows the hash. `flow` shows that of the key.
+
+### 10.10 A sub that never comes back
+
+```perl
+use Carp; my $x = shift; croak 'a' unless defined $x; print $x;
+```
+
+- **infer:** `Boolean|Str|DualVar|Ref` for the last `$x`. **flow:** `Str`. **perl:** prints it, or dies.
+- `flow` takes `None` for the word only from a sub with parameters. `Fcntl::O_SHLOCK` is `None` in our files because Linux
+  has none, and gives a number on a system that has it, so there `flow` says any value and `infer` says `None`.

@@ -50,6 +50,9 @@ func (c *compiler) call(n node, r int, text string) {
 	if name == "" {
 		return
 	}
+	c.nameSub(n.Child(r, 0), name)
+	sigs, _, _ := c.signatures(name, n.Span().Start)
+	c.leaves(n, name, sigs)
 	if xsLoaders[name] {
 		c.xs[c.pkg] = true
 	}

@@ -30,6 +30,10 @@ type Options struct {
 	// WarnLossyCoercion warns where a conversion loses a value and perl does not say so, WarnPossibleUndef where a sub's
 	// declaration says that it may give undef, and WarnPossibleMismatch where only some of the values do not fit.
 	WarnLossyCoercion, WarnPossibleUndef, WarnPossibleMismatch bool
+	// Untrusted is the names, without sigil or package, that text taken out of the file holds: a variable or a sub of one
+	// may be anything. Unread is the imports in that text.
+	Untrusted map[string]bool
+	Unread    []load.Unread
 	// Stop is asked now and then whether to go on. An error it gives ends the analysis, which returns it.
 	Stop func() error
 }
@@ -44,6 +48,7 @@ type Analysis struct {
 	SPPF       *cst.SPPF    // its parse
 	Loaded     *load.Result // and what was loaded for it
 
+	names *compiler // what each name in it means
 	run   *run
 	asked [][]OpID
 	list  []bool
@@ -70,6 +75,10 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	if a.Loaded, err = cache.LoadUntil(src, inc, h.asked); err != nil {
 		return nil, err
 	}
+	if len(o.Unread) > 0 {
+		a.Loaded.Unread = slices.Concat(a.Loaded.Unread, o.Unread)
+		slices.SortStableFunc(a.Loaded.Unread, func(a, b load.Unread) int { return cmp.Compare(a.Pos, b.Pos) })
+	}
 	if a.SPPF, err = source.Parse(path, src, a.Loaded, h.asked); err != nil {
 		return nil, err
 	}
@@ -83,10 +92,11 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	}
 	c := compile(a.SPPF.Root(), src, a.Loaded, facts, h)
 	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()
+	a.names = c
 	byPlace := func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) }
 	slices.SortStableFunc(a.Diagnostics, byPlace)
 	slices.SortStableFunc(a.Strict, byPlace)
-	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, h)
+	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, o.Untrusted, h)
 	types := newAnalysis(p, asked, questions, nil)
 	a.run, a.asked, a.list = types.run, types.asked, types.list
 	return a, nil

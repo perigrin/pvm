@@ -74,7 +74,8 @@
 # slot that holds undef, for the builtins op.c's S_is_handle_constructor
 # lists, and what it read in a buffer; delete empties its. On 5.42.0, under strict and -w,
 # `my %h = (n => 1); open($h{fh}, "<", "/dev/null"); close $h{fh}` is silent,
-# and with (fh => 0) it dies, since open takes 0 for a handle's name.
+# and with (fh => 0) it dies, since open takes 0 for a handle's name. `none`
+# is for the sub of a module that writes none of its arguments.
 #
 # :tainted(...) says where a builtin gives what comes from outside the
 # program, which nobody checked: `result`, what it returns; `list`, what it

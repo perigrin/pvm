@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/source"
@@ -47,6 +48,10 @@ type compiler struct {
 	brings map[int][]string // what the import lists of the statement that ends at a byte name
 	xs     map[string]bool  // the packages that load C code
 
+	named    map[node]naming // what each name means, and declares what a declaration declares
+	declares map[node]Symbol
+	never    map[node]bool // the calls that never come back
+
 	diagnostics, strictly, names []source.Diagnostic
 }
 
@@ -66,6 +71,7 @@ type compiling struct {
 type lexical struct {
 	name, sub string
 	ours      bool
+	at        cst.Span // where it is declared
 	next      *lexical
 }
 
@@ -107,7 +113,7 @@ func compile(root node, src []byte, loaded *load.Result, facts func(module strin
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
 		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{},
 		quoted: map[node]bool{}, alone: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{},
-		xs: map[string]bool{}}
+		xs: map[string]bool{}, named: map[node]naming{}, declares: map[node]Symbol{}, never: map[node]bool{}}
 	for _, d := range loaded.Decls {
 		name := "&" + d.Name
 		if !d.Lexical {
@@ -244,7 +250,8 @@ func (c *compiler) visit(n node, r int) {
 		}
 		for _, v := range leavesUnder(n) {
 			if s := squeezed(c.text(v)); len(s) > 1 && strings.IndexByte("$@%", s[0]) >= 0 {
-				c.bring(lexical{name: s})
+				c.bring(lexical{name: s, at: v.Span()})
+				c.declaredAt(v, s, SymVariable)
 				break // the rest of a parameter is its default
 			}
 		}
@@ -253,6 +260,9 @@ func (c *compiler) visit(n node, r int) {
 		for i := 1; i < n.Children(r); i++ {
 			if m := n.Child(r, i); m.Symbol() == "myterm" || m.Symbol() == "term" {
 				c.my(m, how == "our")
+				if name := c.variable(m); name != "" {
+					c.named[n] = naming{name: name, declares: true} // on the word `my`
+				}
 			}
 		}
 	case aField:
@@ -269,6 +279,13 @@ func (c *compiler) visit(n node, r int) {
 	case aBuiltin:
 		c.children(n, r)
 		c.builtin(n, r)
+		name := strings.TrimPrefix(c.text(n.Child(r, 0)), "CORE::")
+		c.leaves(n, name, c.core.Signatures[name])
+		for _, k := range kids(n, r) {
+			if s := c.text(k); k.Symbol() == "indirob" && s != "" && wordStart(s[0]) && name == "sort" {
+				c.nameSub(k, s)
+			}
+		}
 	case aDo:
 		c.children(n, r)
 		if items, ok := parenthesized(n.Child(r, 1)); ok && len(items) > 0 {
@@ -295,10 +312,13 @@ func (c *compiler) visit(n node, r int) {
 	case aVariable:
 		c.children(n, r)
 		if v := c.variable(n); v != "" {
-			c.global(n, cmp.Or(c.whole[n], v[:1])+v[1:])
+			v = cmp.Or(c.whole[n], v[:1]) + v[1:]
+			c.global(n, v)
+			c.nameVariable(n, v)
 		}
 	default:
 		c.children(n, r)
+		c.nameInToken(n)
 		if text == "term ::= BAREWORD" {
 			c.bareWord(n)
 		}
@@ -313,7 +333,8 @@ func (c *compiler) my(m node, ours bool) {
 	}
 	for _, v := range items {
 		if name := c.variable(v); name != "" {
-			c.pending = &lexical{name: name, ours: ours, next: c.pending}
+			c.pending = &lexical{name: name, ours: ours, at: v.Span(), next: c.pending}
+			c.declaredAt(v, name, SymVariable)
 		} else {
 			c.walk(v)
 		}
@@ -332,7 +353,8 @@ func (c *compiler) forLoop(n node, r int) {
 			for _, v := range vars {
 				for _, x := range leavesUnder(v) {
 					if s := squeezed(c.text(x)); len(s) > 1 && strings.IndexByte("$@%", s[0]) >= 0 {
-						c.bring(lexical{name: s})
+						c.bring(lexical{name: s, at: x.Span()})
+						c.declaredAt(x, s, SymVariable)
 					}
 				}
 			}
@@ -344,6 +366,7 @@ func (c *compiler) forLoop(n node, r int) {
 // packageIn walks a package or a class: to the end of the block around it, or its own block.
 func (c *compiler) packageIn(n node, r int) {
 	name := c.text(n.Child(r, 1))
+	c.declares[n] = symbol(name, SymPackage, n.Span())
 	if slices.ContainsFunc(kids(n, r), func(k node) bool { return k.Symbol() == "stmtseq" }) {
 		c.within(n, func() {
 			c.pkg = name

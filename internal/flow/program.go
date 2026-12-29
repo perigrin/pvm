@@ -98,6 +98,8 @@ type Op struct {
 	// declares is what the module of the called sub says of it, and plain whether it has one argument, of one value.
 	declares []types.Signature
 	plain    bool
+	// copied stands in for Args, where the module says that the sub writes none of them.
+	copied []Operand
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
 	// and 0 for a place that is not known. It is in the array or hash in, where that has a name, and else in what the
 	// first operand leads to. key is its key, and index the place in a list that says, or noIndex.
@@ -169,6 +171,15 @@ type Operand struct {
 	fixed *constant
 	// start and end are the bytes of the file that say it. One that the source does not write has those of its operation.
 	start, end int
+}
+
+// valueAt is what the expression with those bytes gave, in block, where the next operation was at: of the operand what is
+// of keep, or is, where a test took it apart. One that is lowered more than once is there as often.
+type valueAt struct {
+	Operand
+	block    blockID
+	at       OpID
+	keep, is Members
 }
 
 type operandKind uint8
@@ -245,7 +256,6 @@ type cell struct {
 	codes   []bodyID // of a sub: what has its name
 	unknown bool     // and whether something else may
 	proto   bool     // whether a prototype changes what it is given
-	callee  bool     // whether something calls it by its name
 	argsOf  bodyID   // whose @_ it is, or none
 	part    bool     // whether what is written there is put in a part of a string
 
@@ -287,7 +297,9 @@ type span struct{ start, end OpID }
 
 // Program is a program as the loop runs it.
 type Program struct {
-	ops    []Op
+	ops []Op
+	// values is what the expressions of the file give, for who asks by position. No rule reads it.
+	values []valueAt
 	blocks []block
 	bodies []body
 	vars   []cell // the first two stand for what is not known
@@ -481,9 +493,6 @@ func (p *Program) finish() {
 			for _, v := range groups {
 				p.defines(id, v)
 			}
-		}
-		if op.Kind == opCall {
-			p.vars[op.code].callee = true
 		}
 		def := func(v varID) {
 			p.defines(id, v)

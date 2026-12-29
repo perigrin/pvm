@@ -1015,6 +1015,13 @@ func rangeOf(op *Op, m Members) Type {
 	return anyOf(value{Members: Str})
 }
 
+// ends is whether a sub never comes back. One without parameters may be a constant that this system lacks, as O_SHLOCK is
+// on Linux, and another has.
+func ends(sig types.Signature) bool { return sig.Returns == types.None && len(sig.Params) > 0 }
+
+// ends is whether op calls a declared sub that may not come back: by a die, or by a `last` as Test::More's skip does.
+func (op *Op) ends() bool { return slices.ContainsFunc(op.declares, ends) }
+
 // declared is what the module of the sub that op calls says that it gives for args: what the candidates do that take an
 // only argument, up to one that takes all it may be, or all of them where none takes some of that.
 func (r *run) declared(op *Op, args []Type) Type {
@@ -1026,6 +1033,9 @@ func (r *run) declared(op *Op, args []Type) Type {
 	left, covered := is, false
 	for _, sig := range op.declares {
 		t := declared(sig.Returns, sig.ReturnElement, op.Context)
+		if ends(sig) {
+			t = Type{}
+		}
 		all = join(all, t)
 		if covered {
 			continue
@@ -1043,7 +1053,7 @@ func (r *run) declared(op *Op, args []Type) Type {
 	if left != 0 || t.none() { // to say less of an argument that is taken by none would not be monotone
 		t = all
 	}
-	if t.none() {
+	if t.none() && len(op.declares) == 0 {
 		return notKnown(nil, 0, op)
 	}
 	// A module says Num too of a string that reads as a number, "0 but true", and a DualVar's parts may say the same.

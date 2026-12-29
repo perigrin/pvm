@@ -195,6 +195,25 @@ there. A new kind of operation needs a line in `made` alone, and gets `unseen` w
 What decides which way a branch goes, where a reference leads or what code runs is read under `lookBack.whole`, which hides
 nothing. A rule that reads something for such an end and not for its value has to do so too.
 
+## What an editor asks
+
+`position.go` answers by byte. Names come from the compile walk, which knows what is in scope where it reads each one: it
+notes what a node names (`compiler.named`) and what one declares (`compiler.declares`), and `DefinitionAt` and `Outline`
+go down the readings that are left. `TypeAt` takes the innermost expression there that the lowering noted a value of
+(`Program.values`), and joins the values, as an expression may be lowered more than once. An operation with the same
+bytes will not do: `qr/a/` also reads `$_`. A call of code that was not read answers with any value. `TypeAt` says nothing
+only of code that no run comes to, and of what is no expression. At the `=` of an assignment to a scalar by its
+name it shows what was written, where the file ties nothing (`written`). The answer for a variable by itself is its type, and that
+of `@a` and `%h` is `Array` and `Hash`.
+
+A sub that nothing in the file calls is called with anything once all else is done (`run.callUnused`): in a module that is
+most of them.
+
+`Options.Untrusted` has the names in text that was taken out of a broken file: variables and subs of these may be anything.
+
+`Settled`, `NameOf`, `NeverReturns` and `WritesLoopVar` are for the warning on a loop that changes its array, which goes
+over the parse by itself. They answer for code that no run comes to as well.
+
 A variable may be `written` by code that may run at any time: a handler or a `DESTROY`. No rule holds that back, as it is
 rare: over perl's library, 218 of 1,457 files have such code, 1,750 operands that may be undef have it from what is written,
 and 40 of these, in 5 files, only by such code.
@@ -261,7 +280,8 @@ These are lowered, and have a wide type:
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
-- a call of a sub of a module may write what it is given and run what it can reach, whatever its `.tpm` says of the result.
+- a call of a sub of a module may write what it is given, unless its `.tpm` has `:writes(none)` on it, and run what it can
+  reach.
   So these programs of `programs.md` have wider types than they ask for: "a block in a call may write what `$_` stands
   for", "a declared sub called through a variable may lend what it is given" and "what the block of a reduce gave last
   time" (`first` and `reduce` of `List::Util`), and the three with `weaken`: "a weak reference becomes undef",
@@ -294,7 +314,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   one of `builtin` or `Scalar::Util`;
 - where one statement declares a name twice (`my $x = [ my $x = 1 ]`, of which perl warns), the last one in the text has the
   name from there on in perl, and the first one here;
-- a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
+- a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to. So is a sub of a
+  module, but for one that its `.tpm` says never comes back, as `skip` of `Test::More` does;
 - a `try` that ends in the declaration of a named sub, where its value is wanted as a list, as in
   `my @z = do { try { ctx(); sub zz { 1 } } catch ($e) { } };`: perl calls `ctx` in list context, and it is taken to be void;
 - a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read

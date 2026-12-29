@@ -103,11 +103,33 @@ func (r *run) loop() {
 			r.start(r.about(question{outFact, 0, varID(v)}))
 		}
 	}
-	for len(r.queue) > 0 && !r.gaveUp() {
-		f := r.lowest()
-		r.facts[f].queued = false
-		r.workOut(f)
+	for more := true; more; more = r.callUnused() {
+		for len(r.queue) > 0 && !r.gaveUp() {
+			f := r.lowest()
+			r.facts[f].queued = false
+			r.workOut(f)
+		}
 	}
+}
+
+// callUnused has each sub that nothing calls called with anything, as a sub has types before there is a call of it. It is
+// whether there are any. All of them are found before one is called, so that the end is the same in any order.
+func (r *run) callUnused() bool {
+	if r.gaveUp() {
+		return false
+	}
+	var unused []int32
+	for b := range r.bodies {
+		if r.bodies[b].code != 0 && r.ask(question{argsFact, int32(b), 0}).none() {
+			unused = append(unused, int32(b))
+		}
+	}
+	for _, b := range unused {
+		r.give(question{argsFact, b, 0}, anyList)
+		r.give(question{givenFact, b, 0}, one(ScalarRef))
+		r.give(question{wantedFact, b, 0}, one(Boolean|Undef))
+	}
+	return len(unused) > 0
 }
 
 // start works f out if nobody has, or leaves it for later where the order is shuffled.
@@ -325,7 +347,7 @@ func (r *run) answer(q question) Type {
 	case openFact:
 		return isTrue(r.Program.open)
 	case wantedFact:
-		if b := &r.bodies[q.a]; !r.called(bodyID(q.a)) || b.named && !r.vars[b.code].callee { // one that is not used has types too
+		if !r.called(bodyID(q.a)) {
 			return one(Boolean | Undef)
 		}
 	case argsFact:
@@ -362,7 +384,7 @@ func (r *run) taken(e edge) bool {
 	switch op.Kind {
 	case opCall:
 		if e.arm == strays {
-			return r.Program.strays || r.ranBy(e.test, op).has(0)
+			return r.Program.strays || op.ends() || r.ranBy(e.test, op).has(0)
 		}
 		return !r.result(e.test).none()
 	case opFailed:

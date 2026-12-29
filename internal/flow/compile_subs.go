@@ -113,6 +113,13 @@ func (c *compiler) sub(n node, r int) {
 	if h.name == "" {
 		return
 	}
+	if h.hasBody || h.lexical {
+		s := symbol(h.name, SymSubroutine, n.Span())
+		if !own {
+			s.full = full
+		}
+		c.declares[n] = s
+	}
 	d := declaration{proto: h.proto, name: full, pos: end, body: h.hasBody, lexical: own, parens: h.parens}
 	if own {
 		d.name = h.name
@@ -125,7 +132,7 @@ func (c *compiler) sub(n node, r int) {
 	}
 	c.declare(full, d)
 	if h.lexical {
-		c.bring(lexical{name: "&" + h.name, sub: full, ours: h.ours})
+		c.bring(lexical{name: "&" + h.name, sub: full, ours: h.ours, at: n.Span()})
 	}
 }
 

@@ -60,7 +60,8 @@ type Package struct {
 	Elements map[string]string
 	// Guards is what a true return of a sub proves of its argument, from `:guard(...)`, one of guardKinds.
 	Guards map[string]string
-	// Writes is the slots a sub writes, from the parameters `:writes(...)` names.
+	// Writes is the slots a sub writes, from the parameters `:writes(...)` names: empty for `:writes(none)`, and no entry
+	// where the file does not say.
 	Writes map[string][]int
 	// Tainted is where a sub gives what comes from outside the program, from `:tainted(...)`: the slots of the parameters
 	// that hold it afterwards, TaintedResult or TaintedList.
@@ -527,9 +528,11 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		if !ok {
 			continue
 		}
-		var slots []int
+		slots := []int{}
 		for _, param := range strings.Split(a.args, ",") {
-			param = strings.TrimSpace(param)
+			if param = strings.TrimSpace(param); mark.name == "writes" && a.args == "none" {
+				break
+			}
 			i := -1
 			if sig != nil {
 				i = slices.IndexFunc(sig.Params, func(q types.Param) bool { return q.Name == param })
