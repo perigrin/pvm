@@ -451,10 +451,11 @@ func take(r *run, id OpID, op *Op) Type {
 		return t
 	}
 	if op.in != 0 { // what is given by a name
-		if !r.called(r.blocks[op.block].body) {
-			return one(Scalar)
+		v := r.holds(op.in, op.key)
+		if !r.called(r.blocks[op.block].body) { // others may give it anything as well
+			v = v.with(Scalar)
 		}
-		return single(r.holds(op.in, op.key))
+		return single(v)
 	}
 	l := t.values()
 	switch {

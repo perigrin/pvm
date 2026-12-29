@@ -395,6 +395,7 @@ func TestNamed(t *testing.T) {
 		"from a hash":          f + "my %h = ( a1 => [] );\nf( 1, %h );\n#: $p  Undef | ArrayRef",
 		"from a hash too soon": f + "my %h = ( 1 => 'a1' );\nf( %h, [] );\n#: $p  Undef | Str | ArrayRef",
 		"by another call":      f + "sub g { goto &f }\ng( {}, a1 => [] );\n#: $p  Undef | Str | ArrayRef | HashRef",
+		"by both":              f + "sub h ( :$k ) { bless $k, 'K' }\nmy $r = [];\nnosuch(\\&h);\nh( k => $r );\n#: $r  ArrayRef | Blessed[Ref[Array]]",
 		"by code unseen":       f + "nosuch(\\&f);\n#: $p  Scalar",
 	})
 }
