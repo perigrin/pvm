@@ -51,6 +51,16 @@ func TestSchemaValidator(t *testing.T) {
 		}
 	})
 
+	t.Run("TypeDefinitionsPath", func(t *testing.T) {
+		for _, path := range []string{"types", "../types", "~/types", "$HOME/types", "/types", ""} {
+			config := NewDefaultConfig()
+			config.PSC.TypeDefinitionsPath = path
+			if errors := sv.ValidateConfig(config); len(errors) != 0 {
+				t.Errorf("type_definitions_path %q: got %v", path, errors)
+			}
+		}
+	})
+
 	t.Run("InvalidIntegerField", func(t *testing.T) {
 		config := NewDefaultConfig()
 		// Set invalid port (too high)
