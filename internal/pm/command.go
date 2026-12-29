@@ -1547,7 +1547,7 @@ func newInstallCommand() *cobra.Command {
 			installOptions := modules.InstallOptions{
 				PerlPath:          perlPath,
 				InstallDir:        resolveInstallDir(installDir, args),
-				VersionConstraint: version,
+				VersionConstraint: installVersionConstraint(version),
 				Force:             force,
 				RunTests:          !skipTestsOrNotest,
 				NoTest:            skipTestsOrNotest,
@@ -1581,7 +1581,7 @@ func newInstallCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&skipDeps, "skip-deps", false, "Skip dependency installation")
 	cmd.Flags().BoolVar(&noCache, "no-cache", false, "Disable caching")
 	cmd.Flags().StringVar(&installDir, "install-dir", "", "Installation directory")
-	cmd.Flags().StringVar(&version, "version", "", "Version constraint")
+	cmd.Flags().StringVar(&version, "version", "", "Version to install, or a constraint (e.g., '0.30', '>= 1.0, < 2')")
 	cmd.Flags().StringVar(&source, "source", "", "Package source")
 	cmd.Flags().IntVar(&workers, "workers", 4, "Number of parallel workers")
 	cmd.Flags().BoolVar(&parallel, "parallel", false, "Force parallel installation")
@@ -1590,6 +1590,16 @@ func newInstallCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&ignoreSnapshot, "ignore-snapshot", false, "Ignore cpanfile.snapshot and install from cpanfile instead")
 
 	return cmd
+}
+
+// installVersionConstraint reads --version. In a cpanfile a bare version is a
+// minimum; somebody who asks to install 0.30 wants 0.30.
+func installVersionConstraint(version string) string {
+	version = strings.TrimSpace(version)
+	if version == "" || strings.ContainsAny(version, "<>=!,") {
+		return version
+	}
+	return "== " + version
 }
 
 // newListCommand implements the refactored list command using extracted packages

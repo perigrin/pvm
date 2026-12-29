@@ -36,6 +36,9 @@ type ModuleInfo struct {
 	// DistributionFile is the path to the distribution file on CPAN
 	DistributionFile string
 
+	// SHA256 is the checksum of the distribution file, or empty where the source gives none
+	SHA256 string
+
 	// ReleaseDate is the date when the module was released
 	ReleaseDate time.Time
 

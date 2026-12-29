@@ -72,6 +72,9 @@ type DownloadOptions struct {
 	// Skip checksum validation
 	SkipChecksum bool
 
+	// Release to download, or nil for the latest that Provider knows
+	Release *cpan.ModuleInfo
+
 	// CPAN provider for metadata
 	Provider cpan.Provider
 
@@ -141,21 +144,21 @@ func downloadModule(options *DownloadOptions) (*DownloadResult, error) {
 		options.MaxRetries = MaxRetries
 	}
 
-	// Ensure we have a provider
-	if options.Provider == nil {
-		return nil, errors.NewSystemError(
-			ErrModuleNotFound,
-			"No CPAN provider specified",
-			nil)
-	}
-
-	// Get module information from provider
-	moduleInfo, err := options.Provider.GetModuleInfo(options.Context, options.ModuleName)
-	if err != nil {
-		return nil, errors.NewSystemError(
-			ErrModuleNotFound,
-			fmt.Sprintf("Failed to get information for module %s", options.ModuleName),
-			err)
+	moduleInfo := options.Release
+	if moduleInfo == nil {
+		if options.Provider == nil {
+			return nil, errors.NewSystemError(
+				ErrModuleNotFound,
+				"No CPAN provider specified",
+				nil)
+		}
+		var err error
+		if moduleInfo, err = options.Provider.GetModuleInfo(options.Context, options.ModuleName); err != nil {
+			return nil, errors.NewSystemError(
+				ErrModuleNotFound,
+				fmt.Sprintf("Failed to get information for module %s", options.ModuleName),
+				err)
+		}
 	}
 
 	// Get cache directory
@@ -204,8 +207,15 @@ func downloadModule(options *DownloadOptions) (*DownloadResult, error) {
 	cachePath := filepath.Join(cacheDir, filename)
 	log.Debugf("Cache path: %s", cachePath)
 
+	// With a known checksum, only the file that has it will do
+	cached := !options.SkipCache
+	if cached && moduleInfo.SHA256 != "" {
+		checksum, err := calculateFileChecksum(cachePath)
+		cached = err == nil && checksum == moduleInfo.SHA256
+	}
+
 	// Check if file exists in cache
-	if !options.SkipCache {
+	if cached {
 		if fileInfo, err := os.Stat(cachePath); err == nil && fileInfo.Size() > 0 {
 			// Check TTL if specified
 			if options.CacheTTL > 0 {
@@ -220,8 +230,6 @@ func downloadModule(options *DownloadOptions) (*DownloadResult, error) {
 						// Validate checksum if available and required
 						checksum, err := calculateFileChecksum(cachePath)
 						if err == nil {
-							// In a real implementation, we would compare with known checksums
-							// For now, we'll just accept the cached file
 							log.Debugf("Using cached file for %s: %s", options.ModuleName, cachePath)
 							return &DownloadResult{
 								Path:         cachePath,
@@ -333,7 +341,7 @@ func downloadModule(options *DownloadOptions) (*DownloadResult, error) {
 
 	// Calculate checksum
 	checksum := ""
-	if !options.SkipChecksum {
+	if !options.SkipChecksum || moduleInfo.SHA256 != "" {
 		checksum, err = calculateFileChecksum(cachePath)
 		if err != nil {
 			return nil, errors.NewSystemError(
@@ -343,8 +351,13 @@ func downloadModule(options *DownloadOptions) (*DownloadResult, error) {
 				WithLocation(cachePath)
 		}
 
-		// In a real implementation, we would compare with known checksums
-		// For now, we'll just accept the file without validation
+	}
+	if moduleInfo.SHA256 != "" && checksum != moduleInfo.SHA256 {
+		_ = os.Remove(cachePath)
+		return nil, errors.NewSystemError(
+			ErrChecksumMismatch,
+			fmt.Sprintf("The checksum of %s is %s, not %s", downloadURL, checksum, moduleInfo.SHA256),
+			nil)
 	}
 
 	// Return download result

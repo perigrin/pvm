@@ -123,6 +123,9 @@ type ModuleInstallOptions struct {
 
 	// Force global installation even in project context
 	ForceGlobal bool
+
+	// The release to install, where the caller has found it already
+	release *cpan.ModuleInfo
 }
 
 // ModuleInstallResult contains information about the installation
@@ -444,6 +447,18 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 		}
 	}
 
+	release, provider := options.release, options.Provider
+	if release == nil {
+		release, err = findRelease(options.Context, options.Provider, options.PerlPath, options.ModuleName, options.VersionConstraint)
+		if err != nil {
+			result.Errors = append(result.Errors, err.Error())
+			return result, err
+		}
+	}
+	if release != nil {
+		provider = &releaseProvider{Provider: options.Provider, name: options.ModuleName, release: release}
+	}
+
 	// Start resolving dependencies if not skipped
 	if !options.SkipDependencies {
 		updateProgress(StageResolving, "Resolving dependencies", 0.0)
@@ -463,7 +478,7 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 
 		// Create dependency resolution options
 		resolutionOptions := &deps.DependencyResolutionOptions{
-			Provider:     options.Provider,
+			Provider:     provider,
 			IncludeCore:  false,
 			IncludeTest:  options.RunTests,
 			IncludeBuild: true,
@@ -504,6 +519,12 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 			log.Infof("Installing dependency: %s", dep.Name)
 			updateProgress(StageResolving, fmt.Sprintf("Installing dependency: %s", dep.Name), 0.5)
 
+			depRelease, err := findRelease(options.Context, options.Provider, options.PerlPath, dep.Name, dep.VersionConstraint)
+			if err != nil {
+				result.Errors = append(result.Errors, err.Error())
+				return result, err
+			}
+
 			// Create options for installing the dependency
 			depOptions := &ModuleInstallOptions{
 				ModuleName:         dep.Name,
@@ -515,12 +536,13 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 				Force:              options.Force,
 				Cleanup:            options.Cleanup,
 				Verbose:            options.Verbose,
-				SkipDependencies:   true, // Skip recursive dependency resolution
+				SkipDependencies:   depRelease == nil, // An older release may need what the latest does not
 				Provider:           options.Provider,
 				DependencyResolver: nil, // Avoid further dependency resolution
 				Context:            options.Context,
 				ProjectContext:     options.ProjectContext, // Pass along project context
 				ForceGlobal:        options.ForceGlobal,    // Pass along global preference
+				release:            depRelease,
 			}
 
 			// Install the dependency
@@ -551,6 +573,7 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 	downloadOptions := &DownloadOptions{
 		ModuleName:        options.ModuleName,
 		VersionConstraint: options.VersionConstraint,
+		Release:           release,
 		Provider:          options.Provider,
 		Context:           options.Context,
 		SkipCache:         false,
