@@ -32,7 +32,7 @@ func TestConfigWithoutPerlHasNoSay(t *testing.T) {
 				for _, name := range []string{"PVM_PERL_VERSION", "PLENV_VERSION", "PERLBREW_PERL"} {
 					t.Setenv(name, "")
 				}
-				t.Chdir(project)
+				inner := filepath.Join(project, "inner") // a project in the project, whose file never names one
 				dirs, err := xdg.GetDirs()
 				if err != nil {
 					t.Fatal(err)
@@ -50,6 +50,8 @@ func TestConfigWithoutPerlHasNoSay(t *testing.T) {
 				}
 				write(dirs.GetConfigFilePath(), test.user)
 				write(xdg.GetProjectConfigPath(project), test.project)
+				write(xdg.GetProjectConfigPath(inner), silent)
+				t.Chdir(inner)
 				program := "perl"
 				if runtime.GOOS == "windows" {
 					program = "perl.exe"
@@ -61,7 +63,7 @@ func TestConfigWithoutPerlHasNoSay(t *testing.T) {
 					}
 				}
 				got := ""
-				resolved, err := ResolveVersion(&ResolutionOptions{ProjectDir: project, AvailableVersions: installed, SkipSystemPerl: true})
+				resolved, err := ResolveVersion(&ResolutionOptions{ProjectDir: inner, AvailableVersions: installed, SkipSystemPerl: true})
 				if err == nil {
 					got = resolved.Version
 				}
