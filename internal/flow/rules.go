@@ -68,55 +68,67 @@ func (r *run) shared(v value) value {
 	if v.Members&^Ref != 0 || v.Members&leading == 0 {
 		return v
 	}
-	blessed := v.anywhere()
-	for i := range v.to.len() {
-		p := v.to.at(i)
-		blessed = blessed || r.blesses(0, p)
-	}
-	return r.asBlessed(v, blessed)
+	return r.asBlessed(v, r.blesses(0, v))
 }
 
-// blessed notes that p is, by what runs now; again is 1 where a test of it may have come before, and else 0.
-func (r *run) blessed(again int32, p varID) {
+// blessed notes that p may be of the class that by says, or of any, by what runs now: that is one bless alone, where by leads
+// to its site. again is 1 where a test of it may have come before, and else 0.
+func (r *run) blessed(again int32, p varID, by value) {
+	by.Members = Blessed
 	for a := range again + 1 {
-		r.give(question{blessedFact, a, p}, one(Void))
+		r.give(question{blessedFact, a, p}, single(r.settled(by)))
 	}
 }
 
-// blesses is whether something blesses p, or with again, something that a test of it may have come before.
-func (r *run) blesses(again int32, p varID) bool {
-	return !r.ask(question{blessedFact, again, p}).none() || r.out(p) && (r.strangers || !r.ask(question{blessedFact, again, 0}).none())
-}
-
-// proved is v, which a test has just kept keep of, with what it is once another reference to the same place has it
-// blessed: that is no write to what was tested.
-func (r *run) proved(v value, keep Members) value {
-	v = v.keep(keep)
-	if keep&Blessed == Blessed || v.Members&leading == 0 {
-		return v
-	}
-	blessed := v.anywhere() && (r.strangers || !r.ask(question{blessedFact, 1, 0}).none())
-	for i := range v.to.len() {
-		blessed = blessed || r.blesses(1, v.to.at(i))
-	}
-	if !blessed {
-		return v
-	}
-	return r.asBlessed(v, true)
-}
-
-// asBlessed is v with what its references are if they may be blessed, or tied.
-func (r *run) asBlessed(v value, blessed bool) value {
-	for _, k := range kinds {
-		switch {
-		case v.Members&k.plain != k.plain:
-		case r.ties && k.plain&(ArrayRef|HashRef) != 0:
-			v.Members |= Ref
-		case blessed:
-			v.Members |= k.blessed
+// blesses is an object of each class that something blesses into what v leads to, or with again, that something does which
+// a test of it may have come before.
+func (r *run) blesses(again int32, v value) (as value) {
+	to := v.to
+	if v.anywhere() {
+		if to = to.and(nowhere); again == 0 {
+			return value{Members: Blessed}
 		}
 	}
-	return v
+	for i := range to.len() {
+		p := to.at(i)
+		as = as.or(r.ask(question{blessedFact, again, p}).value)
+		if p == 0 || r.out(p) {
+			if as = as.or(r.ask(question{blessedFact, again, 0}).value); r.strangers {
+				as = as.with(Blessed)
+			}
+		}
+	}
+	return as
+}
+
+// proved is what the test op leaves of v on its way arm, with what it is once another reference to the same place has it
+// blessed: that is no write to what was tested.
+func (r *run) proved(op *Op, arm uint8, v value) value {
+	v = r.left(op, arm, v)
+	if op.Keep[arm]&Blessed == Blessed || v.Members&leading == 0 {
+		return v
+	}
+	return r.asBlessed(v, r.blesses(1, v))
+}
+
+// asBlessed is v with what its references are if they may be blessed as an object as is, or tied.
+func (r *run) asBlessed(v, as value) value {
+	if r.ties && (v.Members&ArrayRef != 0 || v.Members&HashRef != 0) {
+		return v.or(value{Members: Ref, to: v.to})
+	}
+	if as.none() {
+		return v
+	}
+	var m Members
+	for _, k := range kinds {
+		if v.Members&k.plain == k.plain {
+			m |= k.blessed
+		}
+	}
+	if m == 0 {
+		return v
+	}
+	return v.or(value{Members: m, to: v.to, is: as.is})
 }
 
 // makeNew is a reference to a new array, hash or sub, or, for `\`, to what its operand names.
@@ -168,20 +180,10 @@ func notDone(r *run, id OpID, op *Op) Type {
 }
 
 // call is what the subs that a call may run give. Each hears of its arguments, and one that is not known gets them.
-// codeOf is the code that op, the opCall id, calls.
-func (r *run) codeOf(id OpID, op *Op) value {
-	switch {
-	case op.code != 0:
-		return value{Members: CodeRef, to: r.vars[op.code].self}
-	case op.Index == 1:
-		return r.arg(op, id, 0)
-	}
-	return value{Members: CodeRef}
-}
-
 func call(r *run, id OpID, op *Op) Type {
-	args, code := op.Args, r.codeOf(id, op)
-	if code.none() {
+	args := op.Args
+	all, out, handle := r.callees(id, op)
+	if len(all) == 0 && out.none() && !handle {
 		return Type{}
 	}
 	if op.code == 0 && op.Index == 1 {
@@ -208,8 +210,45 @@ func call(r *run, id OpID, op *Op) Type {
 			}
 		}
 	}
-	list, unknown := inARow(given...), false
-	bodies, other := r.bodiesOf(code)
+	list := inARow(given...)
+	if handle {
+		out = join(out, r.ofHandle(op, args, given))
+	}
+	asked := wanted(op.Context)
+	if op.Step == 1 {
+		asked |= r.wantedAt(op.block)
+	}
+	for _, c := range all {
+		out = join(out, r.calls(id, op, c, args, list, to, asked))
+	}
+	if op.method && !op.Type.none() {
+		out = op.Type
+	}
+	if !slices.ContainsFunc(all, func(c callee) bool { _, other := r.bodiesOf(c.code); return other }) {
+		return out
+	}
+	r.leakAll(list)
+	r.leak(value{to: to})
+	r.openUp()
+	r.blessed(1, 0, value{})
+	if op.Type.none() && !op.method {
+		return join(out, r.declared(op, given))
+	} else if op.Type.none() {
+		return join(out, notKnown(r, id, op))
+	}
+	return join(out, op.Type)
+}
+
+// calls is what the subs that c may be give op, a call with args, which are list and stand for the places to, where
+// `wantarray` says asked.
+func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to places, asked Members) (out Type) {
+	bodies, other := r.bodiesOf(c.code)
+	if op.method && !c.on.none() { // which is one value
+		l := *list.list
+		l.at = slices.Clone(l.at)
+		l.at[0] = c.on
+		list = l.typ()
+	}
 	if op.shares != 0 { // what a sub puts in the @_ it was handed on is in that of its caller
 		for _, b := range bodies {
 			if v := r.bodies[b].args; v != 0 {
@@ -221,34 +260,21 @@ func call(r *run, id OpID, op *Op) Type {
 			r.put(op.shares, allKeys, value{Members: Scalar})
 		}
 	}
+	unknown := false
 	if op.code != 0 && r.vars[op.code].proto && !op.shaped && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
 		r.leakAll(list)
 		r.leak(value{to: to})
 		list, to, unknown = anyList, to.and(nowhere), true
 	}
-	var out Type
 	if other {
-		r.leakAll(list)
-		r.leak(value{to: to})
-		r.leak(code)
-		r.openUp()
-		r.blessed(1, 0)
-		if op.Type.none() {
-			out = r.declared(op, given)
-		} else {
-			out = op.Type
-		}
-	}
-	asked := wanted(op.Context)
-	if op.Step == 1 {
-		asked |= r.wantedAt(op.block)
+		r.leak(c.code)
 	}
 	for _, b := range bodies {
 		if by := r.bodies[b].compares; op.compares != 0 && by != 0 && by != op.compares {
 			out = join(out, one(Scalar)) // the sort calls it the other way, and goes on
 			continue
 		}
-		r.give(question{argsFact, int32(b), 0}, list)
+		r.give(question{argsFact, int32(b), 0}, r.settledList(list))
 		if x := &r.bodies[b]; x.byName != 0 && !unknown {
 			r.fill(r.vars[x.byName].self, id, x.before, args...)
 		} else if x.byName != 0 {
@@ -262,7 +288,7 @@ func call(r *run, id OpID, op *Op) Type {
 		if ctx == VoidContext {
 			ctx = ScalarContext
 		}
-		out = join(out, r.ask(question{returnFact, int32(b), varID(ctx)}))
+		out = join(out, r.ofCall(r.ask(question{returnFact, int32(b), varID(ctx)}), b, list.values().position(0)))
 	}
 	return out
 }
@@ -275,6 +301,9 @@ func giveBack(r *run, id OpID, op *Op) Type {
 		return Type{}
 	}
 	asked := r.wantedAt(op.block)
+	if r.blocks[op.block].body != bodyID(body) { // of a constant, which was worked out before anyone asked
+		asked = Boolean | Undef
+	}
 	if op.Context != ScalarContext && asked&True != 0 {
 		r.give(question{returnFact, body, varID(ListContext)}, t.values().typ())
 	}
@@ -573,17 +602,16 @@ func isKind(name string, class bool) ([2]Members, bool) {
 	k, ok := map[string][2]Members{
 		"ARRAY": {ArrayRef, BlessedArray}, "HASH": {HashRef, BlessedHash}, "CODE": {CodeRef, BlessedCode},
 	}[name]
-	if class && !ok { // of an object alone, but where perl gives the name itself
-		return [2]Members{Blessed, everything}, name != "" && !slices.Contains(perlsKinds, name)
-	}
 	if class {
 		return [2]Members{k[0] | Blessed | refLeaf, ^Members(0)}, ok
 	}
 	return [2]Members{k[0] | k[1] | refLeaf | blessedLeaf, ^(k[0] | k[1])}, ok
 }
 
-// perlsKinds is what `ref` gives of references that are no objects, besides those that isKind knows.
-var perlsKinds = []string{"SCALAR", "REF", "LVALUE", "VSTRING", "GLOB", "FORMAT", "IO", "OBJECT", "Regexp"}
+// isPerlsKind is whether `ref` gives name for a reference that is no object. An object made of such a thing is a name's too.
+func isPerlsKind(name string) bool {
+	return slices.Contains([]string{"ARRAY", "HASH", "CODE", "SCALAR", "REF", "LVALUE", "VSTRING", "GLOB", "FORMAT", "IO", "OBJECT", "Regexp"}, name)
+}
 
 // asNumber is what m's values are as numbers, and object is whether one may be an object with an overload.
 func asNumber(m Members) (n Members, object bool) {
@@ -807,7 +835,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 		if x&^Ref != 0 {
 			m |= False
 		}
-		return one(m)
+		return single(value{Members: m, is: r.refs(r.arg(op, id, 0))})
 	case "length":
 		m := x & Undef
 		if x&^Undef != 0 {
@@ -835,20 +863,23 @@ func builtin(r *run, id OpID, op *Op) Type {
 			m |= Blessed
 		}
 		v := r.arg(op, id, 0)
-		again := int32(1)
+		again, by := int32(1), value{Members: Blessed, is: r.classOf(r.arg(op, id, 1)), to: nowhere}
+		if r.fresh(id, op) {
+			by.to = r.vars[op.site].self
+		}
 		if a := op.Args[0]; a.kind == resultOf && r.ops[a.op].Kind == opNew && (r.ops[a.op].Name == "[" || r.ops[a.op].Name == "{") { // nothing else has it yet
 			again = 0
 		}
 		if v.anywhere() {
-			r.blessed(again, 0)
+			r.blessed(again, 0, by)
 		}
 		for i := range v.to.len() {
-			r.blessed(again, v.to.at(i))
+			r.blessed(again, v.to.at(i), by)
 		}
 		if r.anytime { // a DESTROY gets it
 			r.leak(v)
 		}
-		return single(value{Members: m, to: v.to})
+		return single(value{Members: m, to: v.to, is: by.is})
 	case "keys", "values":
 		if op.Context != ListContext {
 			return one(Int)

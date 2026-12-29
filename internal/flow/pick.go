@@ -112,7 +112,7 @@ func (l *lowerer) unknownPlace(n node, args []Operand, ctx Context) Operand {
 var (
 	followed = regexp.MustCompile(`^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$`)
 	sortName = regexp.MustCompile(`(?:^|::)[ab]$`)
-	special  = regexp.MustCompile(`(?:^|::)(?:_|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|ISA|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
+	special  = regexp.MustCompile(`(?:^|::)(?:_|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
 )
 
 // global is the package variable that text, with its sigil, names here, or 0 where it is one that is not followed. ours
@@ -133,12 +133,13 @@ func (l *lowerer) global(text string, ours bool) varID {
 	if !followed.MatchString(name) || special.MatchString(name) || sigil == '$' && sortName.MatchString(name) {
 		return 0
 	}
+	above := sigil == '@' && (name == "ISA" || strings.HasSuffix(name, "::ISA"))
 	if i := strings.LastIndex(name, "::"); i >= 0 {
-		if !l.packages[name[:i]] { // of a module, which writes it as it likes
+		if !l.packages[name[:i]] && !above { // of a module, which writes it as it likes
 			return 0
 		}
 	} else if text[1:] == name {
-		if !ours && l.exports { // a module may have put it here
+		if !ours && l.exports && !above { // a module may have put it here
 			return 0
 		}
 		if l.pkg != "main" {
@@ -148,8 +149,12 @@ func (l *lowerer) global(text string, ours bool) varID {
 	name = text[:1] + name
 	v, ok := l.globals[name]
 	if !ok {
-		v = l.newCell(cell{name: name, sigil: sigil, body: none, global: true})
+		v = l.newCell(cell{name: name, sigil: sigil, body: none, global: true, above: above})
 		l.globals[name] = v
+		if above {
+			in, _ := strings.CutSuffix(strings.TrimSuffix(name[1:], "ISA"), "::")
+			l.class(in).isa = v
+		}
 	}
 	return v
 }
@@ -189,6 +194,11 @@ func (l *lowerer) codeNamed(name string) varID {
 	if !strings.Contains(full, "::") {
 		full = l.pkg + "::" + full
 	}
+	return l.codeIn(full)
+}
+
+// codeIn is the sub whose full name that is.
+func (l *lowerer) codeIn(full string) varID {
 	v, ok := l.globals["&"+full]
 	if !ok {
 		v = l.newCell(cell{name: full, sigil: '&', body: none})
@@ -225,6 +235,13 @@ func (l *lowerer) settleSubs() {
 	}
 	for name, v := range l.globals {
 		x := &l.Program.vars[v]
+		if name[0] == '&' {
+			for _, w := range l.anyName.all() {
+				if w != v {
+					l.nicknames[v] = append(l.nicknames[v], w)
+				}
+			}
+		}
 		if name[0] != '&' {
 			many := l.globs || l.globbed[strings.TrimLeft(name[strings.LastIndex(name, ":")+1:], "$@%")]
 			x.any, x.aliased = x.any || many, x.aliased || many // two names may be one variable

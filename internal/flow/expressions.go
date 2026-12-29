@@ -431,10 +431,8 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		return x
 	case "termrelop ::= term NCRELOP term":
 		x := l.expr(k[0], ScalarContext)
-		if c := down(k[2], false); !is(c, "term ::= BAREWORD") && c.Symbol() != "BAREWORD" {
-			l.expr(c, ScalarContext)
-		}
-		return result(l.emit(n, Op{Kind: opCall, Name: "isa", Args: []Operand{x}, runs: runsAny, Type: one(Boolean), lends: l.givenToIsa(x)}))
+		of := l.invocant(k[2])
+		return result(l.emit(n, Op{Kind: opCall, Name: "->isa", method: true, Args: []Operand{x, of}, runs: runsAny, Type: one(Boolean), lends: l.givenToIsa(x)}))
 	case "termbinop ::= term MULOP term":
 		if x := down(k[0], false); l.text(k[1]) == "x" && ctx == ListContext &&
 			(x.Symbol() == "QWLIST" || is(x, "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "term ::= PERLY_PAREN_OPEN PERLY_PAREN_CLOSE", "term ::= QWLIST")) {
@@ -632,6 +630,10 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		"listop ::= term ARROW PERLY_AMPERSAND subname PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE", "listop ::= term ARROW PERLY_AMPERSAND subname":
 		args := []Operand{l.invocant(k[0])}
 		method := k[2]
+		private := method.Symbol() == "PERLY_AMPERSAND"
+		if private {
+			method = k[3]
+		}
 		var code Operand
 		if is(method, "methodname ::= scalar") {
 			code = l.expr(method, ScalarContext)
@@ -639,18 +641,24 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		if k[len(k)-1].Symbol() == "PERLY_PAREN_CLOSE" {
 			args = append(args, l.exprs(k[len(k)-2])...)
 		}
-		if code != (Operand{}) {
-			return l.run(n, 0, code, args, ctx)
+		switch {
+		case private:
+			x := l.call(n, args, ctx, l.text(method))
+			l.ops[x.op].shaped = true
+			return x
+		case code != (Operand{}):
+			x := l.run(n, 0, code, args, ctx)
+			l.ops[x.op].method = true
+			l.comesBack(x.op)
+			return x
 		}
 		return l.call(n, args, ctx, "->"+l.text(method))
 	case "listop ::= METHCALL indirob PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE", "listop ::= METHCALL0 indirob optlistexpr":
-		var args []Operand
 		if b := down(k[1], false); b.Readings() == 1 && b.Symbol() == "block" {
-			args = l.given(n, b)
-		} else {
-			args = []Operand{l.invocant(k[1])}
+			// shortcut: any code gets it, until it is told which of the two it is
+			return l.call(n, append(l.given(n, b), l.exprs(k[len(k)-1-len(k)/5])...), ctx, "")
 		}
-		args = append(args, l.exprs(k[len(k)-1-len(k)/5])...)
+		args := append([]Operand{l.invocant(k[1])}, l.exprs(k[len(k)-1-len(k)/5])...)
 		return l.call(n, args, ctx, "->"+l.text(k[0]))
 	}
 	switch n.Symbol() {
@@ -669,7 +677,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 // invocant lowers what a method is called on: a bare word is a class.
 func (l *lowerer) invocant(n node) Operand {
 	if n = down(n, false); l.word(n) {
-		return Operand{kind: literal, fixed: text(strings.TrimSuffix(l.text(n), "::"))}
+		name := strings.TrimSuffix(l.text(n), "::")
+		l.unseen = l.unseen || !l.class(name).here && name[0] >= 'a' // perl has some of its own
+		return Operand{kind: literal, fixed: text(name)}
 	}
 	return l.expr(n, ScalarContext)
 }
@@ -926,6 +936,13 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject}), yes, no)
 			return
 		}
+		if x, keep, proves, not := l.classProof(n); proves.how != provesNothing {
+			if not {
+				yes, no = no, yes
+			}
+			l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, proves: proves, runs: runsObject}), yes, no)
+			return
+		}
 	}
 	x, won, at := l.matchOr(n, true)
 	if x.kind == literal { // perl leaves the other way out of the program
@@ -991,10 +1008,6 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 		}
 		return x, keep, true
 	}
-	if is(n, "termrelop ::= term NCRELOP term") && !l.subs["isa"] { // `isa`
-		x := l.expr(n, ScalarContext)
-		return l.ops[x.op].Args[0], [2]Members{Blessed, everything}, true
-	}
 	if !is(n, "eqopchain ::= term CHEQOP term") {
 		return Operand{}, [2]Members{}, false
 	}
@@ -1021,6 +1034,50 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 		}
 	}
 	return Operand{}, [2]Members{}, false
+}
+
+// classProof is proof for a test of the class of an object or of its methods. not is whether it holds where n fails.
+func (l *lowerer) classProof(n node) (x Operand, keep [2]Members, proves proof, not bool) {
+	ofObject := [2]Members{Blessed, everything}
+	k := kids(n, 0)
+	switch rule(n, 0) {
+	case "termrelop ::= term NCRELOP term": // `isa`
+		if l.subs["isa"] {
+			return x, keep, proves, false
+		}
+		x = l.expr(n, ScalarContext)
+		of := l.ops[x.op].Args
+		if of[1].kind == literal && !isPerlsKind(of[1].fixed.text) {
+			return of[0], ofObject, proof{isOf, of[1].fixed.text}, false
+		}
+		return of[0], ofObject, proof{how: isObjectOf}, false
+	case "listop ::= term ARROW methodname PERLY_PAREN_OPEN optexpr PERLY_PAREN_CLOSE":
+		name := l.text(k[2])
+		how := map[string]provesClass{"isa": isOf, "can": hasMethod}[name]
+		of, ok := constantString(l.text(down(k[4], true)))
+		if how == provesNothing || !ok || l.subs[name] {
+			return x, keep, proves, false
+		}
+		on := l.invocant(k[0])
+		l.call(n, []Operand{on, {kind: literal, fixed: text(of)}}, ScalarContext, "->"+name)
+		if how == isOf && isPerlsKind(of) {
+			how = isObjectOf
+		}
+		return on, [2]Members{callable, callable}, proof{how, of}, false
+	case "eqopchain ::= term CHEQOP term":
+		how := l.text(k[1])
+		if how != "eq" && how != "ne" {
+			return x, keep, proves, false
+		}
+		for i := 0; i < 3; i += 2 {
+			name, asks, arg, ok := l.asks(down(k[i], true))
+			of, fixed := constantString(l.text(down(k[2-i], true)))
+			if ok && fixed && of != "" && (name == "ref" && !isPerlsKind(of) || asks == isObject) {
+				return l.expr(arg, ScalarContext), ofObject, proof{isExactly, of}, how == "ne"
+			}
+		}
+	}
+	return x, keep, proves, false
 }
 
 // asks is the name and the argument of n where it calls `defined`, `ref` or a sub whose module declares what a true
@@ -1083,6 +1140,21 @@ func (l *lowerer) from(name string) []*load.Facts {
 	for _, d := range l.loaded.Decls {
 		if d.Name == name {
 			out = append(out, l.facts(d.Module))
+		}
+	}
+	return out
+}
+
+// ofHandles is what the modules that perl has the methods of a handle in say of the one that is name.
+func (l *lowerer) ofHandles(name string, ctx Context) (out []types.Signature) {
+	at := types.ScalarCtx
+	if ctx == ListContext {
+		at = types.ListCtx
+	}
+	for _, module := range handles {
+		sigs := l.facts(module).Signatures[name]
+		for _, i := range types.Answering(sigs, at) {
+			out = append(out, sigs[i])
 		}
 	}
 	return out
@@ -1389,7 +1461,7 @@ func (l *lowerer) refalias(n, to, from node) (x Operand, ok bool) {
 }
 
 // globAlias lowers `*x = from` and `local *x = from` where x is a name that is followed and from a new reference, whose
-// kind says what of the name gets another place. It is false, and nothing lowered, for any other.
+// kind says what of the name gets another place, and `*{"x$y"} = from` for a sub. It is false, and nothing lowered, for any other.
 func (l *lowerer) globAlias(n, to node, from Operand) bool {
 	to = down(to, false)
 	local := is(to, "term ::= KW_LOCAL term")
@@ -1397,6 +1469,14 @@ func (l *lowerer) globAlias(n, to node, from Operand) bool {
 		to = down(to.Child(0, 1), false)
 	}
 	name, ok := l.starName(to)
+	if !ok && is(to, "star ::= PERLY_STAR indirob") && from.kind == resultOf && l.ops[from.op].Kind == opNew && l.ops[from.op].Name == "sub" &&
+		!l.Program.vars[l.ops[from.op].site].proto { // a name that is worked out, which may be that of any
+		l.expr(to.Child(0, 1), ScalarContext)
+		if !l.quiet {
+			l.anyName = l.anyName.and(placeOf(l.ops[from.op].site))
+		}
+		return true
+	}
 	if !ok || from.kind != resultOf || l.ops[from.op].Kind != opNew || !followed.MatchString(name) || special.MatchString(name) {
 		return false
 	}
@@ -1979,14 +2059,39 @@ func (l *lowerer) slice(n node, k []node, ctx Context, whole bool) Operand {
 func (l *lowerer) call(n node, args []Operand, ctx Context, name string) Operand {
 	code := varID(0)
 	l.strays = l.strays || name == "do" || name == "require"
+	l.unseen = l.unseen || !l.quiet && (name == "do" || name == "require")
+	method := strings.HasPrefix(name, "->")
+	if method && !perlsOwn(name) {
+		l.found(n, args[0], name[len("->"):])
+	}
 	if name != "" && !strings.HasPrefix(name, "->") && name != "do" && name != "require" && !strings.HasPrefix(name, "CORE::") {
 		code = l.codeNamed(name)
 	}
 	x := l.run(n, code, Operand{}, args, ctx)
-	if strings.HasPrefix(name, "->") {
-		l.ops[x.op].Name = name
+	if op := &l.ops[x.op]; method {
+		pkg := l.newClass(l.pkg)
+		op.Name, op.method, op.pkg, op.within, op.declares = name, true, pkg, l.subIn, l.ofHandles(name[len("->"):], ctx)
+		l.comesBack(x.op)
+	} else if code != 0 && !l.quiet {
+		l.callsIn = append(l.callsIn, packageCall{x.op, l.pkg, l.subIn == ""})
 	}
 	return x
+}
+
+// perlsOwn is whether the method call name, with its arrow, needs no object that has it.
+func perlsOwn(name string) bool {
+	return strings.Contains(name, "::") || perlsMethods[name[len("->"):]] != 0
+}
+
+// found notes that perl dies here unless a method name, or an AUTOLOAD, is found for x.
+func (l *lowerer) found(n node, x Operand, name string) {
+	if l.quiet || l.cellOf(x) == 0 {
+		return
+	}
+	on := l.newBlock()
+	l.edge(on, l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: [2]Members{callable}, proves: proof{mayCall, name}}), 0)
+	l.stop()
+	l.start(on)
 }
 
 // callBy lowers a call of the sub name with a block, if there is one, and args, as the prototype of the sub has them.
@@ -2063,13 +2168,21 @@ func (l *lowerer) run(n node, code varID, callee Operand, args []Operand, ctx Co
 	}
 	id := l.emit(n, op)
 	l.anyJump(id)
-	if code != 0 && !l.quiet { // it may never come back
-		on := l.newBlock()
-		l.edge(on, id, 0)
-		l.stop()
-		l.start(on)
+	if code != 0 {
+		l.comesBack(id)
 	}
 	return result(id)
+}
+
+// comesBack has what follows the call id reached only where that gives something: it may never come back.
+func (l *lowerer) comesBack(id OpID) {
+	if l.quiet {
+		return
+	}
+	on := l.newBlock()
+	l.edge(on, id, 0)
+	l.stop()
+	l.start(on)
 }
 
 // ofCode is what can be called.
@@ -2270,6 +2383,8 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		return result(l.emit(n, Op{Kind: opBuiltin, Name: name, Args: []Operand{x}, Type: one(Scalar &^ Ref), runs: runsObject}))
 	}
 	switch name {
+	case "__PACKAGE__":
+		return Operand{kind: literal, fixed: text(l.pkg)}
 	case "wantarray":
 		return l.wantarray(n)
 	case "return":
@@ -2590,6 +2705,13 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 		if len(op.Args) > 0 {
 			op.names = l.operand(op.Args[0])
 		}
+		if len(op.Args) == 1 {
+			op.Args = append(op.Args, Operand{kind: literal, fixed: text(l.pkg)})
+		}
+		if c := op.Args[len(op.Args)-1]; c.kind == literal && c.fixed.kind == aString {
+			l.class(c.fixed.text)
+		}
+		op.site = l.site('&')
 	case "pos": // what is written to it becomes a number
 		op.names.part = true
 	case "reverse", "sort":

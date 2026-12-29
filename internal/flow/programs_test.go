@@ -290,6 +290,7 @@ var (
 	others    = []string{"[]", "1", "2.5", "'s'", "undef", "{}", "!!0", "9**9**9"}
 	plain     = regexp.MustCompile(`^(?:\d[\d.]*|'[^']*')$`)
 	using     = regexp.MustCompile(`^(?:use|no)\s[^;]*;$`)
+	named     = regexp.MustCompile(`^sub\s+([\w:]+)\s*\{`)
 	declaring = regexp.MustCompile(`\b(?:my|our|state|local|goto)\b`)
 )
 
@@ -300,7 +301,7 @@ type change struct {
 }
 
 // lessCertain is what may be changed below n so that the program may do more: a literal that may be another value, and a
-// statement that may not run.
+// statement that may not run, a named sub that another may stand in for, and a package with one more class over it.
 func lessCertain(n cst.SPPFNode, src string) (out []change) {
 	start, end := n.Span().Start, n.Span().End
 	switch text := src[start:end]; n.Symbol() {
@@ -308,6 +309,12 @@ func lessCertain(n cst.SPPFNode, src string) (out []change) {
 		if plain.MatchString(text) && !strings.HasPrefix(strings.TrimSpace(src[end:]), "=>") {
 			return []change{{start, end, "($ARGV[9] ? %s : %s)"}}
 		}
+	case "bare_statement_sub_signature", "bare_statement_sub_traditional":
+		if m := named.FindStringSubmatch(text); m != nil {
+			out = append(out, change{start, end, "%s BEGIN { *" + m[1] + " = sub { %s } if $ARGV[9] }"}, change{start, end, "%s BEGIN { no strict 'refs'; *{$ARGV[9]} = sub { %s } if $ARGV[9] }"})
+		}
+	case "bare_statement_package_definition":
+		out = append(out, change{end - 1, end, "our @ISA; push @ISA, 'Another' if $ARGV[9]; }%.0s%.0s"})
 	case "sideff":
 		if n.Children(0) == 1 && !declaring.MatchString(text) {
 			out = append(out, change{start, end, "%s if $ARGV[9]%.0s"})
@@ -353,6 +360,7 @@ func (r *run) askAll() {
 func (r *run) said(t Type) Type {
 	r.shuffle = nil // what nobody asked for is worked out here
 	cut := func(v value) value {
+		v = r.settled(v)
 		if !v.anywhere() {
 			return v
 		}
@@ -362,7 +370,7 @@ func (r *run) said(t Type) Type {
 				kept = append(kept, p)
 			}
 		}
-		return value{Members: v.Members, to: placeOf(append(kept, 0)...)}
+		return value{Members: v.Members, to: placeOf(append(kept, 0)...), is: v.is}
 	}
 	if t.list == nil {
 		return single(cut(t.value))

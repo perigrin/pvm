@@ -113,7 +113,13 @@ type Op struct {
 	direct, perhaps bool
 	// loses is whether outside code gets all that it lends.
 	loses bool
-	looks bool // whether it is of a question, and no part of the program
+	// Of a call, method is whether its name is that of a method, or its callee may be, and pkg and within the class and the
+	// sub that it stands in. proves is what a test proves of a class.
+	method bool
+	pkg    varID
+	within string
+	proves proof
+	looks  bool // whether it is of a question, and no part of the program
 	// until is where the loop ends that op, the start of a turn, is in.
 	until OpID
 	// made is, for an opPlace, whether something is to be written there, so that perl makes it where there is none.
@@ -217,6 +223,8 @@ type body struct {
 	// a signature.
 	takes, taken int
 	signed       bool
+	// mine stands for the class of what it is called on, while a call of it runs.
+	mine varID
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`
@@ -246,7 +254,12 @@ type cell struct {
 	unknown bool     // and whether something else may
 	proto   bool     // whether a prototype changes what it is given
 	callee  bool     // whether something calls it by its name
+	written bool     // and whether the source writes a sub of that name out,
+	empty   bool     // or says it without a body
+	imports bool     // or a module may put one there
 	argsOf  bodyID   // whose @_ it is, or none
+	above   bool     // whether it is the @ISA of a class
+	class   *class   // the class that it stands for, as one of value.is
 	part    bool     // whether what is written there is put in a part of a string
 
 	// standsFor is what it may be another name for: a loop variable, or what a glob or a refalias gave another place.
@@ -329,7 +342,16 @@ type Program struct {
 	handedOn  bool          // something may have a reference to an array or hash whose elements are other places too
 	renames   bool          // a refalias made some so
 	weakens   bool          // a reference may go where others to the same place do
-	loosened  bool          // an element is put back at the end of a scope, and nobody knows of what
+	unseen    bool          // code that is not read may have methods for any object
+	classes   map[string]varID
+	methods   map[string]places // the subs of any class by their names there
+	most      int               // maxPlaces, but where a test has no limit
+	stubs     map[string]bool   // the names that some class has a sub of without a body
+	allSubs   places
+	anyName   places // the subs that a glob gives a name that is worked out
+	anyClass  bool   // what a glob is given is not known: every class may have methods that are not read
+	wide      bool   // some class may
+	loosened  bool   // an element is put back at the end of a scope, and nobody knows of what
 }
 
 func (p *Program) operand(o Operand) stands {
@@ -419,6 +441,7 @@ func (p *Program) finish() {
 			}
 		}
 	}
+	p.classify()
 	calledEarly := false
 	p.handedOn = p.handsOn()
 	for i := range p.ops {
@@ -483,6 +506,7 @@ func (p *Program) finish() {
 		}
 		if op.Kind == opCall {
 			p.vars[op.code].callee = true
+			p.mayBeCalled(op)
 		}
 		def := func(v varID) {
 			p.defines(id, v)

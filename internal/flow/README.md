@@ -24,8 +24,8 @@ and no types, so the other files are still analysed.
 
 `values.go` has the types. A `Members` is a set of kinds of values, one bit each, so a union is `|` and a type that
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
-wherever it is copied: its `Members`, and the places that a reference in it leads to. An object's class will join them
-there. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
+wherever it is copied: its `Members`, the places that a reference in it leads to, and the classes that an object has or a
+string names. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
 a `rest`. One member is written like another: `Clean` is a `Str` that converts to a number without a warning, as
 `looks_like_number`, a pattern that only a number matches, or a group of digits has shown. It is lost where paths meet
 and one of them did not show it. Types do not say it; the reports are to ask for it. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
@@ -89,6 +89,14 @@ and beside it only an object (`params.go`). `readOnly` finds them before the loo
 variable; one that it does not know takes the value as it is. **A question is a mention too**, so a type asked of such a
 parameter is that of the arguments, and what the sub does with it shows in its result only. In `TestAgainstPerl` a sub
 that is to have such a parameter must have no probe on it.
+
+A method call finds its subs in the loop (`callees` in `classes.go`): in the classes of what it is called on, and those over
+them. A class is a `cell` too. What is over one is what its `@ISA` holds, and in order only where the file says that once
+and before anything runs; else the subs of all are called. Where other code may give a class methods (a module that is not
+read, a glob, a sub with a name that is not known, called by the package itself) that is an unknown sub beside them. Each
+sub has a class of its own that stands for that of its first argument (`body.mine`), so that `bless {}, $class` gives each
+caller its own class though the sub has one body; `settled` puts all of the classes in its place where a value outlives the
+call.
 
 An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
@@ -162,7 +170,7 @@ are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` 
 
 `TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
-`PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering,
+`PVM_FLOW_PROGRAMS` for how many, `PVM_FLOW_SEED` for the first, and `PVM_FLOW_PART` for a text whose group of parts each has. Run some thousands after a change to the lowering,
 and add what you lower to its lists of parts. A part that binds a variable or proves something of it has to read it too
 (`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
 fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
@@ -188,7 +196,14 @@ list, of a sub, in a `foreach` and of an element that is reached by a reference.
 These are lowered, and have a wide type:
 
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
-- methods, objects, overloads and tied variables: any value;
+- overloads and tied variables, and what a class with `class` has: any value;
+- a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to;
+- what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
+  may have a number for a name" and "a bless into a class that is not known";
+- a file with an `AUTOLOAD` runs it at any time, as a `DESTROY` may be missing: "a method missing from an object's class
+  runs its `AUTOLOAD`";
+- a call that writes one element of what it is given writes each one of the same key: "an element is narrowed until a sub
+  that may write it runs";
 - a sub with a prototype takes any value where a call stands before the prototype, or the text has two of them for the
   name, or one with `*`; and so does a sub that outside code may call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
   variables and named subs are such;

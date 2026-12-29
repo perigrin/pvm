@@ -1,5 +1,5 @@
-types 352 of 448
-widest 138 of 705
+types 385 of 448
+widest 90 of 705
 reports 0
 
 a write replaces what its own name held
@@ -43,6 +43,7 @@ a call that writes and then dies has written
 another copy of a variable is not written by this name
 an earlier turn left another copy
 two package names for one variable
+a method may write its invocant
 looking inside undef makes a container
 bless is seen by every reference
 an unseen call may keep a reference and write later
@@ -110,6 +111,7 @@ foreach over a slice makes the elements
 &&= makes the element where it writes nothing
 a tied hash passes the key as it is
 an append may write and then die
+every class has can
 bits of undef are a string without the bitwise feature
 a tied array is no array
 a default drops the undef of an element
@@ -135,9 +137,13 @@ a glob can be called
 an argument that the sub cannot use is an error at the call
 a sub that tests with `ref` wants either kind
 a sub that tests with `defined` takes an undef
+an object keeps its class where a method is wanted
 a number that is also printed keeps its text
+a method that is declared to write its argument does
 a call through a variable may write what it is given
 an overload that only looks at its operands leaves them alone
+a method of a class that can be read writes only what it writes
+a named sub may be given another name
 a string that is used as a number and returned is still a string
 uses that no one type fits want nothing, and the value is what it was
 an undef that is matched before it is tested is still an undef
@@ -153,9 +159,20 @@ a default in the next sub still sees an undef
 a reference to a part of a string writes the string
 a sub that is given a part of a string writes the string
 text that reads as a number, and a word after a minus
+an object made on both arms is one or the other
+asking for a method first is no error
+a test still narrows a variable that methods are called on
+a method may keep the variable and write it later
+a method given one variable twice
 code that cannot be read may write what it is given
+two classes that inherit one constructor
+asking for a class first is no error
 the names that ref gives a plain reference
+where a test of the class fails
 an accessor called as a function makes a container
+a constructor that blesses what it is given
+one bless that runs twice on one object
+a call that is not given the variable keeps what a test proved
 a test narrows a variable that a closure can write
 a write through a reference ends what a test proved
 an element with a key in a variable
@@ -179,11 +196,16 @@ a die handler may write
 AUTOLOAD runs where there is no DESTROY
 an assignment hands its variable on
 a method named at run time
+a default class joins where the argument may be undef
+a method of UNIVERSAL
 a copy of a reference makes the same path
 two copies of what a match wrote are two keys
 the right side of an assignment comes first
 a module that is declared says nothing of what is inside
+a sub that may or may not be found
 a function named at run time or a default
+a class without the method does not change what the others give
+a variable set in a sub that is called first
 a counter that is reset if it is tested
 two counts of which neither runs
 constants are worked out first
@@ -197,6 +219,7 @@ a copy of a named capture is a key of its own
 a constant sub is its constant
 a truth that is worked out early
 what leads to an element may change unseen
+a constant called as a method
 a method that a module makes
 a value before the arguments that writes one
 a default that writes a later argument
@@ -211,16 +234,22 @@ positions that differ on two paths
 what an array assignment follows is picked after its right side
 the targets of a list assignment are picked after its right side
 a write to an argument may die
+classes are looked through depth first
+a sub without a body is no method
+a my sub is no method
 a sub with nothing in it, or an arm
 a declaration at the end is no last statement
 a sub that calls itself by __SUB__
 blessed tells an object from what is none
 use integer gives an Int of anything
 a constant key by whatever name is one place
+a method of a Scalar where all code is read
 a sub has a result for each context
+a method that came back proves its object
 a dereference that came back proves its reference
 a string is a number only if perl prints it so
 a write to pos leaves the string alone
+next::method follows the order of the object's class
 is_bool tells a boolean from a number
 while tests what readline gives for undef
 two arguments may be one variable
@@ -235,6 +264,9 @@ an element refaliased to another
 a function that perl always has
 a method on a handle by its bareword
 a constant test at the end of a sub
+a sub without a body hides the one above it
+a sub without a body and no AUTOLOAD
+SUPER follows the package it is written in
 asking whether a sub is there does not end the program
 a write to a variable of perl's own may die
 filling a hash may die
@@ -303,6 +335,7 @@ a function of perl may be called by its name alone
 a state array or hash is given its value on the first call only
 SUPER:: may find a method that cannot be read
 next::method may find a method that cannot be read
+SUPER:: finds the AUTOLOAD of a class above
 exit does not go on
 a write that may be to a tied variable may return
 print of a tied variable calls its FETCH

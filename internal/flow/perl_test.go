@@ -90,6 +90,21 @@ func against(t *testing.T, perl, src string, args ...string) (narrow []string, r
 	return leftOut(t, a, src, questions, out.String())
 }
 
+// knownIn is how many types src asks for, and how many of them are not the widest: those that nothing tests are.
+func knownIn(src string) (asked, known int) {
+	questions := probesOf(src)
+	a, err := Analyze("program.pl", []byte(src), cache, readFrom, questions...)
+	if err != nil {
+		return 0, 0
+	}
+	for i := range questions {
+		if a.Type(i).Members != Scalar {
+			known++
+		}
+	}
+	return len(questions), known
+}
+
 // leftOut is at which questions the type leaves out what perl had, as out, which Probe::p wrote, says it. ran is how many
 // answers are in it.
 func leftOut(t *testing.T, a *Analysis, src string, questions []Question, out string) (narrow []string, ran int) {
@@ -136,15 +151,22 @@ func TestProgramsAgainstPerl(t *testing.T) {
 	t.Logf("%d answers of perl", ran)
 }
 
-// TestAgainstPerl makes PVM_FLOW_PROGRAMS random programs, 200 where it is not set, from PVM_FLOW_SEED on.
+// TestAgainstPerl makes PVM_FLOW_PROGRAMS random programs, 200 where it is not set, from PVM_FLOW_SEED on. Each has the
+// groups of parts with the text PVM_FLOW_PART in them, where that is set, and few of the others.
 func TestAgainstPerl(t *testing.T) {
 	perls := os.Getenv("PVM_FLOW_PERL")
 	if perls == "" {
 		t.Skip("PVM_FLOW_PERL names no perl")
 	}
 	seed, runs, ran, silent := setting("PVM_FLOW_SEED", 1), 0, 0, 0
+	asked, known, objects, ofObjects := 0, 0, 0, 0
 	for i := range setting("PVM_FLOW_PROGRAMS", 200) {
 		src := randomProgram(rand.New(rand.NewSource(seed + i)))
+		n, narrow := knownIn(src)
+		asked, known = asked+n, known+narrow
+		if manyClasses.MatchString(src) {
+			objects, ofObjects = objects+n, ofObjects+narrow
+		}
 		for _, perl := range strings.Split(perls, ":") {
 			narrow, n := against(t, perl, src)
 			ran += n
@@ -157,7 +179,7 @@ func TestAgainstPerl(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d answers of perl; %d runs gave none", ran, silent)
+	t.Logf("%d answers of perl; %d runs gave none; %d of %d types are not the widest, and %d of %d where there are methods", ran, silent, known, asked, ofObjects, objects)
 	if silent*6 > runs {
 		t.Error("too many programs say nothing: a part of the generator may be wrong")
 	}
@@ -397,6 +419,9 @@ var (
 		// what a match leaves
 		{"$1", "$2", "$1", "$2", "(V =~ /(a)|(.)/ ? $1 : $2)", "do { V =~ /(a)?(.)/; $1 }", "(V =~ /(.)(b)?/)[1]", "(V =~ /(.)/g)[0]", "(map { /(a)|(.)/; $1 } V, V)[1]", "(grep { /(a)|(.)/ && C } V, V)[0]", "id($1)", "sub { V =~ /(a)|(.)/; $2 }->()",
 			"(V =~ s{(a)|(.)}{$1 // 'q'}er)", "(V =~ /(.)/ && $1)", "(V !~ /(a)|b/ || $1)", "scalar(my ($x, $y) = V =~ /(.)(b)?/)", "eval { V =~ /(a)|(.)/; die if C; $2 }", "\"$1\"", "(V =~ /a/)[0]", "${\\$1}", "('ab' =~ //)", "rem(V)"},
+		// methods of classes with others over them
+		{"M1->new(E)", "M3->new(V)", "M1->new(E)->m", "M3->new(V)->m(E)", "eval { V->m }", "eval { V->n(E) }", "eval { V->get }", "eval { V->new(E) }", "eval { V->$mm(V) }", "(M1->both(V))[0]", "scalar(M2->both(V))", "(C ? 'M1' : 'M2')->new(E)", "M2->KR", "scalar(M1->KL)", "(M1->KL)[1]",
+			"M1->can('n')", "eval { V->can('m') }", "eval { V->isa('M0') }", "(M1->can('m') || E)", "eval { V->SUPER::new }", "eval { V->M0::m }", "eval { (map { $_->m } V, V)[1] }", "eval { M3->nope(E) }", "(V isa M1 ? V : E)", "M1->$sub(E)"},
 	}
 	statements = [][]string{
 		{"V = E;", "V = E;", "V = E if C;", "V = E unless C;", "(V, V) = (E, E);", "(C ? V : V) = E;", "(V ||= V) = E;", "E;", "my V = E;",
@@ -479,6 +504,15 @@ var (
 		{"P =~ s/zz//;", "chomp(P);", "P =~ tr/~//d;", "P = E;\nP =~ s/zz//;\nV = P;", "$h{k} = E;\nchomp $h{k};\nV = $h{k};", "$a[0] = E;\n$a[0] =~ s/zz//;\nV = $a[0];", "@h{'k', 'l'} = (E, E);\nchomp(@h{'k', 'l'});\nV = $h{l};",
 			"my $r# = { k => [E], l => E };\n$r#->{k}[0] =~ s/zz//;\nchomp $r#->{l};\nV = $r#->{k}[0];\nV = $r#->{l};", "V = E;\nmy $r# = \\V;\n$$r# =~ s/zz//;\nV = $$r#;", "sub { $_[0] =~ s/zz// }->(P);", "P &&= E;", "$h{k} = E;\n$h{k} ||= E;\nV = $h{k};",
 			"for my $e# (P) { chomp $e# }", "$a[0] = E;\nopen my $f#, '<', '/';\nread($f#, $a[0], 1);\nV = $a[0];"},
+		// objects of classes with others over them, that a test, a bless or a new method changes
+		{"V = C ? M1->new(E) : M2->new(E);\n? W\nV = eval { W->m };\n? W", "V = C ? M1->new(E) : E;\nif (W isa M1) {\n? W\nV = W->get;\n? W\n} else {\n? W\nB}", "V = C ? M2->new(E) : [];\nif (ref W && builtin::blessed(W) && W->isa('M0')) {\n? W\nV = W->m;\n? W\n} else {\n? W\n}",
+			"V = C ? M2->new(E) : M1->new(E);\nif (W->can('n')) {\n? W\nV = W->n;\n? W\n} else {\nV = W->m;\n? W\n}", "V = C ? M2->new(E) : M3->new(E);\nif (ref W eq 'M2') {\nV = W->m;\n? W\n} else {\nV = W->m;\n? W\n}",
+			"my $o# = M3->new(E);\nV = $o#->m;\n? W\nbless $o#, 'M2' if C;\nV = $o#->m;\n? W\n? $o#", "my $o# = M1->new(V);\n$o#->set(V);\n? W\nV = $o#->get;\n? W\n? $o#", "M1->both(V);\n? W\nmy @l# = M3->both(V);\n? W\n? $l#[0]\nV = M2->both(V);\n? W",
+			"@M1::ISA = ('M2') if C;\nV = eval { M1->new(E)->m };\n? W", "{\nlocal @M3::ISA = 'M2';\nV = eval { M3->new(E)->m };\n? W\nB}\nV = eval { M3->new(E)->m };\n? W", "my $i# = \\@M1::ISA;\n$i#->[0] = 'M2' if C;\nV = eval { M1->new(E)->m };\n? W", "no strict 'refs';\npush @{'M2::ISA'}, 'M4' if C;\nV = eval { M2->far(E) };\n? W", "push @M2::ISA, 'M4' if C;\nV = eval { M2->far(V) };\n? W\nV = eval { M2->m };\n? W", "our @N#::ISA = 'M1';\nsub N#::w# { $_[0]{v} = E if C; $_[1] = E; $_[0]{v} }\nmy $o# = N#->new(E);\nV = $o#->w#(V);\n? W\nV = $o#->m;\n? W",
+			"no warnings;\n*M2::m = sub { $_[0] = E if C; E };\nV = eval { M2->new(V)->m };\n? W\nV = eval { M3->m };\n? W", "no strict 'refs';\nfor my $n# ('x#', 'y#') { *{\"M0::$n#\"} = sub { $_[1] = E; $_[0]{v} } }\nmy $o# = M1->new(E);\nV = $o#->x#(V);\n? W", "no strict 'refs';\n*{'M0::' . (C ? 'x#' : 'y#')} = \\&two;\nV = eval { M1->x#(E) };\n? W", "eval q{sub M1::z# { [] }};\nV = eval { M3->z# };\n? W",
+			"my $n# = C ? 'm' : 'n';\nV = eval { M1->$n#(V) };\n? W", "my $c# = eval { V->can('m') };\nV = $c# ? $c#->(V) : E;\n? W", "sub UNIVERSAL::u# { $_[0] = E if C; E }\nV = eval { V->u# };\n? W", "V = eval { V->m; 1 } ? V : E;\n? W", "my $o# = E;\neval { $o#->m; $o#->n;\n? $o#\n};\n? $o#",
+			"package N# { our @ISA = 'M1'; sub new { my ($c, $v) = @_; my $s = $c->SUPER::new($v); $s->{w} = $v; return $s } sub w { my $s = shift; $s->{w} = {} if ::c(); return $s->{w} } sub m { my $x = shift->SUPER::m(@_); $_[0] = [] if ::c(); $x } }\nmy $o# = N#->new(E);\nV = $o#->w;\n? W\nV = $o#->m(V);\n? W\nV = $o#->n;\n? W",
+			"package N# { use mro 'c3'; use parent -norequire, C ? 'M1' : 'M2'; sub m { my $s = shift; $s->maybe::next::method(@_) } }\nV = eval { N#->new(E)->m(V) };\n? W", "my $k# = 'M1';\n$k# = 'M2' if C;\nmy $o# = $k#->new(V);\nV = $o#->m;\n? W\n? $o#\nV = ref $o#;\nV = W->new(E)->m;\n? W", "V = M1->new(E);\nwhile (my $x# = shift @{ [ W->sons ] }) {\n? $x#\nV = $x#->get;\n? W\nlast }"},
 		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
 			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "my ($k#) = sort { $a .= 'x'; 0 } map { $_ + 1 } 1, V;\n? $k#", "sub app# { $b = [] if ::c(); 0 }\nmy ($k#) = sort app# map { $_ + 1 } 1, V;\n? $k#", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
 		{"sub out# :prototype() { return E }\nV = out#();", "sub out# :prototype() { return E if C; V = E }\nV = out#() if C;", "sub out# :prototype() { die 'a' }\nV = eval { out#() };", "sub out# :prototype() { exit 1 }\nexit out#() if C && C;",
@@ -602,11 +636,14 @@ type maker struct {
 }
 
 func randomProgram(r *rand.Rand) string {
-	m := &maker{Rand: r}
+	m, always, others := &maker{Rand: r}, os.Getenv("PVM_FLOW_PART"), 3
+	if always != "" {
+		others = 9
+	}
 	some := func(groups [][]string) (out []string) { // few at a time, or what one of them does hides the others
 		out = append(out, groups[0]...)
 		for _, g := range groups[1:] {
-			if m.Intn(3) == 0 {
+			if m.Intn(others) == 0 || always != "" && strings.Contains(strings.Join(g, " "), always) {
 				out = append(out, g...)
 			}
 		}
@@ -635,6 +672,14 @@ func randomProgram(r *rand.Rand) string {
 	}
 	if strings.Contains(body, "KK->") {
 		src += "use constant KK => sub { $_[0] };\n"
+	}
+	if manyClasses.MatchString(body) {
+		src += "my $mm = c() ? 'm' : 'get';\n" +
+			"package M0 { use constant { KR => [], KL => 5 }; sub new { my $c = shift; my $s = bless { v => $_[0] }, ref($c) || $c; $s } sub m { 1 } sub get { $_[0]{v} } sub set { my $s = shift; $s->{v} = $_[0]; $_[0] = [] if ::c(); $s } sub both { wantarray ? ([], 1) : defined wantarray ? {} : ($_[1] = \\1) } sub sons { my $s = shift; map { ref($s)->new($_) } 'a', [] } }\n" +
+			"package M1 { our @ISA = 'M0'; sub m { my $s = shift; my $x = $s->SUPER::m(@_); ::c() ? [$x] : $x } sub n { my ($s, $x) = @_; $x // 'n' } }\n" +
+			"package M2 { use parent -norequire, 'M0'; sub m { {} } }\n" +
+			"package M3 { use mro 'c3'; our @ISA = ('M1', 'M2'); sub m { my $s = shift; $s->next::method(@_) } }\n" +
+			"package M4 { sub m { sub { 1 } } sub far { $_[1] = {}; 1.5 } }\n"
 	}
 	if strings.Contains(body, "'S'") {
 		src += "package S { sub TIEHASH { bless [] } sub TIESCALAR { bless [] } sub STORE { ${$_[-1]} = [] if ref $_[-1] eq 'SCALAR' } sub FETCH { ::c() ? [] : 'f' } sub FIRSTKEY { [] } sub NEXTKEY { } }\n"
@@ -678,6 +723,9 @@ func (m *maker) part(from []string) string {
 		}
 	}
 }
+
+// manyClasses is in a program that needs the classes M0 to M4.
+var manyClasses = regexp.MustCompile(`\bM\d\b|\$mm\b`)
 
 var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|KX|WS|TW)\b|\$#a|#|(?m:^\? )`)
 

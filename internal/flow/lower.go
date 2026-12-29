@@ -5,6 +5,7 @@ package flow
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,6 +63,9 @@ type lowerer struct {
 
 	pkg      string
 	packages map[string]bool  // those of the file
+	wideIn   map[string]bool  // and those that code which is not read may put subs in
+	subIn    string           // the full name of the sub around, or ""
+	callsIn  []packageCall    // of functions by their names
 	globals  map[string]varID // the package variables and the subs, by sigil and full name
 	exports  bool             // a module may have put variables here
 	globbed  map[string]bool  // the names of the globs that are used as values
@@ -133,9 +137,9 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		unread[u.Module] = true
 		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
-	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
+	l := &lowerer{Program: &Program{most: maxPlaces, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, wideIn: map[string]bool{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -197,7 +201,21 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.strict = holdsForAll(src, uses, asksStrict) && !follows(nos, noStrict)
 	l.newCell(cell{body: none, any: true})
-	l.newCell(cell{body: none, any: true}) // manyPlaces
+	l.newCell(cell{body: none, any: true}) // manyPlaces, and noClass
+	l.newCell(cell{body: none, any: true}) // numbers
+	brought := map[string]bool{}           // the packages that a module brings, to which those inside them may belong
+	for _, at := range append(uses, after(src, "require", -1)...) {
+		if m := subName.FindSubmatch(src[at:]); m != nil {
+			brought[string(m[1])] = true
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(l.packages)) {
+		here := !brought[name]
+		for i := range len(name) {
+			here = here && !(name[i] == ':' && brought[name[:i]])
+		}
+		l.class(name).here = here
+	}
 	l.groupNames(src, questions)
 	l.flagged = has("re") && flagsAsUsed.Match(src)
 	l.bodies = append(l.bodies, body{parent: none})
@@ -210,7 +228,22 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
+	l.anyClass = l.globs
 	l.settleSubs()
+	l.unseen = l.unseen || l.strangers || l.globs
+	for _, c := range l.callsIn { // a module's function that is called for nothing but what it does, by the package itself, may give it subs
+		if op := &l.ops[c.op]; len(l.Program.vars[op.code].codes) == 0 && (op.declares == nil || op.Context == VoidContext && c.itself) {
+			l.wideIn[c.pkg] = true
+		}
+	}
+	for name := range l.wideIn {
+		l.class(name).wide, l.wide = true, true
+	}
+	for _, d := range l.loaded.Decls {
+		if d.Package != "" {
+			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
+		}
+	}
 	l.joinLabels(len(after(src, "goto", -1)))
 	l.open = l.open || l.globs
 	l.finish()
@@ -934,11 +967,13 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 	case "bare_statement_null":
 	case "bare_statement_package_declaration", "bare_statement_class_declaration":
 		l.pkg = l.text(k[1])
+		l.byKeyword(n)
 	case "bare_statement_package_definition", "bare_statement_class_definition":
 		scope, pkg := l.scope, l.pkg
 		l.pkg = l.text(k[1])
+		l.byKeyword(n)
 		in := k[len(k)-2]
-		l.scoped(n, func() Operand { return l.statements(in, in.Span().Start, in.Span().End, ctx, value) })
+		l.scoped(n, func() Operand { return l.statements(in, k[len(k)-4].Span().End, k[len(k)-1].Span().Start, ctx, value) })
 		l.scope, l.pkg = scope, pkg
 		if ctx == tailContext {
 			return Operand{}
@@ -963,6 +998,9 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.fixedSub(n)
 	case "bare_statement_utilize":
 		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
+		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (l.unread[module] || !l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
+			l.wideIn[l.pkg] = true
+		}
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)
 			l.imports(n)
@@ -1499,15 +1537,12 @@ func (l *lowerer) sub(n node, named bool) varID {
 	}
 	code := varID(0)
 	b := bodyOf(n)
-	lexical := false
+	lexical := lexicalSub.MatchString(l.text(n))
 	if !named {
 		code = l.site('&')
 		l.anons[at] = code
 	} else if strings.HasPrefix(rule(n, 0), "bare_statement_sub") {
 		for _, c := range kids(n, 0) {
-			if c.Symbol() == "KW_MY" {
-				lexical = true
-			}
 			if c.Symbol() != "subname" {
 				continue
 			}
@@ -1539,10 +1574,18 @@ func (l *lowerer) sub(n node, named bool) varID {
 	if named && some && code != 0 {
 		l.protos[code] = proto{text: text, end: l.at + n.Span().End}
 	}
+	if x := &l.Program.vars[code]; named && code != 0 && strings.HasPrefix(n.Symbol(), "bare_statement_sub") {
+		x.written, x.empty = x.written || b != (node{}), x.empty || b == (node{})
+	}
 	if b == (node{}) && n.Symbol() != "bare_statement_utilize" {
 		return code
 	}
+	in := l.subIn
+	if named {
+		in = l.Program.vars[code].name
+	}
 	id := l.inBody(named && !lexical, named && runsEarly.MatchString(l.text(n)), func() {
+		l.subIn = in
 		l.bring("$_", none)
 		if head, _, _ := strings.Cut(l.text(n), "{"); strings.Contains(head, "lvalue") { // what it gives may be written
 			l.emit(n, Op{Kind: opMade, lends: l.inSight(), Type: one(Void), loses: true})
@@ -1550,11 +1593,21 @@ func (l *lowerer) sub(n node, named bool) varID {
 		l.signature(n)
 		switch {
 		case n.Symbol() == "bare_statement_utilize":
+			module := l.text(n.Child(0, 2))
+			if module == "constant" && l.constants(n) {
+				return
+			}
 			args := l.exprs(n.Child(0, n.Children(0)-2))
-			if module := l.text(n.Child(0, 2)); l.packages[module] { // one of the file's own has its import here
+			switch {
+			case module == "parent" || module == "base":
+				l.inherits(n, args)
+			case l.packages[module]: // one of the file's own has its import here
 				how := map[bool]string{true: "::unimport", false: "::import"}[strings.HasPrefix(l.text(n), "no")]
 				l.call(n, append([]Operand{l.made(n, one(Str))}, args...), VoidContext, module+how)
-			} else { // which keeps it and may call it, as overload does, or gives it to who does, as constant
+			default: // which keeps it and may call it, as overload does
+				if module == "constant" {
+					l.wideIn[l.pkg] = true
+				}
 				l.emit(n, Op{Kind: opBuiltin, Name: "use", Args: args, lends: l.lendsOf(l.union(args)), loses: true})
 			}
 		case l.bodies[l.body].code != 0:
@@ -1563,7 +1616,9 @@ func (l *lowerer) sub(n node, named bool) varID {
 			l.statements(b, b.Span().Start, b.Span().End, VoidContext, false)
 		}
 	})
-	l.bodies[id].code = code
+	if l.bodies[id].code = code; code != 0 {
+		l.bodies[id].mine = l.newCell(cell{sigil: ':', body: id})
+	}
 	name := l.Program.vars[code].name
 	name = name[strings.LastIndex(name, ":")+1:]
 	switch {
@@ -1578,6 +1633,8 @@ func (l *lowerer) sub(n node, named bool) varID {
 	}
 	return code
 }
+
+var lexicalSub = regexp.MustCompile(`^(?:my|state)\b`)
 
 // protoOf is the prototype of the sub n, if it has one.
 func (l *lowerer) protoOf(n node) (text string, some bool) {
@@ -1770,6 +1827,41 @@ func leaves(n node) []node {
 	}
 	return out
 }
+
+// byKeyword notes the class that n declares, if it does by `class`.
+func (l *lowerer) byKeyword(n node) {
+	if strings.HasPrefix(n.Symbol(), "bare_statement_class") { // shortcut: what it has is not followed, until `field` is lowered
+		l.class(l.pkg)
+		l.wideIn[l.pkg] = true
+	}
+}
+
+// packageCall is a call op of a function in pkg; itself is whether that is outside of any sub.
+type packageCall struct {
+	op     OpID
+	pkg    string
+	itself bool
+}
+
+// inherits has the classes args over that of n, as `use parent` and `use base` say.
+func (l *lowerer) inherits(n node, args []Operand) {
+	if strings.HasPrefix(l.text(n), "no") {
+		return
+	}
+	args = slices.DeleteFunc(l.flat(args), func(a Operand) bool { return a.kind == literal && a.fixed.text == "-norequire" })
+	for _, a := range args {
+		if a.kind != literal {
+			l.unseen = true
+		} else if l.class(a.fixed.text); !l.packages[a.fixed.text] {
+			l.unseen = true
+		}
+	}
+	isa := l.pick(n, '@', l.global("@"+l.pkg+"::ISA", true), Operand{}, nil, ListContext)
+	l.emit(n, Op{Kind: opMove, Name: "push", Args: append([]Operand{isa}, args...)})
+}
+
+// class is the class that name names, which the file has from now on.
+func (l *lowerer) class(name string) *class { return l.Program.vars[l.newClass(name)].class }
 
 // imports notes what the `use` n asks a module for that could not be read: it may take the place of a builtin.
 func (l *lowerer) imports(n node) {

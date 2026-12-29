@@ -18,6 +18,7 @@ func (r *run) put(p varID, key keyID, x value) {
 	if x.none() {
 		return
 	}
+	x = r.settled(x)
 	if p == 0 || r.vars[p].any { // or a STORE gets it
 		r.leak(x)
 	}
@@ -71,7 +72,7 @@ func (r *run) openUp() { r.give(question{openFact, 0, 0}, one(Void)) }
 
 // named is whether outside code finds x by its name.
 func (x *cell) named() bool {
-	return x.global && !x.input || x.topic || x.sigil == '&' && x.name != ""
+	return x.global && !x.input && !x.above || x.topic || x.sigil == '&' && x.name != ""
 }
 
 // spill answers outFact, and has out all that such a place holds.
@@ -186,7 +187,7 @@ func (r *run) whole(v varID) value {
 	if to := r.standing(v); to != x.self {
 		out = out.or(r.elements(to.without(v), '$', 0))
 	}
-	return out
+	return r.settled(out)
 }
 
 // standing is the places that v is a name for: itself, and what a loop, a glob or a refalias has it stand for.
@@ -258,6 +259,9 @@ func (r *run) leadsTo(v value, elem byte) places {
 		to = to.and(nowhere)
 		if v.Members&(Str|Boolean|DualVar) != 0 && !r.strict { // the name of any package variable
 			r.openUp()
+			if elem == '@' || elem == '[' { // an @ISA too
+				r.give(question{openFact, 1, 0}, one(Void))
+			}
 		}
 	}
 	return to
@@ -480,7 +484,7 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 // lose has out all that op lends and is given: outside code gets it.
 func (r *run) lose(id OpID, op *Op) {
 	r.openUp()
-	r.blessed(1, 0)
+	r.blessed(1, 0, value{})
 	for _, a := range op.Args {
 		r.leakAll(r.typeOf(a, id))
 		r.leak(value{to: r.placesOf(r.operand(a))})

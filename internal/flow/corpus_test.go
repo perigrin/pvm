@@ -6,6 +6,7 @@ package flow
 import (
 	"fmt"
 	"io/fs"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -97,11 +98,21 @@ func runFile(path string, inc load.INC) (took time.Duration, ok bool, err error)
 	if len(p.ops) > 2000 {
 		return took, true, nil
 	}
+	err = sameInAnyOrder(p, a)
+	if err != nil { // which may be where maxPlaces cuts
+		p.most = math.MaxInt
+		err = sameInAnyOrder(p, solve(p, nil))
+	}
+	return took, true, err
+}
+
+// sameInAnyOrder is an error where another order of the work than that of a gives p other types.
+func sameInAnyOrder(p *Program, a *run) error {
 	b := solve(p, rand.New(rand.NewSource(1)))
 	for op := range p.ops {
 		if x, y := a.facts[op].typ, b.facts[op].typ; !same(a.said(x), b.said(y)) {
-			return took, true, fmt.Errorf("operation %d at byte %d is %s of %x, and in another order %s of %x", op, p.ops[op].Start, x, string(x.values().all().to), y, string(y.values().all().to))
+			return fmt.Errorf("operation %d at byte %d is %s of %x, and in another order %s of %x", op, p.ops[op].Start, x, string(x.values().all().to), y, string(y.values().all().to))
 		}
 	}
-	return took, true, nil
+	return nil
 }

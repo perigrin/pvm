@@ -189,9 +189,10 @@ func (r *run) grow(f factID, t Type) bool {
 const maxPlaces = 30
 
 // few is t with no more than maxPlaces to a value. What it says less of may be reached by anybody then, and a value says
-// that it did so, by manyPlaces: what is joined with it does so too, and the end is the same in any order.
+// that it did so, by manyPlaces: what is joined with it does so too. The count has those that outside code reaches anyway,
+// which a value has or has not by the order of the work, so near the limit another order may end elsewhere.
 func (r *run) few(t Type) Type {
-	many := func(v value) bool { return v.to.len() > maxPlaces || v.to.len() > 2 && v.to.at(1) == manyPlaces }
+	many := func(v value) bool { return v.to.len() > r.most || v.to.len() > 2 && v.to.at(1) == manyPlaces }
 	cut := func(v value) value {
 		if many(v) {
 			r.leak(v)
@@ -316,7 +317,7 @@ func (r *run) answer(q question) Type {
 	case outFact:
 		return r.spill(q.v)
 	case openFact:
-		return isTrue(r.Program.open)
+		return isTrue(r.Program.open && q.a == 0)
 	case wantedFact:
 		if b := &r.bodies[q.a]; !r.called(bodyID(q.a)) || b.named && !r.vars[b.code].callee { // one that is not used has types too
 			return one(Boolean | Undef)
@@ -381,7 +382,7 @@ func (r *run) taken(e edge) bool {
 	if c := op.Args[0].fixed; c != nil && op.Keep == truth {
 		return c.truth() == (e.arm == 0)
 	}
-	return !r.scalar(t).keep(op.Keep[e.arm]).none()
+	return !r.left(op, e.arm, r.scalar(t)).none()
 }
 
 // wantedBy is what `wantarray` says where e leads to: where its test asked that, what this let through.
@@ -412,7 +413,7 @@ func (op *Op) asksCaller() bool {
 func (r *run) typeOf(o Operand, at OpID) Type {
 	switch o.kind {
 	case literal:
-		return one(o.fixed.members())
+		return single(value{Members: o.fixed.members(), is: o.fixed.class})
 	case variable:
 		return single(r.variable(o.v, at))
 	}
@@ -750,11 +751,11 @@ func (r *run) entry(b blockID, v varID) Type {
 		}
 		t := r.before(e.from, r.blocks[e.from].end, v)
 		if e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) {
-			keep := r.ops[e.test].Keep[e.arm]
+			test := &r.ops[e.test]
 			if t.list == nil {
-				t.value = r.proved(t.value, keep).or(r.between(x.body, v)) // which a test proves nothing of
+				t.value = r.proved(test, e.arm, t.value).or(r.between(x.body, v)) // which a test proves nothing of
 			} else {
-				t = t.list.keepAt(r.ops[r.ops[e.test].Args[0].op].index, keep)
+				t = t.list.keepAt(r.ops[test.Args[0].op].index, test.Keep[e.arm], func(v value) value { return r.left(test, e.arm, v) })
 			}
 		}
 		out = join(out, t)
@@ -780,7 +781,7 @@ func (r *run) outside(e blockID, v varID) Type {
 		return r.callers(v)
 	}
 	if x.argsOf != none && x.argsOf == b && (e == 0 || r.blocks[e-1].body != b) && len(r.blocks[e].preds) == 0 {
-		return r.ask(question{argsFact, int32(b), 0})
+		return r.calledOn(b, r.ask(question{argsFact, int32(b), 0}))
 	}
 	if x.sigil == '@' {
 		return loose
@@ -1399,9 +1400,13 @@ func (r *run) runsCode(id OpID, op *Op) bool {
 	if op.runs != runsObject {
 		return op.runs == runsAny
 	}
+	object := Blessed
+	if !r.overloads && !r.strangers { // but for the code in a pattern
+		object = Regex
+	}
 	for _, a := range op.Args {
 		t := r.typeOf(a, id)
-		if t.Members&Blessed != 0 || t.list != nil && t.list.all().Members&Blessed != 0 {
+		if t.Members&object != 0 || t.list != nil && t.list.all().Members&object != 0 {
 			return true
 		}
 	}
@@ -1430,13 +1435,19 @@ func (r *run) ranBy(id OpID, op *Op) places {
 	if op.Kind != opCall || r.anytime {
 		return nowhere
 	}
-	bodies, other := r.bodiesOf(r.codeOf(id, op))
-	if other {
+	var out places
+	all, _, handle := r.callees(id, op)
+	if handle && op.declares != nil && r.tied {
 		return nowhere
 	}
-	var out places
-	for _, b := range bodies {
-		out = out.and(placeOf(r.bodies[b].code)).and(r.ask(question{ranFact, int32(b), 0}).to)
+	for _, c := range all {
+		bodies, other := r.bodiesOf(c.code)
+		if other {
+			return nowhere
+		}
+		for _, b := range bodies {
+			out = out.and(placeOf(r.bodies[b].code)).and(r.ask(question{ranFact, int32(b), 0}).to)
+		}
 	}
 	return out
 }
@@ -1451,7 +1462,7 @@ func (r *run) others(b bodyID, v varID, by places) Type {
 			out = out.or(r.written(d))
 		}
 	}
-	return single(out)
+	return single(r.settled(out))
 }
 
 // scalar is t as the value of one scalar.
