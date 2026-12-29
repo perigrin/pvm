@@ -43,7 +43,7 @@ type Config struct {
 // PVMConfig represents configuration for the Perl Version Manager
 type PVMConfig struct {
 	// DefaultPerl is the Perl version to use when none is specified; empty where no file names one
-	DefaultPerl string `toml:"default_perl,omitempty" json:"default_perl,omitempty"`
+	DefaultPerl string `toml:"default_perl" json:"default_perl"`
 
 	// BuildJobs specifies the number of parallel jobs to use during build
 	BuildJobs int `toml:"build_jobs" json:"build_jobs"`

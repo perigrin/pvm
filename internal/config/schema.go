@@ -57,7 +57,7 @@ func (sv *SchemaValidator) ValidateConfig(config *Config) []error {
 		fieldType := configType.Field(i)
 
 		// Get TOML tag name
-		tagName, _, _ := strings.Cut(fieldType.Tag.Get("toml"), ",")
+		tagName := fieldType.Tag.Get("toml")
 		if tagName == "" {
 			tagName = strings.ToLower(fieldType.Name)
 		}
@@ -305,7 +305,7 @@ func (sv *SchemaValidator) validateObject(value reflect.Value, schema *SchemaFie
 			fieldType := valueType.Field(i)
 
 			// Get TOML tag name
-			tagName, _, _ := strings.Cut(fieldType.Tag.Get("toml"), ",")
+			tagName := fieldType.Tag.Get("toml")
 			if tagName == "" {
 				tagName = strings.ToLower(fieldType.Name)
 			}
@@ -347,6 +347,27 @@ func (sv *SchemaValidator) matchesPattern(value, pattern string) bool {
 			}
 		}
 		return true
+	case "path":
+		if len(value) == 0 {
+			return false
+		}
+		// Unix absolute path
+		if strings.HasPrefix(value, "/") {
+			return true
+		}
+		// Contains an environment variable reference
+		if strings.Contains(value, "$") {
+			return true
+		}
+		// Windows absolute path: drive letter followed by colon (e.g. "C:\..." or "C:/...")
+		if len(value) >= 2 && value[1] == ':' {
+			return true
+		}
+		// Windows UNC path
+		if strings.HasPrefix(value, `\\`) {
+			return true
+		}
+		return false
 	default:
 		// For now, assume other patterns are valid
 		return true
@@ -456,6 +477,7 @@ func getBuiltinSchema() *ConfigSchema {
 						Type:        "string",
 						Required:    false,
 						Description: "Path to type definitions",
+						Pattern:     "path",
 					},
 					"strict_mode": {
 						Name:        "strict_mode",
