@@ -352,6 +352,9 @@ func (c *compiler) unknownNames() (out []source.Undeclared) {
 		if sub := strings.IndexByte("$@%", name[0]) < 0; sub && (len(c.subs[qualify(colons(name), pkg)]) > 0 || c.xs[pkg] && !strings.Contains(name, ":")) {
 			continue
 		}
+		if colons(name) == "UNIVERSAL" { // a package that perl always has, as in `new UNIVERSAL`
+			continue
+		}
 		u := source.Undeclared{Name: name, Package: pkg, Byte: int(d.StartByte)}
 		u.From = c.mayBring(u)
 		out = append(out, u)

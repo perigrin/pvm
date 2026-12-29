@@ -513,6 +513,7 @@ func TestUndeclared(t *testing.T) {
 		"require XSLoader; XSLoader::load(); foo(1);":  "main XSLoader::load",
 		"my sub f {1} f(1); { my sub g {1} } g(1);":    "main g",
 		"new Foo (1);":                                 "",
+		"sub new { 2 } new UNIVERSAL (1);":             "",
 	} {
 		a, err := Analyze("program.pl", []byte(src), cache, load.INC{})
 		if err != nil {

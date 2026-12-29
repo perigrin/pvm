@@ -168,8 +168,12 @@ read declares, with what may bring each (`Analysis.Undeclared`). A variable is i
 own `my`; only an `our` counts at once. Which word is a handle, a string or a call goes by `CORE.tpm` and by the subs
 declared so far. Where perl may take `new Foo` for a method call, no strict error rests on `Foo`.
 
-perl refuses more than this says: `$#x` and the variables in a string under strict, a literal in parentheses that is
-written, `(1)++`, and `sort(f(1))` against the prototype of `f`, which the parse reads as sorting by `f`.
+Known gaps, each a program that perl refuses and of which nothing is said, by `internal/infer` neither:
+
+- under `use strict`, a variable that nothing declares as `$#x`, and one in a string: `"$x"`, `"$h{a}"`, `"@y"`. **These
+  must be there before strict errors are shown to anybody** (issue 01a29c69-c17a), or a file looks clean that is not;
+- a literal in parentheses that is written: `(1)++`;
+- `sort(f(1))` where the prototype of `f` takes two: the parse reads it as sorting by `f`.
 
 `TestCarriedOver`, with `TestCarriedOverNames`, holds what was found true of the reports of `internal/infer`. Add yours
 there, with what perl says.
