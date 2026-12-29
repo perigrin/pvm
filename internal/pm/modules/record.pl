@@ -32,6 +32,7 @@ unless (%provides) {
 	%provides = map { $_ => $found->{$_} } grep { $meta->should_index_package($_) } keys %$found;
 }
 for my $package (values %provides) {
+	$package->{file} =~ s{\\}{/}g if defined $package->{file}; # as on every other system
 	$package->{version} = "$package->{version}" if defined $package->{version};
 }
 

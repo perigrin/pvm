@@ -102,11 +102,16 @@ func neededOnceConfigured(ctx context.Context, perlPath, dir string, env map[str
 	if err != nil {
 		return nil, fmt.Errorf("%s could not read what %s needs: %w\n%s", perlPath, dir, err, out)
 	}
+	return parseNeeded(out), nil
+}
+
+// parseNeeded reads the lines configuredScript prints: a module, a tab, a version.
+func parseNeeded(out string) []cpan.Dependency {
 	var needed []cpan.Dependency
-	for _, line := range strings.Split(out, "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
 		if name, version, ok := strings.Cut(line, "\t"); ok {
 			needed = append(needed, cpan.Dependency{Name: name, Version: version})
 		}
 	}
-	return needed, nil
+	return needed
 }
