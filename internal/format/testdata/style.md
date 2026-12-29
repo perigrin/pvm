@@ -1070,6 +1070,20 @@ print STDERR "something went wrong with ", $self->name, " in ", $self->file,
     " at ", $self->line, "\n";
 ```
 
+## Not after an operator that stands first on its line
+
+```perl before
+my ($first, $second)
+  = $self->customers_by_the_first_of_their_names($customer, $other_customer, $name);
+```
+
+```perl after
+my ($first, $second)
+    = $self->customers_by_the_first_of_their_names(
+        $customer, $other_customer, $name
+    );
+```
+
 ## Before each `?` and `:` of a choice, and before `->`
 
 ```perl before

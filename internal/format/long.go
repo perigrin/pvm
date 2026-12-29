@@ -222,6 +222,8 @@ func (s *stretch) operators() bool {
 			if s.closesDo(i - 1) { // a do { ... } while
 				continue
 			}
+		case i == s.first: // it would stand alone on its line
+			continue
 		default:
 			to++
 		}
