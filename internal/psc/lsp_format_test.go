@@ -1,0 +1,296 @@
+// ABOUTME: Tests for textDocument/formatting: the edits, the files left alone, and what stops a request.
+// ABOUTME: They read the server's messages from a pipe, since a file is formatted beside the other requests.
+
+package psc
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// formatClient is an editor: it sends h requests, and reads what the server writes.
+type formatClient struct {
+	t      *testing.T
+	h      *handler
+	out    chan *jsonRPCMessage
+	in     *transport
+	logged []string // the window/logMessage read so far
+}
+
+func newFormatClient(t *testing.T) *formatClient {
+	r, w := io.Pipe()
+	server := NewLSPServer()
+	server.parseDelay, server.diagDelay = 0, 0
+	h := newHandler(server, newTransport(nil, w))
+	c := &formatClient{t: t, h: h, out: make(chan *jsonRPCMessage, 8), in: newTransport(r, nil)}
+	go func() {
+		for msg := range c.out {
+			_ = h.handle(msg)
+		}
+	}()
+	t.Cleanup(func() {
+		close(c.out)
+		_ = r.Close() // so that no owner waits to write
+		server.Shutdown()
+	})
+	c.send(1, "initialize", struct{}{})
+	var result lspInitializeResult
+	require.NoError(t, json.Unmarshal(c.answer(1).Result, &result))
+	assert.True(t, result.Capabilities.DocumentFormattingProvider)
+	return c
+}
+
+// send hands the server a request, or a notification where id is 0. It does not wait for it.
+func (c *formatClient) send(id int, method string, params any) {
+	msg := &jsonRPCMessage{JSONRPC: "2.0", Method: method, Params: mustMarshal(params)}
+	if id != 0 {
+		raw := mustMarshal(id)
+		msg.ID = &raw
+	}
+	c.out <- msg
+}
+
+// answer reads up to the response to request id.
+func (c *formatClient) answer(id int) *jsonRPCMessage {
+	for {
+		msg, err := c.in.readMessage()
+		require.NoError(c.t, err)
+		if msg.Method == "window/logMessage" {
+			var p lspLogMessageParams
+			require.NoError(c.t, json.Unmarshal(msg.Params, &p))
+			c.logged = append(c.logged, p.Message)
+		}
+		if msg.ID != nil && string(*msg.ID) == string(mustMarshal(id)) {
+			return msg
+		}
+	}
+}
+
+// until reads up to the next notification of method.
+func (c *formatClient) until(method string) {
+	for {
+		msg, err := c.in.readMessage()
+		require.NoError(c.t, err)
+		if msg.Method == method {
+			return
+		}
+	}
+}
+
+func (c *formatClient) open(uri, text string) {
+	c.send(0, "textDocument/didOpen", lspDidOpenParams{lspTextDocumentItem{URI: uri, Version: 1, Text: text}})
+	c.until("textDocument/publishDiagnostics")
+}
+
+// format asks for uri to be formatted as an editor that indents by 8 does.
+func (c *formatClient) format(id int, uri string) {
+	c.send(id, "textDocument/formatting", json.RawMessage(`{"textDocument":{"uri":"`+uri+`"},"options":{"tabSize":8,"insertSpaces":false}}`))
+}
+
+// edits is the answer to request id, in which no edit may be.
+func (c *formatClient) edits(id int) []lspTextEdit {
+	msg := c.answer(id)
+	require.Nil(c.t, msg.Error)
+	var edits []lspTextEdit
+	require.NoError(c.t, json.Unmarshal(msg.Result, &edits))
+	return edits
+}
+
+// applied is text with edits made in it, as an editor makes them: each at its place in text as it was.
+func applied(text string, edits []lspTextEdit) string {
+	d, out, at := NewDocument([]byte(text)), "", uint32(0)
+	for _, e := range edits {
+		out += text[at:d.PositionToByte(e.Range.Start)] + e.NewText
+		at = d.PositionToByte(e.Range.End)
+	}
+	return out + text[at:]
+}
+
+func at(line, from, to int, text string) lspTextEdit {
+	return lspTextEdit{Range: lspRange{Start: lspPosition{line, from}, End: lspPosition{line, to}}, NewText: text}
+}
+
+func TestLSPFormatting(t *testing.T) {
+	person := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", person)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lib", "a.pl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	// The file is not what the editor holds.
+	require.NoError(t, os.WriteFile(path, []byte("if ("), 0o644))
+	uri := FileURI(path)
+
+	t.Run("the least edits", func(t *testing.T) {
+		for name, c := range map[string]struct {
+			text string
+			want []lspTextEdit
+		}{
+			"nothing to do":       {"go(1);\n", []lspTextEdit{}},
+			"blanks":              {"go( 1 );\nmy $x=1;\n", []lspTextEdit{at(0, 3, 4, ""), at(0, 5, 6, ""), at(1, 5, 5, " "), at(1, 6, 6, " ")}},
+			"UTF-16":              {"my $x = '\U0001F600ü'  . 1;\n", []lspTextEdit{at(0, 14, 15, "")}},
+			"indentation":         {"{\n  go();\n}\n", []lspTextEdit{at(1, 2, 2, "  ")}},
+			"\\r\\n":              {"{\r\n  go();  \r\n}\r\n", []lspTextEdit{at(1, 2, 2, "  "), at(1, 7, 9, "")}},
+			"no last line end":    {"go( );", nil},
+			"blank lines, \\r\\n": {"go();\r\n\r\n\r\n\r\ngo();\r\n", nil},
+			"a line end added":    {"if ($x) { go();\r\ngo() }\r\n", nil},
+		} {
+			c0 := newFormatClient(t)
+			c0.open(uri, c.text)
+			c0.format(2, uri)
+			got := c0.edits(2)
+			if c.want != nil {
+				assert.Equal(t, c.want, got, name)
+			}
+			checker, _ := newChartChecker(path, nil, c0.h.server.Options)
+			want, err := checker.format(path, []byte(c.text), 0)
+			require.NoError(t, err)
+			assert.Equal(t, string(want), applied(c.text, got), name)
+			assert.Empty(t, c0.logged)
+		}
+	})
+
+	t.Run("line_length of the file's project, then of the person", func(t *testing.T) {
+		const long = "open($handle) or die 'aaaaaaaaaa';\n"
+		set := func(path, value string) {
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			require.NoError(t, os.WriteFile(path, []byte("[psc.fmt]\nline_length = "+value+"\n"), 0o644))
+		}
+		mine, project := filepath.Join(person, "pvm", "pvm.toml"), filepath.Join(dir, ".pvm", "pvm.toml")
+		defer func() { _, _ = os.Remove(mine), os.Remove(project) }()
+		c := newFormatClient(t)
+		c.open(uri, long)
+		broken := []lspTextEdit{at(0, 13, 13, "\n   ")}
+		set(mine, "20")
+		c.format(2, uri)
+		assert.Equal(t, broken, c.edits(2))
+		set(project, "100")
+		c.format(3, uri)
+		assert.Empty(t, c.edits(3))
+		set(project, "20")
+		set(mine, "100")
+		c.format(4, uri)
+		assert.Equal(t, broken, c.edits(4))
+		set(project, "0")
+		c.format(5, uri)
+		assert.Equal(t, "null", string(c.answer(5).Result))
+		require.Len(t, c.logged, 1)
+		assert.Contains(t, c.logged[0], "line_length")
+	})
+
+	t.Run("left alone, and only the log says so", func(t *testing.T) {
+		for text, why := range map[string]string{
+			"go( );\nif (\n":                   "syntax error",
+			"use Unk; $y = unk / 2; $x / 3;\n": "a pattern",
+		} {
+			c := newFormatClient(t)
+			c.open(uri, text)
+			c.format(2, uri)
+			msg := c.answer(2)
+			assert.Nil(t, msg.Error, text)
+			assert.Equal(t, "null", string(msg.Result), text)
+			require.Len(t, c.logged, 1, text)
+			assert.Contains(t, c.logged[0], why)
+		}
+		c := newFormatClient(t)
+		c.format(2, uri)
+		assert.Equal(t, "null", string(c.answer(2).Result), "it is not open")
+	})
+
+	t.Run("a text that is no file's", func(t *testing.T) {
+		c := newFormatClient(t)
+		c.open("untitled:Untitled-1", "go( );\n")
+		c.format(2, "untitled:Untitled-1")
+		assert.Equal(t, []lspTextEdit{at(0, 3, 4, "")}, c.edits(2))
+	})
+
+	t.Run("others are answered meanwhile, and it stops", func(t *testing.T) {
+		symbols := func(c *formatClient, id int) {
+			c.send(id, "textDocument/documentSymbol", lspDocumentSymbolParams{lspTextDocumentIdentifier{uri}})
+			assert.Nil(t, c.answer(id).Error)
+		}
+		for name, c := range map[string]struct {
+			method string
+			params any
+			code   int
+		}{
+			"cancelled": {"$/cancelRequest", json.RawMessage(`{"id":2}`), codeRequestCancelled},
+			"changed": {"textDocument/didChange", lspDidChangeParams{lspVersionedTextDocumentIdentifier{uri, 2},
+				[]lspTextDocumentContentChangeEvent{{Text: "go(  );\n"}}}, codeContentModified},
+			"closed": {"textDocument/didClose", lspDidCloseParams{lspTextDocumentIdentifier{uri}}, codeContentModified},
+			"shut":   {"shutdown", nil, codeRequestCancelled},
+		} {
+			t.Run(name, func(t *testing.T) {
+				e := newFormatClient(t)
+				e.open(uri, "go( );\n")
+				formatSlot <- struct{}{} // another file is being formatted
+				defer func() { <-formatSlot }()
+				e.format(2, uri)
+				symbols(e, 3)
+				id := 0
+				if name == "shut" {
+					id = 4
+				}
+				e.send(id, c.method, c.params)
+				msg := e.answer(2)
+				require.NotNil(t, msg.Error)
+				assert.Equal(t, c.code, msg.Error.Code)
+			})
+		}
+	})
+
+	t.Run("while it is read", func(t *testing.T) {
+		c, _ := newChartChecker(path, nil, NewLSPServer().Options)
+		stopped := errors.New("stopped")
+		for asked := range 40 {
+			n := 0
+			c.stop = func() error {
+				if n++; n > asked {
+					return stopped
+				}
+				return nil
+			}
+			out, err := c.format(path, bytes.Repeat([]byte("go( );\n"), 2000), 0)
+			require.Nil(t, out)
+			assert.Equal(t, stopped, err)
+		}
+	})
+}
+
+func TestTextEdits(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	blanks := func() (s string) {
+		for range r.Intn(6) {
+			s += []string{" ", "\t", "\n", "\r\n", "\r", "\f"}[r.Intn(6)]
+		}
+		return s
+	}
+	for range 20000 {
+		var a, b string
+		for range r.Intn(4) {
+			c := []string{"x", "\u00fc", "\U0001F600"}[r.Intn(3)]
+			a, b = a+blanks()+c, b+blanks()+c
+		}
+		if r.Intn(2) == 0 {
+			a, b = a+blanks(), b+blanks()
+		}
+		edits := textEdits(NewDocument([]byte(a)), []byte(b))
+		require.Equal(t, b, applied(a, edits), "%q", a)
+		for _, e := range edits {
+			require.Empty(t, strings.Trim(e.NewText, " \t\r\n\f"), "%q to %q", a, b)
+		}
+	}
+	// Other than in the blanks, which psc fmt never does.
+	for _, c := range [][2]string{{"a \u00fc", "a  \u00f6;"}, {"a", "a b"}, {"a b", "a"}, {"", "a"}} {
+		assert.Equal(t, c[1], applied(c[0], textEdits(NewDocument([]byte(c[0])), []byte(c[1]))))
+	}
+}
