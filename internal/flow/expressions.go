@@ -1376,6 +1376,7 @@ func (l *lowerer) globAlias(n, to node, from Operand) bool {
 		}
 		return true
 	}
+	l.starred = l.starred || sigil == '$' && !l.quiet
 	v := l.global(string(sigil)+name, true)
 	if v == 0 {
 		return false
