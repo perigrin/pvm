@@ -1131,7 +1131,8 @@ This ensures reproducible builds similar to package-lock.json (npm) or Gemfile.l
 					InstallDir:         projectCtx.LocalLibDir,
 					VersionConstraints: versions,
 					Force:              false,
-					RunTests:           true,
+					SelfContained:      true,
+					NoTest:             true, // As Caravan and Carton: one failing test would stop the whole project
 					SkipDependencies:   false,
 					Verbose:            verbose,
 					Cleanup:            true,
@@ -1182,7 +1183,7 @@ func generateSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext, ve
 	}
 	snapshot, err := manager.GenerateSnapshot(cmd.Context(), perlPath, projectCtx.LocalLibDir)
 	if err != nil {
-		return fmt.Errorf("no cpanfile.snapshot generated: %w", err)
+		return fmt.Errorf("no cpanfile.snapshot generated: %w\nIf an older pvm installed them, it kept no record. Delete %s and run: pvm module sync", err, projectCtx.LocalLibDir)
 	}
 	if err := manager.WriteSnapshot(snapshot); err != nil {
 		return fmt.Errorf("failed to write snapshot: %w", err)
@@ -2015,6 +2016,7 @@ func (p *pviInstallerBridge) InstallModule(ctx context.Context, module string, o
 		Force:             opts.Force,
 		RunTests:          opts.RunTests,
 		SkipDependencies:  opts.SkipDependencies,
+		SelfContained:     opts.SelfContained,
 		Cleanup:           opts.Cleanup,
 		Verbose:           opts.Verbose,
 		Context:           ctx,

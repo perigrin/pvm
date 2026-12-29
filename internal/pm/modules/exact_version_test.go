@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -155,4 +156,58 @@ func TestInstallModuleRefusesAChangedArchive(t *testing.T) {
 	require.NoError(t, install(hex.EncodeToString(sum[:])))
 	// And one that was cached is checked again.
 	require.Error(t, install(wrong))
+}
+
+func TestSelfContainedInstallCountsOnlyCoreAndItsOwnLibrary(t *testing.T) {
+	realPerl := buildEnvironment(t)
+	extra := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(extra, "PvmT"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(extra, "PvmT", "Base.pm"), []byte("package PvmT::Base; our $VERSION = '1.0'; 1;"), 0o644))
+	// A perl that comes with more than perl does, as Apple's and Debian's do.
+	perlPath := filepath.Join(t.TempDir(), "perl")
+	require.NoError(t, os.WriteFile(perlPath, []byte("#!/bin/sh\nexec '"+realPerl+"' '-I"+extra+"' \"$@\"\n"), 0o755))
+	provider := testCPAN(t, map[string][]*cpan.Dependency{
+		"PvmT::App":  {requires("PvmT::Base", "0"), requires("File::Spec", "0")},
+		"PvmT::Base": nil,
+	})
+	for selfContained, want := range map[bool]int{false: 0, true: 1} {
+		dir := t.TempDir()
+		for range 2 { // the second time its own library has it
+			result, err := InstallModule(&ModuleInstallOptions{
+				ModuleName: "PvmT::App", PerlPath: perlPath, InstallDir: dir, Provider: provider, NoTest: true, Cleanup: true, SelfContained: selfContained,
+			})
+			require.NoError(t, err)
+			assert.Len(t, result.Dependencies, want, "self-contained: %t", selfContained)
+			want = 0
+		}
+	}
+}
+
+func TestInstallModuleInstallsWhatConfiguringItAdds(t *testing.T) {
+	perlPath := buildEnvironment(t)
+	added := func(name string) *cpan.Dependency {
+		return &cpan.Dependency{Name: name, Version: "0.5", Phase: "dynamic"}
+	}
+	provider := testCPAN(t, map[string][]*cpan.Dependency{
+		"PvmT::App":  {requires("PvmT::Mid", "0")},
+		"PvmT::Mid":  {added("PvmT::Fast"), added("File::Spec")},
+		"PvmT::Fast": {requires("PvmT::Base", "0"), added("PvmT::Mid")}, // and back again
+		"PvmT::Base": nil,
+	})
+	install := func(skip bool) string {
+		dir := t.TempDir()
+		_, err := InstallModule(&ModuleInstallOptions{
+			ModuleName: "PvmT::Mid", PerlPath: perlPath, InstallDir: dir, Provider: provider, NoTest: true, Cleanup: true, SkipDependencies: skip,
+		})
+		require.NoError(t, err)
+		return dir
+	}
+	dir := t.TempDir()
+	_, err := InstallModule(&ModuleInstallOptions{ModuleName: "PvmT::App", PerlPath: perlPath, InstallDir: dir, Provider: provider, NoTest: true, Cleanup: true})
+	require.NoError(t, err)
+	for _, module := range []string{"PvmT::App", "PvmT::Mid", "PvmT::Fast", "PvmT::Base"} {
+		assert.Equal(t, "1.0", installedVersion(t, perlPath, dir, module))
+	}
+	assert.FileExists(t, filepath.Join(install(false), "lib", "perl5", "PvmT", "Fast.pm"))
+	assert.NoFileExists(t, filepath.Join(install(true), "lib", "perl5", "PvmT", "Fast.pm"), "with --skip-deps")
 }
