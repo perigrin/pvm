@@ -190,7 +190,7 @@ func call(r *run, id OpID, op *Op) Type {
 		r.openUp()
 		r.give(question{blessedFact, 0, 0}, one(Void))
 		if op.Type.none() {
-			out = notKnown(r, id, op)
+			out = r.declared(op, given)
 		} else {
 			out = op.Type
 		}
@@ -882,6 +882,29 @@ func rangeOf(op *Op, m Members) Type {
 		return anyOf(value{Members: Int})
 	}
 	return anyOf(value{Members: Str})
+}
+
+// declared is what the module of the sub that op calls says that it gives for args.
+func (r *run) declared(op *Op, args []Type) Type {
+	var t Type
+	for _, sig := range op.declares {
+		plain := op.plain && len(sig.Params) == 1 && !sig.Params[0].Slurpy()
+		var is, takes Members
+		if plain {
+			is, takes = args[0].values().all().Members, members(sig.Params[0].Type)
+		}
+		if plain && is&takes == 0 {
+			continue
+		}
+		t = join(t, declared(sig.Returns, sig.ReturnElement, op.Context))
+		if plain && is&^takes == 0 {
+			break
+		}
+	}
+	if t.none() {
+		return notKnown(nil, 0, op)
+	}
+	return t
 }
 
 // coreSubs is what CORE.tpm says of the builtins.

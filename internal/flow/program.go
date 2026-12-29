@@ -7,6 +7,8 @@ import (
 	"math"
 	"slices"
 	"sort"
+
+	"tamarou.com/pvm/internal/types"
 )
 
 type (
@@ -91,6 +93,9 @@ type Op struct {
 	// calls: with its two values as arguments only one that has the prototype `$$`.
 	shaped   bool
 	compares comparing
+	// declares is what the module of the called sub says of it, and plain whether it has one argument, of one value.
+	declares []types.Signature
+	plain    bool
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
 	// and 0 for a place that is not known. It is in the array or hash in, where that has a name, and else in what the
 	// first operand leads to. key is its key, and index the place in a list that says, or noIndex.

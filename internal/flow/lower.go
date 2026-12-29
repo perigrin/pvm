@@ -78,7 +78,7 @@ type lowerer struct {
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 
 	loaded    *load.Result
-	guards    func(module string) map[string]string
+	facts     func(module string) *load.Facts
 	subs      map[string]bool // the names of the file's subs and of those its imports that were read put in a builtin's place
 	unread    map[string]bool // the modules whose exports are not known
 	wanted    map[string]bool // the names they are asked for
@@ -101,9 +101,8 @@ type lowerer struct {
 	deferred  []func()        // what runs where the block that is lowered now is left
 }
 
-// lower writes down the program of root, the parse of src under loaded. guards is what the subs of a module prove, as
-// load.Facts has it.
-func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, guards func(module string) map[string]string) (*Program, [][]OpID) {
+// lower writes down the program of root, the parse of src under loaded. facts is what is known of a module.
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -123,7 +122,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, guards: guards, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })

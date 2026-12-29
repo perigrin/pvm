@@ -103,7 +103,8 @@ difference in order has mostly been a value that was left out so. It must not as
 
 `internal/declarations/CORE.tpm` says what a builtin gives in each context and for an array or a hash, which arguments it
 takes whole, and which it writes; and what `++` and `--` give of each kind of operand. A module's own `.tpm` says what a
-true result of its subs proves (`:guard`). This is in Go, for these reasons:
+true result of its subs proves (`:guard`), and what a call of one gives; what the call does is not declared, so it may do
+anything. This is in Go, for these reasons:
 
 - **It depends on the operand in a way that no declaration can say:** `ref`, `length`, `int`, `abs`, `bless`, `reverse`,
   `sort`, `grep`, `map`, `s///r`, a slice and `..` in `builtin`; the operators in `operator`, with `use integer`; and
@@ -169,6 +170,18 @@ These are lowered, and have a wide type:
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
+- a call of a sub of a module may write what it is given and run what it can reach, whatever its `.tpm` says of the result.
+  So these programs of `programs.md` have wider types than they ask for: "a block in a call may write what `$_` stands
+  for", "a declared sub called through a variable may lend what it is given" and "what the block of a reduce gave last
+  time" (`first` and `reduce` of `List::Util`), and the three with `weaken`: "a weak reference becomes undef",
+  "a weak reference may go after it was tested" and "weaken called through a variable". That a sub only
+  calls its block, with `$_` or with `$a` and `$b`, or that what it is given may be undef later, needs an attribute that
+  `internal/chart/tpm` does not read, and a list of such subs in Go is no place for it;
+- what `builtin::refaddr` gives, which `use v5.40` imports, is any value, as `builtin.tpm` does not declare it yet:
+  "comparing addresses that were asked for is no error". That of `Scalar::Util` is declared;
+- once other code may have a reference to what a variable leads to, it may have blessed it, and that is said for the time
+  before too: "a write before the variable is given out is not seen by others". To tell the two apart, what each place
+  holds would have to be known by point and not once for the run;
 - a value that may lead to more than 30 places may lead anywhere, and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:

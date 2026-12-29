@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -970,27 +971,55 @@ func (l *lowerer) asks(n node) (name string, keep [2]Members, arg node, ok bool)
 // guard is what the module that sub name comes from declares that a true result proves of its argument: "object", "ref"
 // or "bool". It is "" where the name may be another sub's.
 func (l *lowerer) guard(name string) string {
-	if at := strings.LastIndex(name, "::"); at >= 0 {
-		if l.subs[name] {
-			return ""
-		}
-		return l.guards(name[:at])[name[at+2:]]
-	}
-	if l.subs[name] || l.wanted[name] || l.unnamed {
-		return ""
-	}
 	kind := ""
-	for _, d := range l.loaded.Decls {
-		if d.Name != name {
-			continue
-		}
-		if k := l.guards(d.Module)[name]; k == "" || kind != "" && k != kind {
+	for i, f := range l.from(name) {
+		k := f.Guards[name[strings.LastIndex(name, ":")+1:]]
+		if k == "" || i > 0 && k != kind {
 			return ""
-		} else {
-			kind = k
 		}
+		kind = k
 	}
 	return kind
+}
+
+// from is what is known of each module that sub name may come from, and nothing where it may be another sub.
+func (l *lowerer) from(name string) []*load.Facts {
+	if at := strings.LastIndex(name, "::"); at >= 0 {
+		if l.subs[name] {
+			return nil
+		}
+		return []*load.Facts{l.facts(name[:at])}
+	}
+	if l.subs[name] || l.wanted[name] || l.unnamed {
+		return nil
+	}
+	var out []*load.Facts
+	for _, d := range l.loaded.Decls {
+		if d.Name == name {
+			out = append(out, l.facts(d.Module))
+		}
+	}
+	return out
+}
+
+// declares is what the `.tpm` of the module that sub name comes from says that a call in ctx gives, by its arguments:
+// each candidate that may be meant. It is nil where that is not known.
+func (l *lowerer) declares(name string, ctx Context) []types.Signature {
+	at := types.ScalarCtx
+	if ctx == ListContext {
+		at = types.ListCtx
+	}
+	var out []types.Signature
+	for _, f := range l.from(name) {
+		sigs := f.Signatures[name[strings.LastIndex(name, ":")+1:]]
+		if !f.Declared || len(sigs) == 0 {
+			return nil
+		}
+		for _, i := range types.Answering(sigs, at) {
+			out = append(out, sigs[i])
+		}
+	}
+	return out
 }
 
 // reads is whether n is a read and nothing else: what perl puts a `defined` around as the test of a `while`.
@@ -1794,7 +1823,12 @@ func (l *lowerer) callBy(n node, name string, block []Operand, args []node, ctx 
 			return x
 		}
 	}
-	return l.call(n, append(slices.Clip(block), l.each2(args)...), ctx, name)
+	x := l.call(n, append(slices.Clip(block), l.each2(args)...), ctx, name)
+	if x.kind == resultOf && !l.quiet {
+		op := &l.ops[x.op]
+		op.declares, op.plain = l.declares(name, ctx), len(args) == 1 && len(block) == 0 && l.single(args[0])
+	}
+	return x
 }
 
 // proto is the prototype that a sub has once the text at end is compiled.

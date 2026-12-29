@@ -237,6 +237,11 @@ func (l *lowerer) settleSubs() {
 			x.unknown = false
 		}
 	}
+	for i := range l.ops {
+		if op := &l.ops[i]; op.declares != nil && (l.globs || op.code != 0 && (len(l.Program.vars[op.code].codes) > 0 || len(l.nicknames[op.code]) > 0)) {
+			op.declares = nil // it may be another sub's name by then
+		}
+	}
 	for more := true; more; {
 		more = false
 		for v, others := range l.nicknames {
