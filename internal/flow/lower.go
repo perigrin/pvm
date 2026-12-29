@@ -692,7 +692,7 @@ func (l *lowerer) statements(n node, from, to int, ctx Context, value bool) Oper
 // leaving starts code that runs what lowers where it is left, however that is. What it gives ends the code and lowers
 // that.
 func (l *lowerer) leaving(n node, what func()) func() {
-	fails, leaps := l.caught(n), l.leaps+l.callLeaps
+	fails, leaps := l.caught(n, "leaving"), l.leaps+l.callLeaps
 	return func() {
 		end := l.newBlock()
 		l.jump(end)
@@ -1301,6 +1301,9 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 		cont()
 		more := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: len(names) + 1})
 		l.edge(head, more, 0)
+		if len(items) == 1 { // perl looks at an array that stands alone before each turn, and else at what the list was
+			l.edge(head, l.emit(n, Op{Kind: opTurns, Name: "grown", Args: items}), 0)
+		}
 		l.jump(end)
 	})
 	l.scope = scope

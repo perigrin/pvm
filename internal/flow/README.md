@@ -205,6 +205,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in
   `($x xor (undef $y))` too. The list is taken to have all of them;
+- `my $x = undef $g;` leaves what `$g` had where that is a package variable, an element or `$$r`, and so does an
+  assignment to a variable that is there (perl 5.42.0 and 5.44.0). `$g` is taken to be undef after it, as it is after
+  `undef $g;` and `[undef $g]`;
 - a module that cannot be seen to do so may weaken a reference that it was given;
 - a loop over a list such as `reverse @x` that takes elements out of `@x`: the loop variable may be a freed scalar that
   perl has used again, and have any value. This is to stay so, as perl's own documentation warns against such code:

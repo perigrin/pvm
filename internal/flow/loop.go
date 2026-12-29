@@ -360,6 +360,13 @@ func (r *run) taken(e edge) bool {
 		r.deaths(op, func(OpID) bool { some = true; return false })
 		return some
 	}
+	if op.Name == "grown" { // whether the turn before may have put more there
+		a := op.Args[0]
+		return a.kind == resultOf && slices.ContainsFunc(r.ops[a.op].names.refs, func(ref OpID) bool {
+			p := &r.ops[ref]
+			return p.elem == '@' && (r.changed(p.cell, ref, e.test) || r.changed(p.list, ref, e.test))
+		})
+	}
 	t := r.typeOf(op.Args[0], e.test)
 	if op.Kind == opTurns {
 		if t.none() {
@@ -819,12 +826,13 @@ func (r *run) named(v varID, from, to OpID) bool {
 }
 
 // deaths calls each with the operations at which those of op, an opFailed, may stop, from the last on, until it says no.
-// What dies in an eval among them stops there.
+// What dies in an eval among them stops there, but a jump or a return in it may leave them all.
 func (r *run) deaths(op *Op, each func(OpID) bool) {
 	for d := OpID(op.Step) - 1; d >= OpID(op.Index); d-- {
-		if x := &r.ops[d]; x.Kind == opFailed {
+		x, leaving := &r.ops[d], op.Name == "leaving"
+		if x.Kind == opFailed && !leaving {
 			d = OpID(x.Index)
-		} else if r.mayDie(d, x) && !each(d) {
+		} else if x.Kind != opFailed && (r.mayDie(d, x) || leaving && x.Name == "leave" && r.reached(x.block)) && !each(d) {
 			return
 		}
 	}
@@ -904,7 +912,7 @@ func (r *run) mayDie(id OpID, op *Op) bool {
 			return !leadsThere(op.Args[0], kind)
 		}
 	case opBuiltin:
-		return op.Name != "defined" && op.Name != "ref" && op.Name != "wantarray"
+		return op.Name != "leave" && op.Name != "defined" && op.Name != "ref" && op.Name != "wantarray"
 	}
 	return true
 }

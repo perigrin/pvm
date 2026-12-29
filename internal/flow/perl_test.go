@@ -496,6 +496,12 @@ var (
 			"sub m#($x, :$k = V) {\n? $k\n$k = E; $x }\nmy %m# = (V, 'k');\nm#(%m#, E);\nsub n# { &m# }\nn#(V, k => E);\nm#(V, k => V, k => E);"},
 		{"V =~ s/a/V = E; 'b'/e;", "V =~ s/./V = E; E/ge;", "for my $e# (1, 2) { V =~ s/./V = E; last if C; 1/e }", "eval { V =~ s/a/V = E; die if C; 1/e };", "$a[1] =~ s/^/V = E; @a = () if C; 1/e;", "$h{k} =~ s/^/%h = (); 1/e;", "V = '$p = E; 1';\nV =~ s/^/$q/ee;", "V =~ s/z/V = []/e;", "V = V =~ s/a/V = E/er;", "sub { $_[0] =~ s/^/V = E; 1/e }->(V);"},
 		{"V = \"\\x30\" ? E : E;", "V = \"\\60\" || E;", "V = \"\\\\\" eq '\\\\' ? E : E;", "V = '\\'' eq \"'\" && E;", "V = \"\\x{30}\\0\" ? E : E;", "V = \"\\t5\" + 0;", "V = \"\\n\" == 0 ? E : E;", "V = $h{\"\\x6b\"};", "$h{\"\\154\"} = E;", "V = \"\\$p\" eq '$p' ? E : E;"},
+		{"sub d# {\ndefer {\nV = E;\n}\nV = E if C;\nreturn 5 }\nd#();\n? W", "my $d# = 1;\nsub d# { defer { $d# = [] } return 5 }\nd#();\n? $d#", "my $d# = 1;\nmy $f# = sub { defer { $d# = V } $d# = 'a'; return };\n$f#->();\n? $d#", "my @d#;\nsub d# { try { return 1 } catch ($e) { } finally { push @d#, V } }\nd#();\n? $d#[0]", "my $d# = 1;\nsub d# { defer { $d# = {} } eval { return 1 }; return $d# }\nmy $e# = d#();\n? $d#\n? $e#",
+			"my $d# = sub {\ndefer { poke(V) }\nV = E;\nreturn };\n$d#->();\n? W", "sub d# {\ntry {\nV = E;\nreturn 1 } catch ($e) { } finally {\nV = E;\n} }\nd#();\n? W",
+			"sub d# { defer { V = E } goto &two }\nV = d#(V, E);\n? W", "for my $e# (1, 2) {\ndefer { V = E }\neval { V = E; last if C };\nV = E;\n}\n? W", "sub d# {\ndefer { V = E }\nfor my $e# (1, 2) { eval { return 1 if C }; return V }\n}\nV = d#();\n? W"},
+		{"my @q# = (E);\nfor my $e# (@q#) {\n? $e#\npush @q#, E if @q# < 4;\n}\nV = $q#[2];\n? W", "my @q# = (E);\nmy $r# = \\@q#;\nfor my $e# (@$r#) {\nV = $e#;\npush @$r#, E if @q# < 4;\n}\n? $q#[2]\n? W", "my @q# = (V);\nfor my $e# (@q#) {\nunshift @q#, E if @q# < 4;\n}\n? $q#[2]",
+			"my $q# = [V];\nsub more# { push @$q#, E if @$q# < 4 }\nfor my $e# (@$q#) {\nmore#();\nV = $e#;\n}\n? $q#->[2]\n? W", "my @q# = (V, E);\nfor my ($e#, $f#) (@q#) {\n? $f#\n$q#[@q#] = E if @q# < 5;\n}\n? $q#[4]"},
+		{"my @p# = ('(b)');\n(V, V) = 'ab' =~ /@p#/;\n? W", "our @p# = ('a|(b)');\n(V, V) = 'ab' =~ /@main::p#/;\n? W", "my @p# = ('(b)', E);\nfor my $e# ('abb' =~ /@{p#}/g) {\n? $e#\n}", "my @p# = (E, V);\nV = \"@p#\";\nV =~ s/a/@p#/;\n? W"},
 		{"for my $e# (A) {\npush A, E if $main::n++ < 60;\n? $e#\nV = $e#;\n}", "my $y# = E;\nmy $z# = sub { $y# = E };\nif (defined $y#) {\nid(E);\n? $y#\n$z#->() if C;\n? $y#\n}", "my $y# = E;\nsub y# { $y# = E if C }\nsub z# { y#() if C; 1 }\n$y# = E;\ntwo(E, V);\n? $y#\nz#();\n? $y#",
 			"my $y# = E;\nsub y# { $_[0]->() if ref $_[0] }\n$y# = E;\ny#(E);\n? $y#\ny#(sub { $y# = E });\n? $y#", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\nst#();\nV = E;\n}\n? $p\n? $q\n? $r\n? $s\nsub st# { last if C }", "for my $i# (1, 2) {\nV = E;\nid(E);\nV = E;\n}\n? $p\n? $q\n? $r\n? $s"},
 		{"sub g# { my $t# = E; goto M# if C; $t# = E; goto N# if C; $t# = E;\nM#:\n? $t#\n$t# = [$t#] if C;\nN#: $t# }\nV = g#();", "eval {\nV = E;\ngoto M# if C;\nB};\nV = E;\nM#:\n? $p\n? $q\nV = E;", "V = E;\nM#:\n? $p\n? $q\nif (C && $main::n++ < 60) { V = E; goto M# }"},
@@ -576,7 +582,7 @@ func randomProgram(r *rand.Rand) string {
 	src := "use v5.40; no warnings; " + m.pick([]string{"no strict 'refs'; ", ""}) + "use feature qw(try defer keyword_any keyword_all bareword_filehandles);\n" +
 		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
 		"sub id { $_[0] } sub none { return } sub poke { $_[0] = c() ? [] : 'k' if c() } sub by { $a cmp $b } sub lst { (c() ? {} : 'l', $_[0]) } my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n" +
-		"sub two { ($_[1], $_[0]) } use List::Util (); sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
+		"sub two { ($_[1], $_[0]) } sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
 	if m.Intn(3) == 0 {
 		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}
@@ -584,7 +590,7 @@ func randomProgram(r *rand.Rand) string {
 	for range m.Intn(3) {
 		body += m.fill("B", 1+m.Intn(2))
 	}
-	if strings.Contains(body, "List::Util") { // a module that is read may bless, or set a handler
+	if strings.Contains(body, "List::Util") || m.Intn(4) == 0 { // a module that is read may bless, or set a handler, so in most programs there is none
 		src += "use List::Util ();\n"
 	}
 	if strings.Contains(body, "block_it") {

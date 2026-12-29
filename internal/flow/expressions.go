@@ -494,6 +494,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		}
 		if to := down(k[1], false); l.text(k[0]) == "goto" && strings.HasPrefix(label, "&") {
 			l.globs = l.globs || !l.quiet && l.ret != nil // it leaves the eval as nothing else does
+			l.leaves(n)                                   // before the call
 			l.giveBack(n, false, func(ctx Context) Operand { return l.ampersand(n, to, l.passed(n), ctx) })
 			l.leave()
 			return l.never(n)
@@ -1378,7 +1379,7 @@ func (l *lowerer) my(n node, how string, what node, ctx Context) Operand {
 func (l *lowerer) putBack(n node, v varID) {
 	was := l.copy(n, Operand{kind: variable, v: v})
 	l.Program.vars[v].restored = true
-	fails, leaps := l.caught(n), l.leaps
+	fails, leaps := l.caught(n, ""), l.leaps
 	l.deferred = append(l.deferred, func() {
 		back := func() {
 			l.emit(n, Op{Kind: opWrite, Args: []Operand{{kind: variable, v: v}, was}, writes: []varID{v}, sure: true})
@@ -2105,6 +2106,7 @@ func (l *lowerer) each2(args []node) []Operand {
 
 // writeText writes a string to t, or to be sure only where surely says so.
 func (l *lowerer) writeText(n node, t Operand, surely bool) {
+	l.dies(n) // where it warns of an undef, and a warning is fatal
 	l.makes(n, t)
 	if t.kind == resultOf && (l.ops[t.op].elem == '@' || l.ops[t.op].elem == '%') { // each that it has, and no more
 		t = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Args: []Operand{t}, names: l.operand(t)}))

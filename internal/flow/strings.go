@@ -323,7 +323,7 @@ func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand,
 			x.start, x.end = at+i, at+end
 			out = append(out, x)
 		} else if m == code {
-			l.aggregate(n, code, ListContext)
+			out, plain = append(out, l.aggregate(n, code, ListContext)), false
 		} else {
 			out = append(out, l.piece(code, at+i, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) }))
 		}

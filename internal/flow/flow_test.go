@@ -194,6 +194,9 @@ func TestJumps(t *testing.T) {
 // TestDying: what catches a die finds what was written up to each point that may die, and nothing else.
 func TestDying(t *testing.T) {
 	holds(t, map[string]string{
+		"a chomp of undef":        "my ( $n, $z ) = ( undef, 1 );\neval { use warnings FATAL => 'all'; chomp( my $q = $n ); $z = [] };\n#: $z  Int | ArrayRef",
+		"a chop of undef":         "my ( $n, $q ) = ( undef, 1 );\neval { use warnings FATAL => 'all'; chop( $q = $n ); $q = 's' };\n#: $q  Undef | Str",
+		"a tr of undef":           "my ( $n, $z ) = ( undef, 1 );\neval { use warnings FATAL => 'all'; ( my $q = $n ) =~ tr/a/b/; $z = [] };\n#: $z  Int | ArrayRef",
 		"nothing dies":            "my $x = 1;\neval { $x = 'a'; $x = [] };\n#: $x  ArrayRef",
 		"between two writes":      "my $x = 1;\neval { $x = 'a'; die if @ARGV; $x = [] };\n#: $x  Str | ArrayRef",
 		"it writes and dies":      "my $x = 1;\nsub f { $x = {}; die if @ARGV; $x = 'a' }\neval { $x = []; f() };\n#: $x  Str | ArrayRef | HashRef",
@@ -278,6 +281,44 @@ func TestBlessedLater(t *testing.T) {
 	})
 }
 
+// TestLeft: a defer and a finally run however their scope is left.
+func TestLeft(t *testing.T) {
+	const start = "use feature qw(defer try);\nno warnings;\nmy $x = 1;\n"
+	const runs = "\n#: $x  Int | ArrayRef"
+	holds(t, map[string]string{
+		"a return":            start + "sub f { defer { $x = [] } return 5 }\nf();" + runs,
+		"by a call":           start + "sub g { $x = [] }\nsub f { defer { g() } return 5 }\nf();" + runs,
+		"a return of nothing": start + "my $f = sub { defer { $x = [] } $x = 'a'; return };\n$f->();\n#: $x  Str | ArrayRef",
+		"a finally":           start + "my @log;\nsub f { try { return 1 } catch ($e) { } finally { push @log, 'done' } }\nf();\n#: $log[0]  Undef | Str",
+		"a return in a loop":  start + "sub f { defer { $x = [] } for ( 1, 2 ) { return } }\nf();" + runs,
+		"a goto to a sub":     start + "my $y;\nsub g { $y = $x }\nsub f { defer { $x = [] } goto &g }\nf();\n#: $x  Int | ArrayRef\n#: $y  Undef | Int | ArrayRef",
+		"an exit":             start + "sub f { defer { $x = [] } exit }\nf() if $ARGV[0];\nEND {\n#: $x  Undef | Int | ArrayRef\n}",
+		"a last in an eval":   start + "for ( 1, 2 ) { defer { $x = [] } eval { last } }\n#: $x  Scalar",
+		"a next in an eval":   start + "for ( 1, 2 ) { defer { $x = [] } eval { next } }\n#: $x  Scalar",
+		"a return in an eval": start + "eval { defer { $x = [] } return 1 };\n#: $x  Scalar",
+		"a last in a sub":     start + "sub f { last }\nfor ( 1, 2 ) { defer { $x = [] } f() }\n#: $x  Scalar",
+		"what was given back": start + "sub f { my $r = 1; defer { $r = [] } return $r }\nmy $y = f();\n#: $y  Int",
+	})
+}
+
+// TestGrowing: a foreach over an array and nothing else takes what is put there while it runs.
+func TestGrowing(t *testing.T) {
+	const later = " }\nmy $z = $q[2];\n#: $z  Undef | ArrayRef"
+	holds(t, map[string]string{
+		"a push":          "my @q = (1);\nfor my $i (@q) { push @q, [] if @q < 3;" + later,
+		"by a reference":  "my @q = (1);\nmy $r = \\@q;\nfor my $i (@$r) { push @q, [] if @q < 3;" + later,
+		"an unshift":      "my @q = (1);\nfor my $i (@q) { unshift @q, [] if @q < 3; }\nmy $z = $q[2];\n#: $z  Undef | Int | ArrayRef",
+		"in a call":       "my @q = (1);\nsub more { push @q, [] if @q < 3 }\nfor my $i (@q) { more(); }\nmy $z = $q[2];\n#: $z  Undef | Int | ArrayRef",
+		"in brackets":     "my @q = (1);\nfor my $i ( (@q) ) { push @q, [] if @q < 3;" + later,
+		"of one argument": "my @dirs = shift // 'a';\nfor my $d (@dirs) { push @dirs, \"$d/a\" if @dirs < 6 }\nmy $z = $dirs[3];\n#: $z  Undef | Str",
+		"in a hash":       "my $h = { q => [1] };\nfor my $i ( @{ $h->{q} } ) { push @{ $h->{q} }, [] if @{ $h->{q} } < 3 }\nmy $z = $h->{q}[2];\n#: $z  Undef | Int | ArrayRef",
+		"in a list":       "my @q = (1);\nmy @e;\nfor my $i ( @q, @e ) { push @q, [] if @q < 3 }\nmy $z = $q[2];\n#: $z  Undef",
+		"its arguments":   "my $n = 0;\nsub f { for my $i (@_) { $n++; push @_, 1 if @_ < 4; $n = [] if $n == 3 } }\nf(1);\n#: $n  Int | Inf | ArrayRef",
+		"nothing there":   "my @q;\nfor my $i (@q) { push @q, [] }\nmy $z = $q[0];\n#: $z  Undef",
+		"two at a time":   "my @q = ( 1, 2 );\nfor my ( $i, $j ) (@q) { push @q, [], [] if @q < 5;" + later,
+	})
+}
+
 // TestPositions: a list keeps its positions, and a hash its keys, where they are known.
 func TestPositions(t *testing.T) {
 	holds(t, map[string]string{
@@ -303,6 +344,11 @@ func TestPositions(t *testing.T) {
 		"a hash behind an odd list": "my %d = ( a => 1 );\nmy %h = ( 'k', %d );\n#: $h{k}  Undef | Str",
 		"matches of the whole":      "my ($x) = $ARGV[0] =~ /a/g;\n#: $x  Undef | Str\nfor my $e ( $ARGV[0] =~ /a/g ) {\n#: $e  Str\n}",
 		"a match without a group":   "my ( $x, $y ) = $ARGV[0] =~ /a/;\n#: $x  Undef | Int\n#: $y  Undef",
+		"an array in a pattern":     "my @p = ('(b)');\nmy ($x) = 'ab' =~ /@p/;\n#: $x  Undef | Str",
+		"one in braces":             "my @p = ('(b)');\nmy ($x) = 'ab' =~ /@{p}/;\n#: $x  Undef | Str",
+		"one of a package":          "our @p = ('(b)');\nmy ($x) = 'ab' =~ /@main::p/;\n#: $x  Undef | Str",
+		"one and each match":        "my @p = ('a|(b)');\nmy ($x) = 'ab' =~ /@p/g;\n#: $x  Undef | Str",
+		"an array in a string":      "my @p = ('b');\nmy $x = \"@p\";\nmy $y = 'b' =~ s/b/@p/r;\n#: $x  Str\n#: $y  Str",
 		"a match with one":          "my ($x) = $ARGV[0] =~ /(a)/;\n#: $x  Undef | Str",
 		"matches of a group":        "for my $e ( $ARGV[0] =~ /a|(b)/g ) {\n#: $e  Undef | Str\n}",
 		"matches of what is kept":   "my $p = qr/a|(b)/;\nfor my $e ( $ARGV[0] =~ /$p/g ) {\n#: $e  Undef | Str\n}",

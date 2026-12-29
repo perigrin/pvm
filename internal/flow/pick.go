@@ -331,17 +331,19 @@ func (l *lowerer) returns(n node, args []node) {
 		x := l.arm(n, l.inContext(n, args, r.ctx), r.ctx, everything)
 		r.arms = append(r.arms, x)
 		l.leaps++
+		l.leaves(n)
 		l.jump(r.end)
 		l.start(l.newBlock())
 		return
 	}
 	l.giveBack(n, len(args) == 0 || len(args) == 1 && l.single(args[0]), func(ctx Context) Operand { return l.inContext(n, args, ctx) })
+	l.leaves(n)
 	l.leave()
 }
 
 // caught starts code that something catches where it dies. What it gives starts what runs then, once that code has gone
-// on elsewhere.
-func (l *lowerer) caught(n node) func() {
+// on elsewhere. how is "leaving" where that runs too as the code is left by a jump or a return.
+func (l *lowerer) caught(n node, how string) func() {
 	from, in, failed := l.cur, l.newBlock(), l.newBlock()
 	l.jump(in)
 	l.start(in)
@@ -349,7 +351,7 @@ func (l *lowerer) caught(n node) func() {
 	return func() {
 		l.blocks[failed].preds = []edge{{from: from, test: none}}
 		l.start(failed)
-		id := l.emit(n, Op{Kind: opFailed, Index: first, Step: len(l.ops)})
+		id := l.emit(n, Op{Kind: opFailed, Name: how, Index: first, Step: len(l.ops)})
 		l.blocks[failed].preds[0].test = id // it is only there if something may die
 	}
 }
@@ -357,10 +359,13 @@ func (l *lowerer) caught(n node) func() {
 // dies notes a point where code is left that something may catch.
 func (l *lowerer) dies(n node) { l.emit(n, Op{Kind: opBuiltin, Name: "die", Type: one(Void)}) }
 
+// leaves notes a point where code is left by a return.
+func (l *lowerer) leaves(n node) { l.emit(n, Op{Kind: opBuiltin, Name: "leave", Type: one(Void)}) }
+
 // eval lowers a block that catches a die: then it gives nothing.
 func (l *lowerer) eval(n, block node, ctx Context) Operand {
 	end := l.newBlock()
-	fails := l.caught(n)
+	fails := l.caught(n, "")
 	around := l.ret
 	r := &back{ctx: ctx, end: end, asks: wanted(ctx)}
 	l.ret = r
@@ -377,7 +382,7 @@ func (l *lowerer) eval(n, block node, ctx Context) Operand {
 // try lowers `try`, `catch` and `finally`. A return in it leaves the sub.
 func (l *lowerer) try(n node, k []node, ctx Context, value bool) {
 	end := l.newBlock()
-	fails := l.caught(n)
+	fails := l.caught(n, "")
 	l.block(k[1], ctx, value)
 	l.jump(end)
 	fails()
