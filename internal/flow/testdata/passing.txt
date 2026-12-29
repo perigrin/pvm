@@ -1,5 +1,5 @@
-types 304 of 420
-widest 141 of 651
+types 305 of 420
+widest 140 of 651
 reports 0
 
 a write replaces what its own name held
@@ -88,6 +88,7 @@ a write by index may leave holes
 a my that did not run keeps what it had
 comparing references as numbers is an error perl does not report
 a reference taken for a count is an error perl does not report
+comparing addresses that were asked for is no error
 arithmetic is taken member by member
 looking inside undef to read makes a container
 foreach over an undefined array makes one

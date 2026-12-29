@@ -177,8 +177,6 @@ These are lowered, and have a wide type:
   "a weak reference may go after it was tested" and "weaken called through a variable". That a sub only
   calls its block, with `$_` or with `$a` and `$b`, or that what it is given may be undef later, needs an attribute that
   `internal/chart/tpm` does not read, and a list of such subs in Go is no place for it;
-- what `builtin::refaddr` gives, which `use v5.40` imports, is any value, as `builtin.tpm` does not declare it yet:
-  "comparing addresses that were asked for is no error". That of `Scalar::Util` is declared;
 - once other code may have a reference to what a variable leads to, it may have blessed it, and that is said for the time
   before too: "a write before the variable is given out is not seen by others". To tell the two apart, what each place
   holds would have to be known by point and not once for the run;
