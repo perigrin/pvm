@@ -16,20 +16,25 @@ var rules [opAsk + 1]func(*run, OpID, *Op) Type
 
 func init() { // the rules read the table through run
 	rules = [...]func(*run, OpID, *Op) Type{
-		opNotDone:       notKnown,
-		opCall:          notKnown, // shortcut: no call is followed yet, stage 2 does
+		opNotDone:       notDone,
+		opCall:          call,
 		opMade:          made,
 		opDeclare:       func(_ *run, _ OpID, op *Op) Type { return op.Type },
 		opPlace:         place,
-		opOperator:      operator,
+		opOperator:      operated,
 		opBuiltin:       builtin,
 		opList:          inOrder,
 		opTake:          take,
 		opTurn:          turn,
 		opArm:           arm,
 		opChoice:        choice,
-		opNow:           now,
-		opWrite:         func(r *run, id OpID, op *Op) Type { return single(r.arg(op, id, 1)) },
+		opWrite:         write,
+		opFill:          fill,
+		opMove:          move,
+		opMake:          makeElement,
+		opNew:           makeNew,
+		opReturn:        giveBack,
+		opFailed:        passes,
 		opMakeContainer: makeContainer,
 		opTest:          passes,
 		opTurns:         passes,
@@ -37,9 +42,11 @@ func init() { // the rules read the table through run
 	}
 }
 
-// made is a value the source gives by itself. What a reference leads to may have been blessed by another that leads
-// there too, or tied.
-func made(r *run, _ OpID, op *Op) Type {
+// made is a value the source gives by itself.
+func made(r *run, id OpID, op *Op) Type {
+	if op.loses {
+		r.lose(id, op)
+	}
 	if op.Type.list == nil {
 		return single(r.shared(op.Type.value))
 	}
@@ -50,20 +57,286 @@ func made(r *run, _ OpID, op *Op) Type {
 	return Type{list: &l}
 }
 
+// shared is v, a reference that was just made, as it is when others that lead to the same place have done what they do:
+// that may be blessed, or tied.
 func (r *run) shared(v value) value {
 	if r.reblesses && v.Members&Regex != 0 && v.Members&^Ref == 0 {
 		v = v.with(Blessed)
 	}
+	if v.Members&^Ref != 0 || v.Members&leading == 0 {
+		return v
+	}
+	blessed := v.anywhere()
+	for i := range v.to.len() {
+		p := v.to.at(i)
+		blessed = blessed || !r.ask(question{blessedFact, 0, p}).none() || r.out(p) && (r.strangers || !r.ask(question{blessedFact, 0, 0}).none())
+	}
 	for _, k := range kinds {
 		switch {
-		case v.Members&^Ref != 0 || v.Members&k.plain != k.plain:
+		case v.Members&k.plain != k.plain:
 		case r.ties && k.plain&(ArrayRef|HashRef) != 0:
-			return value{Ref}
-		case r.reblesses:
-			v = v.with(k.blessed)
+			return value{Members: Ref, to: v.to}
+		case blessed:
+			v.Members |= k.blessed
 		}
 	}
 	return v
+}
+
+// makeNew is a reference to a new array, hash or sub, or, for `\`, to what its operand names.
+func makeNew(r *run, id OpID, op *Op) Type {
+	v := value{Members: op.Type.Members, to: r.vars[op.site].self}
+	if op.Type.list != nil {
+		v.Members = op.Type.list.rest.Members
+	}
+	switch op.Name {
+	case "[", "{":
+		if t := r.listOf(op.Args[0], id); t.none() {
+			return t
+		}
+		r.fill(v.to, op.Args[0], id)
+	case "\\":
+		t := r.typeOf(op.Args[0], id)
+		if t.none() {
+			return t
+		}
+		to := r.placesOf(r.operand(op.Args[0]))
+		if a := op.Args[0]; a.kind == literal || a.kind == resultOf && r.ops[a.op].Kind != opPlace { // or one to a value
+			r.put(op.site, anyKey, t.values().all())
+			v.to = v.to.and(to)
+		} else if v.to = to; to == "" { // it dies
+			return Type{}
+		}
+	case "\\&":
+		x := r.arg(op, id, 0)
+		if x.none() {
+			return Type{}
+		}
+		if v.to = x.to; x.anywhere() || x.Members&^CodeRef != 0 {
+			v.to = v.to.and(nowhere)
+		}
+	}
+	v = r.shared(v)
+	if op.Type.list != nil {
+		return anyOf(v)
+	}
+	return single(v)
+}
+
+func notDone(r *run, id OpID, op *Op) Type {
+	r.lose(id, op)
+	return notKnown(r, id, op)
+}
+
+// call is what the subs that a call may run give. Each hears of its arguments, and one that is not known gets them.
+func call(r *run, id OpID, op *Op) Type {
+	args := op.Args
+	var code value
+	switch {
+	case op.code != 0:
+		code = value{Members: CodeRef, to: r.vars[op.code].self}
+	case op.Index == 1:
+		if code = r.arg(op, id, 0); code.none() {
+			return Type{}
+		}
+		args = args[1:]
+	default:
+		code = value{Members: CodeRef}
+	}
+	given := make([]Type, len(args))
+	var to places
+	for i, a := range args {
+		if given[i] = r.typeOf(a, id); given[i].none() {
+			return Type{}
+		}
+		r.makes(r.operand(a))
+		for _, ref := range r.operand(a).refs { // perl takes a missing `$a[-2]` for the element before it, and drops that
+			if p := &r.ops[ref]; p.elem == '[' && p.index < 0 && p.index != noIndex && r.arg(op, id, i+len(op.Args)-len(args)).Members&Undef != 0 {
+				for to, j := r.targets(p, ref), 0; j < to.len(); j++ {
+					r.give(question{stirredFact, 0, to.at(j)}, one(Void))
+				}
+			}
+		}
+		if s := r.operand(a); len(s.vars) > 0 || len(s.refs) > 0 || len(s.taken) > 0 || s.other {
+			to = to.and(r.passed(r.placesOf(s)))
+			if s.part {
+				r.putAll(r.placesOf(s), anyKey, value{Members: Str})
+			}
+		}
+	}
+	list := inARow(given...)
+	bodies, other := r.bodiesOf(code)
+	if op.shares != 0 { // what a sub puts in the @_ it was handed on is in that of its caller
+		for _, b := range bodies {
+			if v := r.bodies[b].args; v != 0 {
+				held := r.ask(question{heldFact, int32(allKeys), v}).value
+				r.put(op.shares, allKeys, held)
+			}
+		}
+		if other {
+			r.put(op.shares, allKeys, value{Members: Scalar})
+		}
+	}
+	if op.code != 0 && r.vars[op.code].proto && (len(op.Args) == 0 || slices.ContainsFunc(op.Args, func(a Operand) bool { return a.kind != literal })) { // it may be given references, or counts
+		r.leakAll(list)
+		r.leak(value{to: to})
+		list, to = anyList, to.and(nowhere)
+	}
+	var out Type
+	if other {
+		r.leakAll(list)
+		r.leak(value{to: to})
+		r.leak(code)
+		r.openUp()
+		r.give(question{blessedFact, 0, 0}, one(Void))
+		if op.Type.none() {
+			out = notKnown(r, id, op)
+		} else {
+			out = op.Type
+		}
+	}
+	for _, b := range bodies {
+		r.give(question{argsFact, int32(b), 0}, list)
+		if to != "" {
+			r.give(question{givenFact, int32(b), 0}, single(value{Members: ScalarRef, to: to}))
+		}
+		ctx := op.Context
+		if ctx == VoidContext {
+			ctx = ScalarContext
+		}
+		out = join(out, r.ask(question{returnFact, int32(b), varID(ctx)}))
+	}
+	return out
+}
+
+// giveBack has the sub that op leaves give op's operands, for the contexts that it says.
+func giveBack(r *run, id OpID, op *Op) Type {
+	body := int32(op.Index)
+	t := r.typeOf(op.Args[0], id)
+	if t.none() {
+		return Type{}
+	}
+	if op.Context != ScalarContext {
+		r.give(question{returnFact, body, varID(ListContext)}, t.values().typ())
+	}
+	if op.Context != ListContext {
+		r.give(question{returnFact, body, varID(ScalarContext)}, single(r.scalar(t)))
+	}
+	return one(Void)
+}
+
+// write is what op writes, and puts it in each place that has no name of its own there.
+func write(r *run, id OpID, op *Op) Type {
+	return single(r.store(id, op, r.arg(op, id, 1)))
+}
+
+func (r *run) store(id OpID, op *Op, x value) value {
+	if x.none() {
+		return x
+	}
+	if r.inPart(op) {
+		x = x.with(Str)
+	}
+	if op.onto.other || op.onto.glob || slices.ContainsFunc(op.writes, func(v varID) bool { return r.vars[v].any }) { // or a STORE gets it
+		r.leak(x)
+	}
+	for _, ref := range op.onto.taken {
+		r.putAll(r.takenFrom(ref), anyKey, x)
+	}
+	for _, ref := range op.onto.refs {
+		p := &r.ops[ref]
+		if r.typeOf(Operand{kind: resultOf, op: ref}, ref).none() {
+			continue
+		}
+		to := r.targets(p, ref)
+		r.putAll(to, p.key, x)
+		if more := r.passed(to); more != to {
+			r.putAll(more, anyKey, x)
+		}
+		if p.elem == '[' && p.index != 0 && op.Kind != opMakeContainer { // it may leave a hole
+			if t := r.listAt(p, id); !t.none() && (t.list.loose || p.index == noIndex || p.index < 0 && t.list.sure == 0 || p.index > t.list.sure) {
+				r.putAll(to, p.key, value{Members: Undef})
+			}
+		}
+	}
+	return x
+}
+
+// listAt is the list of the array that p is an element of when operation at runs.
+func (r *run) listAt(p *Op, at OpID) Type {
+	if p.list == 0 {
+		return loose
+	}
+	return r.before(r.ops[at].block, at, p.list)
+}
+
+func fill(r *run, id OpID, op *Op) Type {
+	t := r.listOf(op.Args[1], id)
+	if t.none() {
+		return t
+	}
+	if op.onto.other || op.onto.glob {
+		r.leakAll(t)
+	}
+	for _, ref := range op.onto.refs {
+		r.fill(r.targets(&r.ops[ref], ref), op.Args[1], id)
+	}
+	return t
+}
+
+// move is what a builtin that moves the elements of an array or a hash gives.
+func move(r *run, id OpID, op *Op) Type {
+	was := loose
+	if len(op.onto.refs) == 1 && op.direct {
+		if p := &r.ops[op.onto.refs[0]]; p.elem == '@' && p.cell != 0 {
+			was = r.before(op.block, id, p.cell)
+		} else if p.elem == '[' || p.elem == '{' { // delete $h{a}
+			t := r.typeOf(op.Args[0], id)
+			r.makes(op.onto)
+			if t.none() {
+				return t
+			}
+			if t.list != nil && op.Context == ListContext {
+				return t.withAll(value{Members: Undef})
+			}
+			return single(r.scalar(t).with(Undef))
+		}
+	}
+	if was.none() {
+		return was
+	}
+	t, _ := r.moves(id, op, was)
+	if t.none() {
+		return t
+	}
+	if len(op.Args) > 1 {
+		x := r.stored(id, op)
+		if op.Name == "push" || op.Name == "unshift" {
+			x = value{}
+			for _, a := range op.Args[1:] {
+				x = x.or(r.listOf(a, id).list.all())
+			}
+		}
+		if op.onto.other {
+			r.leak(x)
+		}
+		for _, ref := range op.onto.refs {
+			r.putAll(r.targets(&r.ops[ref], ref), anyKey, x)
+		}
+	} else if op.Name == "$#" || op.Name == "delete" {
+		for _, ref := range op.onto.refs {
+			r.putAll(r.targets(&r.ops[ref], ref), anyKey, value{Members: Undef})
+		}
+	}
+	if op.onto.other && op.Name != "$#" {
+		return notKnown(r, id, op)
+	}
+	return t
+}
+
+func makeElement(r *run, _ OpID, op *Op) Type {
+	r.makes(op.onto)
+	return one(Undef)
 }
 
 // kinds is each kind of plain reference, and what `bless` makes of it.
@@ -71,17 +344,27 @@ var kinds = [...]struct{ plain, blessed Members }{
 	{ArrayRef, BlessedArray}, {HashRef, BlessedHash}, {CodeRef, BlessedCode}, {GlobRef, BlessedGlob}, {ScalarRef, BlessedScalar},
 }
 
-// place is what a place that was picked has. shortcut: any value, but where perl fills it with strings; stage 2 gives
-// each place its versions.
-func place(r *run, _ OpID, op *Op) Type {
-	if op.Name == input && !r.input {
-		return op.Type
+// place is what a place that was picked has.
+func place(r *run, id OpID, op *Op) Type {
+	switch {
+	case op.elem == 0:
+		return notKnown(r, id, op)
+	case op.in == 0:
+		if x := r.arg(op, id, 0); x.none() {
+			return Type{}
+		}
 	}
-	return notKnown(r, 0, op)
+	if op.elem == '{' && r.tied && r.tiedAmong(r.targets(op, id)) { // a FETCH gets the key
+		for _, a := range op.Args {
+			r.leakAll(r.typeOf(a, id))
+		}
+	}
+	t := r.picked(op, id, id)
+	if op.Context == ListContext && t.list == nil && !t.none() { // a slice
+		t = anyOf(t.value)
+	}
+	return t
 }
-
-// input is the name of a place in @ARGV or %ENV.
-const input = "input"
 
 // arg is what operand i of op is as one scalar.
 func (r *run) arg(op *Op, id OpID, i int) value { return r.scalar(r.typeOf(op.Args[i], id)) }
@@ -117,7 +400,21 @@ func take(r *run, id OpID, op *Op) Type {
 	if t.none() {
 		return t
 	}
-	return single(t.values().take(op.Index))
+	l := t.values()
+	switch {
+	case op.Context == ListContext: // all from there on, or some of them
+		if op.Step == 2 {
+			return anyOf(list{at: l.at[min(op.Index, len(l.at)):], rest: l.rest}.all())
+		}
+		l.at, l.sure = l.at[min(op.Index, len(l.at)):], max(0, l.sure-op.Index)
+		return l.typ()
+	case op.Step == 2: // any of those from there on
+		l.at = l.at[min(op.Index, len(l.at)):]
+		return single(l.all())
+	case op.Step == 1: // it is there
+		return single(l.position(op.Index))
+	}
+	return single(l.take(op.Index))
 }
 
 // turn is what variable op.Index of op.Step has in any turn over the list of op's operands. The variables among them are
@@ -159,15 +456,6 @@ func arm(r *run, id OpID, op *Op) Type {
 	return single(r.scalar(t).keep(op.Keep[0]))
 }
 
-// now is what opNow gives.
-func now(r *run, id OpID, op *Op) Type {
-	t := r.typeOf(op.Args[0], id)
-	for _, v := range op.Args[1:] {
-		t = t.orEach(r.scalar(r.typeOf(v, id)))
-	}
-	return t
-}
-
 func choice(r *run, id OpID, op *Op) Type {
 	var t Type
 	for _, a := range op.Args {
@@ -178,20 +466,27 @@ func choice(r *run, id OpID, op *Op) Type {
 
 func makeContainer(r *run, id OpID, op *Op) Type {
 	v := r.arg(op, id, 0)
-	if v.Members&Blessed != 0 && r.overloads { // one for `@{}` is given the value itself
-		return one(Scalar)
+	if v.none() {
+		return Type{}
 	}
+	object := v.Members&Blessed != 0 && r.overloads // one for `@{}` is given the value itself
 	if v.Members&Undef != 0 {
-		v = value{v.Members &^ Undef}.or(op.Type.value)
+		if r.vars[op.site].sigil == '$' {
+			r.put(op.site, anyKey, value{Members: Undef})
+		}
+		v = v.of(v.Members &^ Undef).or(r.shared(value{Members: op.Type.Members, to: r.vars[op.site].self}))
 	}
-	return single(v)
+	if object {
+		v = v.with(Scalar)
+	}
+	return single(r.store(id, op, v))
 }
 
 // What each test lets through, first where it holds. An object may say anything of its truth.
 var (
 	truth     = [2]Members{^(Undef | False), ^(True | Ref) | Blessed}
 	isDefined = [2]Members{^Undef, Undef}
-	isRef     = [2]Members{Ref, ^Ref | Blessed} // a class may be named 0
+	isRef     = [2]Members{Ref, ^Ref | Blessed} // `ref` gives a class, and "0" is false
 	isObject  = [2]Members{Blessed, ^Regex}
 	isBoolean = [2]Members{Boolean, ^Boolean}
 )
@@ -450,7 +745,33 @@ func builtin(r *run, id OpID, op *Op) Type {
 		if x&(refLeaf|blessedLeaf|Regex) != 0 {
 			m |= Blessed
 		}
-		return one(m)
+		v := r.arg(op, id, 0)
+		if v.anywhere() {
+			r.give(question{blessedFact, 0, 0}, one(Void))
+		}
+		for i := range v.to.len() {
+			r.give(question{blessedFact, 0, v.to.at(i)}, one(Void))
+		}
+		if r.anytime { // a DESTROY gets it
+			r.leak(v)
+		}
+		return single(value{Members: m, to: v.to})
+	case "keys", "values":
+		if op.Context != ListContext {
+			return one(Int)
+		}
+		if op.Name == "values" {
+			return r.within(op, id)
+		}
+		return anyOf(value{Members: r.keysOf(op)})
+	case "each":
+		if op.Context == ListContext {
+			if t := r.within(op, id); !t.none() {
+				return list{at: []value{{Members: r.keysOf(op)}, t.list.rest}}.typ()
+			}
+			return list{}.typ()
+		}
+		return one(r.keysOf(op) | Undef)
 	case "reverse", "sort", "grep":
 		if op.Context != ListContext && op.Name == "grep" {
 			return one(Int)
@@ -470,6 +791,20 @@ func builtin(r *run, id OpID, op *Op) Type {
 			return anyOf(l.all().with(Undef))
 		}
 		return single(l.all().with(Undef))
+	case "()": // a list, where each value may be one of those before it
+		last := len(op.Args) - 1
+		l := r.typeOf(op.Args[last], id).values()
+		l.at = slices.Clone(l.at)
+		for _, a := range op.Args[:last] {
+			v := r.typeOf(a, id).values().all()
+			for i := range l.at {
+				l.at[i] = l.at[i].or(v)
+			}
+			if !l.rest.none() {
+				l.rest = l.rest.or(v)
+			}
+		}
+		return l.typ()
 	case "..":
 		return rangeOf(op, x|r.arg(op, id, 1).Members)
 	}
@@ -480,6 +815,52 @@ func builtin(r *run, id OpID, op *Op) Type {
 		return one(op.Type.Members | r.overloaded(x, 0))
 	}
 	return op.Type
+}
+
+// within is any number of what the array or hash that op's operand picks holds.
+func (r *run) within(op *Op, id OpID) Type {
+	var v value
+	s := r.operand(op.Args[0])
+	for _, ref := range s.refs {
+		v = v.or(r.elements(r.targets(&r.ops[ref], ref), r.ops[ref].elem, allKeys))
+	}
+	if s.other || len(s.refs) == 0 {
+		v.Members = Scalar
+	}
+	return anyOf(v)
+}
+
+// keysOf is what the keys are of what op's operand picks: the indexes of an array, and the strings of a hash, but those of
+// a tied one are what its class says.
+func (r *run) keysOf(op *Op) Members {
+	var m Members
+	for _, ref := range r.operand(op.Args[0]).refs {
+		switch {
+		case r.ops[ref].elem == '@':
+			m |= Int
+		case r.tiedAmong(r.targets(&r.ops[ref], ref)):
+			return Scalar
+		default:
+			m |= Str
+		}
+	}
+	switch {
+	case m != 0:
+		return m
+	case r.tied:
+		return Scalar
+	}
+	return Str
+}
+
+// tiedAmong is whether the program may tie one of the arrays and hashes to.
+func (r *run) tiedAmong(to places) bool {
+	for i := range to.len() {
+		if p := to.at(i); r.ties || p == 0 && r.tied || p != 0 && r.vars[p].any {
+			return true
+		}
+	}
+	return false
 }
 
 // ofNumbers is whether CORE.tpm says that builtin name takes numbers and nothing else: an object may have its own.
@@ -494,9 +875,9 @@ func rangeOf(op *Op, m Members) Type {
 		return one(Str | False)
 	}
 	if m&(strLeaf|DualVar|Undef|False|Ref|Glob) == 0 {
-		return anyOf(value{Int})
+		return anyOf(value{Members: Int})
 	}
-	return anyOf(value{Str})
+	return anyOf(value{Members: Str})
 }
 
 // coreSubs is what CORE.tpm says of the builtins.

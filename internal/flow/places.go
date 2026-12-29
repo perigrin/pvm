@@ -1,0 +1,583 @@
+// ABOUTME: What the places of a program hold, whoever writes them: the values put there, who can reach them, and what a
+// ABOUTME: reference leads to. None of it depends on where in the program one is; loop.go has what does.
+
+package flow
+
+import "slices"
+
+// give joins t to what the fact about q has. Others put it there, so it is there whether anybody asks or not.
+func (r *run) give(q question, t Type) {
+	f := r.about(q)
+	if r.grow(f, t) && q.about == outFact {
+		r.push(f) // what it holds is out now
+	}
+}
+
+// put writes x under key in place p, and leaves what is there.
+func (r *run) put(p varID, key keyID, x value) {
+	if x.none() {
+		return
+	}
+	if p == 0 || r.vars[p].any { // or a STORE gets it
+		r.leak(x)
+	}
+	if p == 0 {
+		return
+	}
+	switch r.vars[p].sigil {
+	case '$':
+		key = anyKey
+	case '%':
+		r.give(question{heldFact, int32(max(key, anyKey)), p}, single(x)) // written through any of its elements, it may be each
+		fallthrough
+	default:
+		key = allKeys
+	}
+	r.give(question{heldFact, int32(key), p}, single(x))
+}
+
+// putAll writes x to each of the places to.
+func (r *run) putAll(to places, key keyID, x value) {
+	for i := range to.len() {
+		r.put(to.at(i), key, x)
+	}
+}
+
+// leak says that outside code has x, and all that it leads to.
+func (r *run) leak(x value) {
+	for i := range x.to.len() {
+		if p := x.to.at(i); p != 0 && !r.leaked[p] {
+			r.leaked[p] = true
+			r.give(question{outFact, 0, p}, one(Void))
+		}
+	}
+}
+
+func (r *run) leakAll(t Type) {
+	if t.list == nil {
+		r.leak(t.value)
+		return
+	}
+	r.leak(t.list.all())
+}
+
+// out is whether outside code can reach p.
+func (r *run) out(p varID) bool { return p == 0 || !r.ask(question{outFact, 0, p}).none() }
+
+// opened is whether outside code runs: it may call the subs of the program and write its package variables.
+func (r *run) opened() bool { return !r.ask(question{openFact, 0, 0}).none() }
+
+func (r *run) openUp() { r.give(question{openFact, 0, 0}, one(Void)) }
+
+// named is whether outside code finds x by its name.
+func (x *cell) named() bool {
+	return x.global && !x.input || x.topic || x.sigil == '&' && x.name != ""
+}
+
+// spill answers outFact, and has out all that such a place holds.
+func (r *run) spill(p varID) Type {
+	x := &r.vars[p]
+	if r.facts[r.now].typ.none() && !(x.topic && r.topics) && !(x.named() && r.opened()) {
+		return Type{}
+	}
+	switch x.sigil {
+	case '$':
+		r.leak(r.ask(question{wholeFact, 0, p}).value)
+		if to := r.standing(p); to != x.self {
+			r.leak(value{to: to})
+		}
+	case '&':
+		for _, b := range x.codes {
+			r.leakAll(r.ask(question{returnFact, int32(b), varID(ListContext)}))
+			r.leakAll(r.ask(question{returnFact, int32(b), varID(ScalarContext)}))
+		}
+	default:
+		r.leak(r.ask(question{heldFact, int32(allKeys), p}).value)
+		r.leak(value{to: r.passed(x.self)})
+	}
+	return one(Void)
+}
+
+// held is what a place holds without anybody of the program putting it there.
+func (r *run) held(key keyID, p varID) value {
+	x := &r.vars[p]
+	var all value
+	switch {
+	case x.any || x.input && r.input || r.out(p):
+		all.Members = Scalar
+	case x.input:
+		all.Members = Str
+	}
+	if x.argsOf != none { // what the caller gave may lead to places that are not out yet
+		if to := r.given(x.argsOf); to != "" {
+			all = all.or(r.elements(to, '$', 0))
+		}
+		if given := r.ask(question{argsFact, int32(x.argsOf), 0}); !given.none() {
+			all = all.or(given.values().all())
+		}
+	}
+	return all
+}
+
+// given is the places that stand among the arguments of sub b.
+func (r *run) given(b bodyID) places {
+	v := r.ask(question{givenFact, int32(b), 0}).value
+	if v.anywhere() {
+		return v.to.and(nowhere)
+	}
+	return v.to
+}
+
+// passed is to with what the caller gave, for each @_ in it: its elements are other names for that.
+func (r *run) passed(to places) places {
+	out := to
+	for i := range to.len() {
+		if b := r.vars[to.at(i)].argsOf; b != none {
+			out = out.and(r.given(b))
+		}
+	}
+	return out
+}
+
+// called is whether every call of sub b is one that the program shows.
+func (r *run) called(b bodyID) bool {
+	c := r.bodies[b].code
+	return c != 0 && !r.vars[c].unknown && !r.out(c)
+}
+
+// holds is what place p has under key, of all that is ever put there.
+func (r *run) holds(p varID, key keyID) value {
+	x := &r.vars[p]
+	switch {
+	case x.sigil == '$':
+		return r.ask(question{wholeFact, 0, p}).value
+	case x.sigil == '%' && key > 0:
+		return r.ask(question{heldFact, int32(key), p}).or(r.ask(question{heldFact, int32(anyKey), p}).value)
+	}
+	return r.ask(question{heldFact, int32(allKeys), p}).value
+}
+
+// whole is what the scalar v ever has, as a reference to it finds it.
+func (r *run) whole(v varID) value {
+	x := &r.vars[v]
+	out := r.ask(question{heldFact, int32(anyKey), v}).value
+	for _, d := range x.defs {
+		if r.ops[d].Kind != opFailed {
+			out = out.or(r.written(d))
+		}
+	}
+	if x.early {
+		out = out.with(Undef)
+	}
+	if to := r.standing(v); to != x.self {
+		out = out.or(r.elements(to.without(v), '$', 0))
+	}
+	return out
+}
+
+// standing is the places that v is a name for: itself, and what a loop variable stands for.
+func (r *run) standing(v varID) places {
+	x := &r.vars[v]
+	out := x.self
+	if !x.standsFor.some() {
+		return out
+	}
+	if x.standsFor.other {
+		out = out.and(nowhere)
+	}
+	for _, w := range x.standsFor.vars {
+		out = out.and(r.standing(w))
+	}
+	for _, ref := range x.standsFor.refs {
+		out = out.and(r.targets(&r.ops[ref], ref))
+	}
+	for _, ref := range x.standsFor.taken {
+		out = out.and(r.takenFrom(ref))
+	}
+	return out
+}
+
+// placesOf is the places that s names.
+func (r *run) placesOf(s stands) places {
+	var out places
+	if s.other || s.glob {
+		out = nowhere
+	}
+	for _, v := range s.vars {
+		out = out.and(r.standing(v))
+	}
+	for _, ref := range s.refs {
+		out = out.and(r.targets(&r.ops[ref], ref))
+	}
+	for _, ref := range s.taken {
+		out = out.and(r.takenFrom(ref))
+	}
+	return out
+}
+
+// operated is what operator says, with where that leads: the old value of `$x++` is a copy.
+func operated(r *run, id OpID, op *Op) Type {
+	t := operator(r, id, op)
+	if t.Members&leading == 0 || op.Name != "old++" && op.Name != "old--" {
+		return t
+	}
+	v := r.arg(op, id, 0)
+	if v.Members&Blessed != 0 { // or what its class gives
+		return t
+	}
+	return single(v.of(t.Members))
+}
+
+// takenFrom is the places that what was taken out of the array ref may still be: what the caller gave.
+func (r *run) takenFrom(ref OpID) places {
+	to := r.targets(&r.ops[ref], ref)
+	return r.passed(to).minus(to)
+}
+
+// leadsTo is the places that v leads to where it is looked into for elem. A pattern has a scalar, its text.
+func (r *run) leadsTo(v value, elem byte) places {
+	to := v.to
+	if elem == '$' && v.Members&Regex != 0 {
+		to = to.and(nowhere)
+	}
+	if v.anywhere() || v.Members&Blessed != 0 && r.overloads || v.Members&^Ref != 0 && (!r.strict || v.Members&Glob != 0) {
+		to = to.and(nowhere)
+		if v.Members&(Str|Boolean|DualVar) != 0 && !r.strict { // the name of any package variable
+			r.openUp()
+		}
+	}
+	return to
+}
+
+// leads is the places that the path v starts from: its array or hash, or what leads there, as block b has it where the
+// next operation is at.
+func (r *run) leads(v varID, b blockID, at OpID) places {
+	x := &r.vars[v]
+	if r.vars[x.base].sigil != '$' {
+		return r.vars[x.base].self
+	}
+	from := r.before(b, at, x.base).value
+	if x.kind == '[' || x.kind == '{' {
+		from.Members &^= Undef // which gets a new array or hash before an element is looked for, and names no package variable
+	}
+	return r.leadsTo(from, x.kind)
+}
+
+// targets is the arrays and hashes, or for `$$x` the places, that p, the operation id, picks from.
+func (r *run) targets(p *Op, id OpID) places {
+	switch {
+	case p.in != 0:
+		return r.vars[p.in].self
+	case p.elem == 0:
+		return nowhere
+	}
+	return r.leadsTo(r.arg(p, id, 0), p.elem)
+}
+
+// elements is what the places to have under key, looked into as kind says.
+func (r *run) elements(to places, kind byte, key keyID) value {
+	var out value
+	if kind == '[' || kind == '{' {
+		out.Members = Undef
+	}
+	for i := range to.len() {
+		p := to.at(i)
+		x := &r.vars[p]
+		if p == 0 || r.ties && x.sigil != '$' { // and what the others have, which may lead to places that are not out
+			out = out.with(Scalar)
+			if p == 0 {
+				continue
+			}
+		}
+		array := kind == '[' || kind == '@'
+		switch {
+		case x.sigil == '&' || kind != '$' && (x.sigil == '$' || array != (x.sigil == '@')):
+			continue // it dies
+		case x.sigil == '$' && x.global:
+			out = out.with(Undef)
+		}
+		out = out.or(r.holds(p, key))
+	}
+	return out
+}
+
+// picked is what the place that p, the operation id, picked has when operation at runs.
+func (r *run) picked(p *Op, id, at OpID) Type {
+	b := r.ops[at].block
+	switch p.elem {
+	case '@':
+		if p.cell != 0 {
+			if t := r.before(b, at, p.cell); t.none() || !t.list.loose {
+				return t
+			}
+		}
+		if t := r.elements(r.targets(p, id), '@', p.key); !t.none() {
+			return anyOf(t)
+		}
+		return list{}.typ()
+	case '%':
+		return anyOf(r.elements(r.targets(p, id), '%', p.key).with(Str))
+	}
+	if p.list != 0 && p.index != noIndex {
+		if t := r.before(b, at, p.list); t.none() || !t.list.loose {
+			if t.none() {
+				return t
+			}
+			return single(t.list.index(p.index))
+		}
+	}
+	if p.cell != 0 {
+		return r.before(b, at, p.cell)
+	}
+	return single(r.elements(r.targets(p, id), p.elem, p.key))
+}
+
+// listOf is operand o as a list when operation at runs.
+func (r *run) listOf(o Operand, at OpID) Type {
+	t := r.typeOf(o, at)
+	if t.none() {
+		return t
+	}
+	return t.values().typ()
+}
+
+// moves is what op, the builtin that moves elements, gives, and what the array has after it that had was.
+func (r *run) moves(id OpID, op *Op, was Type) (gives, after Type) {
+	all := func() value {
+		var v value
+		for _, ref := range op.onto.refs {
+			v = v.or(r.elements(r.targets(&r.ops[ref], ref), r.ops[ref].elem, r.ops[ref].key))
+		}
+		return v
+	}
+	more := make([]Type, len(op.Args))
+	for i, a := range op.Args[1:] {
+		more[i] = r.listOf(a, id)
+		if more[i].none() {
+			return Type{}, Type{}
+		}
+	}
+	known := !was.none() && !was.list.loose
+	switch op.Name {
+	case "push", "unshift":
+		if !known {
+			return one(Int), loose
+		}
+		if more[len(more)-1] = was; op.Name == "push" {
+			return one(Int), inARow(append([]Type{was}, more[:len(more)-1]...)...)
+		}
+		return one(Int), inARow(more...)
+	case "shift":
+		if !known {
+			break
+		}
+		l := *was.list
+		if len(l.at) > 0 {
+			l.at, l.sure = l.at[1:], max(0, l.sure-1)
+		}
+		return single(was.list.take(0)), l.typ()
+	case "pop":
+		if !known {
+			break
+		}
+		l := *was.list
+		if l.rest.none() && l.sure == len(l.at) {
+			if l.sure == 0 {
+				return one(Undef), was
+			}
+			n := l.sure - 1
+			return single(l.at[n]), list{at: l.at[:n:n], sure: n}.typ()
+		}
+		last := l.rest
+		for _, v := range l.at[max(0, l.sure-1):] {
+			last = last.or(v)
+		}
+		if l.sure == 0 {
+			last = last.with(Undef)
+		}
+		if l.rest.none() {
+			l.at = l.at[: len(l.at)-1 : len(l.at)-1]
+		}
+		l.sure = max(0, l.sure-1)
+		return single(last), l.typ()
+	case "$#", "x=":
+		return one(Void), loose
+	}
+	if op.Context == ListContext && op.Name != "shift" && op.Name != "pop" {
+		return anyOf(all().with(op.Type.Members)), loose
+	}
+	return single(all().with(Undef)), loose
+}
+
+// stirs says of each array that op writes, other than by its name and in the sub that made it, that calls may change it.
+func (r *run) stirs(op *Op) {
+	if !op.writesTo() {
+		return
+	}
+	stir := func(to places, own varID) {
+		for i := range to.len() {
+			if p := to.at(i); p != own && r.vars[p].sigil == '@' {
+				r.give(question{stirredFact, 0, p}, one(Void))
+			}
+		}
+	}
+	for _, ref := range op.onto.refs {
+		p := &r.ops[ref]
+		own := p.in
+		if own != 0 && r.blocks[op.block].body != r.vars[own].body {
+			own = 0
+		}
+		stir(r.passed(r.targets(p, ref)), own)
+	}
+	for _, ref := range op.onto.taken {
+		stir(r.takenFrom(ref), 0)
+	}
+}
+
+// hides has out what an operation was given and does not say where it goes, or gave to code that is not followed.
+func (r *run) hides(id OpID, op *Op, t Type) {
+	lost := op.loses
+	switch op.Kind {
+	case opNotDone, opMade:
+		return
+	case opBuiltin, opOperator:
+		lost = lost || t.list == nil && t.anywhere() || t.list != nil && t.list.all().anywhere()
+	}
+	runs := op.runs == runsObject && r.overloads && r.runsCode(id, op)
+	if runs {
+		r.openUp()
+	}
+	if !lost && !runs {
+		return
+	}
+	if op.loses {
+		for _, v := range op.lends {
+			r.leak(value{to: r.standing(v)})
+		}
+	}
+	for _, a := range op.Args {
+		r.leakAll(r.typeOf(a, id))
+		if runs {
+			r.leak(value{to: r.placesOf(r.operand(a))})
+		}
+	}
+}
+
+// lose has out all that op lends and is given: outside code gets it.
+func (r *run) lose(id OpID, op *Op) {
+	r.openUp()
+	r.give(question{blessedFact, 0, 0}, one(Void))
+	for _, a := range op.Args {
+		r.leakAll(r.typeOf(a, id))
+		r.leak(value{to: r.placesOf(r.operand(a))})
+	}
+	for _, v := range op.lends {
+		r.leak(value{to: r.standing(v)})
+	}
+}
+
+// makes has the elements among s there, with an undef where nothing was.
+func (r *run) makes(s stands) {
+	for _, ref := range s.refs {
+		if p := &r.ops[ref]; p.elem == '[' || p.elem == '{' {
+			if t := r.result(ref); t.list == nil && t.Members&Undef == 0 { // it is there
+				continue
+			}
+			r.putAll(r.targets(p, ref), p.key, value{Members: Undef})
+		}
+	}
+}
+
+// fill writes the list that operand o gives to the places to, as the keys and values of each that is a hash.
+func (r *run) fill(to places, o Operand, id OpID) {
+	t := r.listOf(o, id)
+	if t.none() {
+		return
+	}
+	var hashes, others places
+	for i := range to.len() {
+		if p := to.at(i); r.vars[p].sigil == '%' {
+			hashes = hashes.and(r.vars[p].self)
+		} else {
+			others = others.and(placeOf(p))
+		}
+	}
+	r.putAll(others, allKeys, t.list.all())
+	if hashes == "" {
+		return
+	}
+	even, sure := true, true // whether an even number of values stands before, and whether that is known
+	key := anyKey
+	r.items(o, id, func(o Operand, t Type) {
+		switch p := &r.ops[max(0, o.op)]; {
+		case o.kind == resultOf && p.Kind == opPlace && p.elem == '%': // it has as many keys as values
+			r.putAll(hashes, anyKey, t.list.all())
+			return
+		case t.list != nil:
+			r.putAll(hashes, anyKey, t.list.all())
+			if n := len(t.list.at); t.list.rest.none() && n == t.list.sure {
+				even = even == (n%2 == 0)
+			} else {
+				sure = false
+			}
+			key = anyKey
+			return
+		case !sure:
+			r.putAll(hashes, anyKey, r.scalar(t))
+		case even:
+			key = anyKey
+			if o.kind == literal && o.fixed.prints() {
+				key = r.keys[o.fixed.text]
+			}
+		default:
+			r.putAll(hashes, key, r.scalar(t))
+		}
+		even = !even
+	})
+	if !even || !sure { // the last key may have no value
+		r.putAll(hashes, key, value{Members: Undef})
+		r.putAll(hashes, anyKey, value{Members: Undef})
+	}
+}
+
+// items calls each with the operands that make the list o, and what they have.
+func (r *run) items(o Operand, id OpID, each func(Operand, Type)) {
+	if o.kind == resultOf {
+		if op := &r.ops[o.op]; op.Kind == opList {
+			for _, a := range op.Args {
+				r.items(a, id, each)
+			}
+			return
+		}
+	}
+	each(o, r.typeOf(o, id))
+}
+
+func (p places) without(v varID) places { return p.minus(placeOf(v)) }
+
+func (p places) minus(q places) places {
+	var out []varID
+	for i := range p.len() {
+		if w := p.at(i); !q.has(w) {
+			out = append(out, w)
+		}
+	}
+	return placeOf(out...)
+}
+
+// bodiesOf is the subs that code v may be, and whether it may be another too.
+func (r *run) bodiesOf(v value) (out []bodyID, other bool) {
+	other = v.anywhere() || v.Members&(Str|DualVar|Glob|Boolean) != 0 || v.Members&Blessed != 0 && r.overloads
+	for i := range v.to.len() {
+		p := v.to.at(i)
+		if x := &r.vars[p]; p != 0 && x.sigil == '&' {
+			other = other || x.unknown
+			for _, b := range x.codes {
+				if !slices.Contains(out, b) {
+					out = append(out, b)
+				}
+			}
+		}
+	}
+	return out, other
+}
