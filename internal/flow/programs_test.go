@@ -159,7 +159,11 @@ func TestNothingTooNarrow(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", p.name, err)
 			}
-			if got := a.Type(i); !within(w, got) && !p.atMost[i] {
+			got, err := parseType(a.Type(i).String()) // as it is written, which says nothing of a clean number
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !within(w, got) && !p.atMost[i] {
 				t.Errorf("%s: %s is %s, and may be %s", p.name, p.questions[i].Expr, got, want)
 			}
 		}
@@ -414,8 +418,11 @@ func parseType(s string) (Type, error) {
 	var m Members
 	for _, p := range strings.Split(s, " | ") {
 		found := p == "None"
-		if p == "Scalar" {
+		switch p {
+		case "Scalar":
 			m, found = m|Scalar, true
+		case "Clean": // no type is written so: the tests see by it that a string converts without a warning
+			m, found = m|Clean, true
 		}
 		for _, n := range names {
 			if n.name == p {

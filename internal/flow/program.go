@@ -56,6 +56,8 @@ const (
 	opFailed                    // where an eval stopped at any of the operations from Op.Index to before Op.Step
 	opTest                      // ends a block: the truth of its operand, or what Op.Keep proves of it
 	opTurns                     // ends a block: whether the list that is its operand has Op.Index values or more
+	opTook                      // a match that succeeded: Op.Type is what each group has from now on
+	opPutBack                   // the end of a block: each group has what it had in block Op.Index before operation Op.Step
 	opAsk                       // the type of an expression at a point that somebody asked about
 )
 
@@ -211,6 +213,10 @@ type body struct {
 	before int    // how many arguments stand before those
 	// compares is how it gets the two values that a sort has it compare, or 0 where that is not known.
 	compares comparing
+	// takes is how many of its statements name a parameter, taken how many arguments these take, and signed whether they are
+	// a signature.
+	takes, taken int
+	signed       bool
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`
@@ -225,6 +231,8 @@ type cell struct {
 	any bool
 	// loosely is whether it is put back as it was at the end of a scope, so that any read may have what it ever has.
 	loosely bool
+	group   int   // which group of the last match it is, as $1 is, or 0
+	left    varID // what the match leaves there, whatever tests prove of the group; or 0 where it says that itself
 	// restored is whether an operation puts it back so. What other names it has stay with the value it had.
 	restored bool
 	input    bool // @ARGV or %ENV
@@ -251,6 +259,7 @@ type cell struct {
 	namedBy   []varID // the loop variables that may be another name for it
 
 	// What finish works out.
+	reads   Members   // of a parameter: what it is only read as, or 0
 	defs    []OpID    // the operations that write it by one of its names, in order
 	lentBy  []OpID    // in order
 	early   bool      // lent, or written, where it may be before any of its own body's operations
@@ -299,23 +308,28 @@ type Program struct {
 	*graph
 
 	// What the file's text says of the whole of it.
-	overloads bool // it has an overload
-	anytime   bool // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
-	ties      bool // it may tie the array or hash that a reference leads to
-	tiesOne   bool // or a scalar by another name than its own
-	tied      bool // it ties something
-	strangers bool // it runs code that is not in the file, and that may bless what it gets
-	strays    bool // it may leave a loop from a sub that is called in it
-	gotos     bool // it has a goto, which may reach any label
-	input     bool // it may write @ARGV or %ENV, which else hold strings
-	strict    bool // a string is no reference
-	reblesses bool // it may bless a pattern that it has a copy of
-	open      bool // outside code may call its subs and write its package variables
-	topics    bool // code uses `$_` where the loop that gives it a value is not known
-	handedOn  bool // something may have a reference to an array or hash whose elements are other places too
-	renames   bool // a refalias made some so
-	weakens   bool // a reference may go where others to the same place do
-	loosened  bool // an element is put back at the end of a scope, and nobody knows of what
+	overloads bool          // it has an overload
+	anytime   bool          // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
+	ties      bool          // it may tie the array or hash that a reference leads to
+	tiesOne   bool          // or a scalar by another name than its own
+	tied      bool          // it ties something
+	rematches map[OpID]bool // the operations that may run a match, and whether it may be one of their own sub
+	strangers bool          // it runs code that is not in the file, and that may bless what it gets
+	keyed     bool          // it may tie a hash, which is given a key as it is
+	coded     bool          // it has a pattern with code in it, where $_ is what is matched
+	required  bool          // it is a module, which other code loads
+	repeats   bool          // an empty pattern may match with the one before it, and set its groups
+	strays    bool          // it may leave a loop from a sub that is called in it
+	gotos     bool          // it has a goto, which may reach any label
+	input     bool          // it may write @ARGV or %ENV, which else hold strings
+	strict    bool          // a string is no reference
+	reblesses bool          // it may bless a pattern that it has a copy of
+	open      bool          // outside code may call its subs and write its package variables
+	topics    bool          // code uses `$_` where the loop that gives it a value is not known
+	handedOn  bool          // something may have a reference to an array or hash whose elements are other places too
+	renames   bool          // a refalias made some so
+	weakens   bool          // a reference may go where others to the same place do
+	loosened  bool          // an element is put back at the end of a scope, and nobody knows of what
 }
 
 func (p *Program) operand(o Operand) stands {
@@ -347,7 +361,7 @@ func (p *Program) tested(op *Op, id OpID) []varID {
 		return nil
 	}
 	v := p.cellOf(op.Args[0])
-	if v == 0 {
+	if v == 0 || p.vars[v].group > 0 && p.anytime && p.blocks[op.block].body != 0 { // the match may have run again by now
 		return nil
 	}
 	o := op.Args[0]
@@ -457,9 +471,16 @@ func (p *Program) finish() {
 			}
 		}
 	}
+	p.readOnly()
+	groups := p.matchesRun()
 	for i := range p.ops {
 		id, op := OpID(i), &p.ops[i]
 		b := p.blocks[op.block].body
+		if _, ok := p.rematches[id]; ok {
+			for _, v := range groups {
+				p.defines(id, v)
+			}
+		}
 		if op.Kind == opCall {
 			p.vars[op.code].callee = true
 		}
@@ -516,6 +537,9 @@ func (p *Program) finish() {
 		x.loosely = x.loosely || x.restored && (len(x.lentBy)+len(x.namedBy) > 0 || x.aliased || x.standsFor.some() || p.strangers || p.anytime || p.strays)
 		x.shared = x.shared || x.global || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.borrows()
 		x.anytime = x.anytime || x.shared && p.anytime
+		if x.group > 0 { // it is written by matches alone, and those of other code are its own
+			x.shared, x.foreign, x.anytime = false, false, false
+		}
 		switch {
 		case x.kind == '$' || x.base != 0 && (p.renames || p.handedOn && p.vars[x.base].sigil == '$') || len(x.standsFor.refs) > 0 || len(x.standsFor.taken) > 0 || x.standsFor.other || x.borrows():
 			x.strikes = &p.strikes[atAny]

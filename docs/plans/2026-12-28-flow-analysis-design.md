@@ -8,7 +8,7 @@
 
 `internal/infer` reads a file once, from top to bottom, and reports as it goes. So it does not know what a later turn of a loop, a later call or another sub writes. Most false and missed reports of the last weeks have that cause (issue 1bda51d3 collects them).
 
-The specification has 404 programs: 379 that name the type of an expression at a line, and 25 that only say what must be reported. On 2026-12-28 the current analysis gave every type right in 49 of the 379. Of 577 types it had 105 right, 320 too wide, and 148 too narrow. Too narrow is the bad kind: it is where a false error comes from.
+The specification has 404 programs: 379 that name the type of an expression at a line, and 25 that only say what must be reported. On 2026-12-28 the current analysis gave every type right in 49 of the 379. Of 577 types it had 105 right, 320 too wide, and 148 too narrow. Too narrow is the bad kind: it is where a false error comes from. The specification has grown since; `internal/flow/testdata/passing.txt` has the counts of today.
 
 The programs may be public (perigrin, 2026-12-28), so they are copied into `internal/flow/testdata`, and GitHub's checks run them. The specification's text is not copied.
 
@@ -27,7 +27,7 @@ The package is `internal/flow`. What it shares with the current analysis moves t
 |---|---|
 | **readings** | Drops the readings of a node that a declared fact contradicts, before anything else: about half of the library's files have a node with several, and nearly all of them are settled so. |
 | **lower** | Goes through the tree once and writes the program down as *operations* in *blocks*: write, call, test, jump, each with its operands and its place in the source. |
-| **text** | Answers the questions about the program's text: what others may see, which code a constant leaves out, which parameters are only read, what a sub wants of its parameters. It works on the operations, before the loop, and again after a reading is dropped. What asks whether something is there needs one reading that has it; what asks whether nothing is there needs all. |
+| **text** | Answers the questions about the program's text: what others may see, which code a constant leaves out, which parameters are only read, and which are read only as a number or only as a string, so that the arguments do not matter, what a sub wants of its parameters. It works on the operations, before the loop, and again after a reading is dropped. What asks whether something is there needs one reading that has it; what asks whether nothing is there needs all. |
 | **values** | Types as sets of members, lists with a type to each position, the places a reference leads to, and the joins of all three. |
 | **rules** | One rule to an operation, from the types of its operands to the type of its result. What a builtin takes, gives and writes comes from `CORE.tpm`. |
 | **loop** | Runs the operations until no type changes. Nothing is concluded before that. |
@@ -40,6 +40,8 @@ The package is `internal/flow`. What it shares with the current analysis moves t
 - *Operands.* A variable is read when its operator runs, and not where it is written. So there is no operation for reading an operand. An operand is a value, a `my` variable, a place that was picked with the version it had then, or a name that stands for other variables, as `?:` gives.
 - *Paths.* A path is a version of its container and a key, which is a constant or a version. A copy, and an arm of a test, know the version they came from.
 - *Facts.* The type of a whole place, what a sub may write, move or lengthen, its result in each context, where a reference leads, the classes of an object, whether anything may write between two versions: each is a fact that only grows. An operation is run again when a fact it has read grows. A result is joined with the one before.
+- *Matches.* `$1` and its like are places that only a match writes, where it succeeds: each has what its group takes, as the text of the pattern tells it. At the end of a block, of a loop and at a jump out of one, they are what they were before, so that is an operation too, which reads the versions of an earlier point. A sub has its own. Where a call may run the same match once more, what the outer one left is not known.
+- *Clean numbers.* A string that a test has shown to read as a number carries that with it wherever its value goes, and loses it where it meets one that was not tested. The reports ask for it.
 - *Contexts.* What a sub returns is lowered for list, scalar and no context, and each waits until a call asks for it.
 - *Failures.* An `eval` that failed goes on from before each operation that may die, and from after it if it writes. That an operation may die can turn out late.
 - *Ways out.* `defer`, `finally` and the end of a `local` are written once for each way out.
@@ -72,7 +74,7 @@ These are the orchestrator's calls.
 
 ## 5. The order
 
-Two counts are recorded from the first stage on, and each only goes up: programs with every type right, of 379, and programs with every report right.
+Two counts are recorded from the first stage on, and each only goes up: programs with every type right, and programs with every report right.
 
 1. **The frame** (one builder): the shared package of §3; the operations, operands, facts and blocks; the loop; readings by declared facts; code in strings; literals, operators and `my` variables, `if`, loops and jumps; the copied programs and the test that reads them.
 2. **Two builders at once,** cut so that only one changes what a point of the program knows:
@@ -85,7 +87,7 @@ Two counts are recorded from the first stage on, and each only goes up: programs
 
 It is carried over, each with its tests: calls that perl refuses as it compiles (arity, a slot for a scalar reference), which `internal/conformance` asks for; the arity of declared subs; handles and bare words; from where in its own statement a `my` is in force; `no warnings` by category; names that nothing declares, with the imports that may bring them; the errors of strict that are held back; the note on readings that differ; what `psc parse` needs to show one tree; one report to a place, with the line that gives the undef and the hint how to guard it; the warning on a loop that changes the array it runs over.
 
-In four things it is narrower than the specification: a sub of the program that only wraps a test, a group of digits in a pattern, a constant string under `eval`, and the formats of `sprintf`. Before stage 3 ends they are put to perigrin as one list: drop them, or propose them for the specification.
+In four things it is narrower than the specification: a sub of the program that only wraps a test, a group of digits in a pattern (the specification now has its string as one that reads as a number, and not as an Int), a constant string under `eval`, and the formats of `sprintf`. Before stage 3 ends they are put to perigrin as one list: drop them, or propose them for the specification.
 
 ## 7. When it is switched
 

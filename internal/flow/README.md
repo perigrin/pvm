@@ -26,7 +26,9 @@ and no types, so the other files are still analysed.
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
 wherever it is copied: its `Members`, and the places that a reference in it leads to. An object's class will join them
 there. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
-a `rest`. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
+a `rest`. One member is written like another: `Clean` is a `Str` that converts to a number without a warning, as
+`looks_like_number`, a pattern that only a number matches, or a group of digits has shown. It is lost where paths meet
+and one of them did not show it. Types do not say it; the reports are to ask for it. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
 way, and the other is no part of the program.
 
 ## Operations and operands
@@ -61,6 +63,15 @@ A place is *out* (`outFact`) when outside code can reach it, and has any value f
 something to code that is not known has to `leak` it. A write that goes to a place that is not known, by a string, a glob
 or a name that a glob or a loop may have moved, is one to every place that is out.
 
+`$1` and its like are places of their own (`groups.go`), which two operations write by name: `opTook`, on the way out of
+a match that is for its success, with what the pattern's text says of each group, and `opPutBack`, which gives them what
+they had at an earlier point. perl does that at the end of each block and loop, and at a jump out of one; `scoped` and
+`putGroupsBack` lower it, and `TestWhatAMatchLeaves` has the list, as perl 5.42.0 and 5.44.0 do it. perl keeps what a
+match took with the match and not with the call, so an operation that may run the match once more writes them too
+(`matchesRun`): from then on a group has what the match leaves, which a second place of each group (`cell.left`) knows,
+and no longer what a test proved. In a sub that has not matched yet the groups are of a caller's match, and any match may
+be that one. Where code may run between any two operations, a test of a group in a sub proves nothing.
+
 A write is seen though nobody asks for it. The rule of every operation is worked out in any case, and what it writes
 elsewhere it hands over itself (`give`, `put`, `leak`). The one other fact that hands something over is `outFact`, by
 which all that a place leads to is out with it: the loop starts it for each place that outside code finds by name, and
@@ -72,6 +83,12 @@ back in each context. So recursion needs no bound. `wantedFact` is what the call
 known there (`saysFact` for each block, as a test of it leaves less), and only what is reached for a context is given
 back in it. What a call gives by name, to a sub with named parameters, is written to a hash of the sub (`body.byName`),
 as a list is to a hash in `fill`.
+
+A parameter that the text of its sub only reads as a number, or only as a string, has that type whatever the calls pass,
+and beside it only an object (`params.go`). `readOnly` finds them before the loop, by all operations that mention the
+variable; one that it does not know takes the value as it is. **A question is a mention too**, so a type asked of such a
+parameter is that of the arguments, and what the sub does with it shows in its result only. In `TestAgainstPerl` a sub
+that is to have such a parameter must have no probe on it.
 
 An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
@@ -122,8 +139,9 @@ as "0 but true", and so may a `DualVar`; what the call does is not declared, so 
   the ones whose parameters are all `Num`.
 - **It is part of the language and no sub:** `return`, `die`, `exit`, `scalar`, `undef`, `defined`, `eval`, `do`,
   `require`, `tie`, and the places that `shift`, `pop`, `splice`, `values`, `each`, `delete`, `substr` and `vec` give,
-  in `function` and `declaredBuiltin`; what the tests `defined`, `ref`, `isa` and `eq` with the name of a kind prove, in
+  in `function` and `declaredBuiltin`; what a match proves of the string and of its groups (`groups.go`); what the tests `defined`, `ref`, `isa` and `eq` with the name of a kind prove, in
   `proof` and `isKind`.
+- **`:guard` has no word for it:** that `looks_like_number` proves a number that converts without a warning (`asks`).
 - **The right declaration changes what `psc` shows today:** `substr` gives undef past the end, `chop` gives it for an
   empty list, and `select` may give a glob. `CORE.tpm` says `Str` of the three. Each has a `shortcut:` comment, and moves
   there when `psc` uses this package.
@@ -219,8 +237,10 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `use integer` is seen only in the file, and not where a module turns it on for the file;
 - a value that a test shows to be no object may be one all the same where something blesses what it leads to, unless that
   is `bless {}` or `bless []`: which comes first is not looked at;
-- `is_bool`, `blessed` or `reftype` may be another sub of that name, where a glob puts it in, and are taken for the
-  one of `builtin` or `Scalar::Util`;
+- `is_bool`, `blessed`, `reftype` or `looks_like_number` may be another sub of that name, where a glob puts it in, and are
+  taken for the one of `builtin` or `Scalar::Util`;
+- where one statement declares a name twice (`my $x = [ my $x = 1 ]`, of which perl warns), the last one in the text has the
+  name from there on in perl, and the first one here;
 - a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
 - a `try` that ends in the declaration of a named sub, where its value is wanted as a list, as in
   `my @z = do { try { ctx(); sub zz { 1 } } catch ($e) { } };`: perl calls `ctx` in list context, and it is taken to be void;
@@ -228,8 +248,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   as one that is not tied;
 - a sub of a module that has a `.tpm` gives what that declares, though another module that the file loads may put its own
   in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
-  `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. What the
-  file itself does to the name is seen;
+  `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. The same
+  holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in

@@ -14,7 +14,8 @@ import (
 	"tamarou.com/pvm/internal/source"
 )
 
-// holds analyses each program and compares its types with its comments.
+// holds analyses each program and compares its types with its comments. A string that is known to convert to a number
+// without a warning is Clean there.
 func holds(t *testing.T, tests map[string]string) {
 	t.Helper()
 	for name, src := range tests {
@@ -48,7 +49,11 @@ func holds(t *testing.T, tests map[string]string) {
 				t.Fatal(err)
 			}
 			for i, w := range want {
-				if got := a.Type(i).String(); got != w {
+				got := a.Type(i).String()
+				if a.Type(i).Members&(strLeaf|cleanLeaf) == cleanLeaf {
+					got = strings.Replace(got, "Str", "Clean", 1)
+				}
+				if got != w {
 					t.Errorf("%d: %s is %s, want %s", i, questions[i].Expr, got, w)
 				}
 			}
@@ -899,14 +904,14 @@ func TestEveryWay(t *testing.T) {
 		"the list of a copied reference":                                          "my $p = [1];\nmy $q = $p;\npush @$q, [];\n#: $p->[0]  Int\n#: $p->[1]  ArrayRef\nshift @$p;\n#: $q->[0]  ArrayRef",
 		"a copy that a closure changes":                                           "my $p = { n => 1 };\nmy $q = $p;\nmy $f = sub { $q = { n => 'x' } };\n$f->();\n$q->{n} = [];\n#: $p->{n}  Undef | Int | ArrayRef",
 		"a prototype that counts":                                                 "sub opt :prototype(;$) { $_[0] }\nmy @a = ( [] );\nmy $r = opt(@a);\n#: $r  Int\nsub got :prototype($) { $_[0] }\n$r = &got(@a);\n#: $r  ArrayRef",
+		"a prototype that gives the topic last":                                   "sub two :prototype($_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Scalar",
+		"a prototype that may be left without it":                                 "sub two :prototype($;_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
+		"a prototype with one left out before it":                                 "sub two :prototype($;$_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
 		"a call by a reference is a list":                                         "use Scalar::Util ();\nsub c { $_[0] }\nmy $f = sub { return sub { 1 } if c(@ARGV); return };\nmy $q = Scalar::Util::refaddr( sub { return sub { 1 } if c(@ARGV); return }->() );\n#: $q  Undef | Int\n$q = Scalar::Util::refaddr( scalar $f->() );\n#: $q  Undef | Int",
 		"a word before its sub":                                                   "no strict;\nmy $x = later;\nsub later { [] }\n#: $x  Scalar",
 		"a word and an AUTOLOAD":                                                  "no strict;\nour $AUTOLOAD;\nsub AUTOLOAD { [] }\nmy $x = later || 1;\n#: $x  Str | DualVar | Glob | Ref",
 		"a word in a body before its sub":                                         "no strict;\nsub g { my $x = later; $x }\nsub later { [] }\nmy $y = g();\n#: $y  Scalar",
 		"a tied handle and an AUTOLOAD":                                           "no strict;\npackage T { sub TIEHANDLE { bless [] } sub EOF { \\1 } }\nour $AUTOLOAD;\nsub AUTOLOAD { [] }\ntie *F, 'T';\nmy $x = eof(F);\n#: $x  Scalar",
-		"a prototype that gives the topic last":                                   "sub two :prototype($_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Scalar",
-		"a prototype that may be left without it":                                 "sub two :prototype($;_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
-		"a prototype with one left out before it":                                 "sub two :prototype($;$_) { $_[1] }\n$_ = [];\nmy $r = two(1);\n#: $r  Undef",
 		"a prototype that gives the topic":                                        "sub one :prototype(_) { $_[0] }\nmy $r = one 'a';\nfor my $x (1) { $_ = []; }\n$r = one([]);\n#: $r  Str | ArrayRef",
 		"a prototype that takes arrays":                                           "sub both :prototype(\\@\\[$@%]) { my ( $p, $q ) = @_; push @$p, {}; return }\nmy ( @a, @b ) = 1;\nboth( @a, @b );\n#: $a[1]  Undef | Int | HashRef",
 		"a prototype before it is there":                                          "my @a = ( [] );\nmy $r = &late(@a);\nsub late :prototype($) { $_[0] }\n#: $r  ArrayRef",
