@@ -69,7 +69,7 @@ func (p *program) findUnsure(l *load.Result) error {
 			strings.HasPrefix(t.text, "Filter::") && (prev == "use" || prev == "require") {
 			return fmt.Errorf("line %d: %s may rewrite the source before perl reads it", p.lineOf(i), t.text)
 		}
-		if what, _ := opens(p.src[p.raw[t.raw].Start:]); t.text == "<" && what != "" && p.peeked(i) {
+		if what, _ := opens(p.src[p.raw[t.raw].Start:]); (t.text == "<" || t.text == "<=") && what != "" && p.peeked(i) {
 			return fmt.Errorf("line %d: psc cannot tell whether %s starts after `%s`; write brackets or a comma after it", p.lineOf(i), what, prev)
 		}
 		if !isWord(t.text) || !lexer.IsName(t.text) || prev == "->" || prev == "&" || strings.HasPrefix(t.sym, "KW_") {
@@ -159,7 +159,7 @@ func opens(rest []byte) (what, fix string) {
 	switch c := rest[0]; {
 	case tag != nil:
 		return "a here-document", "%s(" + string(tag) + ")"
-	case c == '<' && !bytes.HasPrefix(rest, []byte("<<")) && bytes.IndexByte(line, '>') > 0 && !bytes.HasPrefix(rest, []byte("<=")):
+	case c == '<' && !bytes.HasPrefix(rest, []byte("<<")) && bytes.IndexByte(line, '>') > 0:
 		return "a glob", "%s() or %s(…)"
 	case c == '/' && bytes.IndexByte(rest[1:], c) >= 0:
 		return "a pattern", "%s() or %s(…)"
