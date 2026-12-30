@@ -380,6 +380,11 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $h = {}; sub has { exists $_[0]{x} } if (has($h)) { my $z = $h->{x} + 1 }`,
 		`sub f { my $u; $u = undef; if (has($u)) { $u->foo } 1 } sub has { defined $_[0] } f();`,
 		`my $u; sub has { defined $_[0] } while (has($u)) { $u->foo; last }`,
+		`sub f { if ($_[0]) { my $z = $_[1] * 2 } 1 } f(0, "abc");`,
+		`use Carp; sub ck { croak "bad" unless ref $_[0]; 1 } sub f { my ($v) = @_; eval { ck($v); my $z = $v + 1; 1 } } f(undef);`,
+		`use Carp; my $v; sub ck { confess "bad" unless ref $_[0]; 1 } eval { ck($v); my @a = @$v; 1 };`,
+		`my $v; sub usage { exit 0 } my $u = \&usage; $u->() unless defined $v; my $z = $v + 1;`,
+		`my $v; main->can("done")->() unless defined $v; sub done { exit 0 } my $z = $v + 1;`,
 	}
 	speaks := []string{
 		`my $u; sub show { $u->foo } show();`,
@@ -411,6 +416,10 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $u; sub show { my $x = @_; 1 } my $c = $$; show($u); if ($c) { $u->foo }`,
 		`my %h = (a => 1); delete $h{a}; my $z = $h{a} + 1; $z = 1 if exists $h{a};`,
 		`my ($u, $v); sub has { defined $_[0] } $v = 1; if (has($v)) { $u->foo }`,
+		`sub trim { my $m = shift; $m =~ s/^\s+|\s+$//g; return $m } sub f { my ($v) = @_; my $x = trim("m"); return $v + 1 } f(undef);`,
+		`sub f { my $z = $_[1] * 2; 1 } f(0, "abc");`,
+		`use Carp; sub ck { croak "bad" if ref $_[0]; 1 } my ($v, $w) = (undef, 1); ck($w); my $z = $v + 1;`,
+		`my $v; if (defined $v) { 1 } my $z = $v + 1;`,
 	}
 	for i, src := range slices.Concat(silent, speaks) {
 		src, faulty := "no warnings 'void';\n"+src+"\n", i >= len(silent)

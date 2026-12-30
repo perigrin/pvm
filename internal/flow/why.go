@@ -345,6 +345,7 @@ func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
 
 // guarded is whether a call that is given a variable of o, or an `exists` where o is an element, stands before the operations
 // at, which read o, and may tell of it: a test asks what it gave, or it may end the program, and then not each run comes to them.
+// So may a call that ends the program and stands behind a test of the variable.
 func (r *run) guarded(o Operand, at []OpID) bool {
 	var each func(o Operand, does func(Operand))
 	each = func(o Operand, does func(Operand)) { // o, and all that it is made of
@@ -374,13 +375,21 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		}
 		return is
 	}
+	behind := func(b blockID) bool { // whether a test of a variable of o lets a run into b
+		for ; len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
+			if t := r.blocks[b].preds[0].test; t != none && r.ops[t].Kind == opTest && held[varOf(r.ops[t].Args[0])] {
+				return true
+			}
+		}
+		return false
+	}
 	body := r.blocks[r.ops[at[0]].block].body
 	for i := range r.ops {
 		id, op := OpID(i), &r.ops[i]
 		if r.blocks[op.block].body != body || !r.reached(op.block) {
 			continue
 		}
-		tells := guard(id) && r.mayEnd(id)
+		tells := r.mayEnd(id) && (guard(id) || behind(op.block))
 		if op.Kind == opTest && !tells {
 			each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) })
 		}
