@@ -44,6 +44,7 @@ type lowerer struct {
 	compiled map[node][]int
 	// reaching is each expression of which a word on its left takes the rest for its arguments, if it is a sub: see compiler.open.
 	reaching map[node]bool
+	reached  map[node]bool // what reach said of each node
 	// looked is what is in each node with several readings, by whether it is under a `my`.
 	looked map[struct {
 		node
@@ -215,7 +216,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.start(l.entry(0))
 	if names != nil {
 		if l.compiled = names.kept; len(names.open) > 0 {
-			l.reaching = map[node]bool{}
+			l.reaching, l.reached = map[node]bool{}, map[node]bool{}
 			l.reach(root, names.open)
 		}
 	}

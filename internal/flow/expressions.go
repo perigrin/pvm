@@ -126,15 +126,23 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 
 // reach fills l.reaching below n, and is whether a word in open that no bracket and no `and` or `or` closes in is in n.
 func (l *lowerer) reach(n node, open map[int]bool) bool {
+	if in, ok := l.reached[n]; ok {
+		return in
+	}
 	in := false
+	defer func() { l.reached[n] = in }()
 	for r := range n.Readings() {
 		text, k := rule(n, r), kids(n, r)
+		if strings.HasPrefix(text, "listop ::= METHCALL") && open[n.Span().Start] {
+			in = true
+		}
 		if text == "term ::= BAREWORD" {
-			return open[n.Span().Start]
+			in = open[n.Span().Start]
+			return in
 		}
 		if kindOf(text) == aCall && open[n.Span().Start] {
-			l.reaching[n] = true
-			return true
+			l.reaching[n], in = true, true
+			return in
 		}
 		on := false
 		for i, x := range k {

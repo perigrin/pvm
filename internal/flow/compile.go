@@ -44,18 +44,19 @@ type compiler struct {
 	quiets  map[int]quiet          // what is quiet from a byte on, where it changes
 	other   map[int]*load.Unread   // what may give the call at a byte another sub than the one it seems to call, as rests says it
 
-	quoted map[node]bool    // the words that perl takes for strings or names, and what `defined &f` asks of
-	alone  map[node]bool    // the words that braces hold alone
-	globs  map[node]bool    // the words that name a glob or a handle, which strict allows
-	whole  map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
-	kept   map[node][]int   // the readings that are left, where there are several
-	open   map[int]bool     // the bytes of the words that take what follows for arguments, if a module that was not read has a sub of the name
-	class  map[int]bool     // the bytes of the words CORE that perl reads as a class
-	brings map[int][]string // what the import lists of the statement that ends at a byte name
-	partly map[int]bool     // whether more is in them, which is worked out as it runs
-	passed map[node]bool    // the nodes that are nested in too many readings
-	forked map[node]weighed // what the readings that are left of a node differ in
-	xs     map[string]bool  // the packages that load C code
+	quoted   map[node]bool    // the words that perl takes for strings or names, and what `defined &f` asks of
+	alone    map[node]bool    // the words that braces hold alone
+	globs    map[node]bool    // the words that name a glob or a handle, which strict allows
+	whole    map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
+	kept     map[node][]int   // the readings that are left, where there are several
+	open     map[int]bool     // the bytes of the words that take what follows for arguments, if a module that was not read has a sub of the name
+	class    map[int]bool     // the bytes of the words CORE that perl reads as a class
+	packages map[string]bool  // those that the file declared so far
+	brings   map[int][]string // what the import lists of the statement that ends at a byte name
+	partly   map[int]bool     // whether more is in them, which is worked out as it runs
+	passed   map[node]bool    // the nodes that are nested in too many readings
+	forked   map[node]weighed // what the readings that are left of a node differ in
+	xs       map[string]bool  // the packages that load C code
 
 	named    map[node]naming // what each name means, and declares what a declaration declares
 	declares map[node]Symbol
@@ -134,7 +135,7 @@ func compile(root node, src []byte, loaded *load.Result, facts func(module strin
 	c := &compiler{src: src, root: root, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
 		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{}, other: map[int]*load.Unread{},
-		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, open: map[int]bool{}, class: map[int]bool{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
+		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, open: map[int]bool{}, class: map[int]bool{}, packages: map[string]bool{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
 		xs: map[string]bool{}, named: map[node]naming{}, declares: map[node]Symbol{}, never: map[node]bool{}}
 	for _, d := range loaded.Decls {
 		name := "&" + d.Name
@@ -337,6 +338,9 @@ func (c *compiler) visit(n node, r int) {
 		c.call(n, r, text)
 	case aMethod:
 		c.children(n, r)
+		if strings.HasPrefix(text, "listop ::= METHCALL") && c.maybeSub(n.Child(r, 0), n.Child(r, 1)) {
+			c.open[n.Span().Start] = true
+		}
 		if slices.ContainsFunc(kids(n, r), func(m node) bool { return xsLoaders[c.text(m)] }) {
 			c.xs[c.pkg] = true
 		}
@@ -414,12 +418,14 @@ func (c *compiler) packageIn(n node, r int) {
 	if slices.ContainsFunc(kids(n, r), func(k node) bool { return k.Symbol() == "stmtseq" }) {
 		c.within(n, func() {
 			c.pkg = name
+			c.packages[name] = c.packages[name] || len(c.weighing) == 0
 			c.children(n, r)
 		})
 		return
 	}
 	c.children(n, r)
 	c.pkg = name
+	c.packages[name] = c.packages[name] || len(c.weighing) == 0
 }
 
 // use does what a `use` or a `no` does to the file; what it imports is the loader's. perl runs it, so nothing is

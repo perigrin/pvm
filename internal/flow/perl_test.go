@@ -1041,9 +1041,9 @@ func TestMethodWordsAgainstPerl(t *testing.T) {
 	each := make(chan string)
 	go func() {
 		defer close(each)
-		for _, before := range []string{"", "use RdE; ", "use strict; ", "use strict; use RdE; ", "use RdE; use v5.36; no strict; ", "use RdE; no feature 'indirect'; ", "package My; ", "use RdE; package My; ", "use Unread 'bar'; ", "sub Cls { 2 } ", "use Unread 'Cls'; "} {
+		for _, before := range []string{"", "use RdE; ", "use strict; ", "use strict; use RdE; ", "use RdE; use v5.36; no strict; ", "use RdE; no feature 'indirect'; ", "package My; ", "use RdE; package My; ", "use Unread 'bar'; ", "sub Cls { 2 } ", "use Unread 'Cls'; ", "use Unread 'mm'; ", "use Unread 'mm', 'foo'; ", "use Unread 'mm'; package Cls; sub ok { 1 } package main; "} {
 			for _, sub := range []string{"", "sub mm { 1 } ", "sub mm($$) { 1 } ", "sub mm($) { 1 } "} {
-				for _, class := range []string{"Cls", "foo::", "CORE", "Regexp", "Foo", "$c"} {
+				for _, class := range []string{"Cls", "foo::", "CORE", "Regexp", "Foo", "foo", "$c"} {
 					for _, after := range []string{"", "(1)", " (1)", "(1) || 'a'", " (1) ? 5 : 6", " -1", " 1 . 'a'", " 1, 2", ", 2", "(1), 2", " || 2", " && 'a'", " . 'x'", " -1, 2", " ? 5 : 6", " (1) . 'a' eq 'a'", " or 1"} {
 						each <- before + "sub UNIVERSAL::mm { [] } my $c = 'Cls'; " + sub + "my @r = (mm " + class + after + ");\n#? $r[0]\n#? $r[-1]\nmy $r = mm " + class + after + ";\n#? $r\n"
 					}

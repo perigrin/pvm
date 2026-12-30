@@ -691,11 +691,25 @@ func (c *compiler) weigh(n node, r int) {
 // beyond is whether what is after word, a class, is no call of op: `new Foo(1) || 2` gives the method what the parentheses
 // hold, and `new Foo:: (1) || 2` gives it all.
 func (c *compiler) beyond(op, word node) bool {
+	if c.maybeSub(op, word) {
+		return false
+	}
 	after := c.src[word.Span().End:]
 	if strings.HasSuffix(c.text(word), "::") && len(after) > 0 && after[0] != '(' {
 		return op.Symbol() == "METHCALL"
 	}
 	return op.Symbol() == "METHCALL0" && opensParen.Match(after)
+}
+
+// maybeSub is whether op, a word that nothing declares, may be a sub that a module that was not read brings, and takes
+// word and all after it for its arguments. It may not where word is surely a class.
+func (c *compiler) maybeSub(op, word node) bool {
+	name, s, at := c.text(op), c.text(word), word.Span().Start
+	if _, sub := c.declaredSub(name, at); sub || !c.gap(name, -1, at) {
+		return false
+	}
+	return !strings.HasSuffix(s, "::") && !everyPackage[s] && !c.packages[s] &&
+		!slices.ContainsFunc(c.loaded.Defined, func(d load.Decl) bool { return d.Pos <= at && strings.HasPrefix(d.Name, s+"::") })
 }
 
 // method is the call of a method that reading r of n starts with, as slot gives it. several is whether that hangs on
