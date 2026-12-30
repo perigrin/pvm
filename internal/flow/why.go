@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"maps"
 	"slices"
 
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -49,6 +50,7 @@ type trace struct {
 type traced struct {
 	causes []cause
 	from   []position
+	given  map[bodyID]bool // see whence
 }
 
 func (t Type) members(at int) Members {
@@ -95,6 +97,9 @@ func (b *lookBack) see(f factID, t Type) Type {
 		}
 		return v
 	}
+	if b.of == everything { // what has nothing is read too
+		b.reads = append(b.reads, position{f, 0})
+	}
 	if t.list == nil {
 		return single(hide(t.value, 0))
 	}
@@ -134,7 +139,7 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 	return out
 }
 
-// whence is why, and the subs whose arguments the members came through.
+// whence is why, and the subs whose arguments or variables the members came through, on the way into another.
 func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, given map[bodyID]bool) {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
@@ -154,9 +159,15 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 	}
 
 	given = map[bodyID]bool{}
-	todo, own := r.sources(func() Type { return single(r.scalar(r.typeOf(o, at))) }, 0)
+	read := func() Type { return single(r.scalar(r.typeOf(o, at))) }
+	todo, own := r.sources(read, 0)
 	if own {
 		out = append(out, cause{reason: absent, start: o.start, end: o.end})
+		r.turnsOn(read, r.blocks[r.ops[at].block].body, given)
+	}
+	in := map[position]bodyID{} // that reads it
+	for _, p := range todo {
+		in[p] = r.blocks[r.ops[at].block].body
 	}
 	seen := map[position]bool{}
 	for len(todo) > 0 && len(seen) < maxCauses {
@@ -170,9 +181,7 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 		if told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0) {
 			continue
 		}
-		if q.about == argsFact || q.about == givenFact {
-			given[bodyID(q.a)] = true
-		}
+		b := r.comesIn(q, in[p], given)
 		x, ok := r.traced[trace{p, of, told}]
 		if !ok {
 			r.halt.step()
@@ -184,12 +193,22 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 				from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
 				if own {
 					x.causes = append(x.causes, r.made(f, p))
+					if x.given == nil {
+						x.given = map[bodyID]bool{}
+					}
+					r.turnsOn(func() Type { return r.gives(f, p.fact) }, b, x.given)
 				}
 				x.from = append(x.from, from...)
 			}
 			r.traced[trace{p, of, told}] = x
 		}
 		out, todo = append(out, x.causes...), append(todo, x.from...)
+		maps.Copy(given, x.given)
+		for _, from := range x.from {
+			if _, ok := in[from]; !ok {
+				in[from] = b
+			}
+		}
 	}
 	slices.SortFunc(out, func(a, b cause) int {
 		if a.start != b.start {
@@ -200,49 +219,128 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 	return slices.Compact(out), given
 }
 
-// byCall is whether o, which has the members of at each of the operations at, has them of what a sub was given, by any way
-// that it reads its arguments, where not each run of that sub comes to the operations: a test may keep the very call away
-// that gives them. The operations may be in another sub that it calls.
+// comesIn adds to given the sub whose arguments the answer to q is of, or that has the variable of q, where in, another,
+// reads it as it was when it was called. It is the body that q is asked of.
+func (r *run) comesIn(q question, in bodyID, given map[bodyID]bool) bodyID {
+	switch q.about {
+	case argsFact, givenFact:
+		given[bodyID(q.a)] = true
+		return bodyID(q.a)
+	case entryFact:
+		in = r.blocks[q.a].body
+	case othersFact:
+		in = bodyID(q.a)
+	case afterFact, struckFact, hitFact, resultFact:
+		return r.blocks[r.ops[q.a].block].body
+	}
+	v := q.v
+	for r.vars[v].base != 0 {
+		v = r.vars[v].base
+	}
+	x := &r.vars[v]
+	home := x.body
+	if x.global {
+		home = 0
+	}
+	if v != 0 && home != none && home != in {
+		given[home] = true
+	}
+	return in
+}
+
+// turnsOn adds to given, as comesIn does, for all that answer, asked in a body, reads, whatever it has: that a value is
+// not there is because of what is.
+func (r *run) turnsOn(answer func() Type, in bodyID, given map[bodyID]bool) {
+	b := r.back
+	was := *b
+	b.of, b.all, b.bare, b.reads = everything, true, false, nil
+	defer func() { *b = was }()
+	type read struct {
+		fact factID
+		in   bodyID
+	}
+	var todo []read
+	seen := map[factID]bool{}
+	asks := func(answer func() Type, in bodyID) {
+		b.reads = nil
+		answer()
+		for _, p := range b.reads {
+			if !seen[p.fact] {
+				seen[p.fact] = true
+				todo = append(todo, read{p.fact, in})
+			}
+		}
+	}
+	for asks(answer, in); len(todo) > 0 && len(seen) < maxCauses; {
+		f := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		in := r.comesIn(r.facts[f.fact].question, f.in, given)
+		for _, g := range append([]factID{f.fact}, r.givers[f.fact]...) {
+			asks(func() Type { return r.gives(g, f.fact) }, in)
+		}
+	}
+}
+
+// byCall is whether o, which has the members of at each of the operations at, has them of what comes into the sub that reads
+// it, as an argument by any way that it reads those or in a variable of the code around it, where not each run of what gave
+// it comes to the operations: a test may keep the very run away that has them. The operations may be in another sub that
+// it calls.
 func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
+	if r.bodies[r.blocks[r.ops[at[0]].block].body].code == 0 {
+		return false
+	}
 	_, given := r.whence(o, at[0], of, false)
 	if len(given) == 0 {
 		return false
 	}
-	type step struct {
-		body bodyID
-		past bool // whether a run may pass by what comes after
-	}
-	seen := map[step]bool{}
-	var climb func(at []OpID, past bool) bool
-	climb = func(at []OpID, past bool) bool {
-		blocks := make([]blockID, len(at))
-		for i, id := range at {
-			blocks[i] = r.ops[id].block
-		}
-		b := r.blocks[blocks[0]].body
-		past = past || !r.always(blocks)
-		if given[b] && past {
-			return true
-		}
-		if seen[step{b, past}] || r.bodies[b].code == 0 {
-			return false
-		}
-		seen[step{b, past}] = true
-		if !r.called(b) {
-			return true
-		}
-		for i := range r.ops {
-			id, op := OpID(i), &r.ops[i]
-			if op.Kind != opCall || !r.reached(op.block) {
-				continue
-			}
-			if by := r.ranBy(id, op); (by.has(0) || by.has(r.bodies[b].code)) && climb([]OpID{id}, past) {
+	comes := func(b bodyID) bool { // whether it came into b, or into a sub around it
+		for ; b != none; b = r.bodies[b].parent {
+			if given[b] {
 				return true
 			}
 		}
 		return false
 	}
-	return climb(at, false)
+	type step struct {
+		body bodyID
+		past bool // whether a run may pass by what comes after
+		out  bool // whether what is above has not come yet to the sub whose variable it is
+	}
+	seen := map[step]bool{}
+	var climb func(at []OpID, past, out bool) bool
+	climb = func(at []OpID, past, out bool) bool {
+		b := r.blocks[r.ops[at[0]].block].body
+		past = past || !r.always(at)
+		if out = !given[b] && (out || comes(b)); past && (out || given[b]) {
+			return true
+		}
+		if seen[step{b, past, out}] || r.bodies[b].code == 0 {
+			return false
+		}
+		seen[step{b, past, out}] = true
+		called := false
+		for i := range r.ops {
+			id, op := OpID(i), &r.ops[i]
+			if op.Kind != opCall || !r.reached(op.block) {
+				continue
+			}
+			var calls places
+			all, _, _ := r.callees(id, op)
+			for _, c := range all {
+				calls = calls.and(c.code.to)
+			}
+			if !calls.has(0) && !calls.has(r.bodies[b].code) {
+				continue
+			}
+			another := calls.len() > 1
+			if another && comes(b) || climb([]OpID{id}, past || another, out) {
+				return true
+			}
+			called = true
+		}
+		return !(called && r.called(b)) && comes(b) // nothing in the file says when it runs
+	}
+	return climb(at, false, false)
 }
 
 // findGivers notes who gives to each fact, which its own answer does not say.

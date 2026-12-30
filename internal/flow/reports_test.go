@@ -5,6 +5,11 @@ package flow
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/load"
@@ -319,6 +324,91 @@ func TestGuards(t *testing.T) {
 			t.Errorf("%s: %v, %v", src, a.Diagnostics, err)
 		} else if got := a.Diagnostics[0].Suggestion; got != want {
 			t.Errorf("%s: %q, want %q (%s)", src, got, want, a.Diagnostics[0].Message)
+		}
+	}
+}
+
+// TestErrorsThatPerlReaches: what a sub is given, or finds in a variable of the code around it, is an error only where no run
+// that has it may pass by the line that reads it. perl says nothing of the first programs, and something of the others.
+func TestErrorsThatPerlReaches(t *testing.T) {
+	silent := []string{
+		`sub get { my $h = shift; return $h unless @_; my $k = shift; return $h->{$k} } get({a=>1});`,
+		`sub f { return $_[0] if @_ < 2; $_[0]+$_[1] } f(1);`,
+		`sub f { if (@_) { my $k = shift; $k + 1 } } f();`,
+		`sub f { @_ == 2 or return 0; $_[0] + $_[1] } f(1);`,
+		`sub f { if ($_[0]) { $_[1]+1 } } f(0);`,
+		`sub f { my @a = @_; if (@a > 1) { $a[1] + 1 } } f(1);`,
+		`sub f { my %o = @_; if ($o{k}) { $o{x} + 1 } } f(j => 1);`,
+		`sub f { my $n = @_; my ($x) = @_[1, 0]; return 1 if $n < 2; $x + 1 } f(1);`,
+		`sub f { while (@_) { my $k = shift; my $v = shift; $v + 1 } } f();`,
+		`sub d { my ($k,$x)=@_; my $c = sub { $x->foo; 1 }; $c->() if $x; 1 } d(0,undef);`,
+		`my %h; sub d { my ($k,$x)=@_; $h{$k} = sub { my @d = @$x; 1 }; 1 } d(0, {});`,
+		`sub d { my ($k,$x)=@_; return sub { my @d = @$x; 1 } } my $c = d(0, {});`,
+		`sub ck { my ($k) = @_; exit 0 if $k eq "h" } sub f { my ($k,$v)=@_; ck($k); $v+1 } f("h",undef);`,
+		`sub ck { my ($k) = @_; die "x" if $k eq "h" } sub f { my ($k,$v)=@_; ck($k); $_[1]+1 } eval { f("h",undef) };`,
+		`sub c2 { exit 0 if $_[0] eq "h" } sub ck { c2(@_); 1 } sub f { my ($k,$v)=@_; ck($k); $v+1 } f("h",undef);`,
+		`sub ck { exit 0 if $_[0] eq "h" } sub f { ck($_[0]); my @d = @{ $_[1] }; 1 } f("h",{});`,
+		`my $u; sub show { $u->foo } show() if defined $u;`,
+		`my $o; my $cb = sub { $o->foo }; $cb->() if $o;`,
+		`my $u; sub show { my @d = @$u; 1 } $u = {}; show() if ref $u eq "ARRAY";`,
+		`my $u; sub show { $u + 1 } show() if defined $u;`,
+		`our $u; sub show { $u + 1 } show() if defined $u;`,
+		`my %o; sub show { $o{x} + 1 } show() if exists $o{x};`,
+		`my $u; my %d = (a => sub { $u->foo }); $d{a}->() if $u;`,
+		`my $u; sub b2 { $u->foo } sub a2 { b2() } a2() if $u;`,
+		`my %o; sub show { $o{x} + 1 } show() if exists $o{x};`,
+		`my @o; sub show { $o[0] + 1 } show() if @o;`,
+		`my $o = {}; sub show { $o->{x} + 1 } show() if $o->{x};`,
+		`my $o = {}; sub show { my $p = $o; $p->{x} + 1 } show() if $o->{x};`,
+		`sub g { my $h = shift; return $h unless @_; my $k = shift; return $h->{$k} } g({});`,
+		`sub g { my $h = shift; return $h unless @_; return $h->{+shift} } g({});`,
+		`sub f { my ($k, $v) = @_; my %d = (A => sub { $v->foo }, H => sub { 1 }); $d{$k}->() } f('H', undef);`,
+		`sub f { my $k = shift; my %d = (A => sub { my @d = @{ $_[0] } }, H => sub { 1 }); $d{$k}->() } f('H');`,
+		`sub mk { my ($p) = @_; my $on = sub { $p->foo }; return { on => $on, has => defined $p } } my $r = mk(undef); $r->{on}->() if $r->{has};`,
+		`sub e { my @a = @_; my @d = @{ $a[0] }; 1 } sub d { my ($k, $x) = @_; e($x) if $k; 1 } d(0, {});`,
+	}
+	speaks := []string{
+		`my $u; sub show { $u->foo } show();`,
+		`my $u; sub show { $u + 1 } show();`,
+		`my $o; my $cb = sub { $o->foo }; $cb->();`,
+		`sub f { $_[0]+$_[1] } f(1);`,
+		`sub f { my $k = shift; my $v = shift; $v + 1 } f(1);`,
+		`sub f { my ($k) = @_; my $c = sub { $k->foo }; $c->() } f(undef);`,
+		`my $u; if ($0) { $u->foo }`,
+		`my @l = (1); my $x = $l[5] + 1;`,
+		`sub f { my @l = (1); $l[5] + 1 } f(2);`,
+		`sub e { my @a = @_; my @d = @{ $a[0] }; 1 } sub d { my @b = @_; e($b[1]); 1 } d(0, {});`,
+		`sub id { my @a = @_; $a[0] } if ($0) { my $x = id({}); my @d = @$x }`,
+		`my %o; sub show { $o{x} + 1 } show();`,
+		`sub d { my ($x) = @_; my $c = sub { $x->foo; 1 }; $c->(); 1 } d(undef) if $0;`,
+		`sub f { my ($x) = @_; $x->foo; 1 } f(undef) if $0;`,
+		`sub mk { my ($p) = @_; return sub { $p->foo } } mk(undef)->();`,
+		`sub mk { my ($p) = @_; return sub { $p->foo } } my $c = mk(undef); $c->();`,
+		`sub f { my ($x) = @_; my @r = sort { $x->foo } 2, 1; 1 } f(undef);`,
+		`sub f { my ($x) = @_; my @r = map { $x->foo } 2, 1; 1 } f(undef);`,
+		`package O; sub new { bless {}, shift } sub m { my ($s, $v) = @_; my @d = @$v; 1 } package main; O->new->m({});`,
+		`package O; sub new { bless {}, shift } sub m { my ($s, $v) = @_; my @d = @$v; 1 } package main; my $o = O->new; $o->m({});`,
+		`sub a1 { my $v = shift; my @d = @$v; 1 } my %d = (x => \&a1); $d{x}->({});`,
+		`sub g { my $v = shift; $v + 1 } sub f { my $v = shift; g($v) } f(undef);`,
+		`sub r { my ($c) = @_; $c->(); 1 } sub d { my ($x) = @_; r(sub { my @d = @$x; 1 }); 1 } d({});`,
+	}
+	for i, src := range slices.Concat(silent, speaks) {
+		src, faulty := "no warnings 'void';\n"+src+"\n", i >= len(silent)
+		var said []string
+		for _, d := range reported(t, src) {
+			if d.Severity != source.Info {
+				said = append(said, d.Message)
+			}
+		}
+		if faulty != (len(said) > 0) {
+			t.Errorf("%s:\n\tsays %q", src, said)
+		}
+		for _, perl := range filepath.SplitList(os.Getenv("PVM_FLOW_PERL")) {
+			cmd := exec.CommandContext(t.Context(), perl, "-w", "-")
+			cmd.Stdin = strings.NewReader(src)
+			if out, err := cmd.CombinedOutput(); faulty != (err != nil || len(out) > 0) {
+				t.Errorf("%s: %v\n%s\t%s", perl, err, src, out)
+			}
 		}
 	}
 }

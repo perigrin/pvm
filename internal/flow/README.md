@@ -249,9 +249,13 @@ Known gaps, where perl complains, or a value goes astray, and nothing is said:
   the write, and so nothing is said of it (`internal/infer` says nothing there either);
 - an operator after a bare name that nothing declares, `is +$x`: perl may read an argument there.
 
-What a call of the sub gave and a branch of the sub reads is no error but a note, on one path of several: `if ($k eq 'A') {
-@{ shift() } }` may never run for the call that gives a hash. `byCall` sees to it for every way to read an
-argument, and for a read in another sub that the branch calls.
+What comes into a sub, as an argument or in a variable of the code around it, is an error only where each run that has it comes to
+the line that reads it. Else it is a note, on one path of several: `if ($k eq 'A') { @{ shift() } }` may never run for the call that
+gives a hash. `byCall` sees to it once for all: for each way to read an argument, for one that is missing, for a read in another sub
+or a closure that is called there, and where a sub of the file that is called before may `exit` or `die`.
+
+A known false error: a sub that tests its argument for the caller is not followed, so `my $u; if (has($u)) { $u->foo }` has the error of
+the undef. So has code after a call of a module, or an `exec`, that ends the program.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has
