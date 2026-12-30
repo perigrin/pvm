@@ -483,7 +483,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a sub of a module that has a `.tpm` gives what that declares, though another module that the file loads may put its own
   in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
   `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. The same
-  holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
+  holds of a sub of the file that a module puts another in the place of, or a test: that of `Test2::API::Breakage` has
+  `local *Test2::API::Breakage::upgrade_suggested = sub {...}`, and `$want` in the module then has a string of another kind.
+  What the file itself does to the name is seen;
 - a builtin is taken for perl's own where code that runs as the file is compiled, but in no `BEGIN` block, puts a sub in its
   place by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`; in the
   `import` of a package of the same file, as in `use lib do { $INC{'Own.pm'} = 1; () }; use Own;`; or in a

@@ -45,11 +45,12 @@ func TestCodeAgainstPerl(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.inc = strings.Split(string(out), "\n")
-		ran, silent := 0, map[string][]string{}
+		ran, silent := 0, map[string]int{}
 		for _, file := range files {
 			narrow, n, why := c.against(file)
 			if ran += n; n == 0 {
-				silent[why] = append(silent[why], file)
+				silent[why]++
+				t.Logf("no answer: %s: %s", file, why) // at once, as a run may be cut off
 			}
 			if len(narrow) > 0 {
 				t.Errorf("%s, %s:\n%s", file, perl, strings.Join(narrow, "\n"))
@@ -57,8 +58,8 @@ func TestCodeAgainstPerl(t *testing.T) {
 		}
 		none := 0
 		for _, why := range slices.Sorted(maps.Keys(silent)) {
-			none += len(silent[why])
-			t.Logf("%d gave no answer: %s\n%s", len(silent[why]), why, strings.Join(silent[why], "\n"))
+			none += silent[why]
+			t.Logf("%d gave no answer: %s", silent[why], why)
 		}
 		t.Logf("%s: %d answers over %d files; %d gave none", perl, ran, len(files), none)
 		if 2*none > len(files) {
@@ -108,15 +109,15 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	t := c.t
 	root := distribution(path)
 	rel, _ := filepath.Rel(root, path)
-	name, isModule := strings.CutPrefix(rel, "lib/")
-	isModule = isModule && !strings.HasSuffix(rel, ".t")
-	readAt := path
-	if isModule { // the perl has its own
+	name, readAt := moduleIn(path, rel), path
+	isModule := false
+	if name != "" { // the perl has its own, but not of one that only tests use
 		i := slices.IndexFunc(c.inc, func(dir string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil })
-		if i < 0 {
+		if isModule = i >= 0; isModule {
+			readAt = filepath.Join(c.inc[i], name)
+		} else if strings.HasPrefix(rel, "lib/") {
 			return nil, 0, "this perl does not have the module"
 		}
-		readAt = filepath.Join(c.inc[i], name)
 	}
 	src, err := os.ReadFile(readAt)
 	if err != nil {
@@ -125,7 +126,8 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	inc := load.INC{Default: c.inc}
 	s, err := source.Parse(readAt, src, cache.LoadINC(src, inc), nil)
 	if err != nil {
-		return nil, 0, "it does not parse here"
+		first, _, _ := strings.Cut(err.Error(), "\n")
+		return nil, 0, "it does not parse here: " + strings.ReplaceAll(first, readAt, "")
 	}
 	var ask []Question
 	scalarsAround(s.Root(), string(src), &ask)
@@ -146,12 +148,19 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	if isModule {
 		copied = filepath.Join(c.dir, "probed", name)
 		defer func() { _ = os.RemoveAll(filepath.Join(c.dir, "probed")) }()
-		runs = c.testsOf(strings.ReplaceAll(strings.TrimSuffix(name, ".pm"), "/", "::"))
 		if err := os.MkdirAll(filepath.Dir(copied), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	} else {
 		defer func() { _ = os.WriteFile(copied, src, 0o600) }()
+	}
+	if isModule { // many tests look in these alone
+		for _, lib := range slices.Compact([]string{filepath.Join(c.top, "lib"), filepath.Join(c.dir, "lib")}) {
+			defer c.instead(filepath.Join(lib, name), copied)()
+		}
+	}
+	if name != "" {
+		runs = c.testsOf(strings.ReplaceAll(strings.TrimSuffix(name, ".pm"), "/", "::"), strings.TrimSuffix(rel, ".pm")+".t", filepath.Join(filepath.Dir(rel), "t", strings.TrimSuffix(filepath.Base(rel), ".pm")+".t"))
 	}
 	if !c.probed(copied, string(src), ask) {
 		return nil, 0, "perl does not take it with the probes"
@@ -167,23 +176,73 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	if len(runs) == 0 {
 		return narrow, ran, "it has no tests"
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(last), "\n")
+	first := strings.TrimSpace(says.FindString(last))
 	return narrow, ran, "no probe was reached: " + strings.ReplaceAll(first[:min(len(first), 120)], c.top, "")
 }
 
-// testsOf is some tests of the distribution, first of all those that name module.
-func (c *checkout) testsOf(module string) []string {
-	var naming, others []string
-	_ = filepath.WalkDir(filepath.Join(c.dir, "t"), func(path string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".t") {
-			if src, _ := os.ReadFile(path); bytes.Contains(src, []byte(module)) {
-				naming = append(naming, path)
-			} else {
-				others = append(others, path)
-			}
+var packageIn = regexp.MustCompile(`(?m)^\s*package\s+([\w:]+)`)
+
+// moduleIn is the file that a program loads the module at path by, or "" for a test. rel is where it is in its distribution,
+// which may keep it at the top or below another directory than lib.
+func moduleIn(path, rel string) string {
+	if !strings.HasSuffix(rel, ".pm") {
+		return ""
+	}
+	if name, ok := strings.CutPrefix(rel, "lib/"); ok {
+		return name
+	}
+	for _, m := range packageIn.FindAllSubmatch(must(os.ReadFile(path)), -1) {
+		if name := strings.ReplaceAll(string(m[1]), "::", "/") + ".pm"; filepath.Base(name) == filepath.Base(rel) {
+			return name
 		}
-		return nil
-	})
+	}
+	return filepath.Base(rel)
+}
+
+// instead puts a link to what is at to in the place of the file at path, if its directory is there, and gives what undoes it.
+func (c *checkout) instead(path, to string) func() {
+	was := path + ".was"
+	moved := os.Rename(path, was) == nil
+	linked := os.Symlink(to, path) == nil
+	return func() {
+		if linked {
+			_ = os.Remove(path)
+		}
+		if moved {
+			_ = os.Rename(was, path)
+		}
+	}
+}
+
+// testsOf is some tests of the distribution, first of all own, which stand beside the module, and those that name it. Where
+// it has none, they are those of perl's own that name it.
+func (c *checkout) testsOf(module string, own ...string) []string {
+	var naming, others []string
+	find := func(dir string) {
+		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && strings.HasPrefix(path, c.top+"/t/") && slices.Contains([]string{"benchmark", "bigmem", "perf", "porting"}, d.Name()) {
+				return fs.SkipDir // these take long, or are about the source of perl
+			}
+			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".t") {
+				if src, _ := os.ReadFile(path); slices.Contains(own, strings.TrimPrefix(path, c.dir+"/")) {
+					naming = slices.Insert(naming, 0, path)
+				} else if bytes.Contains(src, []byte(module)) {
+					naming = append(naming, path)
+				} else {
+					others = append(others, path)
+				}
+			}
+			return nil
+		})
+	}
+	if c.dir != c.top {
+		find(c.dir)
+	}
+	if len(naming)+len(others) == 0 {
+		find(filepath.Join(c.top, "lib"))
+		find(filepath.Join(c.top, "t"))
+		others = nil // these are about everything
+	}
 	naming = append(naming, others...)
 	return naming[:min(len(naming), 12)]
 }
@@ -193,9 +252,12 @@ func distribution(path string) string {
 	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		if up := filepath.Base(filepath.Dir(dir)); up == "cpan" || up == "dist" || up == "ext" {
 			return dir
-		} else if filepath.Base(dir) == "t" {
+		} else if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "t", "test.pl")); err == nil { // perl's own
 			return filepath.Dir(dir)
-		} else if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "t", "test.pl")); err == nil && filepath.Base(dir) == "lib" { // perl's own
+		}
+	}
+	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "t" {
 			return filepath.Dir(dir)
 		}
 	}
@@ -228,19 +290,29 @@ func (c *checkout) enter(root string) {
 	}
 	if _, err := os.Stat(filepath.Join(of, "t", "test.pl")); err == nil {
 		beside(filepath.Join(of, "t"), filepath.Join(c.top, "t"), "-r")
+		beside(filepath.Join(of, "lib"), filepath.Join(c.top, "lib"), "-r") // the tests of perl's own modules
 		for _, dir := range slices.Backward(c.inc) {
 			if _, err := os.Stat(dir); err == nil {
 				beside(dir, filepath.Join(c.top, "lib"), "-rsf")
 			}
 		}
+		for _, dir := range c.inc { // a test that takes itself for one of perl's looks for all modules there
+			if _, err := os.Stat(dir); err == nil {
+				beside(dir, filepath.Join(c.dir, "lib"), "-rsn")
+			}
+		}
+		_ = os.Symlink(filepath.Join(of, "pod"), filepath.Join(c.top, "pod"))
 	}
 	if err := os.Mkdir(filepath.Join(c.top, "probe"), 0o700); err != nil {
 		c.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(c.top, "probe", "Probe.pm"), []byte(probes+"1;\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(c.top, "probe", "Probe.pm"), []byte("sub Probe::p {} "+probes+"1;\n"), 0o600); err != nil {
 		c.t.Fatal(err)
 	}
 }
+
+// says finds why a test did nothing: that it is skipped, or else the first line that is not of what it passed.
+var says = regexp.MustCompile(`(?m)^1\.\.0.*|^(?:[^\do\n].*|o[^k].*)`)
 
 var refused = regexp.MustCompile(`(?:Global symbol|syntax error|Can't redeclare|not allowed|Field \S+ is not accessible).*? at \S+ line (\d+)`)
 
@@ -282,10 +354,13 @@ func (c *checkout) run(file, out string, args ...string) string {
 	var said bytes.Buffer
 	cmd := exec.CommandContext(ctx, c.perl, append(args, "-I"+filepath.Join(c.dir, "probed"), "-I"+filepath.Join(c.top, "probe"), "-MProbe", file)...)
 	cmd.Dir, cmd.Env = c.dir, append(os.Environ(), "PROBES="+out)
-	if _, err := os.Stat(filepath.Join(c.dir, "t", "test.pl")); err == nil && c.dir == c.top { // perl's own are run in there
-		cmd.Dir = filepath.Join(c.dir, "t")
+	if _, err := os.Stat(filepath.Join(c.top, "t", "test.pl")); err == nil && !strings.HasPrefix(file, c.top+"/cpan/") { // perl's own are run in there
+		cmd.Dir = filepath.Join(c.top, "t")
 	}
-	cmd.Stderr = &said
+	if base := filepath.Base(filepath.Dir(c.from)); base != "cpan" { // so perl's own harness says it
+		cmd.Env = append(cmd.Env, "PERL_CORE=1", "PERL5LIB="+filepath.Join(c.top, "t")+":"+filepath.Join(c.top, "lib"))
+	}
+	cmd.Stdout, cmd.Stderr = &said, &said
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	end := func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // it, and what it started
 	cmd.Cancel, cmd.WaitDelay = end, time.Second
@@ -310,7 +385,7 @@ func must(b []byte, err error) []byte {
 
 // scalarOf finds what is asked for. A look through a reference would make what it leads to.
 var (
-	scalarOf   = regexp.MustCompile(`(?:^|[^\\$@%&\w>:])(\$[A-Za-z_]\w*(?:\[-?\d+\]|\{\w+\})?)([\[{]?)`)
+	scalarOf   = regexp.MustCompile(`(?:^|[^\\$@%&\w>:])(\$(?:::)?[A-Za-z_]\w*(?:::\w+)*(?:\[-?\d+\]|\{\w+\})?)([\[{]?)`)
 	ofClass    = regexp.MustCompile(`^(?:class|field|method|ADJUST)\b|^\{(?s:.*)\bclass [A-Z]`)
 	declaresIn = regexp.MustCompile(`\b(?:my|our|state|local)\b[^;=]*`)
 )
