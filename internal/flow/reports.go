@@ -521,7 +521,7 @@ func (a *Analysis) report(o Options, all []finding) {
 		worth := asked || m == Undef && !f.open && f.got&Scalar != Scalar // to be said if one line gives it
 		for _, x := range all {
 			if worth && x.got&m != 0 {
-				from = append(from, r.why(x.Operand, x.at, x.got&m)...)
+				from = append(from, r.why(x.Operand, x.at, x.got&m, !asked)...)
 			}
 		}
 		if m == unsure && f.got&^dirty == 0 && !f.open {
@@ -530,7 +530,7 @@ func (a *Analysis) report(o Options, all []finding) {
 		}
 		if worth && m == refused&^Undef { // what gives both what fits and what does not only leaves open which
 			for _, x := range all {
-				open := r.why(x.Operand, x.at, x.got&x.fits)
+				open := r.why(x.Operand, x.at, x.got&x.fits, false)
 				from = slices.DeleteFunc(from, func(c cause) bool { return slices.Contains(open, c) })
 			}
 		}
@@ -612,7 +612,7 @@ func (a *Analysis) say(f finding, bad Members, from int, hint string) {
 		d.Severity, d.Kept = source.Info, cmp.Or(d.Kept, strings.TrimSuffix(d.Message, onlySome))
 	}
 	if bad&Undef != 0 && from == 0 && !f.missing {
-		causes := a.run.why(f.Operand, f.at, Undef)
+		causes := a.run.why(f.Operand, f.at, Undef, false)
 		if i := slices.IndexFunc(causes, func(c cause) bool { return c.reason == started }); i >= 0 {
 			d.Severity = source.Info
 			d.Message += fmt.Sprintf(unlessGiven, a.run.vars[causes[i].v].name)

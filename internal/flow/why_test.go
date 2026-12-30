@@ -26,7 +26,7 @@ func whys(t *testing.T, src string, of Members) string {
 	var got []string
 	before := a.Type(0).String()
 	for _, id := range a.asked[0] {
-		for _, c := range a.run.why(a.run.ops[id].Args[0], id, of) {
+		for _, c := range a.run.why(a.run.ops[id].Args[0], id, of, false) {
 			line := 0
 			if c.end > 0 {
 				line = 1 + bytes.Count(full[:c.start], []byte("\n"))
@@ -142,7 +142,7 @@ func TestWhyOfEach(t *testing.T) {
 						continue
 					}
 					asked++
-					if len(r.why(o, OpID(id), of)) == 0 {
+					if len(r.why(o, OpID(id), of, false)) == 0 {
 						t.Errorf("%s: %q: nothing gives it %s", p.name, p.src[op.Start:min(op.End, len(p.src))], of)
 					}
 				}
@@ -175,7 +175,7 @@ func TestWhyUncalled(t *testing.T) {
 		}
 		for _, id := range a.asked[0] {
 			for _, of := range []Members{Undef, strLeaf} {
-				if got := a.run.why(a.run.ops[id].Args[0], id, of); !slices.ContainsFunc(got, func(c cause) bool { return c.reason == unseen || of == Undef && c.reason == absent }) {
+				if got := a.run.why(a.run.ops[id].Args[0], id, of, false); !slices.ContainsFunc(got, func(c cause) bool { return c.reason == unseen || of == Undef && c.reason == absent }) {
 					t.Errorf("%s: %v of %s, want that it is unseen, or not there", src, got, expr)
 				}
 			}

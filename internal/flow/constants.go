@@ -337,8 +337,8 @@ func (l *lowerer) constants(n node) (ok bool) {
 		} else {
 			list := l.listOf(n, l.each2(values), ListContext)
 			gives(list, ListContext)
-			gives(result(l.emit(n, Op{Kind: opTake, Args: []Operand{list}})), ScalarContext) // one value is that one
-			gives(l.made(n, one(Undef|Int)), ScalarContext)                                  // and more are counted
+			gives(result(l.emit(n, Op{Kind: opTake, Args: []Operand{list}})), ScalarContext)                // one value is that one
+			gives(result(l.emit(n, Op{Kind: opMade, Name: "some", Type: one(Undef | Int)})), ScalarContext) // and more are counted
 		}
 	}
 	return true

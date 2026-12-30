@@ -202,6 +202,15 @@ func TestReports(t *testing.T) {
 		{`my $o; $o->Foo::m;`, `error $o: Can't call method "m" on an undefined value`, plain},
 		{`my $h = {}; $h->{a}->m;`, `error $h->{a}: Can't call method "m" on an undefined value`, plain},
 		{`my $v = shift; my $n = fileno(\$v);`, "", plain}, // of a glob it is one to a handle
+		{`my $c = @ARGV; my $x; $x = 1 if $c; my $y = $x + 1;`, `info $x: left operand of "+": expected Num, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
+		{`my $r = [1, undef, 'a']; my ($p, $q, $n) = @$r; my $x = "$n";`, "", plain}, // which element it is, is not told apart
+		{`my @r = (undef, 2); my $i = 1 + @ARGV; my $x = "$r[$i]";`, "", plain},
+		{`my $h = {a => undef}; $h->{a} = 1 if @ARGV; my $x = "$h->{a}";`, `info $h->{a}: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
+		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, "", plain}, // a match that ran before says which group it has, mostly
+		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, `info $2: part of a string: expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, Options{WarnPossibleUndef: true}},
+		{`use constant PI => 4 * atan2(1, 1); my $x = 1 + PI;`, "", plain},
+		{`my $x = @ARGV ? undef : 'a'; my $n = ord chop($x .= 'ab');`, "", plain},
+		{`use Not::There; my $c = shift; my $x; $x = Not::There::f() if $c; my $y = $x + 1;`, "", plain}, // nothing is known of the rest
 		{`eval undef; eval 'x'; my $s; eval $s;`, "error undef: call to eval: argument 1 expects Str, got Undef\nerror $s: call to eval: argument 1 expects Str, got Undef", plain},
 		{`BEGIN { require './none.pl' } my $x = 'abc'; my $y = substr($x, 3, undef, 'xy');`, `info undef: call to substr: argument 3 expects Num, got Undef, unless ./none.pl, which is not found, changes that`, plain},
 		{`BEGIN { *CORE::GLOBAL::ord = sub {1} } my $x = ord(undef);`, "", plain},

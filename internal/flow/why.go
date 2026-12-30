@@ -123,8 +123,10 @@ func (r *run) asIs(op *Op, id OpID) value {
 // maxCauses is how many parts are looked at for one report. What is past them is not said, so a report says less.
 const maxCauses = 2000
 
-// why is where the members of that operand o has for operation at came from, in the order of the file.
-func (r *run) why(o Operand, at OpID, of Members) []cause {
+// why is where the members of that operand o has for operation at came from, in the order of the file. If told, only what
+// a program that takes that path is sure to read: no element that is one of several, of which another may be read, and no
+// group, whose match is mostly known to have been made by what the program did since.
+func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
 			return nil
@@ -155,6 +157,9 @@ func (r *run) why(o Operand, at OpID, of Members) []cause {
 			continue
 		}
 		seen[p] = true
+		if q := r.facts[p.fact].question; told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0) {
+			continue
+		}
 		x, ok := r.traced[trace{p, of}]
 		if !ok {
 			r.halt.step()
@@ -377,6 +382,7 @@ func (r *run) made(f factID, p position) cause {
 			c.reason = input
 		case op.Name == "groups":
 			c.reason = ofGroup(op.Type, undef)
+		case op.Name == "some": // of a list, whose length is not known
 		case !op.loses && op.Type.values().all().Members != Scalar:
 			c.reason = written
 		}
