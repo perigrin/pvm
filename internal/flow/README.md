@@ -335,10 +335,12 @@ These are lowered, and have a wide type:
 - `can` with the full name of a sub (`A->can("B::m")`, or `"B'm"`): a CodeRef or undef, and it says nothing of the object;
 - where the file calls `overload->import` in any form, each class may have any overload;
 - in a file with a `BEGIN` block, a sub may stand in the place of any builtin that gives way to one, and of any constant
-  sub, if the file anywhere writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
+  sub, if the file writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
   if it calls a method by such a name (`M->$m`), asks `can` for one, takes a sub by one (`\&{"M::$n"}`), or names an `import`
   or an `export`; and if it evaluates a text that is not known, or that has a `use`. A glob with its name in the text
-  (`*main::time`, `*{"main::time"}`) opens that one name. Which sub `BEGIN` calls, and how, is not asked: there are too many
+  (`*main::time`, `*{"main::time"}`) opens that one name. A glob or a text in the main part of the file, outside each sub,
+  block such as `BEGIN`, field, format and `use`, is not counted: it runs when perl has compiled the file, and has chosen
+  each builtin in it. Which sub `BEGIN` calls, and how, is not asked: there are too many
   ways to come to code. A glob that is only read (`${*$fh}{x}`, `*$fh{IO}`) is none of these. After a glob by a worked-out
   name, a class that is named by a bare word (`F->new`) may be a call of a sub with that name;
 - an `open` for writing to what may be a reference, and a `warn` where the file opens or replaces STDERR, write any
@@ -415,6 +417,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `import` of a package of the same file, as in `use lib do { $INC{'Own.pm'} = 1; () }; use Own;`; or in a
   handler of attributes (`MODIFY_CODE_ATTRIBUTES`). To count each `use` whose arguments may call a sub of the file as a
   `BEGIN` block made some 3,650 more operations of perl's library the widest type;
+- nor is it seen where a file runs its own main part before all of it is compiled, or runs it twice
+  (`BEGIN { require $0 unless $in++ }`, `do __FILE__ unless $in++;`), and that part puts a sub in the place of a builtin;
 - nor is it seen where the reference to the glob comes from a module (`my $r = Symbol::qualify_to_ref('time', 'main');
   $$r = sub {...}`), or where the entry of a package is given a glob that has an import
   (`BEGIN { $main::{time} = *Z::foo }`) or, in the place of a sub of the file, a sub (`BEGIN { $main::{c} = \&Z::zz }`): to look for each use of such an entry cost some 370 operations;

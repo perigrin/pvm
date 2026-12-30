@@ -233,7 +233,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			}
 		}
 		slices.Sort(at)
-		l.early.see(root, src, at, false)
+		l.early.see(root, src, at, false, false)
 		l.unnamed = l.unnamed || l.early.anyone || l.reimports || has("use_ok") || callsAny.Match(src) || named("import") || named("export") || named("export_to_level") || codeNamed.Match(src) ||
 			slices.ContainsFunc(l.index.after("can"), func(at int) bool {
 				return arrowBefore.Match(src[max(0, at-1000):at-len("can")]) && !aConstant.Match(src[at:])
@@ -375,6 +375,9 @@ var (
 	// globStart is a glob, or a multiplication, globNamed one with its last name, and globAssigned one that a text assigns to.
 	globStart = regexp.MustCompile(`^\*(?:\s|#.*\n)*[\w${:'^]`)
 	globNamed = regexp.MustCompile(`^\*(?:\s|#.*\n)*(?:(?:[\w:']*[:'])?(\w+)|\{\s*(?:'(?:\w*::)*(\w+)'|"(?:\w*::)*(\w+)")\s*\})`)
+	// maybeEarly is a part of a file that may run before all of it is compiled. An anonymous sub is one, as perl gives it to
+	// MODIFY_CODE_ATTRIBUTES while it compiles.
+	maybeEarly = regexp.MustCompile(`^(?:bare_statement_(?:utilize|field_declaration|format)|(?:sig)?subbody)$`)
 	// codeNamed is a reference to a sub by a name that may be worked out, and runsText what runs a text.
 	codeNamed = regexp.MustCompile(`\\\s*&\s*[{$]`)
 	runsText  = map[string]bool{"eval": true, "evalbytes": true, "CORE::eval": true, "CORE::evalbytes": true}
@@ -482,12 +485,13 @@ type globs struct {
 	anyone bool
 }
 
-// see adds the globs of src that start at the places at, each a `*` or an `eval`, which are in n. read is whether only a slot is read
-// of what n gives.
-func (g *globs) see(n node, src []byte, at []int, read bool) {
+// see adds the globs of src that start at the places at, each a `*` or an `eval`, which are in n. early is whether n
+// may run while perl compiles the file: the main part runs after that, when perl has chosen every builtin. read is whether only a slot is read of what n gives.
+func (g *globs) see(n node, src []byte, at []int, early, read bool) {
 	if len(at) == 0 {
 		return
 	}
+	early = early || maybeEarly.MatchString(n.Symbol())
 	switch r := n.Readings(); {
 	case r > 1: // as `$x->**` always has
 		for _, i := range at {
@@ -496,31 +500,33 @@ func (g *globs) see(n node, src []byte, at []int, read bool) {
 			}
 		}
 		return
-	case r == 0:
+	case r == 0 && early:
 		for _, i := range at { // a leaf: in a text, which may have code in it, or else a multiplication
 			if s := n.Symbol(); s != "PERLY_STAR" && s != "MULOP" && s != "POWOP" && globAssigned.Match(src[i:]) {
 				g.add(src[i:])
 			}
 		}
 		return
+	case r == 0:
+		return
 	}
 	how, _, _ := strings.Cut(rule(n, 0), " ::=")
 	of := how == "subscripted" || how == "gelem" // what stands first in it is only read
 	switch {
 	case how == "star":
-		if !read {
+		if early && !read {
 			g.add(src[n.Span().Start:n.Span().End])
 		}
 	case n.Children(0) == 1, how == "block", how == "stmtseq", how == "bare_statement_expression":
 	default:
 		read = how == "scalar" || how == "ary" || how == "hsh" || of
-		if how == "subscripted" && n.Child(0, 0).Symbol() == "gelem" && bytes.Contains(src[n.Child(0, 0).Span().End:n.Span().End], []byte("GLOB")) {
+		if early && how == "subscripted" && n.Child(0, 0).Symbol() == "gelem" && bytes.Contains(src[n.Child(0, 0).Span().End:n.Span().End], []byte("GLOB")) {
 			g.anyone = true // `*$x{GLOB}` is a reference to it
 		}
 	}
 	for i := range n.Children(0) {
 		c := n.Child(0, i)
-		if c.Readings() == 0 && len(at) > 0 && at[0] < c.Span().End && c.Symbol() != "BAREWORD" && c.Symbol() != "METHCALL0" && runsText[string(src[c.Span().Start:c.Span().End])] && !anEval.Match(src[at[0]:]) {
+		if early && c.Readings() == 0 && len(at) > 0 && at[0] < c.Span().End && c.Symbol() != "BAREWORD" && c.Symbol() != "METHCALL0" && runsText[string(src[c.Span().Start:c.Span().End])] && !anEval.Match(src[at[0]:]) {
 			g.text(string(src[c.Span().End:n.Span().End]))
 		}
 		end := 0
@@ -531,7 +537,7 @@ func (g *globs) see(n node, src []byte, at []int, read bool) {
 		for from < end && at[from] < c.Span().Start {
 			from++
 		}
-		g.see(c, src, at[from:end], read && (i == 0 || !of))
+		g.see(c, src, at[from:end], early, read && (i == 0 || !of))
 		at = at[end:]
 	}
 }
