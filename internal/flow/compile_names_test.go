@@ -5,6 +5,9 @@ package flow
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -584,6 +587,90 @@ func TestWordAfterBuiltin(t *testing.T) {
 }
 
 // TestNotes: what may be changed by something that was not read is a note that names it.
+// TestContainerSlots: what perl 5.42.0 and 5.44.0 say of an argument that is no array or hash where the builtin wants one,
+// and of an array or a hash where `length` and `defined` want a value. Each is run after `our (@a, @b, %h, $x);`.
+func TestContainerSlots(t *testing.T) {
+	const forbidden = "Experimental %s on scalar is now forbidden"
+	for _, x := range []struct{ src, want string }{
+		{"push(@a, 1)", ""}, {"push((@a), 1)", ""}, {"push(my @c, 1)", ""}, {"push(our @d, 1)", ""}, {"push(local @a, 1)", ""},
+		{"push(@$x, 1)", ""}, {"push(@{$x}, 1)", ""}, {"push($x->@*, 1)", ""}, {"push(1 ? @a : @b, 1)", ""}, {"push(+@a, 1)", ""},
+		{"push((my @c), 1)", ""}, {"push @{foo()}, 1; sub foo { [] }", ""}, {"use constant L => (1, 2); push(L, 1)", ""},
+		{"my $y = shift", ""}, {"keys %h", ""}, {"keys @a", ""}, {"keys %$x", ""}, {"keys $x->%*", ""}, {"keys @{$x}", ""},
+		{"sub push { 1 } CORE::push(@a, 1)", ""},
+		{"push($x, 1)", "error $x: " + fmt.Sprintf(forbidden, "push")},
+		{"push $x, 1", "error $x: " + fmt.Sprintf(forbidden, "push")},
+		{"push(($x), 1)", "error ($x): " + fmt.Sprintf(forbidden, "push")},
+		{"push(my $c, 1)", "error my $c: " + fmt.Sprintf(forbidden, "push")},
+		{"push($x[0], 1)", "error $x[0]: " + fmt.Sprintf(forbidden, "push")},
+		{"push($x->{k}, 1)", "error $x->{k}: " + fmt.Sprintf(forbidden, "push")},
+		{"push($$x, 1)", "error $$x: " + fmt.Sprintf(forbidden, "push")},
+		{"push(@a[0, 1], 1)", "error @a[0, 1]: " + fmt.Sprintf(forbidden, "push")},
+		{"push([1], 1)", "error [1]: " + fmt.Sprintf(forbidden, "push")},
+		{"push(\\@a, 1)", "error \\@a: " + fmt.Sprintf(forbidden, "push")},
+		{"push($x->m, 1)", "error $x->m: " + fmt.Sprintf(forbidden, "push")},
+		{"CORE::push($x, 1)", "error $x: " + fmt.Sprintf(forbidden, "push")},
+		{"my $y = pop $x", "error $x: " + fmt.Sprintf(forbidden, "pop")},
+		{"my $y = shift($x)", "error $x: " + fmt.Sprintf(forbidden, "shift")},
+		{"unshift $x, 1", "error $x: " + fmt.Sprintf(forbidden, "unshift")},
+		{"splice($x, 0, 1)", "error $x: " + fmt.Sprintf(forbidden, "splice")},
+		{"my @y = keys $x", "error $x: " + fmt.Sprintf(forbidden, "keys")},
+		{"my @y = values $x->{k}", "error $x->{k}: " + fmt.Sprintf(forbidden, "values")},
+		{"while (my ($k, $v) = each $x) { }", "error $x: " + fmt.Sprintf(forbidden, "each")},
+		{"push(%h, 1)", "error %h: Type of arg 1 to push must be array (not hash dereference)"},
+		{"push(%$x, 1)", "error %$x: Type of arg 1 to push must be array (not hash dereference)"},
+		{"push($x->%*, 1)", "error $x->%*: Type of arg 1 to push must be array (not hash dereference)"},
+		{"my %l; push(%l, 1)", "error %l: Type of arg 1 to push must be array (not private hash)"},
+		{"push(my %l, 1)", "error my %l: Type of arg 1 to push must be array (not private hash)"},
+		{"push('a', 1)", "error 'a': Type of arg 1 to push must be array (not constant item)"},
+		{"keys 1", "error 1: Type of arg 1 to keys must be hash or array (not constant item)"},
+		{"BEGIN { *CORE::GLOBAL::splice = sub { 1 } } splice($x, 0, 1)", ""},
+
+		{"length($x)", ""}, {"length($x[0])", ""}, {"length(@a[0, 1])", ""}, {"no warnings 'syntax'; length(@a)", ""}, {"no warnings; length(@a)", ""},
+		{"length(@a)", "warning @a: length() used on @a (did you mean \"scalar(@a)\"?)"},
+		{"length((@a))", "warning (@a): length() used on @a (did you mean \"scalar(@a)\"?)"},
+		{"length(my @l)", "warning my @l: length() used on @l (did you mean \"scalar(@l)\"?)"},
+		{"length @$x", "warning @$x: length() used on @array (did you mean \"scalar(@array)\"?)"},
+		{"length($x->@*)", "warning $x->@*: length() used on @array (did you mean \"scalar(@array)\"?)"},
+		{"length(%h)", "warning %h: length() used on %h (did you mean \"scalar(keys %h)\"?)"},
+		{"length(%$x)", "warning %$x: length() used on %hash (did you mean \"scalar(keys %hash)\"?)"},
+		{"no warnings 'misc'; length(@a)", "warning @a: length() used on @a (did you mean \"scalar(@a)\"?)"},
+
+		{"defined($x)", ""}, {"defined(@a[0, 1])", ""}, {"defined &f", ""},
+		{"defined(@a)", "error @a: Can't use 'defined(@array)' (Maybe you should just omit the defined()?)"},
+		{"defined @$x && 1", "error @$x: Can't use 'defined(@array)' (Maybe you should just omit the defined()?)"},
+		{"defined((@a))", "error (@a): Can't use 'defined(@array)' (Maybe you should just omit the defined()?)"},
+		{"defined(local @a)", "error local @a: Can't use 'defined(@array)' (Maybe you should just omit the defined()?)"},
+		{"defined(%h)", "error %h: Can't use 'defined(%hash)' (Maybe you should just omit the defined()?)"},
+	} {
+		src, got := "our (@a, @b, %h, $x);\n"+x.src+";\n", ""
+		for _, d := range reported(t, src) {
+			if d.Code == source.CodeTypeMismatch && (strings.Contains(d.Message, "used on") || strings.Contains(d.Message, "forbidden") || strings.Contains(d.Message, "must be") || strings.Contains(d.Message, "'defined(")) {
+				got += d.Severity.String() + " " + src[d.StartByte:d.EndByte] + ": " + d.Message
+			}
+		}
+		if got != x.want {
+			t.Errorf("%s:\n got %q\nwant %q", x.src, got, x.want)
+		}
+		perlSays(t, "no strict; use warnings; no warnings 'once', 'void'; "+src, x.want)
+	}
+}
+
+// perlSays asks each perl of PVM_FLOW_PERL, if there is one, whether it says of src as it compiles what want ends with, or
+// nothing.
+func perlSays(t *testing.T, src, want string) {
+	t.Helper()
+	_, text, _ := strings.Cut(want, ": ")
+	for _, perl := range filepath.SplitList(os.Getenv("PVM_FLOW_PERL")) {
+		cmd := exec.Command(perl, "-c", "-")
+		cmd.Stdin = strings.NewReader(src)
+		out, _ := cmd.CombinedOutput()
+		first, _, _ := strings.Cut(string(out), "\n")
+		if text == "" && first != "- syntax OK" || !strings.HasPrefix(first, text) || (cmd.ProcessState.ExitCode() != 0) != strings.HasPrefix(want, "error") {
+			t.Errorf("%s: %s says %q, want %q", perl, src, first, text)
+		}
+	}
+}
+
 func TestNotes(t *testing.T) {
 	notes(t, map[string]string{
 		"sub f ($) {1} f(1, 2);\n": "Too many arguments for main::f",

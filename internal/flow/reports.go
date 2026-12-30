@@ -117,6 +117,9 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 		switch {
 		case op.Name == "=~" && len(op.Args) > 0:
 			add(op.Args[0], types.Str, sideOf("left", "=~"))
+			if len(op.Args) == 2 && op.Args[1].end == op.End { // the pattern is a value, and not written with parts in it
+				add(op.Args[1], types.Str, sideOf("right", "=~"))
+			}
 		case op.Name == ".." && op.Context == ListContext: // its declaration says Str, as `'a' .. 'e'` is one
 			for i, o := range op.Args {
 				w, _ := takes(types.Str)

@@ -27,6 +27,9 @@ func TestReports(t *testing.T) {
 		{`my $u; my $x = $u == 1;`, `warning $u: left operand of "==": expected Num, got Undef`, plain},
 		{`my $u; my @x = 1 .. $u;`, `error $u: end of the range: expected Int, got Undef`, plain},
 		{`my $u; $u =~ /x/;`, `error $u: left operand of "=~": expected Str, got Undef`, plain},
+		{`my $re = undef; my $m = "x" =~ $re;`, `error $re: right operand of "=~": expected Str, got Undef`, plain},
+		{`my $re; my $m = "x" =~ /a$re/;`, ``, plain}, // perl warns; the parts of a pattern are not judged yet
+		{`my $re = qr/x/; my $m = "x" =~ $re; $m = "x" !~ "y"; my $s = "z"; $m = "x" =~ $s;`, ``, all},
 		{`my $x = "abc"; my $y = $x + 1;`, `warning $x: left operand of "+": expected Num, got Str`, plain},
 		{`my $x = "abc" * 2;`, `warning "abc": left operand of "*": expected Num, got Str`, plain},
 		{`my @l = (1, 2); my $x = "a" . $l[5];`, `error $l[5]: right operand of ".": expected Str, got Undef`, plain},
