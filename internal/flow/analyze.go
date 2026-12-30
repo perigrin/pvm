@@ -53,6 +53,7 @@ type Analysis struct {
 	methods  map[bodyID]bool     // the subs that are called as methods, with what they are called on first
 	reported map[said][]blockID  // the faults that were reported, each with the blocks that it was reported in
 	settled  map[node]int
+	live     []OpID // the operations that a report may be of, see operations
 	run      *run
 	asked    [][]OpID
 	list     []bool

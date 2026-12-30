@@ -459,6 +459,13 @@ func inARow(parts ...Type) Type {
 		if p.none() {
 			return Type{}
 		}
+		if p.list == nil && p.Members != Void && !all.loose && all.rest.none() && all.sure == len(all.at) && all.sure < maxPositions {
+			if all.at == nil {
+				all.at = make([]value, 0, min(len(parts), maxPositions))
+			}
+			all.at, all.sure = append(all.at, p.of(p.Members&^Void)), all.sure+1 // nothing else has this list yet
+			continue
+		}
 		next := p.values()
 		if !all.rest.none() {
 			more := next.all()

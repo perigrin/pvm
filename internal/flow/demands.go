@@ -28,8 +28,8 @@ type param struct {
 }
 
 // findDemands goes through all that reads a parameter as it was given. A call that hands one on asks what the sub it
-// calls asks, so it goes on until nothing is added.
-func (a *Analysis) findDemands() {
+// calls asks, so it goes on until nothing is added. It gives what each of the operations wants.
+func (a *Analysis) findDemands() [][]want {
 	r := a.run
 	a.demands, a.methods = map[bodyID][]demand{}, map[bodyID]bool{}
 	type key struct {
@@ -48,10 +48,19 @@ func (a *Analysis) findDemands() {
 		x := &r.ops[id]
 		return place{r.blocks[x.block].body, x.Start, x.End, x.Kind, x.Name}
 	}
-	copies := map[place][]OpID{}
+	last, was := map[int]OpID{}, make([]OpID, len(r.ops)) // the operations that start where one does, each after the one before it
 	for i := range r.ops {
-		p := placeOf(OpID(i))
-		copies[p] = append(copies[p], OpID(i))
+		at := r.ops[i].Start
+		was[i], last[at] = last[at]-1, OpID(i)+1
+	}
+	copies := func(id OpID) (out []OpID) {
+		p := placeOf(id)
+		for x := last[p.start] - 1; x >= 0; x = was[x] {
+			if placeOf(x) == p {
+				out = append(out, x)
+			}
+		}
+		return out
 	}
 	add := func(id OpID, d demand) bool {
 		r.walk()
@@ -68,19 +77,15 @@ func (a *Analysis) findDemands() {
 		if r.vars[w.v].reads == 0 { // else its type is what it is read as, and nothing tests it
 			d.sees &= t.Members
 		}
-		d.param, d.sure = p, d.sure && !w.open && r.always(copies[placeOf(id)])
+		d.param, d.sure = p, d.sure && !w.open && r.always(copies(id))
 		a.demands[p.body] = append(a.demands[p.body], d)
 		return true
 	}
-	each := func(do func(id OpID, op *Op)) {
-		for i := range r.ops {
-			if op := &r.ops[i]; !op.looks && r.reached(op.block) && !a.leftOut(OpID(i), op) {
-				do(OpID(i), op)
-			}
-		}
-	}
-	each(func(id OpID, op *Op) {
-		for _, w := range a.wants(id, op) {
+	wants := make([][]want, len(a.operations()))
+	for i, id := range a.operations() {
+		op := &r.ops[id]
+		wants[i] = a.wants(id, op)
+		for _, w := range wants[i] {
 			if _, _, ok := r.param(w.Operand, id); !ok {
 				continue
 			}
@@ -95,7 +100,7 @@ func (a *Analysis) findDemands() {
 			}
 			add(id, demand{want: w, line: a.lineOf(op.Start), how: readText(w.says, a.around(op, w)), sees: everything, sure: true})
 		}
-	})
+	}
 	type call struct {
 		id   OpID
 		b    bodyID
@@ -103,12 +108,13 @@ func (a *Analysis) findDemands() {
 		told int // how many of the demands of b it has handed on
 	}
 	var calls []call
-	each(func(id OpID, op *Op) {
+	for _, id := range a.operations() {
+		op := &r.ops[id]
 		if b, args := r.ownSub(id, op); b != none {
 			calls = append(calls, call{id, b, args, 0})
 			a.methods[b] = a.methods[b] || op.method && !r.bodies[b].ofClass
 		}
-	})
+	}
 	for more := true; more; {
 		more = false
 		for i := range calls {
@@ -134,6 +140,7 @@ func (a *Analysis) findDemands() {
 			return 1
 		})
 	}
+	return wants
 }
 
 func (a *Analysis) lineOf(at int) int { return 1 + bytes.Count(a.names.src[:at], []byte("\n")) }

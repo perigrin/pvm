@@ -327,13 +327,9 @@ func (a *Analysis) judge(o Options) {
 		says       wording
 	}
 	found, order := map[place][]finding{}, []place(nil)
-	a.findDemands()
-	for i := range r.ops {
-		id, op := OpID(i), &r.ops[i]
-		if op.looks || !r.reached(op.block) || a.leftOut(id, op) {
-			continue
-		}
-		wants := a.wants(id, op)
+	wants := a.findDemands()
+	for i, id := range a.operations() {
+		op := &r.ops[id]
 		for _, f := range a.ofCall(id, op) {
 			p := place{f.start, f.end, f.says}
 			if found[p] == nil {
@@ -341,7 +337,7 @@ func (a *Analysis) judge(o Options) {
 			}
 			found[p] = append(found[p], f)
 		}
-		for _, w := range wants {
+		for _, w := range wants[i] {
 			if a.atCalls(w, id) || a.noValue(w.Operand) {
 				continue
 			}
@@ -380,6 +376,19 @@ func (a *Analysis) noValue(o Operand) bool {
 	}
 	f, ok := a.run.meets(wants[0], o.op)
 	return ok && (f.certain || f.got&^Object == 0) || a.noValue(op.Args[0])
+}
+
+// operations are those of the program that a run comes to, in a reading that perl takes.
+func (a *Analysis) operations() []OpID {
+	if a.live == nil {
+		a.live = make([]OpID, 0, len(a.run.ops))
+		for i := range a.run.ops {
+			if op := &a.run.ops[i]; !op.looks && a.run.reached(op.block) && !a.leftOut(OpID(i), op) {
+				a.live = append(a.live, OpID(i))
+			}
+		}
+	}
+	return a.live
 }
 
 // leftOut is whether op is in a reading that perl does not take, or in one of several that nothing settles.

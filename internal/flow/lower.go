@@ -168,6 +168,9 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		src: src, file: src, index: index, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, entered: map[string]bool{}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, maybeSubs: map[varID]bool{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
+	if loaded.File != nil && loaded.File.Stream != nil { // most files come to two operations for three tokens
+		l.ops = make([]Op, 0, 64+len(loaded.File.Stream.Tokens)*2/3)
+	}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
 	})
@@ -181,7 +184,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.followsTies = !has("tied") && !has("TIEHANDLE") && !slices.ContainsFunc(ties, func(at int) bool { return !tiesScalar.Match(src[at:]) })
 	l.tying = !l.followsTies || has("dbmopen")
 	l.keyed = l.tying
-	l.ties = has("tie") && tiesOld.Match(src)
+	l.ties = slices.ContainsFunc(ties, func(at int) bool { return tiesOld.Match(src[at:]) })
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
 	uses := l.index.after("use")
@@ -431,7 +434,7 @@ var (
 	aConstant = regexp.MustCompile(`^\s*\(?\s*(?:'\w+'|"\w+")\s*[^.\sx]`)
 	// arrowBefore is the arrow of a method call, with what may stand before the name.
 	arrowBefore = regexp.MustCompile(`->(?:\s|#.*\n)*$`)
-	tiesOld     = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	tiesOld     = regexp.MustCompile(`^\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // words finds the words of a text, each a run of ASCII letters, digits and `_`, by a hash of them. One pass over the text
@@ -704,7 +707,7 @@ func (l *lowerer) add(op Op) OpID {
 		}
 	}
 	l.halt.step()
-	if len(l.ops) == cap(l.ops) { // append adds a quarter, and copies each large operation five times on the way
+	if len(l.ops) == cap(l.ops) { // append adds a quarter each time, and an operation is large
 		l.ops = slices.Grow(l.ops, len(l.ops)+64)
 	}
 	l.ops = append(l.ops, op)

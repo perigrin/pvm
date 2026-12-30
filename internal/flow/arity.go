@@ -94,12 +94,8 @@ func (a *Analysis) agreed(code string, of func(id OpID, op *Op, say func(start, 
 		text string
 	}
 	said, order := map[place]report{}, []place(nil)
-	for i := range a.run.ops {
-		id, op := OpID(i), &a.run.ops[i]
-		if op.looks || !a.run.reached(op.block) || a.leftOut(id, op) {
-			continue
-		}
-		of(id, op, func(start, end int, how source.Severity, text string) {
+	for _, id := range a.operations() {
+		of(id, &a.run.ops[id], func(start, end int, how source.Severity, text string) {
 			p, x := place{start, end}, report{how, text}
 			if was, ok := said[p]; !ok {
 				order = append(order, p)
