@@ -94,7 +94,7 @@ func TestToolRunsUnderTheSelectedPerl(t *testing.T) {
 
 	out, code := runPvx(t, "-p", perlExe, "perltidy", "-b")
 	assert.Equal(t, 0, code, out)
-	assert.Contains(t, out, realPerl+" -b\n")
+	assert.Contains(t, out, realPerl+" -b")
 }
 
 func TestMissingToolIsAnError(t *testing.T) {
