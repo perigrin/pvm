@@ -4,11 +4,13 @@
 package psc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"unicode/utf8"
 
 	"tamarou.com/pvm/internal/config"
 )
@@ -16,27 +18,30 @@ import (
 // formatSlot lets one document at a time be formatted, outside parseSlots, so that no parse waits for one.
 var formatSlot = make(chan struct{}, 1)
 
-// formatting is a request to format the document at uri that is not answered yet.
+// formatting is a request to format the document at uri that is not answered yet. Whoever takes it out of the handler's
+// formats answers it, holding formatsMu, so that it is answered once, and never after a message that ends it is handled.
 type formatting struct {
+	id   *json.RawMessage
 	uri  string
-	stop context.CancelCauseFunc
+	stop context.CancelFunc
 }
 
-// Why a request to format is stopped.
-var (
-	errCancelled = errors.New("cancelled")
-	errModified  = errors.New("the text was changed while psc was formatting it")
-)
-
-// stopFormats stops the requests that which picks, by their id, because of why.
-func (h *handler) stopFormats(why error, which func(id string, f formatting) bool) {
+// stopFormats stops the requests that which picks, and answers them with the error code and why.
+func (h *handler) stopFormats(code int, why string, which func(f *formatting) bool) {
 	h.formatsMu.Lock()
 	defer h.formatsMu.Unlock()
 	for id, f := range h.formats {
-		if which(id, f) {
-			f.stop(why)
+		if which(f) {
+			delete(h.formats, id)
+			f.stop()
+			h.transport.sendError(f.id, code, why)
 		}
 	}
+}
+
+// textGone stops the requests to format the text the editor held at uri until now.
+func (h *handler) textGone(uri string) {
+	h.stopFormats(codeContentModified, "the text was changed while psc was formatting it", func(f *formatting) bool { return f.uri == uri })
 }
 
 // handleCancel handles $/cancelRequest. Only a request to format is ever answered later than the next message is read.
@@ -45,7 +50,7 @@ func (h *handler) handleCancel(msg *jsonRPCMessage) error {
 	if err := json.Unmarshal(msg.Params, &params); err != nil {
 		return nil
 	}
-	h.stopFormats(errCancelled, func(id string, _ formatting) bool { return id == string(params.ID) })
+	h.stopFormats(codeRequestCancelled, "cancelled", func(f *formatting) bool { return string(*f.id) == string(params.ID) })
 	return nil
 }
 
@@ -67,36 +72,34 @@ func (h *handler) handleFormatting(msg *jsonRPCMessage) error {
 		h.transport.sendResponse(msg.ID, nil)
 		return nil
 	}
-	ctx, stop := context.WithCancelCause(context.Background())
-	id := string(*msg.ID)
+	ctx, stop := context.WithCancel(context.Background())
+	f := &formatting{msg.ID, uri, stop}
 	h.formatsMu.Lock()
-	h.formats[id] = formatting{uri, stop}
+	h.formats[string(*f.id)] = f
 	h.formatsMu.Unlock()
 	go func() {
-		out, err := h.server.format(ctx, uri, text.Text)
-		h.formatsMu.Lock()
-		delete(h.formats, id)
-		h.formatsMu.Unlock()
-		why := context.Cause(ctx)
-		stop(nil)
-		switch {
-		case why == errModified:
-			h.transport.sendError(msg.ID, codeContentModified, why.Error())
-		case why != nil:
-			h.transport.sendError(msg.ID, codeRequestCancelled, why.Error())
-		case err != nil:
+		defer stop()
+		var result any
+		var note string
+		if out, err := h.server.format(ctx, uri, text.Text); err == nil {
+			result = textEdits(text, out)
+		} else if ctx.Err() == nil {
 			path, ok := uriPath(uri)
 			if !ok {
 				path = uri
 			}
-			h.transport.sendNotification("window/logMessage", lspLogMessageParams{
-				Type:    lspSeverityInformation,
-				Message: "psc fmt: " + leftAlone(path, text.Text, err),
-			})
-			h.transport.sendResponse(msg.ID, nil)
-		default:
-			h.transport.sendResponse(msg.ID, textEdits(text, out))
+			note = "psc fmt: " + leftAlone(path, text.Text, err)
 		}
+		h.formatsMu.Lock()
+		defer h.formatsMu.Unlock()
+		if h.formats[string(*f.id)] != f {
+			return // it is answered
+		}
+		delete(h.formats, string(*f.id))
+		if note != "" {
+			h.transport.sendNotification("window/logMessage", lspLogMessageParams{Type: lspSeverityInformation, Message: note})
+		}
+		h.transport.sendResponse(f.id, result)
 	}()
 	return nil
 }
@@ -112,6 +115,10 @@ func (s *LSPServer) buffer(uri string) (text *Document) {
 // format is text, that of the document at uri, as psc fmt formats it with the settings of the file's directory, or, for
 // one that is no file's, of the directory psc runs in. It ends with ctx.
 func (s *LSPServer) format(ctx context.Context, uri string, text []byte) (out []byte, err error) {
+	if bytes.Count(text, []byte("\r")) != bytes.Count(text, []byte("\r\n")) {
+		// shortcut: Document counts no line there, so edits would be misplaced; format it once Document does.
+		return nil, errors.New(`it has a \r that no \n follows, a line end to the editor and none to psc`)
+	}
 	select {
 	case formatSlot <- struct{}{}:
 	case <-ctx.Done():
@@ -136,6 +143,19 @@ func (s *LSPServer) format(ctx context.Context, uri string, text []byte) (out []
 func textEdits(from *Document, to []byte) []lspTextEdit {
 	edits := []lspTextEdit{}
 	a, b := from.Text, to
+	var at int
+	var p lspPosition
+	// position is ByteToPosition(off) for an off no less than the last, and counts on from that one.
+	position := func(off int) lspPosition {
+		for at < off {
+			r, size := utf8.DecodeRune(a[at:])
+			at += size
+			if p.Character += utf16Width(r); r == '\n' {
+				p = lspPosition{Line: p.Line + 1}
+			}
+		}
+		return p
+	}
 	for i, j := 0, 0; i < len(a) || j < len(b); i, j = i+1, j+1 {
 		m, n := blankEnd(a, i), blankEnd(b, j)
 		if (m < len(a)) != (n < len(b)) || m < len(a) && a[m] != b[n] {
@@ -157,7 +177,7 @@ func textEdits(from *Document, to []byte) []lspTextEdit {
 		}
 		if start < end || j < last {
 			edits = append(edits, lspTextEdit{
-				Range:   lspRange{Start: from.ByteToPosition(uint32(start)), End: from.ByteToPosition(uint32(end))},
+				Range:   lspRange{Start: position(start), End: position(end)},
 				NewText: string(b[j:last]),
 			})
 		}

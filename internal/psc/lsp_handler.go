@@ -32,7 +32,7 @@ type handler struct {
 
 	// formats holds each file being formatted, by the request's id.
 	formatsMu sync.Mutex
-	formats   map[string]formatting
+	formats   map[string]*formatting
 }
 
 // newHandler creates a handler wired to the given server and transport.
@@ -43,7 +43,7 @@ func newHandler(server *LSPServer, tr *transport) *handler {
 		transport: tr,
 		exitFn:    func(int) {}, // replaced by os.Exit in production
 		noted:     map[string]bool{},
-		formats:   map[string]formatting{},
+		formats:   map[string]*formatting{},
 	}
 	server.publish = h.published
 	return h
@@ -57,6 +57,7 @@ func (h *handler) handle(msg *jsonRPCMessage) error {
 	// "exit" is always handled — it is valid both before initialize and
 	// after shutdown.
 	if msg.Method == "exit" {
+		h.transport.close()
 		if h.isShutdown {
 			h.exitFn(0)
 		} else {
@@ -147,7 +148,7 @@ func (h *handler) handleInitialize(msg *jsonRPCMessage) error {
 // until the subsequent "exit" notification is received.
 func (h *handler) handleShutdown(msg *jsonRPCMessage) error {
 	h.isShutdown = true
-	h.stopFormats(errCancelled, func(string, formatting) bool { return true })
+	h.stopFormats(codeRequestCancelled, "server is shutting down", func(*formatting) bool { return true })
 	h.server.Shutdown()
 	h.transport.sendResponse(msg.ID, nil)
 	return nil
@@ -214,6 +215,7 @@ func (h *handler) handleDidOpen(msg *jsonRPCMessage) error {
 	}
 
 	td := params.TextDocument
+	h.textGone(td.URI)
 	h.server.open(td.URI, td.Version, []byte(td.Text))
 	return nil
 }
@@ -232,7 +234,7 @@ func (h *handler) handleDidChange(msg *jsonRPCMessage) error {
 	}
 
 	td := params.TextDocument
-	h.stopFormats(errModified, func(_ string, f formatting) bool { return f.uri == td.URI })
+	h.textGone(td.URI)
 	h.server.change(td.URI, td.Version, []byte(params.ContentChanges[0].Text))
 	return nil
 }
@@ -248,7 +250,7 @@ func (h *handler) handleDidClose(msg *jsonRPCMessage) error {
 	}
 
 	uri := params.TextDocument.URI
-	h.stopFormats(errModified, func(_ string, f formatting) bool { return f.uri == uri })
+	h.textGone(uri)
 	h.server.CloseDocument(uri)
 	h.transport.sendNotification("textDocument/publishDiagnostics", lspPublishDiagnosticsParams{
 		URI:         uri,

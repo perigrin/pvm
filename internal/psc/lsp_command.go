@@ -30,6 +30,7 @@ func newLSPCommand() *cobra.Command {
 			for {
 				msg, err := tr.readMessage()
 				if err != nil {
+					tr.close()
 					return err
 				}
 				if err := h.handle(msg); err != nil {

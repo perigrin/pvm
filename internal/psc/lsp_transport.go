@@ -40,6 +40,7 @@ type transport struct {
 	reader *bufio.Reader
 	writer io.Writer
 	mu     sync.Mutex
+	closed bool // nothing more is written
 }
 
 // newTransport wraps r and w in a transport ready for LSP message exchange.
@@ -151,9 +152,19 @@ func (t *transport) send(msg *jsonRPCMessage) {
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
 
 	_, _ = io.WriteString(t.writer, header)
 	_, _ = t.writer.Write(data)
+}
+
+// close ends the output, once a message that is being written is whole.
+func (t *transport) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closed = true
 }
 
 // mustMarshal marshals v to a json.RawMessage. If v is nil or marshalling

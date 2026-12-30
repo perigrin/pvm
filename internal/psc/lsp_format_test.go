@@ -7,12 +7,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -191,6 +194,9 @@ func TestLSPFormatting(t *testing.T) {
 		for text, why := range map[string]string{
 			"go( );\nif (\n":                   "syntax error",
 			"use Unk; $y = unk / 2; $x / 3;\n": "a pattern",
+			// The editor counts a line there, and Document none.
+			"# a\rb\ngo( 3 );\n": `a \r that no \n follows`,
+			"go( 3 );\r\r\n":     `a \r that no \n follows`,
 		} {
 			c := newFormatClient(t)
 			c.open(uri, text)
@@ -213,41 +219,6 @@ func TestLSPFormatting(t *testing.T) {
 		assert.Equal(t, []lspTextEdit{at(0, 3, 4, "")}, c.edits(2))
 	})
 
-	t.Run("others are answered meanwhile, and it stops", func(t *testing.T) {
-		symbols := func(c *formatClient, id int) {
-			c.send(id, "textDocument/documentSymbol", lspDocumentSymbolParams{lspTextDocumentIdentifier{uri}})
-			assert.Nil(t, c.answer(id).Error)
-		}
-		for name, c := range map[string]struct {
-			method string
-			params any
-			code   int
-		}{
-			"cancelled": {"$/cancelRequest", json.RawMessage(`{"id":2}`), codeRequestCancelled},
-			"changed": {"textDocument/didChange", lspDidChangeParams{lspVersionedTextDocumentIdentifier{uri, 2},
-				[]lspTextDocumentContentChangeEvent{{Text: "go(  );\n"}}}, codeContentModified},
-			"closed": {"textDocument/didClose", lspDidCloseParams{lspTextDocumentIdentifier{uri}}, codeContentModified},
-			"shut":   {"shutdown", nil, codeRequestCancelled},
-		} {
-			t.Run(name, func(t *testing.T) {
-				e := newFormatClient(t)
-				e.open(uri, "go( );\n")
-				formatSlot <- struct{}{} // another file is being formatted
-				defer func() { <-formatSlot }()
-				e.format(2, uri)
-				symbols(e, 3)
-				id := 0
-				if name == "shut" {
-					id = 4
-				}
-				e.send(id, c.method, c.params)
-				msg := e.answer(2)
-				require.NotNil(t, msg.Error)
-				assert.Equal(t, c.code, msg.Error.Code)
-			})
-		}
-	})
-
 	t.Run("while it is read", func(t *testing.T) {
 		c, _ := newChartChecker(path, nil, NewLSPServer().Options)
 		stopped := errors.New("stopped")
@@ -264,6 +235,108 @@ func TestLSPFormatting(t *testing.T) {
 			assert.Equal(t, stopped, err)
 		}
 	})
+}
+
+// TestLSPFormattingStops: once the server has handled a message that ends a request to format, the request is answered,
+// once, wherever it was. Else what follows on the wire could be edits of a text that is gone, or nothing.
+func TestLSPFormattingStops(t *testing.T) {
+	const uri = "file:///t.pl"
+	doc := lspTextDocumentIdentifier{uri}
+	for name, c := range map[string]struct {
+		method string
+		params any
+		code   int
+	}{
+		"cancelled": {"$/cancelRequest", json.RawMessage(`{"id":2}`), codeRequestCancelled},
+		"changed": {"textDocument/didChange", lspDidChangeParams{lspVersionedTextDocumentIdentifier{uri, 2},
+			[]lspTextDocumentContentChangeEvent{{Text: "go(  );\n"}}}, codeContentModified},
+		"closed":   {"textDocument/didClose", lspDidCloseParams{doc}, codeContentModified},
+		"reopened": {"textDocument/didOpen", lspDidOpenParams{lspTextDocumentItem{URI: uri, Version: 1, Text: "go(  );\n"}}, codeContentModified},
+		"shut":     {"shutdown", nil, codeRequestCancelled},
+	} {
+		for _, waits := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, waiting %v", name, waits), func(t *testing.T) {
+				h, out := newTestHandler(t)
+				defer h.server.Shutdown()
+				h.initialized = true
+				handle := func(id, method string, params any) string {
+					msg := &jsonRPCMessage{JSONRPC: "2.0", Method: method, Params: mustMarshal(params)}
+					if id != "" {
+						raw := json.RawMessage(id)
+						msg.ID = &raw
+					}
+					require.NoError(t, h.handle(msg))
+					h.transport.mu.Lock()
+					defer h.transport.mu.Unlock()
+					return out.String()
+				}
+				openDoc(t, h, out, uri, strings.Repeat("go( 1 );\n", 2000))
+				formatSlot <- struct{}{} // another file is being formatted
+				handle("2", "textDocument/formatting", lspFormattingParams{doc})
+				handle("3", "textDocument/formatting", lspFormattingParams{doc})
+				if waits {
+					defer func() { <-formatSlot }()
+					assert.Contains(t, handle("4", "textDocument/documentSymbol", lspDocumentSymbolParams{doc}), `"id":4,`, "others are answered meanwhile")
+				} else {
+					<-formatSlot
+					formatSlot <- struct{}{} // perhaps one is formatted, and its edits are being made
+					<-formatSlot
+				}
+				id := ""
+				if name == "shut" {
+					id = "5"
+				}
+				wrote := handle(id, c.method, c.params)
+				assert.Equal(t, 1, strings.Count(wrote, `"id":2,`))
+				if name != "cancelled" {
+					assert.Equal(t, 1, strings.Count(wrote, `"id":3,`))
+				}
+				if waits {
+					assert.Contains(t, wrote, fmt.Sprintf(`"id":2,"error":{"code":%d,`, c.code))
+				}
+			})
+		}
+	}
+}
+
+// slowWriter takes a message's body only once exited is closed, or a while has gone by.
+type slowWriter struct {
+	began, exited chan struct{}
+	whole         atomic.Bool
+}
+
+func (w *slowWriter) Write(p []byte) (int, error) {
+	if bytes.HasPrefix(p, []byte("{")) {
+		close(w.began)
+		select {
+		case <-w.exited:
+		case <-time.After(50 * time.Millisecond):
+		}
+		w.whole.Store(true)
+	}
+	return len(p), nil
+}
+
+func TestLSPExitLeavesNoHalfMessage(t *testing.T) {
+	w := &slowWriter{began: make(chan struct{}), exited: make(chan struct{})}
+	h := newHandler(NewLSPServer(), newTransport(nil, w))
+	h.exitFn = func(int) {
+		assert.True(t, w.whole.Load())
+		close(w.exited)
+	}
+	go h.transport.sendNotification("window/logMessage", nil)
+	<-w.began
+	require.NoError(t, h.handle(&jsonRPCMessage{Method: "exit"}))
+	h.transport.sendNotification("window/logMessage", nil) // begins no other: it would close began again
+}
+
+func TestTextEditsOnOneLine(t *testing.T) {
+	const n = 16000
+	began := time.Now()
+	edits := textEdits(NewDocument([]byte(strings.Repeat("f( 1 );", n))), []byte(strings.Repeat("f(1);", n)))
+	assert.Less(t, time.Since(began), 2*time.Second, "it takes some milliseconds, unless each edit counts from the line's start")
+	require.Len(t, edits, 2*n)
+	assert.Equal(t, at(0, 7*(n-1)+4, 7*(n-1)+5, ""), edits[2*n-1])
 }
 
 func TestTextEdits(t *testing.T) {
