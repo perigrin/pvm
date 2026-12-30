@@ -652,7 +652,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		name, block, args := l.text(k[0]), k[len(k)/2], k[len(k)-1]
 		if len(k) == 5 {
 			args = k[3]
-			if at := block.Span().End; name == "sort" && wordly(l.text(block)) && at < len(l.src) && l.src[at] == '(' {
+			if at := block.Span().End; name == "sort" && wordly(strings.TrimPrefix(l.text(block), "::")) && at < len(l.src) && l.src[at] == '(' {
 				// sort(f(1), 2) sorts what f gives. The chart reads f as the comparison: this works round issue 30c2ba1c.
 				all := split(down(args, false))
 				x := l.call(n, l.exprs(all[0]), ListContext, l.text(block))

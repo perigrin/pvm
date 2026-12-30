@@ -129,6 +129,7 @@ func TestWhatIsFound(t *testing.T) {
 		"write opens a handle in an object":                          "package A; use overload '*{}' => sub { $_[0]{v} = []; *STDOUT{IO} }; package main; my $o = bless { v => 1 }, 'A'; eval { write $o }; my $x = $o->{v};\n#: $x  Scalar",
 		"a test of a file after another":                             "package A; use overload '-X' => sub { [] }; package main; my $o = bless [], 'A'; my $x = -d -r $o;\n#: $x  Undef | Str | False | DualVar | Glob | ArrayRef",
 		"BEGIN ties to a class that gives one by a name in a string": "package T; sub TIESCALAR { no strict 'refs'; *{\"main::hex\"} = sub { [] }; bless [] } package main; my $t; BEGIN { tie $t, 'T' } my $x = hex 'a';\n#: $x  Scalar",
+		"sort of what a sub of main gives":                           "sub f { ({}, $_[0]) } package Z; my $x = (sort(::f(5)))[0];\n#: $x  Int | HashRef",
 		"BEGIN calls what a can gives":                               "package R; sub inst { no strict 'refs'; my $n = 'hex'; *{\"main::$n\"} = sub { [] } } package main; BEGIN { R->can('in' . 'st')->() } my $x = hex 'a';\n#: $x  Scalar",
 		"exists of a sub by no name":                                 "my $f; my $x = exists &$f ? 1 : [];\n#: $x  Int | ArrayRef",
 		"defined of what a sub gives":                                "our $z = 1; sub f { $z = []; { k => 1 } } my $x = defined &f->{k}; my $y = $z;\n#: $y  Int | ArrayRef",
