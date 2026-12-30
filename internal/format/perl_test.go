@@ -68,9 +68,9 @@ func TestPerl(t *testing.T) {
 		}
 		var pairs []pair
 		faults := 0 // of random programs: psc then says so and leaves the file, which is safe
-		add := func(name, src string) {
-			if out, err := format(src); err == nil {
-				pairs = append(pairs, pair{name, src, out})
+		add := func(name, src string, long int) {
+			if out, err := formatAt(src, long); err == nil {
+				pairs = append(pairs, pair{fmt.Sprintf("%s at %d", name, long), src, out})
 			} else if strings.Contains(err.Error(), "fault") && strings.HasPrefix(name, "random") {
 				faults++
 			} else if strings.Contains(err.Error(), "fault") {
@@ -80,10 +80,13 @@ func TestPerl(t *testing.T) {
 		given := 0
 		for _, p := range strings.Split(string(text), "==== ")[1:] {
 			name, src, _ := strings.Cut(p, "\n")
-			add(name, src)
+			for _, long := range lengths {
+				add(name, src, long)
+			}
 			// Each statement by itself too, since perl refuses a program for one it does not know.
 			for _, line := range strings.Split(src, "; ") {
-				add(name, line+";\n")
+				add(name, line+";\n", 0)
+				add(name, line+";\n", 10)
 			}
 			given++
 		}
@@ -92,7 +95,7 @@ func TestPerl(t *testing.T) {
 			n = 20000
 		}
 		for i := range n {
-			add(fmt.Sprintf("random program %d", i), randomProgram(r))
+			add(fmt.Sprintf("random program %d", i), randomProgram(r), lengths[i%len(lengths)])
 		}
 		read := 0
 		for i, out := range deparsed(t, perl, pairs) {
@@ -115,7 +118,11 @@ func TestPerl(t *testing.T) {
 	})
 
 	t.Run("corpora", func(t *testing.T) {
-		files := make(chan string)
+		type file struct {
+			path string
+			long int
+		}
+		files := make(chan file)
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		same, not := 0, 0
@@ -124,8 +131,9 @@ func TestPerl(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				dir := t.TempDir()
-				for path := range files {
-					was, read := deparsedFile(t, perl, dir, path)
+				for f := range files {
+					path := fmt.Sprintf("%s at %d", f.path, f.long)
+					was, read := deparsedFile(t, perl, dir, f.path, f.long)
 					mu.Lock()
 					switch {
 					case !read:
@@ -145,8 +153,13 @@ func TestPerl(t *testing.T) {
 				continue
 			}
 			err := filepath.WalkDir(c.dir, func(path string, d fs.DirEntry, err error) error {
-				if err == nil && !d.IsDir() && perlFile(path) && (all || sumOf(path)%(3*c.share) == 0) {
-					files <- path
+				if err != nil || d.IsDir() || !perlFile(path) || !all && sumOf(path)%(3*c.share) != 0 {
+					return err
+				}
+				for k, long := range lengths {
+					if all || int(sumOf(path)/3/c.share)%len(lengths) == k {
+						files <- file{path, long}
+					}
 				}
 				return err
 			})
@@ -195,15 +208,15 @@ func deparsed(t *testing.T, perl string, pairs []pair) [][2]string {
 	return got
 }
 
-// deparsedFile is how perl reads the file at path otherwise once it is formatted, "" for not at all, and whether psc
+// deparsedFile is how perl reads the file at path otherwise once it is formatted at long characters, "" for not at all, and whether psc
 // changes it and perl compiles it. A copy without __LINE__ is read, since that changes by design.
-func deparsedFile(t *testing.T, perl, dir, path string) (string, bool) {
+func deparsedFile(t *testing.T, perl, dir, path string, long int) (string, bool) {
 	src, err := load.ReadSource(path)
 	if err != nil {
 		return "", false
 	}
 	before := strings.ReplaceAll(string(src), "__LINE__", "12345678")
-	after, err := format(before)
+	after, err := formatAt(before, long)
 	if err != nil || after == before {
 		return "", false
 	}
@@ -242,7 +255,7 @@ var (
 	terms = strings.Split("$x|$y|@x|%h|$h{a}|$x[0]|$#x|$#{$r}|$#$r|@{$r}|@{foo}|@{shift}|@$r|%$r|${$r}|$$r[0]|$r->{a}|$r->[1]|"+
 		"foo|foo($x)|foo $x|foo(@x)|one $x|one($x)|none|none()|1|.5|1.|1.5|0x1f|1e3|'a'|\"$x a\"|q(a)|-e $x|-e($x)|-foo|time|shift|"+
 		"/a/|m{a}x|<STDIN>|<$x>|[1,2]|{a=>1}|{}|sub {$x}|(1)|($x,$y)|do {1}|sort foo @x|sort(foo(@x))|sort foo(@x)|sort {$a} @x|"+
-		"map {$_} @x|map(foo($_),@x)|grep {$_ => 1} @x|join(',',@x)|join $x,@x|$$|$;|$&|$-|$+|$.|@-|%+|\\$x|\\@x|&foo|&$r|*foo|defined $x|"+
+		"map {$_} @x|map(foo($_),@x)|grep {$_ => 1} @x|map lc,grep /a/,@x|map {$_} grep {$_} @x|sort foo map {$_} @x,1|reverse sort {$a} grep foo($_,1),@x|sort $x map {$_} %h|join(',',@x)|join $x,@x|$$|$;|$&|$-|$+|$.|@-|%+|\\$x|\\@x|&foo|&$r|*foo|defined $x|"+
 		"ref $x|Foo->new|new Foo(1)|new Foo|v1.2|qw(a b)|my $z|undef|print $x|print {$x} 1|print(1)|return|eval {1}|print $x# c\n|system $x|print ${x}|Other::foo|Other::foo $x|Other::none|blk {1} 2|lc", "|")
 	between = strings.Fields("+ - * / % x . ** << >> < > <= >= == != <=> eq lt cmp && || // and or xor & | ^ |. &. ^. ~~ =~ !~ .. ... , => = += -= .= x= *= ||= //= **= <<= |= |.= ? ;")
 	prefix  = strings.Fields("- + ! ~ \\ -- ++ not - - ! ~.")
@@ -269,6 +282,10 @@ func randomProgram(r *rand.Rand) string {
 			b.WriteString(pick(prefix) + blank())
 		}
 		for _, part := range inner.FindAllString(pick(terms), -1) {
+			if sigiled.MatchString(part) && r.Intn(8) == 0 {
+				b.WriteString(part[:1] + blank())
+				part = part[1:]
+			}
 			b.WriteString(part)
 			if r.Intn(4) == 0 && len(part) == 1 {
 				b.WriteString(blank())
@@ -288,6 +305,9 @@ func randomProgram(r *rand.Rand) string {
 	b.WriteString(blank() + ";\n")
 	return b.String()
 }
+
+// sigiled is a variable's name with its sigil, or several.
+var sigiled = regexp.MustCompile(`^[$@%&*]+\w`)
 
 // inner is the parts of a term that blanks may stand between.
 var inner = regexp.MustCompile(`'[^']*'|"[^"]*"|/a/|m\{a\}x|<[^>]*>|q\(a\)|qw\(a b\)|v?[\d.]+\w*|-e|[$@%&*]*[#]?\w+|\w+|->|=>|\s+|[$@%&*]+#?|.`)
