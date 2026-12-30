@@ -39,7 +39,7 @@ var (
 func (l *lowerer) groupNames(src []byte, questions []Question) {
 	l.groups = map[string]varID{}
 	turns := func(at int) bool { return turnsGroup.Match(src[at:]) }
-	if slices.ContainsFunc(after(src, "for", -1), turns) || slices.ContainsFunc(after(src, "foreach", -1), turns) || notAGroup.Match(src) {
+	if slices.ContainsFunc(l.index.after("for"), turns) || slices.ContainsFunc(l.index.after("foreach"), turns) || notAGroup.Match(src) {
 		return
 	}
 	name := func(text []byte) {
