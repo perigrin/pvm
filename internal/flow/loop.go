@@ -857,6 +857,11 @@ func (r *run) between(b bodyID, v varID) value {
 	if len(x.lentBy) > 0 {
 		out = out.or(r.ask(question{heldFact, int32(anyKey), v}).value)
 	}
+	if x.sigil == '$' && x.standsFor.some() {
+		if by := r.passed(r.standing(v)); by != x.self {
+			out = out.or(r.elements(by, '$', 0))
+		}
+	}
 	return out
 }
 

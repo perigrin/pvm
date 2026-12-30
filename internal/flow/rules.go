@@ -761,6 +761,9 @@ func operator(r *run, id OpID, op *Op) (out Type) {
 	case ".", "x", "|.", "&.", "^.", "~.":
 		return one(Str | r.overloaded(x|y, 0))
 	case "text": // one value in quotes is made a string, whatever its class says of `.`
+		if r.typeOf(op.Args[0], id).list != nil { // of a list all are joined
+			return one(Str)
+		}
 		return one(asText(x))
 	case "|", "&", "^", "~", "<<", ">>":
 		if op.Index != 0 { // no `bitwise` feature: two strings give a string

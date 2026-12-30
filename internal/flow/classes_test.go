@@ -60,6 +60,8 @@ func TestMethods(t *testing.T) {
 
 func TestOverloads(t *testing.T) {
 	holds(t, map[string]string{
+		"a list in a string is one text":            "package A { use overload '0+' => sub { 1 }, fallback => 1 }\nmy @p = (1, 2);\nmy $x = \"@p\";\n#: $x  Str\nmy @q = (1e20, undef);\nmy $y = \"@q\";\n#: $y  Str\nmy $z = \"@q[0, 1]\";\n#: $z  Str",
+		"a DESTROY that writes by another name":     "use feature 'refaliasing'; no warnings;\nmy $p;\npackage H { sub DESTROY { $p = {} } }\n$p = bless [], 'H';\n\\my $w = \\$p;\n$w = \\1;\n#: $w  Undef | ScalarRef | HashRef | Blessed[Ref[Array]]",
 		"the operands, and which way round":         "package A { use overload '-' => sub { [@_] } }\nmy $o = bless {}, 'A';\nmy ($x, $y) = ($o - 1.5, 'b' - $o);\n#: $x  ArrayRef\nmy ($s, $t, $u) = @$x;\nmy ($e, $f, $g) = @$y;\n#~ $s  Undef | Str | False | Blessed[Ref[Hash]]\n#~ $u  Undef | Str | False | Blessed[Ref[Hash]]",
 		"a result that is not a number":             "package A { use overload '+' => sub { [] }, '*' => 'times'; sub times { return {} } }\nmy $o = bless [], 'A';\nmy ($x, $y, $z) = ($o + 1, 2 * $o, 3 + 4);\n#: $x  ArrayRef\n#: $y  HashRef\n#: $z  Int",
 		"an overload that is inherited":             "package A { use overload '+' => 'plus'; sub new { return bless [], shift } sub plus { return 1 } }\npackage B { use parent -norequire, 'A'; sub plus { return [] } }\nmy ($x, $y) = (A->new + 1, B->new + 1);\n#: $x  Int\n#: $y  ArrayRef",
