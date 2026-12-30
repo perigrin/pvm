@@ -257,7 +257,7 @@ or a closure that is called there, and where a sub of the file that is called be
 A known false error: a sub that tests its argument for the caller is not followed, so `my $u; if (has($u)) { $u->foo }` has the error of
 the undef. So has code after a call of a module, or an `exec`, that ends the program, and after a sub of the file that checks its
 argument and ends with `croak` or `confess`: `sub check { croak "bad" unless ref $_[0]; 1 }`. So has code after an `exit` or a
-`die` that the file puts a sub of its own in the place of, where that sub always ends too: `$z + 1` after
+`die` that the file puts a sub of its own in the place of, where that sub ends the program: `$z + 1` after
 `BEGIN { *CORE::GLOBAL::exit = sub { CORE::exit(0) } } sub ck { &{"x"} if 0; exit 0 } my $z; ck();`, or after the `die` in
 `BEGIN { *CORE::GLOBAL::die = sub { CORE::die(@_) } } my $z; eval { die "x"; my $q = $z + 1; };`.
 
@@ -426,7 +426,9 @@ These are lowered, and have a wide type:
 - in a file with a `BEGIN` block, a sub may stand in the place of any builtin that gives way to one, and of any constant
   sub, if the file writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
   if it calls a method by such a name (`M->$m`), asks `can` for one, takes a sub by one (`\&{"M::$n"}`), or names an `import`
-  or an `export`; and if it evaluates a text that is not known, or that has a `use`, a `require` or a `do` of a file. A glob
+  or an `export`; and if it evaluates a text that is not known, or that has a `use`, a `require` or a `do` of a file.
+  Of a text that does no more than `require` one module, the loader could say what that module writes, as it does for a
+  `require` that is no text: that would make most of 141 operations of perl's library narrower again. A glob
   with its name in the text (`*main::time`, `*{"main::time"}`) opens that one name. A glob or a text in the main part of the file, outside each sub,
   block such as `BEGIN`, field, format and `use`, is not counted: it runs when perl has compiled the file, and has chosen
   each builtin in it. Which sub `BEGIN` calls, and how, is not asked: there are too many
@@ -513,6 +515,10 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   worked out (`*{"CORE::GLOBAL::$_"} = sub { 1 } for qw(exit die);`). So what follows an `exit` that comes back is taken as
   not reached. The loader would have to read such a file, and to say of a module that it writes a glob whose name begins
   with `CORE::GLOBAL::`. A module that writes the name out is seen;
+- nor is a module seen to do so that a constant asks for, which is common:
+  `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
+  loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), or in a `BEGIN` block by the code of a
+  pattern (`(?{ require NoExit })`) or of a substitution with `ee`;
 - the same holds where code that runs as the file is compiled, in the file but in no `BEGIN` block, puts a sub in the
   place of a builtin by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`; in the
   `import` of a package of the same file, as in `use lib do { $INC{'Own.pm'} = 1; () }; use Own;`; or in a

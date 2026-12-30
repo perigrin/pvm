@@ -142,14 +142,18 @@ func TestModuleInPlaceOfExit(t *testing.T) {
 	readFrom = load.INC{Include: []string{"testdata"}}
 	defer func() { readFrom = was }()
 	for how, begin := range map[string]string{
-		"use":                      "use NoExit;",
-		"require in an eval":       "BEGIN { eval { require NoExit } }",
-		"require in a text":        "BEGIN { eval 'require NoExit; 1' }",
-		"do of its file in a text": "BEGIN { eval q{do 'NoExit.pm'} }",
+		"use":                         "use NoExit;",
+		"require in an eval":          "BEGIN { eval { require NoExit } }",
+		"require in a text":           "BEGIN { eval 'require NoExit; 1' }",
+		"require of a name in quotes": "BEGIN { eval q{require('NoExit.pm')} }",
+		"require of $_ in a text":     "BEGIN { $_ = 'NoExit.pm'; eval 'require' }",
+		"do of its file in a text":    "BEGIN { eval q{do 'NoExit.pm'} }",
 	} {
 		holds(t, map[string]string{"exit comes back by " + how: begin + " my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef"})
 	}
-	holds(t, map[string]string{"a text that loads nothing": "BEGIN { eval 'my $n = do { 1 }' } my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int"})
+	for _, text := range []string{"my $n = do { 1 }", "require 5.006; 1", "require v5.6.1", "{ require 5.006 }", "my $required = 1; # required here"} {
+		holds(t, map[string]string{text + " loads nothing": "BEGIN { eval '" + text + "' } my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int"})
+	}
 }
 
 func TestWhatIsFound(t *testing.T) {
