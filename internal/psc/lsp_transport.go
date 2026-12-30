@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // maxContentLength caps the Content-Length value accepted from clients to
@@ -160,11 +161,22 @@ func (t *transport) send(msg *jsonRPCMessage) {
 	_, _ = t.writer.Write(data)
 }
 
-// close ends the output, once a message that is being written is whole.
+// closeWait is how long close waits for a message to be written: the client may live and read no more.
+const closeWait = time.Second
+
+// close ends the output, once a message that is being written is whole or closeWait is over.
 func (t *transport) close() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.closed = true
+	closed := make(chan struct{})
+	go func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.closed = true
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(closeWait):
+	}
 }
 
 // mustMarshal marshals v to a json.RawMessage. If v is nil or marshalling

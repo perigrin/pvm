@@ -330,6 +330,25 @@ func TestLSPExitLeavesNoHalfMessage(t *testing.T) {
 	h.transport.sendNotification("window/logMessage", nil) // begins no other: it would close began again
 }
 
+// TestLSPEndsWhereNobodyReads: an editor that lives on and reads no more does not keep the server. The end of the input
+// closes the output as exit does.
+func TestLSPEndsWhereNobodyReads(t *testing.T) {
+	r, w := io.Pipe()
+	defer func() { _ = r.Close() }()
+	h := newHandler(NewLSPServer(), newTransport(nil, w))
+	go h.transport.sendNotification("window/logMessage", nil)
+	_, err := r.Read(make([]byte, 1)) // the message is begun, and the rest of it stays
+	require.NoError(t, err)
+	exited := make(chan struct{})
+	h.exitFn = func(int) { close(exited) }
+	go func() { _ = h.handle(&jsonRPCMessage{Method: "exit"}) }()
+	select {
+	case <-exited:
+	case <-time.After(20 * time.Second):
+		t.Fatal("exit waits for the message to be read")
+	}
+}
+
 func TestTextEditsOnOneLine(t *testing.T) {
 	const n = 16000
 	began := time.Now()
