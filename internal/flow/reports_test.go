@@ -385,6 +385,15 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`use Carp; my $v; sub ck { confess "bad" unless ref $_[0]; 1 } eval { ck($v); my @a = @$v; 1 };`,
 		`my $v; sub usage { exit 0 } my $u = \&usage; $u->() unless defined $v; my $z = $v + 1;`,
 		`my $v; main->can("done")->() unless defined $v; sub done { exit 0 } my $z = $v + 1;`,
+		`use Test::More; my $v; plan skip_all => "x" unless defined $v; my $z = $v + 1;`,
+		`use Test::More; sub f { my ($v) = @_; plan(skip_all => "x") unless defined $v; $v + 1 } f(undef);`,
+		`use Pod::Usage; my $v; pod2usage(0) unless defined $v; my $z = $v + 1;`,
+		`use Pod::Usage; my %o; $o{f} or pod2usage(-exitval => 0); my $z = "a$o{f}";`,
+		`use Getopt::Long qw(HelpMessage); my $v; HelpMessage(0) unless defined $v; my $z = $v + 1;`,
+		`use Getopt::Long qw(VersionMessage); my $v; VersionMessage(0) unless defined $v; my $z = $v + 1;`,
+		`my $v; { no warnings 'exec'; exec "true" unless defined $v; } my $z = $v + 1;`,
+		`my $v; if (!defined $v) { exec("true") or die } my $z = $v + 1;`,
+		`{ exec "true" }; print STDERR "never";`,
 	}
 	speaks := []string{
 		`my $u; sub show { $u->foo } show();`,
@@ -420,6 +429,9 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub f { my $z = $_[1] * 2; 1 } f(0, "abc");`,
 		`use Carp; sub ck { croak "bad" if ref $_[0]; 1 } my ($v, $w) = (undef, 1); ck($w); my $z = $v + 1;`,
 		`my $v; if (defined $v) { 1 } my $z = $v + 1;`,
+		`use Test::More; my $v; plan(tests => 1); ok(1); my $z = $v + 1;`,
+		`my $v; { no warnings; exec {"/no/such"} "x"; } my $z = $v + 1;`,
+		`use strict; no warnings 'exec'; my $r = exec {"/no/such"} "x"; my @a = @$r;`,
 	}
 	for i, src := range slices.Concat(silent, speaks) {
 		src, faulty := "no warnings 'void';\n"+src+"\n", i >= len(silent)
@@ -435,8 +447,10 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		for _, perl := range filepath.SplitList(os.Getenv("PVM_FLOW_PERL")) {
 			cmd := exec.CommandContext(t.Context(), perl, "-w", "-")
 			cmd.Stdin = strings.NewReader(src)
-			if out, err := cmd.CombinedOutput(); faulty != (err != nil || len(out) > 0) {
-				t.Errorf("%s: %v\n%s\t%s", perl, err, src, out)
+			var said strings.Builder
+			cmd.Stderr = &said
+			if err := cmd.Run(); faulty != (err != nil || said.Len() > 0) {
+				t.Errorf("%s: %v\n%s\t%s", perl, err, src, said.String())
 			}
 		}
 	}

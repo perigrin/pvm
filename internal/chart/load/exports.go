@@ -38,6 +38,7 @@ type Facts struct {
 	Variables            map[string]types.Param
 	Guards               map[string]string // what a true return of a sub proves of its argument, its .tpm's `:guard(...)`
 	Writes               map[string][]int  // the arguments that a sub writes, its .tpm's `:writes(...)`
+	MayExit              map[string]bool   // the subs a call of which may end the program, its .tpm's `:may_exit`
 	Syntax               map[string]tpm.Syntax
 	Operators, Relations []tpm.Operator
 	Errors, Warnings     []string
@@ -164,6 +165,12 @@ func declarationFacts(f *tpm.Facts) *Facts {
 				out.Writes = map[string][]int{}
 			}
 			maps.Copy(out.Writes, p.Writes)
+		}
+		if len(p.MayExit) > 0 {
+			if out.MayExit == nil {
+				out.MayExit = map[string]bool{}
+			}
+			maps.Copy(out.MayExit, p.MayExit)
 		}
 		if len(p.Tags) > 0 {
 			if out.Tags == nil {

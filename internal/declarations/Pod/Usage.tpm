@@ -1,0 +1,9 @@
+# ABOUTME: Declares what `use Pod::Usage` exports: pod2usage, which prints a program's usage and as a rule ends it.
+# ABOUTME: Measured on perl 5.42.0 with Pod::Usage 2.05, and the same on 5.44.0.
+
+package Pod::Usage;
+
+# pod2usage exits, but for `-exitval => 'NOEXIT'`: its last line is
+# `exit($opts{'-exitval'}) unless (lc($opts{'-exitval'}) eq 'noexit')`, whose
+# condition, true, it then gives (measured, a boolean in both contexts).
+sub pod2usage :export :may_exit (List @args) Boolean;

@@ -261,8 +261,8 @@ So it is with a call that is handed the variable and may tell of it, `if (has($u
 
 A call that ends the program behind a test of the variable is one too, `$usage->() unless defined $v; $v + 1`.
 
-A known false error is one after a call of a module, or an `exec`, that ends the program where nothing says so: `pod2usage() unless
-defined $v; $v + 1`.
+A builtin or a sub of a module that may end the program has `:may_exit` where it is declared, as `exec` and `pod2usage`. Only `mayEnd`
+reads it: what follows the call is reached. After one of a module that nothing says it of, the error is a known false one.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has

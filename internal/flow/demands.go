@@ -366,7 +366,7 @@ func (r *run) mayEnd(id OpID) bool {
 	if !r.reached(op.block) {
 		return false
 	}
-	if op.ends() || op.Kind == opBuiltin && op.loses && slices.ContainsFunc(coreSubs().Signatures[op.Name], ends) {
+	if op.mayExit || op.ends() || op.Kind == opBuiltin && (coreSubs().MayExit[op.Name] || op.loses && slices.ContainsFunc(coreSubs().Signatures[op.Name], ends)) {
 		return true
 	}
 	if op.Kind != opCall {
