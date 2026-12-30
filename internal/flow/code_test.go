@@ -40,11 +40,12 @@ func TestCodeAgainstPerl(t *testing.T) {
 	}
 	for _, perl := range strings.Split(perls, ":") {
 		c := &checkout{t: t, perl: perl}
-		out, err := exec.Command(perl, "-e", `print join "\n", @INC`).Output()
+		out, err := exec.Command(perl, "-e", `print join "\n", $], @INC`).Output()
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.inc = strings.Split(string(out), "\n")
+		said := strings.Split(string(out), "\n")
+		c.version, c.inc = said[0], said[1:]
 		ran, silent := 0, map[string]int{}
 		for _, file := range files {
 			narrow, n, why := c.against(file)
@@ -98,6 +99,7 @@ func codeFiles(t *testing.T) (files []string) {
 type checkout struct {
 	t        *testing.T
 	perl     string
+	version  string // its $]
 	inc      []string
 	from     string
 	top, dir string // of the copy, and in it of the distribution
@@ -123,7 +125,10 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inc := load.INC{Default: c.inc}
+	c.enter(root)
+	copied := filepath.Join(c.dir, rel)
+	inc := load.INC{Default: c.inc, Known: true, Version: c.version}
+	inc.Cwd, inc.PERL5LIB = c.where(copied)
 	s, err := source.Parse(readAt, src, cache.LoadINC(src, inc), nil)
 	if err != nil {
 		first, _, _ := strings.Cut(err.Error(), "\n")
@@ -142,8 +147,6 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	if a.GaveUp() {
 		return nil, 0, "it was given up"
 	}
-	c.enter(root)
-	copied := filepath.Join(c.dir, rel)
 	runs := []string{copied}
 	if isModule {
 		copied = filepath.Join(c.dir, "probed", name)
@@ -301,7 +304,10 @@ func (c *checkout) enter(root string) {
 				beside(dir, filepath.Join(c.dir, "lib"), "-rsn")
 			}
 		}
-		_ = os.Symlink(filepath.Join(of, "pod"), filepath.Join(c.top, "pod"))
+		all, _ := os.ReadDir(of)
+		for _, e := range all { // perl's own tests read its source too
+			_ = os.Symlink(filepath.Join(of, e.Name()), filepath.Join(c.top, e.Name())) // but for what is there by now
+		}
 	}
 	if err := os.Mkdir(filepath.Join(c.top, "probe"), 0o700); err != nil {
 		c.t.Fatal(err)
@@ -314,7 +320,10 @@ func (c *checkout) enter(root string) {
 // says finds why a test did nothing: that it is skipped, or else the first line that is not of what it passed.
 var says = regexp.MustCompile(`(?m)^1\.\.0.*|^(?:[^\do\n].*|o[^k].*)`)
 
-var refused = regexp.MustCompile(`(?:Global symbol|syntax error|Can't redeclare|not allowed|Field \S+ is not accessible).*? at \S+ line (\d+)`)
+var refused = regexp.MustCompile(`(?:Global symbol|syntax error|Can't redeclare|not allowed|Field \S+ is not accessible|is not imported).*? at \S+ line (\d+)`)
+
+// renumbers is a comment by which perl counts the lines from another one on.
+var renumbers = regexp.MustCompile(`(?m)^#[ \t]*line[ \t]+\d.*`)
 
 // probed writes src to the file at path with a probe for each question, but for those on lines that perl refuses then.
 func (c *checkout) probed(path, src string, ask []Question) bool {
@@ -329,36 +338,51 @@ func (c *checkout) probed(path, src string, ask []Question) bool {
 				at = q.Byte
 			}
 		}
-		if err := os.WriteFile(path, []byte(b.String()+src[at:]), 0o600); err != nil {
-			c.t.Fatal(err)
+		write := func(text string) {
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				c.t.Fatal(err)
+			}
 		}
+		b.WriteString(src[at:])
+		write(renumbers.ReplaceAllString(b.String(), "#"))
 		n := len(out)
 		for _, m := range refused.FindAllStringSubmatch(c.run(path, "", "-c"), -1) {
 			at, _ := strconv.Atoi(m[1])
 			out[at] = true
 		}
 		if len(out) == n {
-			return len(out) < len(ask)
+			write(b.String())
+			return at > 0
 		}
 	}
 	return false
+}
+
+// where is the directory that file is run in, and PERL5LIB, if perl's own harness sets it.
+func (c *checkout) where(file string) (dir string, lib []string) {
+	dir = c.dir
+	if _, err := os.Stat(filepath.Join(c.top, "t", "test.pl")); err == nil && !strings.HasPrefix(file, c.top+"/cpan/") { // perl's own are run in there
+		dir = filepath.Join(c.top, "t")
+	}
+	if filepath.Base(filepath.Dir(c.from)) != "cpan" {
+		lib = []string{filepath.Join(c.top, "t"), filepath.Join(c.top, "lib")}
+	}
+	return dir, lib
 }
 
 // run runs file where its distribution is, with probes that write to out.
 func (c *checkout) run(file, out string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if first, _, _ := bytes.Cut(must(os.ReadFile(file)), []byte("\n")); regexp.MustCompile(`^#!.*perl.*\s-\w*T`).Match(first) {
-		args = append(args, "-T")
+	if taint := regexp.MustCompile(`^#!.*perl.*\s-\w*([tT])`).FindSubmatch(must(os.ReadFile(file))); taint != nil {
+		args = append(args, "-"+string(taint[1]))
 	}
 	var said bytes.Buffer
 	cmd := exec.CommandContext(ctx, c.perl, append(args, "-I"+filepath.Join(c.dir, "probed"), "-I"+filepath.Join(c.top, "probe"), "-MProbe", file)...)
-	cmd.Dir, cmd.Env = c.dir, append(os.Environ(), "PROBES="+out)
-	if _, err := os.Stat(filepath.Join(c.top, "t", "test.pl")); err == nil && !strings.HasPrefix(file, c.top+"/cpan/") { // perl's own are run in there
-		cmd.Dir = filepath.Join(c.top, "t")
-	}
-	if base := filepath.Base(filepath.Dir(c.from)); base != "cpan" { // so perl's own harness says it
-		cmd.Env = append(cmd.Env, "PERL_CORE=1", "PERL5LIB="+filepath.Join(c.top, "t")+":"+filepath.Join(c.top, "lib"))
+	dir, lib := c.where(file)
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), "PROBES="+out)
+	if lib != nil {
+		cmd.Env = append(cmd.Env, "PERL_CORE=1", "PERL5LIB="+strings.Join(lib, ":"))
 	}
 	cmd.Stdout, cmd.Stderr = &said, &said
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
