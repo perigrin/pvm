@@ -256,8 +256,11 @@ the line that reads it. Else it is a note, on one path of several: `if ($k eq 'A
 gives a hash. `byCall` sees to it once for all: for each way to read an argument, for one that is missing, for a read in another sub
 or a closure that is called there, and where a sub of the file that is called before may `exit` or `die`.
 
-A known false error: a sub that tests its argument for the caller is not followed, so `my $u; if (has($u)) { $u->foo }` has the error of
-the undef. So has code after a call of a module, or an `exec`, that ends the program.
+So it is with a call that is handed the variable and may tell of it, `if (has($u)) { $u->foo }` or `check($u); $u->foo` where `check` may
+`die` (`guarded`): what it found is not followed, and the read behind it is a note.
+
+A known false error is one after a call that ends the program and is not handed the variable: one of a module, an `exec`, or a sub of the file
+that is called through a reference or a name, `$usage->() unless defined $v; $v + 1`.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has

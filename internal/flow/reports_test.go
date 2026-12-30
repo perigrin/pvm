@@ -369,6 +369,17 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub f { my $k = shift; my %d = (A => sub { my @d = @{ $_[0] } }, H => sub { 1 }); $d{$k}->() } f('H');`,
 		`sub mk { my ($p) = @_; my $on = sub { $p->foo }; return { on => $on, has => defined $p } } my $r = mk(undef); $r->{on}->() if $r->{has};`,
 		`sub e { my @a = @_; my @d = @{ $a[0] }; 1 } sub d { my ($k, $x) = @_; e($x) if $k; 1 } d(0, {});`,
+		`my $u; sub has { defined $_[0] } if (has($u)) { $u->foo }`,
+		`my $u; sub has { defined $_[0] } has($u) and $u->foo;`,
+		`my $u; sub has { defined $_[0] } $u->foo if !has($u) ? 0 : 1;`,
+		`my $u; sub has { my ($x) = @_; return defined $x ? 'yes' : 'no' } if (has($u) eq 'yes') { my @a = @$u }`,
+		`my $u; sub has { defined $_[0] } unless (has($u)) { exit 0 } my $z = $u + 1;`,
+		`my $u; sub ck { die "no\n" unless defined $_[0] } eval { ck($u); my $z = $u + 1; 1 };`,
+		`my $u; sub ck { exit 0 unless defined $_[0] } ck($u); my $z = $u + 1;`,
+		`my %h = (a => 1); delete $h{a}; my $z = exists $h{a} ? $h{a} + 1 : 0;`,
+		`my $h = {}; sub has { exists $_[0]{x} } if (has($h)) { my $z = $h->{x} + 1 }`,
+		`sub f { my $u; $u = undef; if (has($u)) { $u->foo } 1 } sub has { defined $_[0] } f();`,
+		`my $u; sub has { defined $_[0] } while (has($u)) { $u->foo; last }`,
 	}
 	speaks := []string{
 		`my $u; sub show { $u->foo } show();`,
@@ -394,6 +405,12 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub a1 { my $v = shift; my @d = @$v; 1 } my %d = (x => \&a1); $d{x}->({});`,
 		`sub g { my $v = shift; $v + 1 } sub f { my $v = shift; g($v) } f(undef);`,
 		`sub r { my ($c) = @_; $c->(); 1 } sub d { my ($x) = @_; r(sub { my @d = @$x; 1 }); 1 } d({});`,
+		`my $u; sub has { defined $_[0] } if (has($u)) { 1 } $u->foo;`,
+		`my $u; sub has { defined $_[0] } $u->foo; if (has($u)) { 1 }`,
+		`my $u; sub show { my $x = @_; 1 } show($u); $u->foo;`,
+		`my $u; sub show { my $x = @_; 1 } my $c = $$; show($u); if ($c) { $u->foo }`,
+		`my %h = (a => 1); delete $h{a}; my $z = $h{a} + 1; $z = 1 if exists $h{a};`,
+		`my ($u, $v); sub has { defined $_[0] } $v = 1; if (has($v)) { $u->foo }`,
 	}
 	for i, src := range slices.Concat(silent, speaks) {
 		src, faulty := "no warnings 'void';\n"+src+"\n", i >= len(silent)

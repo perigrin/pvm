@@ -513,7 +513,7 @@ func (a *Analysis) report(o Options, all []finding) {
 		for i, x := range all {
 			at[i] = x.at
 		}
-		f.unsure = r.byCall(f.Operand, refused, at...)
+		f.unsure = r.byCall(f.Operand, refused, at...) || r.guarded(f.Operand, at)
 		a.say(f, refused, 0, "")
 		return
 	}

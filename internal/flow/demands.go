@@ -306,12 +306,17 @@ func (r *run) param(o Operand, at OpID) (p param, from OpID, ok bool) {
 // end the program or die.
 func (r *run) always(at []OpID) bool {
 	body := r.blocks[r.ops[at[0]].block].body
-	next, start := map[blockID][]blockID{}, blockID(none)
+	start := slices.IndexFunc(r.blocks, func(b block) bool { return b.body == body })
+	_, all := r.comesTo(r.blocks[start].start, blockID(start), at)
+	return all
+}
+
+// comesTo is whether some run that is at operation from, in block start, comes to one of the operations at of the same sub,
+// and whether all do.
+func (r *run) comesTo(from OpID, start blockID, at []OpID) (some, all bool) {
+	body, next := r.blocks[start].body, map[blockID][]blockID{}
 	for i := range r.blocks {
 		if x := &r.blocks[i]; x.body == body {
-			if start == none {
-				start = blockID(i)
-			}
 			for _, e := range x.preds {
 				if r.taken(e) {
 					next[e.from] = append(next[e.from], blockID(i))
@@ -326,31 +331,32 @@ func (r *run) always(at []OpID) bool {
 			stops[b] = id
 		}
 	}
+	all = true
 	seen, todo := map[blockID]bool{}, []blockID{start}
-	for len(todo) > 0 {
+	for first := from; len(todo) > 0; first = none {
 		x := todo[len(todo)-1]
 		if todo = todo[:len(todo)-1]; seen[x] {
 			continue
 		}
 		seen[x] = true
+		if first == none {
+			first = r.blocks[x].start
+		}
 		end, stop := stops[x]
-		if !stop {
+		if stop = stop && end >= first; !stop {
 			end = r.blocks[x].end
 		}
-		for id := r.blocks[x].start; id < end; id++ {
-			if r.mayEnd(id) {
-				return false
-			}
+		for id := first; id < end; id++ {
+			all = all && !r.mayEnd(id)
 		}
 		if stop {
+			some = true
 			continue
 		}
-		if len(next[x]) == 0 {
-			return false
-		}
+		all = all && len(next[x]) > 0
 		todo = append(todo, next[x]...)
 	}
-	return true
+	return some, all
 }
 
 // mayEnd is whether operation id calls a sub of the file that has an `exit` or a `die`, or calls one that has. Of code that

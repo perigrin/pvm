@@ -343,6 +343,56 @@ func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
 	return climb(at, false, false)
 }
 
+// guarded is whether a call that is given a variable of o, or an `exists` where o is an element, stands before the operations
+// at, which read o, and may tell of it: a test asks what it gave, or it may end the program, and then not each run comes to them.
+func (r *run) guarded(o Operand, at []OpID) bool {
+	var each func(o Operand, does func(Operand))
+	each = func(o Operand, does func(Operand)) { // o, and all that it is made of
+		if does(o); o.kind == resultOf {
+			for _, x := range r.ops[o.op].Args {
+				each(x, does)
+			}
+		}
+	}
+	varOf := func(x Operand) varID {
+		switch {
+		case x.kind == variable:
+			return x.v
+		case x.kind == resultOf && r.ops[x.op].Kind == opPlace:
+			return r.ops[x.op].in
+		}
+		return 0
+	}
+	held := map[varID]bool{}
+	each(o, func(x Operand) { held[varOf(x)] = true })
+	delete(held, 0)
+	guard := func(id OpID) (is bool) {
+		if op := &r.ops[id]; op.Kind == opCall || op.Name == "exists" && o.kind == resultOf {
+			for _, x := range op.Args {
+				each(x, func(x Operand) { is = is || held[varOf(x)] })
+			}
+		}
+		return is
+	}
+	body := r.blocks[r.ops[at[0]].block].body
+	for i := range r.ops {
+		id, op := OpID(i), &r.ops[i]
+		if r.blocks[op.block].body != body || !r.reached(op.block) {
+			continue
+		}
+		tells := guard(id) && r.mayEnd(id)
+		if op.Kind == opTest && !tells {
+			each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) })
+		}
+		if tells {
+			if some, all := r.comesTo(id, op.block, at); some && !all {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // findGivers notes who gives to each fact, which its own answer does not say.
 func (r *run) findGivers() {
 	r.givers = map[factID][]factID{}
