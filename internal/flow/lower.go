@@ -31,7 +31,24 @@ type jumps struct {
 	next, last, redone blockID
 	from               moment // when it was entered: what the groups had then they have where a jump leads
 	outer              *jumps
+
+	kind jumpFrame
+	body node // of a loop
+	// ctx and value are what a given is asked for, and arms what its ways out give. All others that leave it do so by next.
+	ctx   Context
+	value bool
+	arms  []Operand
 }
+
+// jumpFrame is what jumps are out of.
+type jumpFrame uint8
+
+const (
+	aLoop      jumpFrame = iota
+	aTopicLoop           // a foreach over `$_`, of which a `when` goes to the next turn
+	aGiven
+	aWhen // or a default, of which a `continue` goes to next
+)
 
 type lowerer struct {
 	*Program
@@ -58,11 +75,13 @@ type lowerer struct {
 	names   map[string]*name
 	indexed *name
 	loop    *jumps
-	ret     *back // where a return in an eval goes; none where it leaves the sub
-	cur     blockID
-	body    bodyID
-	fixed   map[string]*constant // the subs that only give a constant, by full name; nil where that is not sure
-	bodied  map[string]int       // how many bodies the file gives a sub, by its name; nil until it is asked
+	// within is the node whose statements are lowered.
+	within node
+	ret    *back // where a return in an eval goes; none where it leaves the sub
+	cur    blockID
+	body   bodyID
+	fixed  map[string]*constant // the subs that only give a constant, by full name; nil where that is not sure
+	bodied map[string]int       // how many bodies the file gives a sub, by its name; nil until it is asked
 	// perhaps is whether what is lowered may not run, though the variables that it declares stay in scope; skipped are
 	// those of it that stand where a constant says that it does not.
 	perhaps bool
@@ -102,6 +121,7 @@ type lowerer struct {
 	questions []Question
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
+	shows     bool     // but what it has is noted
 
 	loaded    *load.Result
 	facts     func(module string) *load.Facts
@@ -1035,8 +1055,14 @@ func (l *lowerer) evalString(n node, ctx Context, x ...Operand) Operand {
 // anyJump notes that what was just done, by code that is not followed or by the call that it is given, may leave each loop
 // around it, or go on.
 func (l *lowerer) anyJump(call OpID) {
-	if l.quiet || l.loop == nil {
+	loops := l.loop
+	for loops != nil && loops.kind >= aGiven {
+		loops = loops.outer
+	}
+	if loops == nil {
 		l.strays = l.strays || !l.quiet && call == none
+	}
+	if l.quiet || l.loop == nil {
 		return
 	}
 	if call == none {
@@ -1046,7 +1072,11 @@ func (l *lowerer) anyJump(call OpID) {
 	}
 	on := l.newBlock()
 	out := func(j *jumps, call OpID, holds uint8) {
-		for _, b := range []blockID{j.next, j.last, j.redone} {
+		to := []blockID{j.next, j.last, j.redone}
+		if j.kind >= aGiven {
+			to = to[:1]
+		}
+		for _, b := range to {
 			l.edge(b, call, holds)
 		}
 	}
@@ -1094,6 +1124,9 @@ func (l *lowerer) inSight() []varID {
 // statements lowers the statements below n, which are those from byte from to byte to of the text. The value of the last
 // is what it gives, where value asks for it.
 func (l *lowerer) statements(n node, from, to int, ctx Context, value bool) Operand {
+	within := l.within
+	l.within = n
+	defer func() { l.within = within }()
 	var all []node
 	for n = seq(n); n.Readings() == 1 && rule(n, 0) == "stmtseq ::= stmtseq fullstmt"; n = n.Child(0, 0) {
 		all = append(all, n.Child(0, 1))
@@ -1268,6 +1301,7 @@ func (l *lowerer) inside(n node, ctx Context, value bool) Operand {
 // turn lowers the block of a loop. The next turn finds what this one matched, but where then, a `continue` or a step,
 // comes in between.
 func (l *lowerer) turn(n, then node) {
+	l.loop.body = n
 	if empty(then) {
 		l.inside(n, VoidContext, false)
 		return
@@ -1370,7 +1404,17 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 			l.block(k[1], VoidContext, false)
 			l.scope, l.pkg = after, now
 		}))
-	default: // given, when, and what a plugin adds
+	case "bare_statement_given":
+		scope := l.scope
+		defer func() { l.scope = scope }()
+		return l.giving(n, k[3], k[5], ctx, value)
+	case "bare_statement_when":
+		scope := l.scope
+		defer func() { l.scope = scope }()
+		return l.when(n, k[3], k[5], ctx, value)
+	case "bare_statement_default":
+		return l.when(n, node{}, k[1], ctx, value)
+	default: // what a plugin adds
 		return l.notDoneNode(n, true, ctx)
 	}
 	if value { // that of a statement before it, or whatever it left behind
@@ -1426,6 +1470,8 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 		for _, y := range slices.Backward(stay) {
 			l.bring(y.text, y.v)
 		}
+	case "KW_WHEN":
+		return l.when(n, c, x, ctx, value)
 	default:
 		return l.notDoneNode(n, false, ctx)
 	}
@@ -1756,38 +1802,17 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 		least = 2
 	}
 	l.lendsEnd(n, items)
-	over := l.union(items)
-	overInput := l.overInput(items)
 	head, turn, next, end := l.newBlock(), l.newBlock(), l.newBlock(), l.newBlock()
 	some := l.emit(n, Op{Kind: opTurns, Args: []Operand{list}, Index: least})
 	l.branch(some, head, end)
 	scope := l.scope
-	l.looping(jumps{label: label, next: next, last: end, redone: turn, from: from}, func() {
+	kind := aLoop
+	if names[0].text == "$_" && !names[0].my {
+		kind = aTopicLoop
+	}
+	l.looping(jumps{label: label, next: next, last: end, redone: turn, from: from, kind: kind}, func() {
 		l.start(head)
-		for i, x := range names {
-			if !x.my {
-				if v := l.global(plainName(x.text), false); v != 0 { // other code finds the values by its name
-					l.Program.vars[v].any, l.Program.vars[v].aliased, l.topics = true, true, true
-				} else {
-					l.topics = l.topics || !aTopic.MatchString(plainName(x.text))
-				}
-			}
-			v := l.declare(x.text, x.at)
-			if v == none {
-				continue
-			}
-			it := &l.Program.vars[v]
-			it.absent = i > 0 || slices.ContainsFunc(over.vars, func(v varID) bool { return l.Program.vars[v].absent })
-			it.standsFor, it.topic, it.overInput = over, !x.my, overInput
-			op := Op{Kind: opTurn, Args: items, Index: i, Step: len(names), writes: []varID{v}, sure: true}
-			if over.other || len(over.refs) > 0 || !x.my { // other code reaches it, or what it stands for, by a name
-				op.lends = []varID{v}
-			}
-			l.emit(n, op)
-			if at, end := x.at-l.at, x.at-l.at+len(x.text); at >= 0 && end <= len(l.src) && string(l.src[at:end]) == x.text && !l.quiet { // as written
-				l.values = append(l.values, valueAt{Operand: Operand{kind: variable, v: v, start: x.at, end: x.at + len(x.text)}, block: l.cur, at: OpID(len(l.ops)), keep: everything})
-			}
-		}
+		l.standIn(n, names, items)
 		l.jump(turn)
 		l.start(turn)
 		body()
@@ -1806,6 +1831,165 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 		l.ops[id].until = OpID(len(l.ops))
 	}
 	l.start(end)
+}
+
+// standIn makes names other names for what a turn of n has of items.
+func (l *lowerer) standIn(n node, names []loopName, items []Operand) {
+	over := l.union(items)
+	overInput := l.overInput(items)
+	for i, x := range names {
+		if !x.my {
+			if v := l.global(plainName(x.text), false); v != 0 { // other code finds the values by its name
+				l.Program.vars[v].any, l.Program.vars[v].aliased, l.topics = true, true, true
+			} else {
+				l.topics = l.topics || !aTopic.MatchString(plainName(x.text))
+			}
+		}
+		v := l.declare(x.text, x.at)
+		if v == none {
+			continue
+		}
+		it := &l.Program.vars[v]
+		it.absent = i > 0 || slices.ContainsFunc(over.vars, func(v varID) bool { return l.Program.vars[v].absent })
+		it.standsFor, it.topic, it.overInput = over, !x.my, overInput
+		op := Op{Kind: opTurn, Args: items, Index: i, Step: len(names), writes: []varID{v}, sure: true}
+		if over.other || len(over.refs) > 0 || !x.my { // other code reaches it, or what it stands for, by a name
+			op.lends = []varID{v}
+		}
+		l.emit(n, op)
+		if at, end := x.at-l.at, x.at-l.at+len(x.text); at >= 0 && end <= len(l.src) && string(l.src[at:end]) == x.text && !l.quiet { // as written
+			l.values = append(l.values, valueAt{Operand: Operand{kind: variable, v: v, start: x.at, end: x.at + len(x.text)}, block: l.cur, at: OpID(len(l.ops)), keep: everything})
+		}
+	}
+}
+
+// giving lowers `given`: `$_` is another name for what it is given, and an array or a hash is given by reference.
+func (l *lowerer) giving(n, of, body node, ctx Context, value bool) Operand {
+	from := l.now()
+	item := l.matchable(of)
+	l.standIn(n, []loopName{{text: "$_", at: l.at + n.Span().Start}}, []Operand{item})
+	other, end := l.newBlock(), l.newBlock()
+	j := &jumps{next: other, last: end, from: from, outer: l.loop, kind: aGiven, ctx: ctx, value: value}
+	l.loop = j
+	l.out(n, j, l.block(body, ctx, value))
+	l.loop = j.outer
+	if len(l.blocks[other].preds) > 0 {
+		l.start(other)
+		var x Operand
+		if value {
+			x = l.unknown(n, ctx)
+		}
+		l.out(n, j, x)
+	}
+	l.start(end)
+	l.putGroupsBack(n, from)
+	if !value || ctx == tailContext {
+		return Operand{}
+	}
+	return l.choice(n, j.arms, ctx)
+}
+
+// out ends the given that j is with x.
+func (l *lowerer) out(n node, j *jumps, x Operand) {
+	if j.value && j.ctx != tailContext {
+		j.arms = append(j.arms, l.arm(n, x, j.ctx, everything))
+	}
+	l.jump(j.last)
+}
+
+// when lowers `when` and, where cond is none, `default`. After its body it leaves the given around it, or goes to the next
+// turn of a loop over `$_`; with neither here, it is that of a caller.
+func (l *lowerer) when(n, cond, body node, ctx Context, value bool) Operand {
+	yes, no := l.newBlock(), l.newBlock()
+	switch {
+	case cond == node{}:
+		l.jump(yes)
+	case l.isTest(cond):
+		l.cond(cond, yes, no)
+	default:
+		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.smartly(n, l.topic(n), cond)}, Keep: truth, runs: runsObject}), yes, no)
+	}
+	l.start(yes)
+	to, loop := l.topicalizer()
+	in, asks := VoidContext, false
+	switch {
+	case to == nil:
+		l.dies(n)
+		in, asks = tailContext, true
+	case loop != nil && loop.body == l.within: // perl has nothing that says what is asked for
+		in, asks = ScalarContext, true
+	case loop != nil: // the same as of the sub
+		in, asks = tailContext, true
+	default:
+		in, asks = to.ctx, to.value
+	}
+	l.loop = &jumps{next: no, from: l.now(), outer: l.loop, kind: aWhen}
+	var x Operand
+	if body.Symbol() == "mblock" || body.Symbol() == "block" {
+		x = l.block(body, in, asks)
+	} else {
+		l.mayRun(func() { x = l.last(body, in) })
+	}
+	l.loop = l.loop.outer
+	switch {
+	case to == nil:
+		l.leaps++
+		l.strays = l.strays || !l.quiet
+		l.stop()
+	case to.kind == aGiven && loop == nil:
+		l.out(n, to, x)
+	default:
+		l.putGroupsBack(n, to.from)
+		l.jump(to.next)
+	}
+	l.start(no)
+	if value {
+		return l.nothing(n, ctx)
+	}
+	return Operand{}
+}
+
+// topicalizer is the given or the loop over `$_` that a `when` here leaves, and the innermost loop that it leaves with it.
+func (l *lowerer) topicalizer() (to, loop *jumps) {
+	for to = l.loop; to != nil; to = to.outer {
+		if to.kind <= aTopicLoop && loop == nil {
+			loop = to
+		}
+		if to.kind == aTopicLoop || to.kind == aGiven {
+			break
+		}
+	}
+	return to, loop
+}
+
+// breakOut lowers `break`, and `continue` without a block.
+func (l *lowerer) breakOut(n node, how string) {
+	l.leaps++
+	l.dies(n) // where there is nothing to leave
+	to, loop := l.topicalizer()
+	if how == "continue" {
+		for to = l.loop; to != nil && to.kind != aWhen; to = to.outer {
+		}
+	}
+	switch {
+	case to == nil:
+		l.strays = l.strays || !l.quiet
+		l.leave()
+		return
+	case to.kind == aTopicLoop: // perl breaks out of none
+		l.leave()
+		return
+	case to.kind == aGiven && loop == nil:
+		var x Operand
+		if to.value {
+			x = l.nothing(n, to.ctx)
+		}
+		l.out(n, to, x)
+	default:
+		l.putGroupsBack(n, to.from)
+		l.jump(to.next)
+	}
+	l.start(l.newBlock())
 }
 
 // lendsEnd has out the array of each `$#a` among items, which are lent: a write to that by another name is not followed.
@@ -1842,7 +2026,7 @@ func (l *lowerer) jumpOut(n node, how, label string) {
 		return
 	}
 	for j := l.loop; j != nil; j = j.outer {
-		if label != "" && j.label != label {
+		if j.kind >= aGiven || label != "" && j.label != label {
 			continue
 		}
 		l.putGroupsBack(n, j.from)

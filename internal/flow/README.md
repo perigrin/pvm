@@ -409,12 +409,16 @@ before, which is given anything then, may the types be narrower.
 
 `opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable that its tokens
 name (all in sight, where code is made from a string), run anything, and leave each loop around it. These are such gaps
-today: `eval` with a string, `given`, formats, and of the aliases that `\my $x = ...` makes those of a
+today: `eval` with a string, formats, and of the aliases that `\my $x = ...` makes those of a
 list, of a sub, in a `foreach` and of an element that is reached by a reference.
 
 These are lowered, and have a wide type:
 
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
+- what a `when` or a `~~` matches with, where that is no literal, may be a sub or have one in it: a sub of the file is given the
+  value, and an array that holds a sub or a reference calls any. The match proves nothing of either side;
+- a `when` in an `if` in a loop asks its last call for what the sub around it is asked for, and what that gives counts among
+  what the sub gives, which it does not;
 - tied variables: any value, but for a scalar that is tied by its own name (`tie my $x, ...`) to a class of the file, where
   no other kind of `tie`, no `tied` and no `TIEHANDLE` is in the file: that has what `FETCH` gives, at any time
   (`perlcalls.go`). So these programs come out wider than they ask for: "a tied hash gives what FETCH gives", "a tied handle

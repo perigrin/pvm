@@ -60,7 +60,7 @@ func (l *lowerer) written(n node, x Operand) (Operand, bool) {
 func (l *lowerer) gave(n node, x Operand) { l.note(n, valueAt{Operand: x, keep: everything}) }
 
 func (l *lowerer) note(n node, x valueAt) {
-	if !l.quiet {
+	if !l.quiet || l.shows {
 		x.start, x.end, x.block, x.at = l.at+n.Span().Start, l.at+n.Span().End, l.cur, OpID(len(l.ops))
 		l.values = append(l.values, x)
 	}
@@ -91,6 +91,7 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 	rs := l.readings(n)
 	switch {
 	case l.reaching[n]:
+		l.show(n)
 		return l.notDoneNode(n, false, ctx)
 	case n.Readings() == 0:
 		return l.leaf(n, ctx)
@@ -122,6 +123,35 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 		l.forks[n] = arms
 	}
 	return l.choice(n, arms, ctx)
+}
+
+// show notes what the parts of n have, a node that l.reaching has. Nothing that they write is written.
+func (l *lowerer) show(n node) {
+	if l.quiet {
+		return
+	}
+	scope, from := l.scope, len(l.ops)
+	l.quiet, l.shows = true, true
+	defer func() { l.scope, l.quiet, l.shows = scope, false, false }()
+	var visit func(n node)
+	visit = func(n node) {
+		n = down(n, false)
+		if n.Readings() == 0 {
+			return
+		}
+		for _, k := range kids(n, l.left(n)[0]) {
+			switch {
+			case l.reaching[down(k, false)], strings.HasPrefix(k.Symbol(), "listexpr"), strings.HasPrefix(k.Symbol(), "optlistexpr"):
+				visit(k)
+			case strings.HasPrefix(k.Symbol(), "term"), is(k, "indirob ::= scalar"):
+				l.expr(k, ListContext)
+			}
+		}
+	}
+	visit(n)
+	for i := from; i < len(l.ops); i++ {
+		l.ops[i].looks = true
+	}
 }
 
 // reach fills l.reaching below n, and is whether a word in open that no bracket and no `and` or `or` closes in is in n.
@@ -530,7 +560,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		"termeqop ::= term NCEQOP term":
 		name := l.text(k[1])
 		if name == "~~" {
-			return l.notDoneNode(n, false, ctx)
+			return l.smartly(n, l.matchable(k[0]), k[2])
 		}
 		return l.operator(n, name, l.expr(k[0], ScalarContext), l.expr(k[2], ScalarContext))
 	case "eqopchain ::= eqopchain CHEQOP term", "relopchain ::= relopchain CHRELOP term":
@@ -619,7 +649,11 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			l.globs = l.globs || !l.quiet && l.ret != nil // it leaves the eval as nothing else does
 			l.leaves(n)
 			l.leaps++ // what is deferred runs before the call
-			l.giveBack(n, false, func(ctx Context) Operand { return l.ampersand(n, to, l.passed(n), ctx) })
+			l.giveBack(n, false, func(ctx Context) Operand {
+				x := l.ampersand(n, to, l.passed(n), ctx)
+				l.gave(k[1], x)
+				return x
+			})
 			l.leave()
 			return l.never(n)
 		}
@@ -1156,6 +1190,81 @@ func (l *lowerer) testOf(name string) (keep [2]Members, stops int) {
 		return truth, 0
 	}
 	return isDefined, 0
+}
+
+// matchable is n as `given` and `~~` take it: an array or a hash is given by reference, a slice as an array of its own.
+func (l *lowerer) matchable(n node) Operand {
+	x := down(n, true)
+	what := x
+	for is(what, "myattrterm ::= KW_MY myterm", "myattrterm ::= KW_MY myterm attrlist", "term ::= KW_LOCAL term") {
+		what = down(what.Child(0, 1), false)
+	}
+	if l.plural(what) && !is(what, "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE") {
+		if what.Readings() == 1 && what.Children(0) == 4 {
+			return l.anew(n, "[", '@', ArrayRef, l.exprs(x))
+		}
+		return l.reference(n, n, ScalarContext)
+	}
+	return l.expr(n, ScalarContext)
+}
+
+// smartly lowers `x ~~ right`.
+func (l *lowerer) smartly(n node, x Operand, right node) Operand {
+	p := down(right, true)
+	if p.Symbol() == "term" && is(p, "term ::= PMFUNC") {
+		p = p.Child(0, 0)
+	}
+	if p.Symbol() == "PMFUNC" && quoted(l.text(p)).how != "qr" { // of an array, it is any element that matches
+		return l.settled(n, l.match(p, l.text(p), l.made(n, one(Str)), ScalarContext))
+	}
+	y := l.matchable(right)
+	out := result(l.emit(n, Op{Kind: opOperator, Name: "~~", Args: []Operand{x, y}, runs: runsObject}))
+	if y.kind == literal {
+		return out
+	}
+	id := l.emit(n, Op{Kind: opCall, Name: "~~", Args: []Operand{y, x}, Index: 1, Context: ScalarContext, Type: one(Boolean), runs: runsAny,
+		lends: l.lendsOf(l.operand(x)), names: stands{other: true}})
+	l.anyJump(id)
+	return l.settled(n, matching{Operand: l.choice(n, []Operand{out, result(id)}, ScalarContext), won: l.sets(n, unknownGroups)})
+}
+
+// isTest is whether a `when` takes n for a test of its own, where else it matches `$_` with what n gives.
+func (l *lowerer) isTest(n node) bool {
+	n = down(n, true)
+	if n.Readings() != 1 {
+		return false
+	}
+	k := kids(n, 0)
+	switch rule(n, 0) {
+	case "termunop ::= PERLY_EXCLAMATION_MARK term":
+		return true
+	case "term ::= NOTOP listexpr":
+		return !l.isSub("not")
+	case "expr ::= expr ANDOP expr", "termbinop ::= term ANDAND term":
+		return l.isTest(k[0]) && l.isTest(k[2])
+	case "expr ::= expr OROP expr", "termbinop ::= term OROR term", "termbinop ::= term DORDOR term":
+		return l.text(k[1]) == "xor" || l.text(k[1]) == "^^" || l.isTest(k[0])
+	case "eqopchain ::= term CHEQOP term", "relopchain ::= term CHRELOP term":
+		return true
+	case "termeqop ::= term NCEQOP term":
+		return l.text(k[1]) == "~~"
+	case "termbinop ::= term MATCHOP term":
+		how := quoted(l.text(down(k[2], false))).how
+		return l.text(k[1]) == "!~" || how != "s" && how != "tr" && how != "y"
+	case "term ::= PMFUNC":
+		how := quoted(l.text(n)).how
+		return how == "m" || how == ""
+	}
+	if n.Symbol() != "term" {
+		return false
+	}
+	switch name := strings.TrimPrefix(l.text(k[0]), "CORE::"); {
+	case name == "defined", name == "exists", name == "eof":
+		return true
+	case len(name) == 2 && name[0] == '-': // the others give a number
+		return strings.IndexByte("sMAC", name[1]) < 0
+	}
+	return false
 }
 
 // cond lowers n as a test and ends the block with it: it goes on in yes where n holds, and in no where it fails.
@@ -2792,6 +2901,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		return result(l.emit(n, Op{Kind: opBuiltin, Name: name, Args: []Operand{x}, Type: one(Scalar &^ Ref), runs: runsObject}))
 	}
 	switch name {
+	case "break", "continue":
+		l.breakOut(n, name)
+		return l.never(n)
 	case "__PACKAGE__":
 		return Operand{kind: literal, fixed: text(l.pkg)}
 	case "__CLASS__":
