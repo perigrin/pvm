@@ -277,7 +277,7 @@ func (l *lowerer) parts(n node, s string, at int) Operand {
 	if len(pieces) == 1 && plain {
 		return l.operator(n, "text", pieces[0])
 	}
-	op := Op{Kind: opOperator, Name: ".", Args: []Operand{l.made(n, one(Str))}, runs: runsObject}
+	op := Op{Kind: opOperator, Name: ".", Args: []Operand{result(l.emit(n, Op{Kind: opMade, Name: "text", Type: one(Str)}))}, runs: runsObject}
 	x := op.Args[0]
 	for _, p := range pieces {
 		x = l.operator(n, ".", x, p)

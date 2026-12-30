@@ -25,7 +25,7 @@ const (
 	numLeaf
 	Inf
 	NaN
-	strLeaf
+	strLeaf // a string that perl warns of where it converts it to a number, and no empty one
 	DualVar
 	Glob
 	scalarRefLeaf
@@ -44,14 +44,16 @@ const (
 	blessedLeaf // an object made of what is not known
 	// Void is what a call in void context gives: it comes back, with nothing. No scalar has it.
 	Void
-	// cleanLeaf is a string that perl converts to a number without a warning, as a test has shown. A type is written the
-	// same with it: it is there for the reports.
+	// cleanLeaf is a string that perl converts to a number without a warning, but none that perl itself prints for a
+	// number, and emptyLeaf is "". A type is written the same with any of them: they are there for the reports.
 	cleanLeaf
+	emptyLeaf
 
 	Int       = intLeaf | True
 	Num       = numLeaf | Int
 	Clean     = cleanLeaf | Num | Inf | NaN
-	Str       = strLeaf | Clean
+	dirty     = strLeaf | emptyLeaf
+	Str       = dirty | Clean
 	Boolean   = True | False
 	ScalarRef = scalarRefLeaf | GlobRef
 	Blessed   = blessedLeaf | BlessedScalar | BlessedArray | BlessedHash | BlessedCode | BlessedGlob | Object | Regex
@@ -61,10 +63,10 @@ const (
 )
 
 // whole gives a member that lost a part of its bits all of them back: a test tells the members apart, and not the values
-// of one, so an Int that is not True is still an Int.
+// of one, so an Int that is not True is still an Int. The strings are apart: what is no "" is none after a test either.
 func whole(m Members) Members {
 	for _, f := range [...]struct{ leaf, family Members }{
-		{refLeaf, Ref}, {blessedLeaf, Blessed}, {scalarRefLeaf, ScalarRef}, {strLeaf, Str}, {cleanLeaf, Clean}, {numLeaf, Num}, {intLeaf, Int},
+		{refLeaf, Ref}, {blessedLeaf, Blessed}, {scalarRefLeaf, ScalarRef}, {numLeaf, Num}, {intLeaf, Int},
 	} {
 		if m&f.leaf != 0 {
 			m |= f.family
@@ -92,7 +94,7 @@ func (m Members) String() string {
 	if m&Scalar == Scalar {
 		return "Scalar"
 	}
-	if m&cleanLeaf != 0 {
+	if m&(dirty|cleanLeaf) != 0 {
 		m |= Str
 	}
 	var out []string

@@ -67,7 +67,7 @@ func (a *Analysis) findDemands() {
 		if r.vars[w.v].reads == 0 { // else its type is what it is read as, and nothing tests it
 			d.sees &= t.Members
 		}
-		d.param, d.sure = p, d.sure && r.always(copies[placeOf(id)])
+		d.param, d.sure = p, d.sure && !w.open && r.always(copies[placeOf(id)])
 		a.demands[p.body] = append(a.demands[p.body], d)
 		return true
 	}
@@ -80,6 +80,15 @@ func (a *Analysis) findDemands() {
 	}
 	each(func(id OpID, op *Op) {
 		for _, w := range a.wants(id, op) {
+			if off := a.names.quietAt(w.start); !w.says.dies { // what perl does not say there is no matter at a call
+				if off.uninitialized {
+					w.fits |= Undef
+				}
+				if off.numeric && w.of&types.Num != 0 {
+					w.fits |= Str | Glob
+				}
+				w.may &^= w.fits
+			}
 			add(id, demand{want: w, line: a.lineOf(op.Start), how: readText(w.says, a.around(op, w)), sees: everything, sure: true})
 		}
 	})

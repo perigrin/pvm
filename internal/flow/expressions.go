@@ -96,7 +96,7 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 		return l.leaf(n, ctx)
 	case len(rs) == 1:
 		return l.read(n, rs[0], ctx)
-	case l.arms >= maxArms:
+	case l.arms >= maxArms, len(rs) > maxCombinations:
 		return l.notDoneNode(n, false, ctx)
 	}
 	l.arms++
@@ -997,7 +997,11 @@ func (l *lowerer) tells(n node) (Members, bool) {
 		return Boolean, (how == "eq" || how == "ne") && (one && a != "defined" || other && b != "defined")
 	}
 	name, keep, _, ok := l.asks(n)
-	switch {
+	switch text := strings.TrimPrefix(l.text(n), "CORE::"); {
+	case text == "defined": // of `$_`
+		return Boolean, true
+	case text == "ref":
+		return Str | False, true
 	case !ok:
 		return 0, false
 	case keep == isDefined || keep == isNumber || keep == isBoolean:
@@ -1148,7 +1152,7 @@ func (l *lowerer) condMatched(n, to, from node, yes, no blockID) bool {
 	if m.won != nil {
 		m.won()
 	}
-	l.assignItems(n, to, from, []Operand{l.made(n, m.gives)})
+	l.assignItems(n, to, from, []Operand{result(l.emit(n, Op{Kind: opMade, Name: "groups", Type: m.gives}))})
 	l.jump(yes)
 	l.start(nothing)
 	l.assignItems(n, to, from, []Operand{l.made(n, list{}.typ())})
@@ -2051,6 +2055,16 @@ func (l *lowerer) single(n node) bool {
 
 // --- elements ---
 
+// folds is whether perl may work x out as it compiles: it is written, or made of what is.
+func (l *lowerer) folds(x Operand) bool {
+	if x.kind != resultOf {
+		return x.kind == literal
+	}
+	op := &l.ops[x.op]
+	made := op.Kind == opMade || (op.Kind == opOperator || op.Kind == opBuiltin) && len(op.Args) > 0
+	return made && !slices.ContainsFunc(op.Args, func(a Operand) bool { return !l.folds(a) })
+}
+
 func (l *lowerer) subscript(n node, k []node, ctx Context) Operand {
 	open := k[len(k)-3]
 	if open.Symbol() == "PERLY_PAREN_CLOSE" || k[len(k)-1].Symbol() == "PERLY_PAREN_CLOSE" { // CODE->(...)
@@ -2061,7 +2075,7 @@ func (l *lowerer) subscript(n node, k []node, ctx Context) Operand {
 		}
 		l.goesOn(n, x, l.ofCode(), "&")
 		y := l.run(n, 0, x, args, ctx)
-		l.ops[y.op].asCode = true
+		l.ops[y.op].asCode = !l.folds(x) // `"f"->()` is `f()`
 		return y
 	}
 	key := k[len(k)-2]
@@ -2442,9 +2456,15 @@ func (l *lowerer) each(n node, name string, items []Operand, turn func() Operand
 		if op.Args, op.names = items, l.union(items); left != (Operand{}) {
 			op.Args, op.Index = append(slices.Clip(items), left), 1
 		}
+		if ofDefined.MatchString(l.text(n)) {
+			op.Keep[0] = ^Undef
+		}
 	}
 	return result(l.emit(n, op))
 }
+
+// ofDefined is a grep that leaves no undef.
+var ofDefined = regexp.MustCompile(`^(?:CORE::)?grep\b\s*\(?\s*\{?\s*(?:(?:CORE::)?defined\b\s*(?:\(\s*(?:\$_\s*)?\)|\$_)?|\$_)\s*(?:;?\s*\}|,)`)
 
 // copied is whether a value among items is no variable's: what is written to it in a turn is only seen in what the turns
 // leave.

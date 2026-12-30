@@ -42,7 +42,7 @@ $k = !defined $c ? $plain{$t} // 'ScalarRef' : $c eq 'Regexp' && $t eq 'REGEXP' 
 else { my $s = "$_[0]"; my $number = builtin::created_as_number($_[0]);
 $k = $s =~ /\A-?Inf\z/ ? $number ? 'Inf' : 'Str' : $s eq 'NaN' ? $number ? 'NaN' : 'Str'
 : !$number && ($s !~ /\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+][0-9]+)?\z/ || $s + 0 ne $s) ? 'Str' : $s == int $s ? 'Int' : 'Num';
-if ($k eq 'Str') { use warnings FATAL => 'numeric'; $k = 'Clean' if eval { my $x = "$s"; my $y = $x + 0; 1 } } }
+if ($k eq 'Str') { $k = $s eq '' ? 'Empty' : 'Dirty'; use warnings FATAL => 'numeric'; $k = 'Clean' if eval { my $x = "$s"; my $y = $x + 0; 1 } } }
 syswrite $out, "\nPROBE $n $k\n" unless $seen{"$n $k"}++ }
 package Unread; our $VERSION = 2; $INC{'Unread.pm'} = 1; my $calls = 0;
 sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time length lc) : $_ } @_) {
@@ -499,6 +499,9 @@ var (
 		{"if (Scalar::Util::looks_like_number(V)) {\n? W\nB} else {\n? W\n}\n? W", "if (V =~ /^[0-9]+$/) {\n? W\nW .= 'a' if C;\n? W\n} else {\n? W\n}\n? W", "if (V =~ /^-?\\d+(\\.\\d+)?$/a) {\n? W\n? $1\nB}\n? W", "V = $1 if V =~ /(\\d+)/a;\n? W", "my ($k#, $l#) = V =~ /(\\d)(\\d+)?/a or V = E;\n? $k#\n? $l#",
 			"V = 7 unless Scalar::Util::looks_like_number(W);\n? W", "V = '007';\nV = W;\nif (Scalar::Util::looks_like_number(W) && C) {\nV = W;\n? W\n}\n? W", "V = ' 3';\nV = 'x' if W =~ /^\\d+$/a || !Scalar::Util::looks_like_number(W);\n? W", "@a = (V, E);\nif (Scalar::Util::looks_like_number($a[0])) {\n? $a[0]\nV = $a[0];\n? W\n}\n? $a[0]",
 			"V = join '', grep { Scalar::Util::looks_like_number($_) } V, E;", "my @k# = map { /^(\\d+)$/a ? $1 : 0 } V, '012';\n? $k#[0]\n? $k#[1]"},
+		// what a match, a test and a string prove for the reports, and whose warnings are off
+		{"if (my ($n#) = V =~ /(\\d+)/) {\n? $n#\nV = $n# + 1;\n}", "for my $l# (V, 'a1') {\nmy ($n#) = $l# =~ /(\\d+)/ or next;\nV = $n# * 2;\n}", "for my $e# (E, V) {\nnext unless $e#;\n? $e#\nV = $e# * 2;\n}", "unless (V) {\n? W\nV = W + 1;\n}",
+			"V = \"V\";\n? W\nV = W + 1;", "V = \"$$\" + 1;", "V = V ? W + 5 : 0;", "my %n# = (n => E);\nV = $n#{n} ? $n#{n} + 1 : 0;", "sub no# { my ($x) = @_; no warnings; $x + 1 }\nV = no#(E);\nV = no#();", "sub no# { my ($x) = @_; $x + 1 }\n{\nno warnings;\nV = no#(V);\n}"},
 		// subs that only read what they are given, or nearly: a probe in one would be another use of it
 		{"sub ar# { my ($x, $y) = @_; return $x * $y + 1 }\nV = ar#(V, E);\nV = ar#(E, P);", "sub ar# ($x, $y = E) { ($x - 1) . ($y == 1) }\nV = ar#(V);\nV = ar#(E, V);", "sub ar# ($x, $y //= E) { $x ** 2 + abs($y) }\nV = ar#(V, E);", "sub ar# { my $x = shift; my $y = shift // E; return $x + $y }\nV = ar#(V, V);\nV = ar#(E);",
 			"sub ar# { my ($x) = @_; return $x % 7 + 1.5 * $x }\nV = ar#(V);", "sub ar# { my ($x) = @_; my $y = 0 + $x; return C ? $x : $y }\nV = ar#(V);", "sub ar# { my ($x) = @_; return abs($x) . ($x <=> 2) }\nsub ot# { my ($x, $y) = @_; return ar#($x) + $x . $y }\nV = ot#(V, E);", "sub ar# { my ($x) = @_; $x - 1 }\nsub ot# { my ($x) = @_; ar#($x); $x }\nV = ot#(V);",
@@ -784,11 +787,28 @@ var (
 		"my %l = (a => V); my $x = $l{a}; R{$x};",
 		"use feature 'signatures'; sub f# ($p, $q = 1) { R{$p}; 1 } f#(V);",
 		"use feature 'signatures'; sub f# ($q, $p = 1) { R{$p}; 1 } f#(1, V);",
+		// what a match or a test proves, and what is made a string
+		"for my $l (V, 'a1') { if (my ($x) = $l =~ /(\\d+)/) { R{$x} } }",
+		"for my $l (V, 'a1') { my ($x) = $l =~ /(\\d+)/ or next; R{$x} }",
+		"sub f# { my ($p) = @_; my ($x, $y) = $p =~ /(\\d+)(b)?/ or return; R{$x}; 1 } f#(V);",
+		"for my $x (V, 5) { next unless $x; R{$x} }",
+		"for my $x ('', V) { if ($x) { R{$x} } }",
+		"my $x = V; $x ? do { R{$x} } : 0;",
+		"my $x = V; unless ($x) { R{$x} }",
+		"my %l = (a => V, b => 1); my $x = $l{a}; $x && do { R{$x} };",
+		"sub f# { my %l = @_; if ($l{a}) { my $x = $l{a}; R{$x} } 1 } f#(a => V); f#();",
+		"no warnings; my $v = V; my $x = \"$v\"; use warnings; R{$x};",
+		"no warnings; my $v = V; my $x = \"$v\"; my $y = \"$x\"; use warnings; R{$y};",
+		// the operator that reads has the scope that counts
+		"sub f# { my ($p) = @_; no warnings; R{$p}; 1 } f#(V);",
+		"sub f# { my ($p) = @_; R{$p}; 1 } no warnings; f#(V);",
 	}
+	// moreValues are strings that perl has made of a number, and those that a test tells apart.
+	moreValues = []string{"\"$]\"", "\"$$\"", "\"$^T\"", "\"$0\"", "sprintf('%d', 3.5)", "'0.0'", "'00'", "\"3\"", "' '", "$^V", "v1.2"}
 )
 
-// TestReportsAgainstPerl: each fault that is reported without an option is one that perl complains of on that line. What
-// perl complains of alone is counted.
+// TestReportsAgainstPerl: each fault that is reported without an option is one that perl complains of on that line, if
+// it gets there. What perl complains of alone is counted.
 func TestReportsAgainstPerl(t *testing.T) {
 	perls := os.Getenv("PVM_FLOW_PERL")
 	if perls == "" {
@@ -800,7 +820,10 @@ func TestReportsAgainstPerl(t *testing.T) {
 			if call == "R{V};" && (strings.Contains(r, "{X}") || strings.HasPrefix(r, "X->") || strings.HasSuffix(r, "->X")) { // perl refuses `@{'abc'}` as it compiles
 				continue
 			}
-			for _, v := range literals {
+			for _, v := range slices.Concat(literals, moreValues) {
+				if strings.Contains(r, `"`) && strings.Contains(v+call, `"`) && call == "R{V};" {
+					continue
+				}
 				line := regexp.MustCompile(`R\{([^}]*)\}`).ReplaceAllStringFunc(call, func(s string) string {
 					x := s[2 : len(s)-1]
 					if x == "V" {
@@ -828,7 +851,8 @@ func TestReportsAgainstPerl(t *testing.T) {
 			}
 		}
 		file := filepath.Join(t.TempDir(), "program.pl")
-		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		marked := strings.ReplaceAll(src, "{ my $z = do {", "{ warn 'came here'; my $z = do {")
+		if err := os.WriteFile(file, []byte(marked), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		for _, perl := range strings.Split(perls, ":") {
@@ -836,13 +860,17 @@ func TestReportsAgainstPerl(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v\n%s", perl, err, out)
 			}
-			perlSaid := map[int]string{}
+			ran, perlSaid := map[int]bool{}, map[int]string{}
 			for _, m := range regexp.MustCompile(`(?m)^(.*) at \S+program\.pl line (\d+)\.`).FindAllStringSubmatch(string(out), -1) {
 				n, _ := strconv.Atoi(m[2])
-				perlSaid[n-1] += "\n\t" + m[1]
+				if m[1] == "came here" {
+					ran[n-1] = true
+				} else {
+					perlSaid[n-1] += "\n\t" + m[1]
+				}
 			}
 			for n, line := range strings.Split(src, "\n") {
-				if said[n] != "" && perlSaid[n] == "" {
+				if said[n] != "" && perlSaid[n] == "" && ran[n] {
 					t.Errorf("%s says nothing of\n%s%s", perl, line, said[n])
 				}
 				if said[n] == "" && perlSaid[n] != "" {
@@ -857,6 +885,59 @@ func TestReportsAgainstPerl(t *testing.T) {
 			t.Log(line)
 		}
 	}
+}
+
+// TestRandomReportsAgainstPerl: the programs of TestAgainstPerl under `use warnings`. What is reported without an option of
+// a line that perl comes to, and complains of nothing on, is counted, as a part of the line may not have run.
+func TestRandomReportsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	t.Setenv("PERL5DB", `BEGIN { $^P = 0x22; $SIG{__DIE__} = sub { print STDERR $_[0] } } sub DB::DB { my (undef, $f, $l) = caller; print STDERR "came here at program.pl line $l.\n" if $f =~ /program\.pl/ && !$DB::came{$l}++ }`)
+	seed, said, alone := setting("PVM_FLOW_SEED", 1), 0, 0
+	for i := range setting("PVM_FLOW_PROGRAMS", 200) {
+		src := randomProgram(rand.New(rand.NewSource(seed + i)))
+		src = strings.Replace(probe.ReplaceAllString(src, ""), "no warnings; ", "use warnings; no warnings qw(once void recursion redefine experimental); ", 1)
+		a, err := Analyze("program.pl", []byte(src), cache, readFrom)
+		if err != nil {
+			continue
+		}
+		file := filepath.Join(t.TempDir(), "program.pl")
+		if err := os.WriteFile(file, []byte(strings.ReplaceAll(probes, "\n", " ")+src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, perl := range strings.Split(perls, ":") {
+			ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+			out, _ := exec.CommandContext(ctx, perl, "-d", file).CombinedOutput() // it may die, or be ended
+			stop()
+			ran, perlSaid := map[int]bool{}, map[int]bool{}
+			for _, m := range regexp.MustCompile(`(?m)(came here)? at \S*program\.pl line (\d+)\b`).FindAllStringSubmatch(string(out), -1) {
+				n, _ := strconv.Atoi(m[2])
+				if m[1] != "" {
+					ran[n] = true
+				} else {
+					perlSaid[n] = true
+				}
+			}
+			for _, d := range a.Diagnostics {
+				n := 1 + strings.Count(src[:d.StartByte], "\n")
+				if d.Severity == source.Info || d.Code == source.CodeValueCount || !ran[n] { // perl never says how many values are lost
+					continue
+				}
+				if m := regexp.MustCompile(`; line (\d+) reads it`).FindStringSubmatch(d.Message); m != nil {
+					if n, _ = strconv.Atoi(m[1]); !ran[n] {
+						continue
+					}
+				}
+				if said++; !perlSaid[n] {
+					alone++
+					t.Logf("seed %d, %s says nothing of line %d, %q: %s\n%s", seed+i, perl, n, src[d.StartByte:d.EndByte], d.Message, strings.Split(src, "\n")[n-1])
+				}
+			}
+		}
+	}
+	t.Logf("%d reports of lines that perl came to; it complains of nothing on %d", said, alone)
 }
 
 // TestSignaturesAgainstPerl: each call that a signature refuses is reported in perl's words, and no other. The parts are
@@ -1037,14 +1118,14 @@ func TestMethodWordsAgainstPerl(t *testing.T) {
 	dir := files(t, map[string]string{"RdE.pm": "package RdE; sub mine { 1 } package Cls; sub ok { [] } sub mm { [] } 1;\n"})
 	defer func(was load.INC) { readFrom = was }(readFrom)
 	readFrom = load.INC{Include: []string{dir}, Cwd: dir}
-	t.Setenv("PERL5LIB", dir)
+	t.Setenv("PERL5LIB", dir+":"+files(t, map[string]string{"Hid.pm": "package Hid; sub import { } package Cls; sub ok { [] } sub mm { [] } 1;\n"})) // which is not found for the analysis
 	each := make(chan string)
 	go func() {
 		defer close(each)
-		for _, before := range []string{"", "use RdE; ", "use strict; ", "use strict; use RdE; ", "use RdE; use v5.36; no strict; ", "use RdE; no feature 'indirect'; ", "package My; ", "use RdE; package My; ", "use Unread 'bar'; ", "sub Cls { 2 } ", "use Unread 'Cls'; ", "use Unread 'mm'; ", "use Unread 'mm', 'foo'; ", "use Unread 'mm'; package Cls; sub ok { 1 } package main; "} {
+		for _, before := range []string{"", "use RdE; ", "use strict; ", "use strict; use RdE; ", "use RdE; use v5.36; no strict; ", "use RdE; no feature 'indirect'; ", "package My; ", "use RdE; package My; ", "use Unread 'bar'; ", "sub Cls { 2 } ", "use Unread 'Cls'; ", "use Unread 'mm'; ", "use Unread 'mm', 'foo'; ", "use Hid; ", "use Hid 'x'; ", "use Hid @main::l; ", "use Unread 'mm'; package Cls; sub ok { 1 } package main; "} {
 			for _, sub := range []string{"", "sub mm { 1 } ", "sub mm($$) { 1 } ", "sub mm($) { 1 } "} {
 				for _, class := range []string{"Cls", "foo::", "CORE", "Regexp", "Foo", "foo", "$c"} {
-					for _, after := range []string{"", "(1)", " (1)", "(1) || 'a'", " (1) ? 5 : 6", " -1", " 1 . 'a'", " 1, 2", ", 2", "(1), 2", " || 2", " && 'a'", " . 'x'", " -1, 2", " ? 5 : 6", " (1) . 'a' eq 'a'", " or 1"} {
+					for _, after := range []string{"", "(1)", " (1)", "(1) || 'a'", " (1) ? 5 : 6", " -1", " 1 . 'a'", " 1, 2", ", 2", "(1), 2", " || 2", " && 'a'", " . 'x'", " -1, 2", " ? 5 : 6", " (1) . 'a' eq 'a'", " or 1", " {1}", " {1}, 2", " { a => 1 }", " {1} || 2", " [1]", " {1}, {2}"} {
 						each <- before + "sub UNIVERSAL::mm { [] } my $c = 'Cls'; " + sub + "my @r = (mm " + class + after + ");\n#? $r[0]\n#? $r[-1]\nmy $r = mm " + class + after + ";\n#? $r\n"
 					}
 				}
@@ -1073,7 +1154,7 @@ func TestMethodWordsAgainstPerl(t *testing.T) {
 					}
 					took.Add(1)
 					for _, d := range slices.Concat(a.Diagnostics, a.Strict) {
-						if d.Severity == source.Error {
+						if d.Severity == source.Error && !strings.HasPrefix(d.Message, "Odd number") { // which perl says too, and goes on
 							t.Errorf("%s takes what is refused: %s\n%s", perl, d.Message, src)
 						}
 					}

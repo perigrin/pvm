@@ -4,11 +4,13 @@
 package flow
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/source"
@@ -658,6 +660,11 @@ func (c *compiler) weigh(n node, r int) {
 	as, class, _, method, several := c.method(n, r)
 	f.contradicts = f.contradicts || method && c.beyond(as, class)
 	handle = handle || method
+	if last := n.Children(r) - 1; last > 0 && n.Child(r, last).Readings() == 1 { // `1, new Foo(1), 2` has a reading for each item
+		if as, class, _, method, _ := c.method(n.Child(r, last), 0); method {
+			f.contradicts = f.contradicts || c.beyond(as, class)
+		}
+	}
 	for s := range n.Readings() {
 		op, word, next, ok := c.slot(n, s)
 		if !ok && !several { // `new Cls || die`
@@ -763,12 +770,33 @@ func (c *compiler) takesClass(name, s string, at int) (takes, known bool) {
 // tree has CORE as no class, so what is around it is not read.
 func (c *compiler) classCORE(n node) bool {
 	at := n.Span().Start
-	m := wordBefore.FindSubmatch(c.src[:at])
-	if m == nil || !c.classIn(string(m[1]), n) || c.text(n)[:4] != "CORE" {
+	if !strings.HasPrefix(c.text(n), "CORE") || !c.classIn(c.wordBefore(at), n) {
 		return false
 	}
 	c.class[at], c.open[at] = true, true
 	return true
+}
+
+// classOfBlock notes that word, which the tree has as a method of the block or the hash after it, as in `f Cls {1}`, may be
+// the class of the method f: the tree has no reading of that either.
+func (c *compiler) classOfBlock(word node) {
+	at := word.Span().Start
+	name := c.wordBefore(at)
+	d, sub := c.declaredSub(name, at)
+	if takes, _ := c.takesClass(name, c.text(word), at); sub && takes && !strings.HasPrefix(strings.TrimLeft(d.proto, "; "), "*") {
+		c.class[at], c.open[at] = true, true
+	}
+}
+
+// wordBefore is the word that the text before byte at ends with, up to a space.
+func (c *compiler) wordBefore(at int) string {
+	from := bytes.TrimRight(c.src[:at], " \t\r\n")
+	if len(from) == at {
+		return ""
+	}
+	return string(from[1+bytes.LastIndexFunc(from, func(r rune) bool {
+		return r != ':' && r != '\'' && r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}):])
 }
 
 // classIn is whether a call of the sub name, whose arguments start with the node arg, is one of a method, for certain.
@@ -858,9 +886,6 @@ func startsArgument(src []byte) bool {
 		return op != "->" && op != "**" && op != "&&" && op[len(op)-1] != '='
 	}
 }
-
-// wordBefore is the word that the text before another ends with.
-var wordBefore = regexp.MustCompile(`([\w:']+)\s+$`)
 
 var opensParen = regexp.MustCompile(`^(?:\s|#.*\n)*\(`)
 

@@ -176,7 +176,11 @@ what a sub of the file reads its parameters as (`findDemands`): a call is held t
 it where all its calls are known. `arity.go` has the calls that a signature refuses, and `counts.go` the lists of
 another number of values than their place takes. `texts.go` has every text of these reports. What rests on the
 undef that a package variable has from the start (`started` in `why.go`) is a note, as code that reads the file may have
-given it a value. Nine of the 37 programs in `testdata/programs.md` that ask for a
+given it a value. A string that is proven to be no number is told of where a number is asked for, and one whose text is not
+known with `--warn-possible-mismatch` only, also at a call. That is the orchestrator's call of 2026-12-30, not perigrin's,
+and departs from the specification, by which a call is told without being asked: perl warns by the text, of which the type
+has no proof, and over 8,183 files all 4 such reports were false. No program in `testdata/programs.md` asks for one without
+the option. Of an undef on one path a note is made where the rest of the type is known. Nine of the 37 programs in `testdata/programs.md` that ask for a
 report do not have it. Eight are due as soon as what they need is read: method calls for `a method called on undef`, `a
 method called on a lookup that may find nothing`, `a method called on a plain reference`, `a method that no class has` and
 `a method that one of two classes does not have`, the parameters of a `class` for `a constructor given a name it does not

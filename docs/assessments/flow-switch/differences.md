@@ -433,7 +433,8 @@ my $x = "n $e";
 - **infer:** nothing without `--warn-possible-undef`, except of an operand and an argument.
 - **flow:** the note `part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`,
   where the program itself writes the undef, or leaves the variable without a value, and nothing in between may have
-  replaced it. What a `read` that fails leaves, and what other code may have written by then, is not such a one.
+  replaced it, and where the rest of what the value may be is known. Of a value that may be anything nothing is said: the
+  undef is one that some element of a shared hash was given, most of the time. What a `read` that fails leaves, and what other code may have written by then, is not such a one.
 - **perl:** `Use of uninitialized value $e in concatenation (.) or string`, when that path is taken.
 
 ### 13.6 New: undef where infer does not look (25 places with 13.7)
@@ -507,8 +508,19 @@ the sub then, where every call of it is known.
 | `sub f { my ($x, $y) = @_; return 1 if $y; $x + 1 } f(undef, 0);` | the text of the first, with `, on one path of several`: a note | warns when it comes there |
 | `use strict; my $c = []; $c->();` | `Not a CODE reference: this is an ArrayRef`, an error | `Not a CODE reference`, and dies |
 
-A string whose content is not known (`f("a" . $x)`) is said of without an option, by the specification, where it is an
-operand of the same file only with `--warn-possible-mismatch`.
+A string whose content is not known, as in `f("a" . $x)`, is said of with `--warn-possible-mismatch` only, at a call as
+anywhere else. A string that is proven to be no number, `f("abc")` or `f("")`, needs no option. **This is the orchestrator's
+call of 2026-12-30, not a ruling by perigrin, and it departs from the specification, by which a call is told without being
+asked.** Over 8,183 files outside our own test data (perl's library, perl's sources and PerlOnJava) it was said 4 times
+without an option, and all 4 were false. Perl warns by what the string holds, and the type has no proof of that:
+
+| Program | the string is | perl |
+|---|---|---|
+| `f(sprintf "%d", 3.5)` | always a number | no word |
+| `my ($n) = $s =~ /(\d+)/; f($n)` (3 of the 4) | a number, but for digits of another script | no word |
+| `f(lc $x)` | anything | by its content |
+
+The fourth was a wrong type, which is right now: `for my $row (0 .. $height - 1)` counts, whatever the end is.
 
 `while (<STDIN>) { f($_) }` is not reported, by `infer` neither: the type of `$_` is any value there. `for (@ARGV) { f($_) }`
 is.
@@ -562,7 +574,8 @@ $self->{CCFLAGS} = $Config{ccflags} . ' -DSTRUCT_TM_HASZONE';    # the whole of 
 - **perl:** warns `Use of uninitialized value` where the file runs by itself. `ExtUtils::MakeMaker` reads it with `do` and
   has given `%Config` and `$self` their values before.
 
-Where the file assigns the variable as a whole, or has `local` or `my` of it, it is an error as for any other.
+Where the file assigns the variable as a whole, or has `local` or `my` of it, it is an error as for any other. In a sub it is
+the same note as outside one.
 
 `my $f; my $is = defined &$f;` is new too: `operand of "&": expected CodeRef, got Undef`, an error, where perl warns `Use of
 uninitialized value $f in subroutine dereference`. `infer` says nothing.
@@ -571,7 +584,7 @@ So is the key of a list that fills a hash. `my $u; my %h = ($u => 1);` and `{ $u
 an error, where perl warns `Use of uninitialized value $u in list assignment`, or `in anonymous hash ({})`. For a reference,
 `my %h = ($r => 1)`, it is the note of `$h{$r}`, and with `--warn-lossy-coercion` only. `infer` says nothing of either.
 
-### 13.14 No difference, for the record: two errors of today that `flow` has too
+### 13.14 No difference, for the record: three errors of today that `flow` has too
 
 Found when the errors over perl's own files and PerlOnJava's tests were read by hand.
 
@@ -579,6 +592,8 @@ Found when the errors over perl's own files and PerlOnJava's tests were read by 
   `no declared candidate takes 0 argument(s)`, an error. Perl runs it, gives an empty list, and warns only that the method
   is deprecated. The declaration asks for an object in every candidate. One more in `IO/Select.tpm` ends it:
   `multi sub has_error () List[FileHandle|BlessedRef|Int|ArrayRef];` (tried, and not built in).
+- **False:** `my $u; my @f = glob($u);` and `glob(undef)`. Both say `argument 1 expects Str, got Undef`, an error. Perl 5.42.0
+  and 5.44.0 run it and say nothing, also under `use warnings`. `Str|Undef $pattern` in `CORE.tpm` ends it (not built in).
 - **True:** `ok(defined $str || $str eq '', ...)`, in PerlOnJava's `dereference_syntax.t`, line 143. The right side runs only
   where `$str` is undef, and perl warns there each time: `Use of uninitialized value $str in string eq`. The value never
   is undef in that test, so nobody sees it.

@@ -311,7 +311,7 @@ func (r *run) made(f factID, p position) cause {
 	undef := r.back.of&Undef != 0
 	switch q.about {
 	case entryFact:
-		if q.a == 0 && r.vars[q.v].group == 0 { // what a package variable has as the program starts
+		if r.vars[q.v].group == 0 && (q.a == 0 || undef && r.fromStart(Operand{kind: variable, v: q.v}) != 0) { // what a package variable has as the program starts
 			return cause{reason: started, v: q.v}
 		}
 		return cause{reason: unseen}
@@ -355,6 +355,8 @@ func (r *run) made(f factID, p position) cause {
 			c.reason = computed
 		case op.Name == "outside": // what a builtin read
 			c.reason = input
+		case op.Name == "groups":
+			c.reason = ofGroup(op.Type, undef)
 		case !op.loses && op.Type.values().all().Members != Scalar:
 			c.reason = written
 		}

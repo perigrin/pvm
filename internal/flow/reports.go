@@ -25,7 +25,9 @@ type want struct {
 	// handle is whether it is a handle: that it may be undef is not said, as an undef that perl puts one in comes from
 	// the program too.
 	handle bool
-	says   wording
+	// open is whether an object that may be the other operand may do without it.
+	open bool
+	says wording
 }
 
 // finding is a want that may not be met. Each time that the source is lowered may have its own answer.
@@ -50,7 +52,7 @@ func takes(t types.Type) (w want, ok bool) {
 	w.of, w.fits = t, members(t)
 	w.may = Blessed | refLeaf // which may have an overload, or be of the kind that is wanted
 	anyRef := t&types.Ref == types.Ref
-	number, words := w.fits&Num != 0, w.fits&strLeaf != 0
+	number, words := w.fits&Num != 0, w.fits&dirty != 0
 	w.handle = w.fits&(Glob|GlobRef) != 0 && !anyRef
 	switch {
 	case words:
@@ -58,7 +60,7 @@ func takes(t types.Type) (w want, ok bool) {
 		w.may |= DualVar
 	case number:
 		w.fits |= Clean | Boolean
-		w.may |= strLeaf | DualVar
+		w.may |= dirty | DualVar
 	}
 	if number || words {
 		w.lost = Ref &^ (w.may | w.fits)
@@ -101,6 +103,11 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 			if add(o, op.declaredOperand(i), op.operandText(i)); op.Name == "neg" || op.Name == "integer neg" { // -"abc" is "-abc"
 				out[len(out)-1].fits |= Str
 				out[len(out)-1].may &^= Str
+			}
+			if len(op.Args) == 2 && a.run.scalar(a.run.typeOf(op.Args[1-i], id)).Members&(Blessed&^Regex) != 0 { // which may have an operator of its own
+				for j := range out {
+					out[j].open = out[j].open || out[j].Operand == o
+				}
 			}
 			if n := len(out) - 1; n >= 0 && out[n].Operand == o && converts(op, i) { // an undef is no value to convert
 				out[n].fits, out[n].may, out[n].lost = everything&^Undef, 0, 0
@@ -272,7 +279,7 @@ func converts(op *Op, i int) bool {
 }
 
 // looksNumeric is a string that perl reads as a number without a warning.
-var looksNumeric = regexp.MustCompile(`^\s*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf(?:inity)?|nan))|0 but true)\s*$`)
+var looksNumeric = regexp.MustCompile(`^[\s\v]*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf(?:inity)?|nan))|0 but true)[\s\v]*$`)
 
 // judge reports each operand that does not fit what reads it.
 func (a *Analysis) judge(o Options) {
@@ -345,12 +352,6 @@ func (a *Analysis) leftOut(id OpID, op *Op) bool {
 // one that surely is there and fits nowhere is enough.
 func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 	if w.kind == literal {
-		if s := w.fixed; s.kind == aString && w.of&types.Num != 0 && w.may&strLeaf != 0 {
-			w.may &^= Str
-			if looksNumeric.MatchString(s.text) {
-				w.fits |= Str
-			}
-		}
 		f = w.judge(w.fixed.members())
 	} else if t := r.typeOf(w.Operand, at); t.list != nil {
 		for i := range min(t.list.sure, len(t.list.at)) {
@@ -371,7 +372,7 @@ func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 // judge is what does not fit where a value is any of got.
 func (w want) judge(got Members) finding {
 	is := widestOf(got)
-	return finding{want: w, got: got, bad: is &^ (w.fits | w.may), certain: is&(w.fits|w.may) == 0}
+	return finding{want: w, got: got, bad: is &^ (w.fits | w.may), certain: !w.open && is&(w.fits|w.may) == 0}
 }
 
 // widestOf is m without what is there only as a part of a wider member.
@@ -429,13 +430,16 @@ func (a *Analysis) report(o Options, all []finding) {
 	for _, x := range all[1:] {
 		f.got, f.bad, f.certain = f.got|x.got, f.bad|x.bad, f.certain && x.certain
 	}
+	if f.certain && f.bad != 0 && r.inOneContext(all) {
+		f.certain = false
+	}
 	unsure := Members(0) // a text that may be no number
 	if f.of&types.Num != 0 {
-		unsure = f.got & f.may & strLeaf
+		unsure = f.got & f.may & dirty
 	}
 	refused, lost := f.bad&^f.lost, f.bad&f.lost
 	quiet := a.names.quietAt(f.start)
-	if !f.says.dies {
+	if !f.says.dies && !f.says.own { // of an argument, the sub that reads it has the say
 		if quiet.uninitialized {
 			refused &^= Undef
 		}
@@ -459,9 +463,6 @@ func (a *Analysis) report(o Options, all []finding) {
 			continue
 		}
 		asked := o.WarnPossibleMismatch
-		if m == unsure && f.says.own && f.got&DualVar == 0 { // by the specification a call is told without being asked; the text of a dualvar is no matter
-			asked = true
-		}
 		if m == Undef {
 			asked = o.WarnPossibleUndef
 		}
@@ -471,16 +472,9 @@ func (a *Analysis) report(o Options, all []finding) {
 				from = append(from, r.why(x.Operand, x.at, x.got&m)...)
 			}
 		}
-		if m == unsure { // of a text that the program writes, what it says is known
-			certain := widestOf(f.got) == strLeaf
-			for _, x := range all {
-				certain = certain && !slices.ContainsFunc(r.why(x.Operand, x.at, x.got), func(c cause) bool { return c.reason != written || a.numericText(c) })
-			}
-			from = slices.DeleteFunc(from, func(c cause) bool { return c.reason == written && a.numericText(c) })
-			if certain && len(from) > 0 {
-				a.say(f, m, 0, "")
-				return
-			}
+		if m == unsure && f.got&^dirty == 0 && !f.open {
+			a.say(f, m, 0, "")
+			return
 		}
 		if m == refused&^Undef { // what gives both what fits and what does not only leaves open which
 			for _, x := range all {
@@ -491,7 +485,7 @@ func (a *Analysis) report(o Options, all []finding) {
 		if m == Undef && f.handle && (!asked || f.of&types.Str == 0) {
 			continue
 		}
-		if i := slices.IndexFunc(from, func(c cause) bool { return c.reason == written && c.end > 0 }); i >= 0 && (asked || m == Undef) {
+		if i := slices.IndexFunc(from, func(c cause) bool { return c.reason == written && c.end > 0 }); i >= 0 && (asked || m == Undef && !f.open && f.got&Scalar != Scalar) {
 			a.say(f, m, 1+from[i].start, a.guard(f, m))
 			return
 		}
@@ -520,15 +514,6 @@ func (a *Analysis) guard(f finding, bad Members) string {
 
 var aScalar = regexp.MustCompile(`^\$\w+$`)
 
-// numericText is whether the program writes a number there, in quotes or not.
-func (a *Analysis) numericText(c cause) bool {
-	s := string(a.names.src[c.start:c.end])
-	if text, ok := constantString(s); ok {
-		s = text
-	}
-	return looksNumeric.MatchString(s)
-}
-
 // typeName is what m is called in a report.
 func typeName(m Members) string {
 	var t types.Type
@@ -548,7 +533,7 @@ var memberNames = []struct {
 	of types.Type
 	is Members
 }{
-	{types.Undef, Undef}, {types.Boolean, False}, {types.Str, strLeaf}, {types.Str, cleanLeaf}, {types.Num, numLeaf}, {types.Int, intLeaf},
+	{types.Undef, Undef}, {types.Boolean, False}, {types.Str, strLeaf}, {types.Str, cleanLeaf}, {types.Str, emptyLeaf}, {types.Num, numLeaf}, {types.Int, intLeaf},
 	{types.Inf, Inf}, {types.NaN, NaN}, {types.DualVar, DualVar}, {types.Glob, Glob}, {types.Ref, refLeaf},
 	{types.ScalarRef, scalarRefLeaf}, {types.GlobRef, GlobRef}, {types.ArrayRef, ArrayRef}, {types.HashRef, HashRef}, {types.CodeRef, CodeRef},
 	{types.Regex, Regex}, {types.BlessedRef, BlessedScalar}, {types.BlessedRef, BlessedArray}, {types.BlessedRef, BlessedHash},

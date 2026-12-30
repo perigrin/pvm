@@ -106,6 +106,36 @@ func TestReports(t *testing.T) {
 		{`sub f { my ($x) = @_; return unless defined $x; $x + 1 } f(undef);`, ``, all},
 		{`sub f { my ($x, $y) = @_; return 1 if $y; $x + 1 } f(undef, 0);`,
 			`info undef: call to f: argument 1 expects Num, got Undef; line 1 reads it with "+", on one path of several`, plain},
+		// a string whose text is not known is said with the option alone, and one that is no number without it too
+		{`sub f { my ($x) = @_; $x + 1 } my $s = shift; f(sprintf "%d", 3.5); f(lc $s); f($1) if $s =~ /(\d+)/; f("abc"); f("");`,
+			"warning \"abc\": call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"\nwarning \"\": call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"", plain},
+		{`sub f { my ($x) = @_; $x + 1 } my $s = shift; f(sprintf "%d", 3.5); f(lc $s); f($1) if $s =~ /(\d+)/; f("abc"); f("");`,
+			"warning sprintf \"%d\", 3.5: call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"\nwarning lc $s: call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"\nwarning $1: call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"\nwarning \"abc\": call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"\nwarning \"\": call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"", Options{WarnPossibleMismatch: true}},
+		{`for my $l ("a1", "x") { if (my ($n) = $l =~ /(\d+)/) { my $z = $n + 1 } my ($m) = $l =~ /(\d+)/ or next; my $z = $m + 1 }`, ``, plain},
+		{`my $x = "$]" >= 5.008; $x = "$$" + 1; $x = "$^T" + 1; $x = $^V >= v5.10.0;`, ``, plain},
+		{`sub f { my %a = @_; $a{n} ? $a{n} + 1 : 0 } f(n => 1); f(); for my $e ("", 5) { next unless $e; my $z = $e * 2 } my $s = ""; $s ? $s + 5 : 0;`, ``, plain},
+		{`sub f { my ($x) = @_; no warnings; $x + 1 } f(); sub g { my ($x) = @_; $x + 1 } { no warnings; g() }`,
+			"error g(): call to g: argument 1 is missing; line 1 reads it with \"+\"", plain}, // the scope of what reads it counts
+		// perl counts from a number, whatever the end is
+		{`sub f { my ($x) = @_; $x + 1 } my $h = shift; for my $i (0 .. $h) { f($i) } for my $i ("a" .. $h) { f($i) }`,
+			"warning $i: call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"", Options{WarnPossibleMismatch: true}},
+		// a name that is written out is called under strict refs too, and no other text
+		{`use strict; sub f { 1 } my $x = "f"->(); $x = ("f" . "g")->(); my $n = "f"; $x = $n->();`,
+			"error $n: Can't use a string as a subroutine ref while \"strict refs\" in use: this is a Str", plain},
+		// one value repeats the undef, and a list does not: which a caller wants is not known
+		{`my $c = sub { (undef) x 7 };`, `info (undef): left operand of "x": expected Str, got Undef; line 1 gives the undef, on one path of several`, plain},
+		{`sub f { (undef) x 7 } my $x = f();`, "error (undef): left operand of \"x\": expected Str, got Undef\nwarning f(): this keeps the last of 7 values", plain},
+		{`sub f { (undef) x 7 } my @x = f(); my $c = sub { my $u; (3, $u + 1) };`, `error $u: left operand of "+": expected Num, got Undef`, plain},
+		// an undef on one path is told of where the rest of what may come is known
+		{`my $u; $u = 1 if @ARGV; my $x = "a$u"; sub f { my ($p) = @_; my $v; $v = $p if @ARGV; $x = "a$v" }`,
+			`info $u: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
+		{`my @t = (1, @ARGV ? undef : 2); my @x = grep { defined && $_ eq "en" } @t; for (grep { defined } @t) { "a$_" } for (grep { !defined } @t) { "a$_" }`,
+			`info $_: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
+		{`our $l; sub f { my $x = $l . "a" } f(); my $m; sub g { my $x = $m . "a" } g();`,
+			"info $l: left operand of \".\": expected Str, got Undef, unless other code gives $l a value\nerror $m: left operand of \".\": expected Str, got Undef", plain},
+		{`sub f { my ($s) = @_; if (ref $s eq "HASH") { $s->{a} } } f(qr/a/);`, ``, plain},
+		{"use strict; \"f\\x{1ed9}b\"->(); lc(\"F\")->(); my $s = \"f\"; \"f$s\"->();",
+			"error \"f$s\": Can't use a string as a subroutine ref while \"strict refs\" in use: this is a Str", plain},
 		// calls that a signature refuses
 		{`use v5.36; sub f ($x, $y) { 1 } f(1); f(1, 2); f(1, 2, 3);`,
 			"error f(1): Too few arguments for subroutine 'main::f' (got 1; expected 2)\nerror f(1, 2, 3): Too many arguments for subroutine 'main::f' (got 3; expected 2)", plain},
@@ -145,8 +175,7 @@ func TestReports(t *testing.T) {
 			"error $f: operand of \"&\": expected CodeRef, got Undef\nerror {$g}: operand of \"&\": expected CodeRef, got Undef", plain},
 		{`no warnings; my $f; my $i = defined &$f;`, ``, plain},
 		{`use POSIX ':math_h_c99'; sub near { my ($x, $y) = @_; $x - $y } near(M_PI, 1); near(acosh(2), 1); near(floor($ARGV[0]), 1);`, ``, plain},
-		{`use POSIX; my $x = floor(2) * 2; sub f { my ($x) = @_; $x + 1 } f(strftime('%Y', gmtime));`,
-			"warning strftime('%Y', gmtime): call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"", plain},
+		{`use POSIX; my $x = floor(2) * 2; sub f { my ($x) = @_; $x + 1 } f(strftime('%Y', gmtime));`, ``, plain},
 		{`use Scalar::Util 'dualvar'; sub f { my ($n) = @_; $n + 1 } f(dualvar(5, "five")); f($!);`, ``, plain}, // perl converts it without a word
 		{`my ($u, $v); my $r = [1]; my %h = ($u => 1); my $x = { a => 1, $v, 2 }; %h = (@ARGV, $u => 1); %h = (a => $u); { no warnings 'uninitialized'; %h = ($u => 1) } $x = [$u, 1]; %h = ($r => 1);`,
 			"error $u: hash key expects Str, got Undef\nerror $v: hash key expects Str, got Undef", plain},
@@ -157,10 +186,11 @@ func TestReports(t *testing.T) {
 		{`sub p { return (1, 2) } my $x = scalar(p()); $x = scalar p(); print scalar( p() ) + p();`, `warning p(): this keeps the last of 2 values`, plain},
 		// what a sub ends with is lowered for each context that a caller may want
 		{`use Not::There; sub f { my ($y) = @_; $y + 1 } f(undef); f(lc shift); sub g { my ($z) = @_; return $z * 2 } g(undef);`,
-			"error undef: call to f: argument 1 expects Num, got Undef; line 1 reads it with \"+\"\nwarning lc shift: call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"\nerror undef: call to g: argument 1 expects Num, got Undef; line 1 reads it with \"*\"", plain},
+			"error undef: call to f: argument 1 expects Num, got Undef; line 1 reads it with \"+\"\nerror undef: call to g: argument 1 expects Num, got Undef; line 1 reads it with \"*\"", plain},
 		// what comes after a bare name that perl may know of may be its argument
 		{`BEGIN { require "x.pl" } my $u; is +$u, 1; is - $u; sub known { 1 } known + $u;`, ``, plain},
-		{`my $u; my $x = is() + $u;`, `error $u: right operand of "+": expected Num, got Undef`, plain},
+		{`my $u; my $x = is() + $u;`, ``, plain}, // which may give an object with a "+" of its own
+		{`my $u; my $x = is() + $u;`, `info $u: right operand of "+": expected Num, got Undef; line 1 gives the undef, on one path of several`, all},
 		{`sub known { 1 } my $u; my $x = known() - $u;`, `error $u: right operand of "-": expected Num, got Undef`, plain},
 	} {
 		a, err := x.o.Analyze("program.pl", []byte(x.src), cache, load.INC{})

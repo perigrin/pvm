@@ -76,12 +76,21 @@ func (c *constant) members() Members {
 		}
 		return False
 	case aString: // a number only where it is what perl prints for it, so that nothing of its text is lost
-		if c.text == "" || strings.Trim(c.text, "-+.e0123456789") != "" {
-			return Str
+		switch t := strings.ToLower(c.text); {
+		case t == "":
+			return emptyLeaf
+		case looksNumeric.MatchString(t):
+		case strings.Contains(t, "nan") || strings.Contains(t, "inf"): // perl reads some more of those
+			return strLeaf | cleanLeaf
+		default:
+			return strLeaf
+		}
+		if strings.Trim(c.text, "-+.e0123456789") != "" {
+			return cleanLeaf
 		}
 		var err error
 		if n, err = strconv.ParseFloat(c.text, 64); err != nil || printed(n) != c.text || strings.Contains(c.text, "e") && math.Abs(n) >= 1 && math.Abs(n) < 1<<64 {
-			return Str // "1e+16" is a whole number of 64 bits for perl, and is printed as one
+			return Clean // "1e+16" is a whole number of 64 bits for perl, and is printed as one
 		}
 	}
 	switch {

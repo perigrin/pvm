@@ -73,7 +73,8 @@ type Op struct {
 	Step       int
 	// Of an operator, Step is 1 where it assigns to its first operand too, which may be undef then.
 	//
-	// Keep is, for a test, what is left of its operand's members where it holds and where it fails; an arm has the one.
+	// Keep is, for a test, what is left of its operand's members where it holds and where it fails; an arm has the one, and so
+	// has a grep that keeps no undef.
 	Keep [2]Members
 
 	block blockID
@@ -310,6 +311,7 @@ type Program struct {
 	// values is what the expressions of the file give, for who asks by position. No rule reads it.
 	values []valueAt
 	forks  map[node][]Operand // what each reading of a node of several gives
+	copies [][2]copied        // each statement that was lowered for each context: for a list, and for one value
 	blocks []block
 	bodies []body
 	vars   []cell // the first two stand for what is not known

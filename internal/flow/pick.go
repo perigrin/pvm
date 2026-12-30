@@ -313,13 +313,38 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 	} else {
 		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.wantarray(n)}, Keep: [2]Members{True, False | Undef}}), list, scalar)
 	}
-	l.start(list)
-	emit(lower(ListContext), ListContext)
-	l.jump(end)
-	l.start(scalar)
-	emit(lower(ScalarContext), ScalarContext)
-	l.jump(end)
+	var arms [2]copied
+	for i, ctx := range [2]Context{ListContext, ScalarContext} {
+		b := [2]blockID{list, scalar}[i]
+		l.start(b)
+		arms[i] = copied{b, OpID(len(l.ops)), 0}
+		emit(lower(ctx), ctx)
+		arms[i].to = OpID(len(l.ops))
+		l.jump(end)
+	}
+	l.copies = append(l.copies, arms)
 	l.start(end)
+}
+
+// copied is the operations in and after block, up to the operation to.
+type copied struct {
+	block    blockID
+	from, to OpID
+}
+
+// inOneContext is whether all are said of what a call does that wants a list, or of one that wants a value, where the
+// caller of the sub is not known: `(undef) x 3` reads the undef only for one value.
+func (r *run) inOneContext(all []finding) bool {
+	return slices.ContainsFunc(r.copies, func(arms [2]copied) bool {
+		var in [2]bool
+		for i, a := range arms {
+			if !r.reached(a.block) {
+				return false
+			}
+			in[i] = slices.ContainsFunc(all, func(f finding) bool { return a.from <= f.at && f.at < a.to })
+		}
+		return in[0] != in[1] && !slices.ContainsFunc(all, func(f finding) bool { return f.at < arms[0].from || f.at >= arms[1].to })
+	})
 }
 
 // wantarray is what `wantarray` says here.

@@ -341,6 +341,9 @@ func (c *compiler) visit(n node, r int) {
 		if strings.HasPrefix(text, "listop ::= METHCALL") && c.maybeSub(n.Child(r, 0), n.Child(r, 1)) {
 			c.open[n.Span().Start] = true
 		}
+		if is(n.Child(r, 1), "indirob ::= block") {
+			c.classOfBlock(n.Child(r, 0))
+		}
 		if slices.ContainsFunc(kids(n, r), func(m node) bool { return xsLoaders[c.text(m)] }) {
 			c.xs[c.pkg] = true
 		}

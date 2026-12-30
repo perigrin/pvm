@@ -683,18 +683,27 @@ func TestMethodWord(t *testing.T) {
 	}
 }
 
-// TestLongLists: a list of calls that perl may read in two ways takes no more steps than the square of its length.
+// TestLongLists: a list of calls that perl may read in two ways takes no more steps than the cube of its length, as many as the
+// parser has nodes for it, and is not lowered for each reading and item.
 func TestLongLists(t *testing.T) {
-	for _, item := range []string{"new Foo(1), ", "new Foo 1, ", "new Foo, ", "bar -1, ", "[new Foo(1), 2], "} {
-		steps := func(n int) int {
-			asked := 0
-			if _, err := (Options{Stop: func() error { asked++; return nil }}).Analyze("a.pl", []byte("my @x = ("+strings.Repeat(item, n)+"1);\n"), cache, load.INC{}); err != nil {
-				t.Fatal(err)
-			}
-			return asked
+	size := func(before, item string, n int) (steps, ops int) {
+		a, err := (Options{Stop: func() error { steps++; return nil }}).Analyze("a.pl", []byte(before+"my @x = ("+strings.Repeat(item, n)+"1);\n"), cache, load.INC{})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if few, many := steps(20), steps(40); many > 6*few {
-			t.Errorf("%s: %d for 20, and %d for 40", item, few, many)
+		return steps, len(a.run.ops)
+	}
+	for _, before := range []string{"", "use Unread @l; "} {
+		for _, item := range []string{"new Foo(1), ", "new Foo 1, ", "new Foo, ", "bar -1, ", "[new Foo(1), 2], ", "bar Foo, 1, "} {
+			few, _ := size(before, item, 20)
+			for _, n := range []int{40, 64, 70, 200} {
+				if n == 200 && item == "new Foo 1, " { // the parser alone takes 12 s
+					continue
+				}
+				if many, ops := size(before, item, n); many > few*n*n*n/8000 || ops > 100*n {
+					t.Errorf("%s%s: %d steps for 20, and %d and %d operations for %d", before, item, few, many, ops, n)
+				}
+			}
 		}
 	}
 }

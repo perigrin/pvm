@@ -487,8 +487,8 @@ func parseType(s string) (Type, error) {
 		switch p {
 		case "Scalar":
 			m, found = m|Scalar, true
-		case "Clean": // no type is written so: the tests see by it that a string converts without a warning
-			m, found = m|Clean, true
+		case "Clean", "Dirty", "Empty": // no type is written so: the tests see by it what perl makes of a string as a number
+			m, found = m|map[string]Members{"Clean": cleanLeaf, "Dirty": strLeaf, "Empty": emptyLeaf}[p], true
 		}
 		for _, n := range names {
 			if n.name == p {

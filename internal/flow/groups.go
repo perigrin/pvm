@@ -348,12 +348,12 @@ func (p *Program) matchesRun() (groups []varID) {
 	if len(groups) == 0 {
 		return nil
 	}
-	unknown := []bodyID{0} // which stands for code that is not in the file too
 	matches := make([]bool, len(p.bodies))
-	matches[0] = true
+	next := make([]map[bodyID]bool, len(p.bodies)) // what the code of each body calls
+	matches[0] = true                              // it stands for code that is not in the file too
 	for b := range p.bodies {
-		if p.bodies[b].code != 0 {
-			unknown = append(unknown, bodyID(b))
+		if next[b] = map[bodyID]bool{}; p.bodies[b].code != 0 {
+			next[0][bodyID(b)] = true
 		}
 	}
 	calls := func(op *Op) []bodyID {
@@ -363,11 +363,7 @@ func (p *Program) matchesRun() (groups []varID) {
 		case op.Kind == opCall && op.code != 0 && !p.vars[op.code].unknown:
 			return p.vars[op.code].codes
 		}
-		return unknown
-	}
-	next := make([]map[bodyID]bool, len(p.bodies)) // what the code of each body calls
-	for b := range next {
-		next[b] = map[bodyID]bool{}
+		return []bodyID{0}
 	}
 	for i := range p.ops {
 		op := &p.ops[i]
@@ -378,10 +374,12 @@ func (p *Program) matchesRun() (groups []varID) {
 		}
 	}
 	leads := make([]map[bodyID]bool, len(p.bodies)) // to which bodies a call of each may lead
+	may := make([]bool, len(p.bodies))              // and whether one of these has a match
 	var follow func(from, b bodyID)
 	follow = func(from, b bodyID) {
 		if !leads[from][b] {
 			leads[from][b] = true
+			may[from] = may[from] || matches[b]
 			for c := range next[b] {
 				follow(from, c)
 			}
@@ -399,10 +397,8 @@ func (p *Program) matchesRun() (groups []varID) {
 				leads[c] = map[bodyID]bool{}
 				follow(c, c)
 			}
-			for to := range leads[c] {
-				if matches[to] {
-					p.rematches[OpID(i)] = p.rematches[OpID(i)] || b != 0 && to == b
-				}
+			if may[c] {
+				p.rematches[OpID(i)] = p.rematches[OpID(i)] || b != 0 && matches[b] && leads[c][b]
 			}
 		}
 	}
