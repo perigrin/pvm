@@ -96,6 +96,7 @@ type Op struct {
 	// shaped is whether the operands of a call are what the prototype of the sub makes of them, and compares what a sort
 	// calls: with its two values as arguments only one that has the prototype `$$`.
 	shaped   bool
+	asCode   bool // a call through its first operand, that takes no name under `strict refs`
 	compares comparing
 	// declares is what the module of the called sub says of it, and plain whether it has one argument, of one value.
 	declares []types.Signature
@@ -232,6 +233,10 @@ type body struct {
 	// a signature.
 	takes, taken int
 	signed       bool
+	// byPlace is whether each parameter has the argument at its position: nothing else names @_.
+	byPlace bool
+	// asks is what its signature asks of a call, or nil where it has none, or one that is not known.
+	asks *signature
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`

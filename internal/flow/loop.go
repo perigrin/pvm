@@ -652,15 +652,16 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 			return q, false
 		}
 		r.marked(v)
-		q = r.version(v, b, at)
-		op := &r.ops[max(0, q.a)]
-		switch {
-		case q.about == entryFact:
+		if q = r.version(v, b, at); q.about == entryFact {
 			if r.over[b] == none || r.meet(v, b) {
 				return q, true
 			}
 			b = r.next(v, b)
 			at = r.blocks[b].end
+			continue
+		}
+		op := &r.ops[q.a]
+		switch {
 		case q.about == struckFact:
 			if t, _ := r.hit(OpID(q.a), v); !t.none() {
 				return q, true

@@ -118,6 +118,9 @@ func (p *Program) readOnly() {
 			}
 		}
 	}
+	for b := range starts {
+		p.bodies[b].byPlace = used[b] == p.bodies[b].takes
+	}
 	takenOut := func(v varID, how Members) {
 		if was, ok := reads[v]; ok && was != how {
 			if reads[v] = how; was != 0 {

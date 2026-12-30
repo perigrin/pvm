@@ -759,15 +759,20 @@ func (l *lowerer) callee(n node) (code varID, x Operand) {
 
 // ampersand lowers a call of what of, `&f`, names.
 func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
+	jump := is(n, "term ::= LOOPEX term")
 	code, x := l.callee(of)
 	if code == 0 && x == (Operand{}) {
 		return l.call(n, args, ctx, "")
 	}
 	if code == 0 {
-		l.goesOn(n, x, l.ofCode())
+		if jump { // `goto &$x` takes a name, under `strict refs` too
+			l.goesOn(n, x, ^Undef, "")
+		} else {
+			l.goesOn(n, x, l.ofCode(), "&")
+		}
 	}
 	y := l.run(n, code, x, args, ctx)
-	l.ops[y.op].shaped = true // it passes the prototype by
+	l.ops[y.op].shaped, l.ops[y.op].asCode = true, !jump // it passes the prototype by
 	return y
 }
 
@@ -1993,8 +1998,10 @@ func (l *lowerer) subscript(n node, k []node, ctx Context) Operand {
 		if p := k[len(k)-2]; p.Symbol() == "expr" {
 			args = l.exprs(p)
 		}
-		l.goesOn(n, x, l.ofCode())
-		return l.run(n, 0, x, args, ctx)
+		l.goesOn(n, x, l.ofCode(), "&")
+		y := l.run(n, 0, x, args, ctx)
+		l.ops[y.op].asCode = true
+		return y
 	}
 	key := k[len(k)-2]
 	if k[0].Symbol() == "gelem" { // `*x{ARRAY}` leads to a package variable, whatever its name
@@ -2238,12 +2245,12 @@ func (l *lowerer) ofCode() Members {
 }
 
 // goesOn notes that perl dies here unless x, a place, has one of keep.
-func (l *lowerer) goesOn(n node, x Operand, keep Members) {
+func (l *lowerer) goesOn(n node, x Operand, keep Members, name string) {
 	if l.quiet || l.cellOf(x) == 0 {
 		return
 	}
 	on := l.newBlock()
-	l.edge(on, l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: [2]Members{keep}}), 0)
+	l.edge(on, l.emit(n, Op{Kind: opTest, Name: name, Args: []Operand{x}, Keep: [2]Members{keep}}), 0)
 	l.stop()
 	l.start(on)
 }
@@ -2476,8 +2483,8 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 			return undefined
 		}
 		return l.made(n, one(Undef))
-	case "defined":
-		if len(args) == 1 && strings.HasPrefix(l.text(args[0]), "&") {
+	case "defined", "exists":
+		if len(args) == 1 && strings.HasPrefix(l.text(args[0]), "&") { // that calls nothing
 			l.callee(args[0])
 			return l.made(n, one(Boolean))
 		}

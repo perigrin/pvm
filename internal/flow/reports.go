@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strings"
 
 	"tamarou.com/pvm/internal/source"
 	"tamarou.com/pvm/internal/types"
@@ -34,6 +35,10 @@ type finding struct {
 	bad Members // what of it does not fit
 	// certain is whether that is so each time that the line runs.
 	certain bool
+	// missing is whether the call has no such argument.
+	missing bool
+	// unsure is whether the sub that is called reads it only on some of its ways.
+	unsure bool
 }
 
 // takes is what fits where a declaration says t. ok is false where anything does.
@@ -89,12 +94,15 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 	switch op.Kind {
 	case opOperator:
 		for i, o := range op.Args {
-			if i == 0 && op.Step == 1 || converts(op, i) || o.start == op.Start && o.end == op.End { // the source does not write it
+			if i == 0 && op.Step == 1 || o.start == op.Start && o.end == op.End { // the source does not write it
 				continue
 			}
 			if add(o, op.declaredOperand(i), op.operandText(i)); op.Name == "neg" || op.Name == "integer neg" { // -"abc" is "-abc"
 				out[len(out)-1].fits |= Str
 				out[len(out)-1].may &^= Str
+			}
+			if n := len(out) - 1; n >= 0 && out[n].Operand == o && converts(op, i) { // an undef is no value to convert
+				out[n].fits, out[n].may, out[n].lost = everything&^Undef, 0, 0
 			}
 		}
 	case opBuiltin:
@@ -113,7 +121,14 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 				add(op.Args[i], t, argumentOf(op.Name, i, source.CodeTypeMismatch))
 			}
 		}
+	case opTest:
+		if op.Name == "&" {
+			return []want{a.wantOfCode(op)}
+		}
 	case opCall:
+		if op.asCode && op.code == 0 && op.Index == 1 {
+			out = append(out, a.wantOfCode(op))
+		}
 		if len(op.declares) == 0 || slices.ContainsFunc(op.declares, func(s types.Signature) bool { return s.Invocant != nil }) {
 			break
 		}
@@ -136,6 +151,15 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 	return out
 }
 
+// wantOfCode is what op, a call of what is in its first operand, or the test before it, asks of that.
+func (a *Analysis) wantOfCode(op *Op) want {
+	w := want{Operand: op.Args[0], fits: CodeRef | Glob, may: Blessed&^Regex | refLeaf, says: notA(CodeRef)}
+	if !a.names.quietAt(op.Start).refs {
+		w.may |= Str | Boolean | DualVar
+	}
+	return w
+}
+
 // wantsOfPlace is what op, which picks a place, asks of what it looks into and of its key.
 func (a *Analysis) wantsOfPlace(op *Op) (out []want) {
 	r, strict := a.run, a.names.quietAt(op.Start).refs
@@ -145,7 +169,10 @@ func (a *Analysis) wantsOfPlace(op *Op) (out []want) {
 	}
 	if op.in == 0 && len(args) > 0 {
 		kind, w := kindOfElem[op.elem], want{Operand: args[0]}
-		w.fits, w.may = kind|Glob|GlobRef|Undef, Blessed|refLeaf
+		w.fits, w.may = kind|Glob|GlobRef|Undef, Blessed&^Regex|refLeaf
+		if kind == ScalarRef { // `$$r` of a qr// is its text
+			w.fits |= Regex
+		}
 		if !strict {
 			w.may |= Str | Boolean | DualVar
 		}
@@ -180,12 +207,9 @@ func (op *Op) declaredOperand(i int) types.Type {
 	name, fixity := op.spelled()
 	var t types.Type
 	for _, o := range coreSubs().Operators {
-		if o.Name == name && o.Fixity == fixity && i < len(o.Sig.Params) {
+		if o.Name == name && o.Fixity == fixity && i < len(o.Sig.Params) && (name != "x" || o.Sig.Params[0].Type&types.List != types.List) { // that `x` repeats a list
 			t |= o.Sig.Params[i].Type
 		}
-	}
-	if name == "x" { // the other candidate repeats a list
-		t &^= types.List
 	}
 	return t
 }
@@ -226,12 +250,24 @@ func (a *Analysis) judge(o Options) {
 		says       wording
 	}
 	found, order := map[place][]finding{}, []place(nil)
+	a.findDemands()
 	for i := range r.ops {
 		id, op := OpID(i), &r.ops[i]
 		if op.looks || !r.reached(op.block) || a.leftOut(id, op) {
 			continue
 		}
-		for _, w := range a.wants(id, op) {
+		wants := a.wants(id, op)
+		for _, f := range a.ofCall(id, op) {
+			p := place{f.start, f.end, f.says}
+			if found[p] == nil {
+				order = append(order, p)
+			}
+			found[p] = append(found[p], f)
+		}
+		for _, w := range wants {
+			if a.atCalls(w, id) {
+				continue
+			}
 			f, ok := r.meets(w, id)
 			if !ok {
 				continue
@@ -243,8 +279,14 @@ func (a *Analysis) judge(o Options) {
 			found[p] = append(found[p], f)
 		}
 	}
+	told := map[[2]int]bool{} // the arguments of which something is said: one coercion is one report
 	for _, p := range order {
-		a.report(o, found[p])
+		if at := [2]int{p.start, p.end}; !p.says.own {
+			a.report(o, found[p])
+		} else if n := len(a.Diagnostics); !told[at] {
+			a.report(o, found[p])
+			told[at] = len(a.Diagnostics) > n
+		}
 	}
 }
 
@@ -367,6 +409,12 @@ func (a *Analysis) report(o Options, all []finding) {
 			unsure = 0
 		}
 	}
+	if f.unsure {
+		if f.says.tail += onlySome; refused != 0 && f.certain && lost == 0 {
+			a.say(f, refused, 0, "")
+		}
+		return
+	}
 	if refused != 0 && f.certain && lost == 0 {
 		a.say(f, refused, 0, "")
 		return
@@ -376,6 +424,9 @@ func (a *Analysis) report(o Options, all []finding) {
 			continue
 		}
 		asked := o.WarnPossibleMismatch
+		if m == unsure && f.says.own { // by the specification a call is told without being asked
+			asked = true
+		}
 		if m == Undef {
 			asked = o.WarnPossibleUndef
 		}
@@ -469,6 +520,9 @@ func (a *Analysis) say(f finding, bad Members, from int, hint string) {
 			d.Unread = *rests
 			d = resting(d)
 		}
+	}
+	if f.unsure {
+		d.Severity, d.Kept = source.Info, cmp.Or(d.Kept, strings.TrimSuffix(d.Message, onlySome))
 	}
 	if from > 0 {
 		d.Severity, d.Kept = source.Info, cmp.Or(d.Kept, d.Message)

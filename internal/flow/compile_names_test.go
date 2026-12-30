@@ -199,7 +199,7 @@ func TestCarriedOverNames(t *testing.T) {
 			"use if $^X, feature => 'signatures'; sub f ($) {1} f(1, 2);\n":                                 "",
 			"BEGIN { my $x = 'signatures'; require feature; feature->import($x) } sub f ($) {1} f(1, 2);\n": "",
 			"BEGIN { $^H{feature_signatures} = 1; $^H |= 0x1c020000 } sub f ($) {1} f(1, 2);\n":             "",
-			"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n":                                           "",
+			"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n":                                           "arity-mismatch",
 			// a block that is not read cannot undefine a lexical sub
 			"my sub f ($) {1} BEGIN { foo() if 0 } f(1, 2);\n": "call_arity",
 		})

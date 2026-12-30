@@ -170,6 +170,21 @@ declared so far. Where perl may take `new Foo` for a method call, no error rests
 so only where it has a package or a handle `Foo` by then. `compiler.unnamed` says that it has none, if the file does not
 say the word before and holds nothing before it but what is known to make none: `plainToken` and `plainUse` say what that is.
 
+What a value does not fit is found last, from the types. `reports.go` has what each operation asks of its operands
+(`wants`), and `judge` holds the types to it: certain where no value fits, possible where some do not. `demands.go` has
+what a sub of the file reads its parameters as (`findDemands`): a call is held to that, and the sub itself says nothing of
+it where all its calls are known. `arity.go` has the calls that a signature refuses. `texts.go` has every text of these
+reports. Known gaps, where perl complains and nothing is said:
+
+- of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
+  string that is no number, as `CORE.tpm` says of these only that they take a list;
+- `$w *= 2` and `"abc" & 10`, and `-e`, `readline`, `require`, `eval` and `print {$u}` with an undef;
+- in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on;
+- a call with a list of a length that is not known, by a signature.
+
+`TestReportsAgainstPerl` holds each report to perl, over some 20,000 small programs, and `TestSignaturesAgainstPerl` the
+calls that a signature refuses. `PVM_FLOW_MISSED=1` lists what perl alone complains of.
+
 Known gaps, each a program that perl refuses and of which nothing is said, by `internal/infer` neither:
 
 - under `use strict`, a variable that nothing declares as `$#x`, and one in a string: `"$x"`, `"$h{a}"`, `"@y"`. **These

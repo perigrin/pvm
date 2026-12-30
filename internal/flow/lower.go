@@ -1590,6 +1590,27 @@ func (l *lowerer) sub(n node, named bool) varID {
 	return code
 }
 
+// nameOfSub is what perl calls the sub n where it complains of a call.
+func (l *lowerer) nameOfSub(n node) string {
+	name := ""
+	if strings.HasPrefix(rule(n, 0), "bare_statement_sub") {
+		for _, c := range kids(n, 0) {
+			if c.Symbol() == "subname" {
+				name = colons(l.text(c))
+			}
+		}
+	}
+	switch {
+	case name == "":
+		return l.pkg + "::__ANON__"
+	case strings.HasPrefix(name, "::"):
+		return "main" + name
+	case strings.Contains(name, "::"):
+		return name
+	}
+	return l.pkg + "::" + name
+}
+
 // protoOf is the prototype of the sub n, if it has one.
 func (l *lowerer) protoOf(n node) (text string, some bool) {
 	b := bodyOf(n)
@@ -1673,14 +1694,22 @@ func (l *lowerer) signature(n node) {
 		}
 		return l.aggregate(p, l.text(p), ListContext)
 	}
+	asks := &signature{sub: l.nameOfSub(n)}
+	if i == 0 && strings.HasPrefix(l.text(b), "(") { // else it has no signature, and takes what it is given
+		l.bodies[l.body].asks = asks
+	}
 	var walk func(node)
 	walk = func(p node) {
 		if p.Readings() != 1 {
+			if p.Readings() > 1 {
+				l.bodies[l.body].asks = nil
+			}
 			return
 		}
 		k := kids(p, 0)
 		switch p.Symbol() {
 		case "sigslurpelem":
+			asks.rest = l.text(p)[0]
 			for _, c := range leaves(p) {
 				if len(l.text(c)) > 1 {
 					l.write(c, names(c), result(l.emit(c, Op{Kind: opTake, Context: ListContext, Args: []Operand{given(c)}, Index: i, Step: some})))
@@ -1701,10 +1730,17 @@ func (l *lowerer) signature(n node) {
 				}
 			}
 			at, byName := i, strings.HasPrefix(l.text(p), ":")
+			switch {
+			case byName:
+				asks.named = append(asks.named, named{strings.TrimLeft(l.text(name), ":$"), how == ""})
+			case how == "":
+				asks.least++
+			}
 			if byName {
 				some = 2
 			} else {
 				i++
+				asks.most++
 			}
 			if name == (node{}) {
 				if value != (node{}) && !empty(value) {

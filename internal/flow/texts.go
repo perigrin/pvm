@@ -23,6 +23,8 @@ type wording struct {
 	undef bool // and only of an undef
 	// number is whether numbers are compared: an undef there is a warning.
 	number bool
+	own    bool   // it is of a call to a sub of the file
+	tail   string // what follows
 }
 
 func sideOf(side, op string) wording {
@@ -34,7 +36,7 @@ func (op *Op) operandText(i int) wording {
 	name, fixity := op.spelled()
 	switch {
 	case op.Name == "text" || op.Name == "." && op.Args[0].start == op.Start && op.Args[0].end == op.End: // the parts of a string in quotes
-		return wording{code: source.CodeCoercionMismatch, head: "part of a string"}
+		return partOfString
 	case fixity == "prefix":
 		return wording{code: source.CodeCoercionMismatch, head: fmt.Sprintf("operand of %q", name)}
 	}
@@ -50,7 +52,32 @@ func argumentOf(name string, i int, code string) wording {
 	return wording{code: code, call: true, head: fmt.Sprintf("call to %s: argument %d", name, i+1)}
 }
 
+// readText is how the text of a report at a call names the operation that reads the argument: source is what the program
+// has there, without the argument.
+func readText(says wording, source string) string {
+	switch {
+	case says == partOfString:
+		return "reads it in a string"
+	case says == keyText:
+		return "reads it as a hash key"
+	case says == indexText:
+		return "reads it as an array index"
+	case says == startOfRange, says == endOfRange:
+		return `reads it with ".."`
+	}
+	return fmt.Sprintf("reads it with %q", source)
+}
+
+// ownArgument is of argument i of a call to a sub of the file, which read says something of.
+func ownArgument(name string, i int, read demand) wording {
+	w := wording{code: source.CodeCoercionMismatch, own: true, dies: read.says.dies, number: read.says.number, undef: read.says.undef,
+		head: fmt.Sprintf("call to %s: argument %d", name, i+1)}
+	w.tail = fmt.Sprintf("; line %d %s", read.line, read.how)
+	return w
+}
+
 var (
+	partOfString = wording{code: source.CodeCoercionMismatch, head: "part of a string"}
 	indexText    = wording{code: source.CodeTypeMismatch, head: "array index"}
 	keyText      = wording{code: source.CodeTypeMismatch, head: "hash key"}
 	startOfRange = wording{code: source.CodeCoercionMismatch, head: "start of the range"}
@@ -76,12 +103,18 @@ func undefinedAs(kind Members) wording {
 func (t wording) message(f finding, bad Members) string {
 	if !t.perls {
 		verb := " expects "
-		if t.code == source.CodeCoercionMismatch && !t.call {
+		if t.code == source.CodeCoercionMismatch && !t.call && !t.own {
 			verb = ": expected "
 		}
-		return t.head + verb + f.of.String() + ", got " + typeName(f.got)
+		if f.missing {
+			return t.head + " is missing" + t.tail
+		}
+		return t.head + verb + f.of.String() + ", got " + typeName(f.got) + t.tail
 	}
 	name := perlsNames[t.kind]
+	if t.kind == CodeRef && bad&(Undef|Str|Boolean|DualVar) != 0 {
+		name = "a subroutine"
+	}
 	switch {
 	case bad&Undef != 0:
 		return "Can't use an undefined value as " + name + " reference"
@@ -120,6 +153,9 @@ func aType(m Members) string {
 	return "a " + name
 }
 
+// onlySome ends the note on a sub that reads its argument on some of its ways.
+const onlySome = ", on one path of several"
+
 func lossyText(f finding) string {
-	return "lossy coercion of " + typeName(f.got&f.lost) + " to " + f.of.String()
+	return "lossy coercion of " + typeName(f.got&f.lost) + " to " + f.of.String() + f.says.tail
 }

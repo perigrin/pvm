@@ -91,6 +91,34 @@ func TestReports(t *testing.T) {
 		{`my ($x) = @_; my $y = $x + 1;`, ``, all}, // of what nothing says what it is
 		{`my ($x) = "a" =~ /b(.)?/; my $y = $x . 1;`, `info $x: left operand of ".": expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, plain},
 		{`my $x = shift @ARGV; my $y = $x . 1;`, `error $x: left operand of ".": expected Str, got Undef|Str`, Options{WarnPossibleUndef: true}},
+		// what a sub of the file reads its parameters as is said at the call
+		{`sub f { my ($w, $h) = @_; $w * $h } f(undef, 2); f(1);`,
+			"error undef: call to f: argument 1 expects Num, got Undef; line 1 reads it with \"*\"\nerror f(1): call to f: argument 2 is missing; line 1 reads it with \"*\"", plain},
+		{`use strict; sub f { my $l = shift; $l->[0] } f("a"); f({}); f([]);`,
+			"error \"a\": call to f: argument 1 expects ArrayRef, got Str; line 1 reads it with \"->[0]\"\nerror {}: call to f: argument 1 expects ArrayRef, got HashRef; line 1 reads it with \"->[0]\"", plain},
+		{`use strict; sub f { my ($c) = @_; $c->(1) } f([]); f(sub { 1 });`, `error []: call to f: argument 1 expects CodeRef, got ArrayRef; line 1 reads it with "->(1)"`, plain},
+		{`sub f { my ($x) = @_; g($x) } sub g { my ($y) = @_; $y + 1 } f(undef);`, `error undef: call to f: argument 1 expects Num, got Undef; line 1 reads it with "+"`, plain},
+		{`sub f { my ($x) = @_; "a $x" } f(undef);`, `error undef: call to f: argument 1 expects Str, got Undef; line 1 reads it in a string`, plain},
+		{`sub f { my ($x) = @_; my %h; $h{$x} } f(undef);`, `error undef: call to f: argument 1 expects Str, got Undef; line 1 reads it as a hash key`, plain},
+		{`sub f { my ($x) = @_; $x + 1 } f("abc"); f("10");`, `warning "abc": call to f: argument 1 expects Num, got Str; line 1 reads it with "+"`, plain},
+		{`sub f { my ($x) = @_; $x + 1 } f([]);`, ``, plain},
+		{`sub f { my ($x) = @_; $x + 1 } f([]);`, `warning []: lossy coercion of ArrayRef to Num; line 1 reads it with "+"`, all},
+		{`sub f { my ($x) = @_; return unless defined $x; $x + 1 } f(undef);`, ``, all},
+		{`sub f { my ($x, $y) = @_; return 1 if $y; $x + 1 } f(undef, 0);`,
+			`info undef: call to f: argument 1 expects Num, got Undef; line 1 reads it with "+", on one path of several`, plain},
+		// calls that a signature refuses
+		{`use v5.36; sub f ($x, $y) { 1 } f(1); f(1, 2); f(1, 2, 3);`,
+			"error f(1): Too few arguments for subroutine 'main::f' (got 1; expected 2)\nerror f(1, 2, 3): Too many arguments for subroutine 'main::f' (got 3; expected 2)", plain},
+		{`use v5.36; sub f ($x, $y = 5) { 1 } f(); f(1); f(@ARGV); f(1, 2, 3);`,
+			"error f(): Too few arguments for subroutine 'main::f' (got 0; expected at least 1)\nerror f(1, 2, 3): Too many arguments for subroutine 'main::f' (got 3; expected at most 2)", plain},
+		{`use v5.36; package A; sub f ($x, %h) { 1 } f(1, 2); f(1, a => 2);`, `error f(1, 2): Odd name/value argument for subroutine 'A::f'`, plain},
+		{`use v5.36; my $c = sub ($x) { 1 }; $c->(); &$c(1, 2);`,
+			"error $c->(): Too few arguments for subroutine 'main::__ANON__' (got 0; expected 1)\nerror &$c(1, 2): Too many arguments for subroutine 'main::__ANON__' (got 2; expected 1)", plain},
+		{`use v5.44; no warnings; sub f ($x, :$y) { 1 } f(1); f(1, y => 2, z => 3); f(1, "y"); f(1, y => 1); f(1, $ARGV[0] => 1);`,
+			"error f(1): Missing required named parameter 'y' to subroutine 'main::f'\nerror f(1, y => 2, z => 3): Unrecognized named parameter 'z' to subroutine 'main::f'\n" +
+				"error f(1, \"y\"): Odd name/value argument for subroutine 'main::f'", plain},
+		{`use v5.44; no warnings; sub f (:$a, :$b, :$c, :$d, :$e, :$g) { 1 } f(); sub g (:$x = 1) { 1 } g("a\n" => 1, b => 1, b => 1);`,
+			"error f(): Missing required named parameters 'a', 'b', 'c', 'd', 'e', ... to subroutine 'main::f'\nerror g(\"a\\n\" => 1, b => 1, b => 1): Unrecognized named parameters 'a\\n', 'b', 'b' to subroutine 'main::g'", plain},
 	} {
 		a, err := x.o.Analyze("program.pl", []byte(x.src), cache, load.INC{})
 		if err != nil {

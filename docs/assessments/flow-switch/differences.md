@@ -367,8 +367,8 @@ Two rules say how much each weighs:
   report has perl's own words and is an error; what perl runs without a word is a warning.
 
 Compared over the 1,508 files of the unit corpus, without
-an option: `infer` has 353 such reports and `flow` 378; 326 are the same in place, severity and text, 27 are lost and 52
-are new. Every program below was run by perl 5.42.0 and 5.44.0 with `-w`, and both say the same.
+an option: `infer` has such reports on 353 lines and `flow` on 382; on 326 both have one, 27 are lost and 56
+are new. No line of that corpus has a report of 13.11. Every program below was run by perl 5.42.0 and 5.44.0 with `-w`, and both say the same.
 
 ### 13.1 Lost: a conversion that the program asks for (23 places, true reports)
 
@@ -468,3 +468,57 @@ my $u = undef; my $x = $u + 1; my $y = $u + 2;
 - **infer:** two errors.
 - **flow:** one, at the first. The others say nothing new of the same value.
 - **perl:** warns twice.
+
+### 13.9 A question for the switch: a number compared with an undef, and a string that is no number
+
+```perl
+my $u = undef; my $x = $u == 1;
+my $y = 42 + "x";
+```
+
+- **infer and flow:** `left operand of "==": expected Num, got Undef`, a **warning**, for `==`, `!=`, `<`, `>`, `<=`,
+  `>=` and `<=>`; and `right operand of "+": expected Num, got Str`, a **warning**. For `$u + 1`, and for `$u eq "a"`, it
+  is an error.
+- **perl:** `Use of uninitialized value $u in numeric eq (==)`, and `Argument "x" isn't numeric in addition (+)`. It warns
+  of both, and goes on.
+- **Why they are warnings today:** of the comparisons, the comment in `internal/infer/judge.go` says that these operators
+  "execute via coercion in every case". No ruling names them. By the words of the ruling of 2026-12-29 on the new reports
+  both would be errors; as recorded results of today they stay as they are until perigrin says otherwise.
+- **How many lines of today's records would go from a warning to an error**, without an option:
+
+| Record | a comparison with an undef | a string that is no number |
+|---|---|---|
+| the unit corpus (1,508 files) | 0 | 351; without `code_too_large.t`, 4: `postderef.t` 3, `compile_warning_handler.t` 1 |
+| `internal/psc/testdata/lib_baseline.txt` | 2 | 0 |
+
+### 13.10 New: what a sub of the file reads its parameters as, said at the call
+
+`infer` says nothing of these. `flow` says at the call what the sub does with the argument, once, and nothing inside
+the sub then, where every call of it is known.
+
+| Program | flow | perl, inside the sub |
+|---|---|---|
+| `sub f { my ($x) = @_; $x * 2 } f(undef);` | `call to f: argument 1 expects Num, got Undef; line 1 reads it with "*"`, an error | `Use of uninitialized value $x in multiplication (*)` |
+| the same with `f()` | `call to f: argument 1 is missing; line 1 reads it with "*"`, an error | the same |
+| the same with `f("abc")` | `call to f: argument 1 expects Num, got Str; line 1 reads it with "*"`, a warning | `Argument "abc" isn't numeric in multiplication (*)` |
+| `use strict; sub f { my ($l) = @_; $l->[0] } f({});` | `call to f: argument 1 expects ArrayRef, got HashRef; line 1 reads it with "->[0]"`, an error | `Not an ARRAY reference`, and dies |
+| `sub f { my ($x, $y) = @_; return 1 if $y; $x + 1 } f(undef, 0);` | the text of the first, with `, on one path of several`: a note | warns when it comes there |
+| `use strict; my $c = []; $c->();` | `Not a CODE reference: this is an ArrayRef`, an error | `Not a CODE reference`, and dies |
+
+A string whose content is not known (`f("a" . $x)`) is said of without an option, by the specification, where it is an
+operand of the same file only with `--warn-possible-mismatch`.
+
+### 13.11 New: a call that the signature refuses
+
+`infer` says nothing of these. `flow` has perl's own words, and perl dies of each. Named parameters are of perl 5.44.
+
+| Program | flow and perl |
+|---|---|
+| `use v5.36; sub f ($x, $y) { 1 } f(1);` | `Too few arguments for subroutine 'main::f' (got 1; expected 2)` |
+| `use v5.36; sub f ($x, $y = 5) { 1 } f(1, 2, 3);` | `Too many arguments for subroutine 'main::f' (got 3; expected at most 2)` |
+| `use v5.36; sub f ($x, %h) { 1 } f(1, 2);` | `Odd name/value argument for subroutine 'main::f'` |
+| `use v5.44; sub f ($x, :$y) { 1 } f(1);` | `Missing required named parameter 'y' to subroutine 'main::f'` |
+| `use v5.44; sub f ($x, :$y) { 1 } f(1, y => 1, z => 2);` | `Unrecognized named parameter 'z' to subroutine 'main::f'` |
+
+Nothing is said of a call with a list of unknown length, or with a name that is worked out. 200 random files of 60 calls
+each, on perl 5.42.0 and 5.44.0, had each such report in perl's words and none that perl does not have.

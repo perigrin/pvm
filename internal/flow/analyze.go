@@ -48,8 +48,9 @@ type Analysis struct {
 	SPPF       *cst.SPPF    // its parse
 	Loaded     *load.Result // and what was loaded for it
 
-	names    *compiler          // what each name in it means
-	reported map[said][]blockID // the faults that were reported, each with the blocks that it was reported in
+	names    *compiler           // what each name in it means
+	demands  map[bodyID][]demand // what each sub asks of its parameters
+	reported map[said][]blockID  // the faults that were reported, each with the blocks that it was reported in
 	settled  map[node]int
 	run      *run
 	asked    [][]OpID
@@ -102,6 +103,7 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.run, a.asked, a.list = types.run, types.asked, types.list
 	a.settle()
 	a.judge(o)
+	a.arities()
 	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil
 }

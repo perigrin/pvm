@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"tamarou.com/pvm/internal/chart/load"
+	"tamarou.com/pvm/internal/source"
 )
 
 // probe is a line of a program that asks for the type of an expression, and has perl say what it is.
@@ -750,4 +751,184 @@ func (m *maker) fill(s string, depth int) string {
 		}
 		return out
 	})
+}
+
+// The forms of TestReportsAgainstPerl: X is what is read, # a number of its own.
+var (
+	readers = strings.Split("X + 1;2 - X;X * 2;X / 2;X % 3;X ** 2;-X;X . 'a';'a' . X;\"a X\";X x 2;'' x X;X == 1;1 < X;X <=> 2;X eq 'a';'b' lt X;X cmp 'a';"+
+		"X =~ /a/;lc(X);uc X;length(X);ord(X);chr(X);abs(X);int(X);sqrt(X);substr(X, 0, 1);substr('abc', X);index(X, 'a');index('a', X);join(X, 1, 2);sprintf('%s', 1), X . '';"+
+		"sprintf('%d', X);$h{X};$a[X];X->[0];X->{a};X->();@{X};%{X};${X};scalar(@{X});my @m = X .. -9e18;my @m = @{X};my %m = %{X};hex(X);oct(X);ucfirst(X);quotemeta(X);"+
+		"reverse(X) . '';X ? 1 : 2;!X;defined(X);ref(X);X // 1;X || 1;X & 1;X << 1;~X;my $y = X;X + 0;'' . X;0 + X;X . '';sin(X);pack('N', X);unpack('a', X);vec(X, 0, 1);splice(@a, X);exists &{X};defined &{X};bless([])->X", ";")
+	callForms = []string{
+		"my $x = V; R{$x};",
+		"R{V};",
+		"sub f# { my ($p) = @_; R{$p}; 1 } f#(V);",
+		"sub f# { my $p = shift; R{$p}; 1 } my $x = V; f#($x);",
+		"sub f# { my ($q, $p) = @_; R{$p}; 1 } sub g# { my ($p) = @_; f#(1, $p); 1 } g#(V);",
+		"my $s = sub { my ($p) = @_; R{$p}; 1 }; $s->(V);",
+		"sub f# { my ($p) = @_; if (defined $p) { R{$p} } 1 } f#(V);",
+		"sub f# { my ($p) = @_; if (ref $p) { R{$p} } 1 } f#(V);",
+		"sub f# { my ($p) = @_; $p = 1 unless $p; R{$p}; 1 } f#(V);",
+		"sub f# { my ($q, $p) = @_; R{$p}; 1 } f#(V);",
+		"my @l = (1, V); my $x = $l[1]; R{$x};",
+		"my %l = (a => V); my $x = $l{a}; R{$x};",
+		"use feature 'signatures'; sub f# ($p, $q = 1) { R{$p}; 1 } f#(V);",
+		"use feature 'signatures'; sub f# ($q, $p = 1) { R{$p}; 1 } f#(1, V);",
+	}
+)
+
+// TestReportsAgainstPerl: each fault that is reported without an option is one that perl complains of on that line. What
+// perl complains of alone is counted.
+func TestReportsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	var lines []string
+	for _, call := range callForms {
+		for _, r := range readers {
+			if call == "R{V};" && (strings.Contains(r, "{X}") || strings.HasPrefix(r, "X->") || strings.HasSuffix(r, "->X")) { // perl refuses `@{'abc'}` as it compiles
+				continue
+			}
+			for _, v := range literals {
+				line := regexp.MustCompile(`R\{([^}]*)\}`).ReplaceAllStringFunc(call, func(s string) string {
+					x := s[2 : len(s)-1]
+					if x == "V" {
+						return "{ my $z = do { " + strings.ReplaceAll(r, "X", "(V)") + " } }"
+					}
+					return "{ my $z = do { " + strings.ReplaceAll(r, "X", x) + " } }"
+				})
+				line = strings.ReplaceAll(strings.ReplaceAll(line, "V", v), "#", strconv.Itoa(len(lines)))
+				lines = append(lines, "{ my (%h, @a); eval { "+line+" 1 } or print STDERR $@; }")
+			}
+		}
+	}
+	missed := map[string]int{}
+	for from := 0; from < len(lines); from += 100 {
+		src := "use strict; use warnings; no warnings qw(once void recursion);\n" + strings.Join(lines[from:min(from+100, len(lines))], "\n") + "\n"
+		a, err := Analyze("program.pl", []byte(src), cache, load.INC{})
+		if err != nil || a.GaveUp() {
+			t.Errorf("%v, gave up %v:\n%s", err, a != nil, src)
+			continue
+		}
+		said := map[int]string{}
+		for _, d := range a.Diagnostics {
+			if d.Severity != source.Info {
+				said[strings.Count(src[:d.StartByte], "\n")] += "\n\t" + d.Message
+			}
+		}
+		file := filepath.Join(t.TempDir(), "program.pl")
+		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, perl := range strings.Split(perls, ":") {
+			out, err := exec.CommandContext(t.Context(), perl, file).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", perl, err, out)
+			}
+			perlSaid := map[int]string{}
+			for _, m := range regexp.MustCompile(`(?m)^(.*) at \S+program\.pl line (\d+)\.`).FindAllStringSubmatch(string(out), -1) {
+				n, _ := strconv.Atoi(m[2])
+				perlSaid[n-1] += "\n\t" + m[1]
+			}
+			for n, line := range strings.Split(src, "\n") {
+				if said[n] != "" && perlSaid[n] == "" {
+					t.Errorf("%s says nothing of\n%s%s", perl, line, said[n])
+				}
+				if said[n] == "" && perlSaid[n] != "" {
+					missed[line+perlSaid[n]]++
+				}
+			}
+		}
+	}
+	t.Logf("%d programs; perl alone complains of %d", len(lines), len(missed))
+	if os.Getenv("PVM_FLOW_MISSED") != "" {
+		for line := range missed {
+			t.Log(line)
+		}
+	}
+}
+
+// TestSignaturesAgainstPerl: each call that a signature refuses is reported in perl's words, and no other. The parts are
+// put together at random; with named parameters only a perl that has them is asked.
+func TestSignaturesAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	seed, _ := strconv.ParseInt(os.Getenv("PVM_FLOW_SEED"), 10, 64)
+	random := rand.New(rand.NewSource(seed + 1))
+	pick := func(of ...string) string { return of[random.Intn(len(of))] }
+	for _, perl := range strings.Split(perls, ":") {
+		byName := exec.CommandContext(t.Context(), perl, "-e", "use v5.44").Run() == nil
+		said := 0
+		for range 20 {
+			src := "use strict; use feature 'signatures'; no warnings;\n"
+			if byName {
+				src = "use v5.44; no warnings;\n"
+			}
+			src += "my @two = (1, 2); my %nil; sub none { return } sub pair { return (7, 8) } sub A::f0 ($x) { 1 }\n"
+			for n := 1; n <= 60; n++ {
+				var params, args []string
+				for i := range random.Intn(3) {
+					params = append(params, pick(fmt.Sprintf("$p%d", i), "$"))
+				}
+				for i := range random.Intn(2) {
+					params = append(params, pick(fmt.Sprintf("$q%d = 1", i), "$=", fmt.Sprintf("$q%d //= 1", i)))
+				}
+				if byName {
+					for i := range random.Intn(3) {
+						how := pick("", " = 1")
+						if strings.Contains(strings.Join(params, ""), "=") { // perl wants what must be given first
+							how = " = 1"
+						}
+						params = append(params, fmt.Sprintf(":$n%d%s", i, how))
+					}
+				}
+				params = append(params, pick("", "", "", "@r", "%h", "@", "%"))
+				for range random.Intn(5) {
+					args = append(args, pick("1", "undef", "'a'", "n0 => 1", "n1 => 2", "z => 3", "@two", "none()", "pair()", "[]", "()", "%nil"))
+				}
+				sig, given := strings.Trim(strings.Join(params, ", "), ", "), strings.Join(args, ", ")
+				src += "eval { " + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(pick(
+					"sub f# (SIG) { 1 } f#(ARGS)", "f#(ARGS); sub f# (SIG) { 1 }", "my $c = sub (SIG) { 1 }; $c->(ARGS)", "my $c = sub (SIG) { 1 }; &$c(ARGS)",
+					"sub f# (SIG) { 1 } &f#(ARGS)", "my sub g (SIG) { 1 } g(ARGS)", "sub f# { 1 } f#(ARGS)", "sub f# (SIG) { 1 } my $c = \\&f#; $c->(ARGS)", "sub f# (SIG) { 1 } my %h = (a => \\&f#); $h{a}->(ARGS)"),
+					"SIG", sig), "ARGS", given), "#", strconv.Itoa(n)) + "; 1 } or print 'L', __LINE__, ' ', $@;\n"
+			}
+			a, err := Analyze("program.pl", []byte(src), cache, load.INC{})
+			if err != nil {
+				t.Errorf("%v:\n%s", err, src)
+				continue
+			}
+			got, want := map[int]string{}, map[int]string{}
+			for _, d := range a.Diagnostics {
+				if d.Code == source.CodeArityMismatch {
+					got[1+strings.Count(src[:d.StartByte], "\n")] += d.Message
+				}
+			}
+			file := filepath.Join(t.TempDir(), "program.pl")
+			if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.CommandContext(t.Context(), perl, file).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %v\n%s\n%s", perl, err, out, src)
+			}
+			for _, m := range regexp.MustCompile(`(?m)^L(\d+) (.*) at \S+program\.pl line \d+\.$`).FindAllStringSubmatch(string(out), -1) {
+				n, _ := strconv.Atoi(m[1])
+				want[n] = m[2]
+			}
+			for i, line := range strings.Split(src, "\n") {
+				switch n := i + 1; {
+				case got[n] != "" && got[n] != want[n]:
+					t.Errorf("%s: %s\n\tsaid %s\n\tperl %s", perl, line, got[n], want[n])
+				case got[n] != "":
+					said++
+				case want[n] != "" && !strings.ContainsAny(line, "@%"):
+					t.Errorf("%s: %s\n\tnothing said, and perl %s", perl, line, want[n])
+				}
+			}
+		}
+		t.Logf("%s: %d calls refused alike", perl, said)
+	}
 }

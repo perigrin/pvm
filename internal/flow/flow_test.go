@@ -296,6 +296,7 @@ func TestLeft(t *testing.T) {
 		"a return of nothing":   start + "my $f = sub { defer { $x = [] } $x = 'a'; return };\n$f->();\n#: $x  Str | ArrayRef",
 		"a finally":             start + "my @log;\nsub f { try { return 1 } catch ($e) { } finally { push @log, 'done' } }\nf();\n#: $log[0]  Undef | Str",
 		"a return in a loop":    start + "sub f { defer { $x = [] } for ( 1, 2 ) { return } }\nf();" + runs,
+		"a name, by strict":     "use strict; my $m = \"f\"; my $x = exists &$m;\n#: $m  Str\nsub f { 1 } sub g { goto &$m } eval { g() };\n#: $m  Str",
 		"a goto to a sub":       start + "my $y;\nsub g { $y = $x }\nsub f { defer { $x = [] } goto &g }\nf();\n#: $x  Scalar\n#: $y  Scalar",
 		"what a goto passes on": start + "sub g { $_[0] }\nsub f { defer { $x = [] } goto &g }\nmy $y = f($x);\n#: $y  Scalar",
 		"an exit":               start + "sub f { defer { $x = [] } exit }\nf() if $ARGV[0];\nEND {\n#: $x  Undef | Int | ArrayRef\n}",
