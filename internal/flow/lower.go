@@ -1927,11 +1927,11 @@ func (l *lowerer) when(n, cond, body node, ctx Context, value bool) Operand {
 	switch {
 	case to == nil:
 		l.dies(n)
-	case value:
+	case value && ctx != VoidContext:
 		in = ctx
 	case loop != nil && loop.body == l.within: // perl has nothing that says what is asked for
 		in = ScalarContext
-	case loop == nil && to.value:
+	case loop == nil && to.value && to.ctx != VoidContext:
 		in = to.ctx
 	default:
 		l.lost = true
@@ -1947,12 +1947,15 @@ func (l *lowerer) when(n, cond, body node, ctx Context, value bool) Operand {
 	l.loop = l.loop.outer
 	switch {
 	case to == nil:
+		l.dies(n) // only now, but the body may be left before its end
 		l.leaps++
 		l.strays = l.strays || !l.quiet
 		l.stop()
 	case to.kind == aGiven && loop == nil:
 		if to.value && to.ctx == tailContext && in != tailContext { // in a `do`
 			l.giveBack(n, true, func(Context) Operand { return x })
+		} else if to.value && to.ctx == VoidContext && in == tailContext {
+			x = l.nothing(n, VoidContext)
 		}
 		l.out(n, to, x)
 	default:

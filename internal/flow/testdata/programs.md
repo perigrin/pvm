@@ -6165,3 +6165,59 @@ given ( $o{mode} ) {
     }
 }
 ```
+
+## a `when` that nothing is around dies once its block has run
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = 1;
+$_ = 'a';
+eval {
+    when ('a') { $x = [] }
+};
+#: $x  Int | ArrayRef
+my $y = 1;
+eval { $y = 's' when 'a'; 1 };
+#: $y  Int | Str
+my $z = 1;
+eval {
+    default { $z = {} }
+};
+#: $z  Int | HashRef
+```
+
+## a `given` in a `do` that nobody has the value of is asked for what the sub is
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my ( $loop, $if, $and, $plain, $eval, $file );
+sub of_loop { $loop = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_if { $if = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_and { $and = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_plain { $plain = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_eval { $eval = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_file { $file = wantarray ? [] : defined wantarray ? {} : 1 }
+sub f {
+    my $k = $_[0];
+    my @q = @_;
+    do { $k = shift @q; given ($k) { when (1) { of_loop() } } } while (@q);
+    do { given ($k) { when (1) { of_if() } } } if $k;
+    $k and do { given ($k) { when (1) { of_and() } } };
+    do { given ($k) { when (1) { of_plain() } } };
+    eval { given ($k) { when (1) { of_eval() } } };
+    return 5;
+}
+my $x = f(1);
+#: $x  Int
+do { given (1) { when (1) { of_file() } } };
+#: $loop  Undef | HashRef
+#: $if  Undef | HashRef
+#: $and  Undef | HashRef
+#: $plain  Undef | HashRef
+#: $eval  Undef | Int
+#: $file  Undef | Int
+```
