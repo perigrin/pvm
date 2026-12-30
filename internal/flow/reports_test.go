@@ -213,6 +213,7 @@ func TestReports(t *testing.T) {
 		{`BEGIN { use_ok('X') } my $c = shift; my $x; if ($c) { $x = 1 } my $y = "$x";`, `info $x: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{`my $f; { g(); $f = sub { 1 } } $f->();`, "", plain},
 		{`use Test::More; my $f; SKIP: { skip "a", 1 if @ARGV; $f = "x" } my $y = "$f";`, `info $f: part of a string: expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, plain},
+		{`BEGIN { } { local *{$z} = sub {}; my $x = ref(tied $@) . 'a'; } { use overload '""' => sub { '' }; }`, "", plain},
 		{`use constant PI => 4 * atan2(1, 1); my $x = 1 + PI;`, "", plain},
 		{`my $x = @ARGV ? undef : 'a'; my $n = ord chop($x .= 'ab');`, "", plain},
 		{`use Not::There; my $c = shift; my $x; $x = Not::There::f() if $c; my $y = $x + 1;`, "", plain}, // nothing is known of the rest
