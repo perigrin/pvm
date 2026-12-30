@@ -28,29 +28,49 @@ type named struct {
 // arities reports the calls whose arguments the signature of the sub refuses.
 func (a *Analysis) arities() {
 	r := a.run
-	type place struct{ start, end int }
-	said, order := map[place]string{}, []place(nil)
-	for i := range r.ops {
-		id, op := OpID(i), &r.ops[i]
-		if op.Kind != opCall || op.looks || !r.reached(op.block) || a.leftOut(id, op) {
-			continue
+	a.agreed(source.CodeArityMismatch, func(id OpID, op *Op, say func(start, end int, how source.Severity, text string)) {
+		if op.Kind != opCall {
+			return
 		}
 		text := ""
 		if b, args := r.ownSub(id, op); b != none && op.shares == 0 && r.bodies[b].asks != nil {
 			text = r.refuses(r.bodies[b].asks, args, id)
 		}
-		p := place{op.Start, op.End}
-		if was, ok := said[p]; !ok {
-			order = append(order, p)
-		} else if was != text { // the readings differ
-			text = ""
+		say(op.Start, op.End, source.Error, text)
+	})
+}
+
+// agreed reports what each operation says of a place, where all that are of the same place say the same: a text may be
+// lowered more than once. An empty text is that there is nothing to say.
+func (a *Analysis) agreed(code string, of func(id OpID, op *Op, say func(start, end int, how source.Severity, text string))) {
+	if a.GaveUp() {
+		return
+	}
+	type place struct{ start, end int }
+	type report struct {
+		how  source.Severity
+		text string
+	}
+	said, order := map[place]report{}, []place(nil)
+	for i := range a.run.ops {
+		id, op := OpID(i), &a.run.ops[i]
+		if op.looks || !a.run.reached(op.block) || a.leftOut(id, op) {
+			continue
 		}
-		said[p] = text
+		of(id, op, func(start, end int, how source.Severity, text string) {
+			p, x := place{start, end}, report{how, text}
+			if was, ok := said[p]; !ok {
+				order = append(order, p)
+			} else if was != x {
+				x = report{}
+			}
+			said[p] = x
+		})
 	}
 	for _, p := range order {
-		if said[p] != "" {
+		if x := said[p]; x.text != "" {
 			a.Diagnostics = append(a.Diagnostics, source.Diagnostic{StartByte: uint32(p.start), EndByte: uint32(p.end),
-				Code: source.CodeArityMismatch, Severity: source.Error, Message: said[p]})
+				Code: code, Severity: x.how, Message: x.text})
 		}
 	}
 }

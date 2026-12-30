@@ -159,3 +159,12 @@ const onlySome = ", on one path of several"
 func lossyText(f finding) string {
 	return "lossy coercion of " + typeName(f.got&f.lost) + " to " + f.of.String() + f.says.tail
 }
+
+// What is said of a list that has another number of values than its place takes. What is not here is in perl's words.
+const (
+	textValues     = "the value of %q is %d values here: the others become keys and values of their own"
+	textNoValue    = "the value of %q is an empty list here: the next key becomes its value"
+	textArguments  = "argument %d of %s is %d values here: the arguments after it move"
+	textNoArgument = "argument %d of %s is an empty list here: the arguments after it move"
+	textLast       = "this keeps the last of %d values"
+)

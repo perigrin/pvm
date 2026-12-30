@@ -119,6 +119,27 @@ func TestReports(t *testing.T) {
 				"error f(1, \"y\"): Odd name/value argument for subroutine 'main::f'", plain},
 		{`use v5.44; no warnings; sub f (:$a, :$b, :$c, :$d, :$e, :$g) { 1 } f(); sub g (:$x = 1) { 1 } g("a\n" => 1, b => 1, b => 1);`,
 			"error f(): Missing required named parameters 'a', 'b', 'c', 'd', 'e', ... to subroutine 'main::f'\nerror g(\"a\\n\" => 1, b => 1, b => 1): Unrecognized named parameters 'a\\n', 'b', 'b' to subroutine 'main::g'", plain},
+		// lists of another number of values than their place takes
+		{`my %h = (1, 2, 3); my %g = { a => 1 }; my $h = {1}; %g = bless []; my ($y, %q) = (1, 2); %h = (@ARGV, 1); %h = (undef, 1);`,
+			"error my %h = (1, 2, 3): Odd number of elements in hash assignment\nerror my %g = { a => 1 }: Reference found where even-sized list expected\n" +
+				"error {1}: Odd number of elements in anonymous hash\nerror %g = bless []: Reference found where even-sized list expected\n" +
+				"error my ($y, %q) = (1, 2): Odd number of elements in hash assignment", plain},
+		{`no warnings 'misc'; my %h = (1); { use warnings; my %g = (1); }`, `error my %g = (1): Odd number of elements in hash assignment`, plain},
+		{`sub p { my @v = (7, 'role', 8); return @v } my %u = (role => 1, name => p()); %u = (name => p(), a => 1, 1); %u = (role => p(), 1);`,
+			"warning p(): the value of \"name\" is 3 values here: the others become keys and values of their own\n" +
+				"error p(): the value of \"name\" is 3 values here: the others become keys and values of their own\n" +
+				"error p(): the value of \"role\" is 3 values here: the others become keys and values of their own", plain},
+		{`sub f { return } my %u = (name => f(), role => 1); %u = (a => 1, name => f()); %u = (a => 1, f(), b => 2);`,
+			"error f(): the value of \"name\" is an empty list here: the next key becomes its value\nerror %u = (a => 1, name => f()): Odd number of elements in hash assignment", plain},
+		{`sub e { return } sub f { my ($x, $y) = @_; [$x, $y] } my @p = (1, 2); f(e(), 1); f(@p, 1); f(1, @p); f(@p); f(@ARGV, 1);`,
+			"warning e(): argument 1 of f is an empty list here: the arguments after it move\nwarning @p: argument 1 of f is 2 values here: the arguments after it move", plain},
+		{`sub p { return (1, 2) } my $x = p(); my ($y) = p(); sub q1 { my @l = (1, 2); return @l } $x = q1(); sub r { return wantarray ? (1, 2) : 3 } $x = r(); sub s1 { $_[0] ? (1, 2) : 3 } $x = s1(@ARGV);`,
+			`warning p(): this keeps the last of 2 values`, plain},
+		{`sub p { return (1, 2) } sub q1 { p() } sub r { return p() } my ($x) = q1(); $x = r();`, `warning p(): this keeps the last of 2 values`, plain},
+		// what comes after a bare name that perl may know of may be its argument
+		{`BEGIN { require "x.pl" } my $u; is +$u, 1; is - $u; sub known { 1 } known + $u;`, ``, plain},
+		{`my $u; my $x = is() + $u;`, `error $u: right operand of "+": expected Num, got Undef`, plain},
+		{`sub known { 1 } my $u; my $x = known() - $u;`, `error $u: right operand of "-": expected Num, got Undef`, plain},
 	} {
 		a, err := x.o.Analyze("program.pl", []byte(x.src), cache, load.INC{})
 		if err != nil {

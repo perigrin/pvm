@@ -490,6 +490,8 @@ my $y = 42 + "x";
 |---|---|---|
 | the unit corpus (1,508 files) | 0 | 351; without `code_too_large.t`, 4: `postderef.t` 3, `compile_warning_handler.t` 1 |
 | `internal/psc/testdata/lib_baseline.txt` | 2 | 0 |
+| perl's `t` (no record of today, for the measure) | 12 | 8 |
+| perl's library, `lib/5.42.0` (the same) | 0 | 0 |
 
 ### 13.10 New: what a sub of the file reads its parameters as, said at the call
 
@@ -522,3 +524,22 @@ operand of the same file only with `--warn-possible-mismatch`.
 
 Nothing is said of a call with a list of unknown length, or with a name that is worked out. 200 random files of 60 calls
 each, on perl 5.42.0 and 5.44.0, had each such report in perl's words and none that perl does not have.
+
+### 13.12 New: a list of another number of values than its place takes
+
+`infer` says nothing of these. Perl itself warns of the first two, and of the third and fourth where
+the whole list is odd. The code is `value-count`.
+
+| Program | flow | perl |
+|---|---|---|
+| `my %h = (1, 2, 3);` and `{ 1 }` | `Odd number of elements in hash assignment`, `... in anonymous hash`, an error; quiet under `no warnings 'misc'` | the same words, a warning |
+| `my %h = {};` | `Reference found where even-sized list expected`, an error | the same words, a warning |
+| `sub e { return } my %h = (name => e(), role => 1);` | `the value of "name" is an empty list here: the next key becomes its value`, an error | `Odd number of elements in hash assignment`, or no word where the whole is even |
+| `sub p { return (7, 'role', 8) } my %h = (name => p());` | `the value of "name" is 3 values here: the others become keys and values of their own`, a warning; an error where the whole list is odd | no word where the whole is even |
+| `sub e { return } sub f { my ($x, $y) = @_; ... } f(e(), 1);` | `argument 1 of f is an empty list here: the arguments after it move`, a warning | no word |
+| `sub p { return (1, 2) } my $x = p();` | `this keeps the last of 2 values`, a warning | no word |
+
+Something is said only where the number is known for certain. Nothing is said of what may be an empty list, as in
+`ok($x =~ /re/, 'name')`, where a match that fails gives none. A sub's `return` that hands on what another gives is said
+of only where every caller wants one value. Random lists in hashes were held to perl 5.42.0 and 5.44.0: no report that
+perl does not have, and none missing where the number is known.

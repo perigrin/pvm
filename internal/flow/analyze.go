@@ -104,6 +104,7 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.settle()
 	a.judge(o)
 	a.arities()
+	a.counts()
 	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil
 }

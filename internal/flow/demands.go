@@ -139,6 +139,18 @@ func (r *run) ownSub(id OpID, op *Op) (b bodyID, args []Operand) {
 	return bodies[0], args
 }
 
+// nameOf is what op, a call of b, calls it.
+func (a *Analysis) nameOf(b bodyID, op *Op) string {
+	switch {
+	case op.Name != "":
+		return op.Name
+	case op.code == 0 && op.Index == 1: // it is in a variable
+		return string(a.names.src[op.Args[0].start:op.Args[0].end])
+	}
+	name := strings.TrimPrefix(a.run.vars[a.run.bodies[b].code].name, "&")
+	return name[1+strings.LastIndex(name, ":"):]
+}
+
 // ofCall is what of the arguments of op, a call to a sub of the file, does not fit what that reads them as.
 func (a *Analysis) ofCall(id OpID, op *Op) (out []finding) {
 	r := a.run
@@ -146,15 +158,7 @@ func (a *Analysis) ofCall(id OpID, op *Op) (out []finding) {
 	if b == none {
 		return nil
 	}
-	name := op.Name
-	switch {
-	case name != "":
-	case op.code == 0 && op.Index == 1: // it is in a variable
-		name = string(a.names.src[op.Args[0].start:op.Args[0].end])
-	default:
-		name = strings.TrimPrefix(r.vars[r.bodies[b].code].name, "&")
-		name = name[1+strings.LastIndex(name, ":"):]
-	}
+	name := a.nameOf(b, op)
 	for _, d := range a.demands[b] {
 		w, at := d.want, d.at
 		w.may |= (everything &^ d.sees) &^ (w.fits | w.lost)
@@ -182,7 +186,9 @@ func (a *Analysis) ofCall(id OpID, op *Op) (out []finding) {
 			if at < min(t.list.sure, len(t.list.at)) {
 				w.Operand = args[i]
 				f, found = w.judge(t.list.at[at].Members), true
-				found = f.certain // what gives one element of a list is not known
+				if found = f.certain; !found { // what gives one element of a list is not known
+					at = -1
+				}
 				break
 			}
 			if t.list.sure != len(t.list.at) || !t.list.rest.none() {

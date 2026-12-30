@@ -139,7 +139,7 @@ func TestResult(t *testing.T) {
 
 // TestQuiet: which warnings are off at the last `here`.
 func TestQuiet(t *testing.T) {
-	both := quiet{uninitialized: true, numeric: true}
+	both := quiet{uninitialized: true, numeric: true, misc: true}
 	since := both // a version turns `strict refs` on
 	since.refs = true
 	for src, want := range map[string]quiet{
@@ -150,7 +150,8 @@ func TestQuiet(t *testing.T) {
 		"no warnings 'io'; here":                         {},
 		"no warnings (); here":                           {},
 		"no warnings $x; here":                           both,
-		"no warnings; use warnings 'numeric'; here":      {uninitialized: true},
+		"no warnings; use warnings 'numeric'; here":      {uninitialized: true, misc: true},
+		"no warnings 'misc'; here":                       {misc: true},
 		"no warnings; use warnings; here":                {},
 		"no warnings; use warnings FATAL => 'all'; here": {},
 		"use warnings qw(all -numeric); here":            {numeric: true},

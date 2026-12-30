@@ -58,7 +58,7 @@ func TestCarriedOverNames(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, d := range a.Diagnostics {
-				if d.Severity == source.Error && d.Code != source.CodeArityMismatch && d.Code != source.CodeTypeMismatch && d.Code != source.CodeCoercionMismatch {
+				if d.Severity == source.Error && d.Code != source.CodeArityMismatch && d.Code != source.CodeTypeMismatch && d.Code != source.CodeCoercionMismatch && d.Code != source.CodeValueCount {
 					t.Errorf("%q: %v", f[0], d)
 				}
 			}

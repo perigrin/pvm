@@ -173,17 +173,22 @@ say the word before and holds nothing before it but what is known to make none: 
 What a value does not fit is found last, from the types. `reports.go` has what each operation asks of its operands
 (`wants`), and `judge` holds the types to it: certain where no value fits, possible where some do not. `demands.go` has
 what a sub of the file reads its parameters as (`findDemands`): a call is held to that, and the sub itself says nothing of
-it where all its calls are known. `arity.go` has the calls that a signature refuses. `texts.go` has every text of these
-reports. Known gaps, where perl complains and nothing is said:
+it where all its calls are known. `arity.go` has the calls that a signature refuses, and `counts.go` the lists of
+another number of values than their place takes. `texts.go` has every text of these reports. Known gaps, where perl
+complains, or a value goes astray, and nothing is said:
 
 - of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
   string that is no number, as `CORE.tpm` says of these only that they take a list;
 - `$w *= 2` and `"abc" & 10`, and `-e`, `readline`, `require`, `eval` and `print {$u}` with an undef;
 - in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on;
-- a call with a list of a length that is not known, by a signature.
+- a call with a list of a length that is not known, by a signature, or such a list in a hash; and what may be an empty
+  list, as a match that may fail;
+- a builtin that gives a list of a known length, `{ at => localtime(0) }`, as `CORE.tpm` says of it only that it is a list;
+- an operator after a bare name that nothing declares, `is +$x`: perl may read an argument there.
 
 `TestReportsAgainstPerl` holds each report to perl, over some 20,000 small programs, and `TestSignaturesAgainstPerl` the
-calls that a signature refuses. `PVM_FLOW_MISSED=1` lists what perl alone complains of.
+calls that a signature refuses, and `TestCountsAgainstPerl` lists in hashes. `PVM_FLOW_MISSED=1` lists what perl
+alone complains of.
 
 Known gaps, each a program that perl refuses and of which nothing is said, by `internal/infer` neither:
 

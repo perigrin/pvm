@@ -6,6 +6,7 @@ package flow
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -771,6 +772,9 @@ var (
 		"sub f# { my ($p) = @_; $p = 1 unless $p; R{$p}; 1 } f#(V);",
 		"sub f# { my ($q, $p) = @_; R{$p}; 1 } f#(V);",
 		"my @l = (1, V); my $x = $l[1]; R{$x};",
+		"sub f# { my ($q, $p) = @_; R{$p}; 1 } my @l = (1, V); f#(@l);",
+		"sub f# { my ($q, $p) = @_; R{$p}; 1 } sub g# { return (1, V) } f#(g#());",
+		"sub f# { my ($q, $p) = @_; R{$p}; 1 } sub g# { return 1 } f#(g#(), V);",
 		"my %l = (a => V); my $x = $l{a}; R{$x};",
 		"use feature 'signatures'; sub f# ($p, $q = 1) { R{$p}; 1 } f#(V);",
 		"use feature 'signatures'; sub f# ($q, $p = 1) { R{$p}; 1 } f#(1, V);",
@@ -930,5 +934,89 @@ func TestSignaturesAgainstPerl(t *testing.T) {
 			}
 		}
 		t.Logf("%s: %d calls refused alike", perl, said)
+	}
+}
+
+// TestCountsAgainstPerl: each list of a wrong length for a hash that is reported is one that perl warns of in the same
+// words, and perl warns of no other; and what is said of a value or an argument has the number of values that it has.
+func TestCountsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	seed, _ := strconv.ParseInt(os.Getenv("PVM_FLOW_SEED"), 10, 64)
+	random := rand.New(rand.NewSource(seed + 1))
+	many := map[string]int{"1": 1, "undef": 1, "'a'": 1, "[]": 1, "{}": 1, "\\1": 1, "bless({}, 'C')": 1, "sub { 1 }": 1, "$one": 1, "()": 0, "none()": 0, "@none": 0, "one()": 1,
+		"@two": 2, "two()": 2, "(1, 2)": 2, "qw(x y z)": 3, "three()": 3, "@{[1, 2]}": 2, "scalar(two())": 1, "scalar(@two)": 1, "lc('A')": 1, "%pair": 2, "%$pair": 2,
+		"(1) x 3": 3, "(@two, 1)": 3, "(map { $_ } 1, 2)": 2, "'ab' =~ /c/": 0, "'ab' =~ /(a)(b)/": 2, "(1 ? 1 : 2)": 1, "@two[0, 1]": 2}
+	items := slices.Sorted(maps.Keys(many))
+	pick := func(of ...string) string { return of[random.Intn(len(of))] }
+	src := "use strict; use warnings; no warnings qw(once void uninitialized redefine);\nmy $one = 5; my @none; my @two = (1, 2); my %pair = (a => 1); my $pair = {a => 1}; my ($h, %h);\n" +
+		"sub none { return } sub one { return 1 } sub two { return (1, 2) } sub three { my @l = (1, 2, 3); return @l } sub f { my ($x, $y, $z) = @_; return [$x, $y, $z] }\n"
+	const before = 3
+	const lines = 1500
+	for range lines {
+		var list []string
+		for i := range random.Intn(4) {
+			list = append(list, fmt.Sprintf("k%d => %s", i, pick(items...)))
+		}
+		if random.Intn(3) == 0 {
+			list = append(list, pick(items...))
+		}
+		src += "{ " + strings.ReplaceAll(pick("%h = (L);", "my %g = (L);", "$h = {L};", "my ($x, %g) = (0, L);", "my $r = {}; %$r = (L);", "my $l = f(L);"), "L", strings.Join(list, ", ")) + " }\n"
+	}
+	a, err := Analyze("program.pl", []byte(src), cache, load.INC{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	perlsWords := regexp.MustCompile(`^(Odd number|Reference found)`)
+	unknown := regexp.MustCompile(`=~|map|%\$?pair|@\{|x 3|my \(\$x`)
+	number := regexp.MustCompile(`is (an empty list|\d+ values) here`)
+	said, item := map[int]string{}, map[int]bool{}
+	for _, d := range a.Diagnostics {
+		if d.Code != source.CodeValueCount {
+			continue
+		}
+		line := strings.Count(src[:d.StartByte], "\n")
+		if perlsWords.MatchString(d.Message) {
+			said[line] = d.Message
+			continue
+		}
+		if m := number.FindStringSubmatch(d.Message); m != nil {
+			n, _ := strconv.Atoi(strings.TrimSuffix(m[1], " values"))
+			if want, ok := many[src[d.StartByte:d.EndByte]]; !ok || want != n {
+				t.Errorf("%s: %s", src[d.StartByte:d.EndByte], d.Message)
+			}
+			item[line] = true
+		}
+	}
+	file := filepath.Join(t.TempDir(), "program.pl")
+	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, perl := range strings.Split(perls, ":") {
+		out, err := exec.CommandContext(t.Context(), perl, file).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", perl, err, out)
+		}
+		perlSaid := map[int]string{}
+		for _, m := range regexp.MustCompile(`(?m)^(.*) at \S+program\.pl line (\d+)\.`).FindAllStringSubmatch(string(out), -1) {
+			n, _ := strconv.Atoi(m[2])
+			perlSaid[n-1] = m[1]
+		}
+		alike := 0
+		for n, line := range strings.Split(src, "\n")[:before+lines] {
+			switch {
+			case said[n] == perlSaid[n]:
+				if said[n] != "" {
+					alike++
+				}
+			case said[n] == "" && item[n]: // the value that is at fault is told instead
+			case said[n] == "" && unknown.MatchString(line): // how many that gives is not known
+			default:
+				t.Errorf("%s: %s\n\tsaid %q\n\tperl %q", perl, line, said[n], perlSaid[n])
+			}
+		}
+		t.Logf("%s: %d lists alike, %d by the value", perl, alike, len(item))
 	}
 }

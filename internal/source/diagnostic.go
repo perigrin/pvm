@@ -60,6 +60,7 @@ type Diagnostic struct {
 // Machine-readable diagnostic code constants.
 const (
 	CodeArityMismatch    = "arity-mismatch"
+	CodeValueCount       = "value-count"
 	CodeTypeMismatch     = "type-mismatch"
 	CodeCoercionMismatch = "coercion-mismatch"
 	CodeUnknownBuiltin   = "unknown-builtin"
