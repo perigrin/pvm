@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -28,7 +29,8 @@ import (
 )
 
 // TestCodeAgainstPerl takes the files that PVM_FLOW_FILES lists, one to a line, or some of those in T1_CORPUS and
-// PERL5_CORPUS. A file is a test, or a module below the lib of its distribution, whose tests are run.
+// PERL5_CORPUS. A file is a test, or a module below the lib of its distribution, whose tests are run. PVM_FLOW_RECORD
+// names a file that what is found of each file is added to, and the sums: go test shows a log only with -v.
 func TestCodeAgainstPerl(t *testing.T) {
 	perls := os.Getenv("PVM_FLOW_PERL")
 	if perls == "" {
@@ -38,6 +40,20 @@ func TestCodeAgainstPerl(t *testing.T) {
 	if len(files) == 0 {
 		t.Skip("neither PVM_FLOW_FILES nor T1_CORPUS nor PERL5_CORPUS is set")
 	}
+	record := io.Discard
+	if path := os.Getenv("PVM_FLOW_RECORD"); path != "" {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = f.Close() }()
+		record = f
+	}
+	say := func(format string, args ...any) {
+		t.Helper()
+		t.Logf(format, args...) // at once, as a run may be cut off
+		fmt.Fprintf(record, format+"\n", args...)
+	}
 	for _, perl := range strings.Split(perls, ":") {
 		c := &checkout{t: t, perl: perl}
 		out, err := exec.Command(perl, "-e", `print join "\n", $], @INC`).Output()
@@ -46,27 +62,48 @@ func TestCodeAgainstPerl(t *testing.T) {
 		}
 		said := strings.Split(string(out), "\n")
 		c.version, c.inc = said[0], said[1:]
-		ran, silent := 0, map[string]int{}
+		var sum counts
+		silent, none, allWide := map[string]int{}, 0, 0
 		for _, file := range files {
 			narrow, n, why := c.against(file)
-			if ran += n; n == 0 {
+			sum = counts{sum.asked + n.asked, sum.put + n.put, sum.answered + n.answered, sum.told + n.told, sum.late + n.late}
+			switch {
+			case n.answered == 0:
+				none++
 				silent[why]++
-				t.Logf("no answer: %s: %s", file, why) // at once, as a run may be cut off
+				why = "; no answer: " + why
+			case n.told == 0:
+				allWide++
+				why = "; every answer is Scalar"
+			default:
+				why = ""
 			}
+			say("%s: %s%s", file, n, why)
 			if len(narrow) > 0 {
 				t.Errorf("%s, %s:\n%s", file, perl, strings.Join(narrow, "\n"))
 			}
 		}
-		none := 0
 		for _, why := range slices.Sorted(maps.Keys(silent)) {
-			none += silent[why]
-			t.Logf("%d gave no answer: %s", silent[why], why)
+			say("%d gave no answer: %s", silent[why], why)
 		}
-		t.Logf("%s: %d answers over %d files; %d gave none", perl, ran, len(files), none)
+		say("%s: %s, over %d files; %d gave no answer, and %d only Scalar", perl, sum, len(files), none, allWide)
 		if 2*none > len(files) {
 			t.Error("too few files run")
 		}
 	}
+}
+
+// counts is what was asked in a file.
+type counts struct {
+	asked    int // questions, each at one place
+	put      int // those whose probe perl takes: the others stand on a line that it refuses then
+	answered int // those that a run came to, however often
+	told     int // the answered ones whose type is not the widest, which any value fits
+	late     int // tests that were cut off, as they took too long
+}
+
+func (n counts) String() string {
+	return fmt.Sprintf("%d answers not Scalar, of %d; %d questions, of which perl refuses %d; %d tests cut off", n.told, n.answered, n.asked, n.asked-n.put, n.late)
 }
 
 func codeFiles(t *testing.T) (files []string) {
@@ -103,12 +140,13 @@ type checkout struct {
 	inc      []string
 	from     string
 	top, dir string // of the copy, and in it of the distribution
+	late     int    // tests that were cut off so far
 }
 
 // against puts probes into a copy of the file at path, runs it or the tests of it, and says what against does, and why
 // where there was no answer.
-func (c *checkout) against(path string) (narrow []string, ran int, why string) {
-	t := c.t
+func (c *checkout) against(path string) (narrow []string, n counts, why string) {
+	t, late := c.t, c.late
 	root := distribution(path)
 	rel, _ := filepath.Rel(root, path)
 	name, readAt := moduleIn(path, rel), path
@@ -118,7 +156,7 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 		if isModule = i >= 0; isModule {
 			readAt = filepath.Join(c.inc[i], name)
 		} else if strings.HasPrefix(rel, "lib/") {
-			return nil, 0, "this perl does not have the module"
+			return nil, n, "this perl does not have the module"
 		}
 	}
 	src, err := os.ReadFile(readAt)
@@ -132,20 +170,21 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	s, err := source.Parse(readAt, src, cache.LoadINC(src, inc), nil)
 	if err != nil {
 		first, _, _ := strings.Cut(err.Error(), "\n")
-		return nil, 0, "it does not parse here: " + strings.ReplaceAll(first, readAt, "")
+		return nil, n, "it does not parse here: " + strings.ReplaceAll(first, readAt, "")
 	}
 	var ask []Question
 	scalarsAround(s.Root(), string(src), &ask)
-	if len(ask) == 0 {
-		return nil, 0, "it has nothing to ask for"
+	if n.asked = len(ask); n.asked == 0 {
+		return nil, n, "it has nothing to ask for"
 	}
 	a, err := Analyze(readAt, src, cache, inc, ask...)
 	if err != nil {
 		t.Errorf("%s: %v", path, err)
-		return nil, 0, "an error"
+		return nil, n, "an error"
 	}
+	n.put = n.asked // until perl has seen them
 	if a.GaveUp() {
-		return nil, 0, "it was given up"
+		return nil, n, "it was given up"
 	}
 	runs := []string{copied}
 	if isModule {
@@ -165,8 +204,8 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	if name != "" {
 		runs = c.testsOf(strings.ReplaceAll(strings.TrimSuffix(name, ".pm"), "/", "::"), strings.TrimSuffix(rel, ".pm")+".t", filepath.Join(filepath.Dir(rel), "t", strings.TrimSuffix(filepath.Base(rel), ".pm")+".t"))
 	}
-	if !c.probed(copied, string(src), ask) {
-		return nil, 0, "perl does not take it with the probes"
+	if n.put = c.probed(copied, string(src), ask); n.put == 0 {
+		return nil, n, "perl does not take it with the probes"
 	}
 	out := filepath.Join(c.dir, "probes.txt")
 	_ = os.Remove(out)
@@ -175,13 +214,26 @@ func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 		last = c.run(file, out)
 	}
 	said, _ := os.ReadFile(out)
-	narrow, ran = leftOut(t, a, string(src), ask, string(said))
+	narrow, _ = leftOut(t, a, string(src), ask, string(said))
+	n.late = c.late - late
+	answered := map[int]bool{}
+	for _, m := range answers.FindAllSubmatch(said, -1) {
+		if i, _ := strconv.Atoi(string(m[1])); !answered[i] {
+			answered[i] = true
+			if n.answered++; a.Type(i).String() != "Scalar" {
+				n.told++
+			}
+		}
+	}
 	if len(runs) == 0 {
-		return narrow, ran, "it has no tests"
+		return narrow, n, "it has no tests"
 	}
 	first := strings.TrimSpace(says.FindString(last))
-	return narrow, ran, "no probe was reached: " + strings.ReplaceAll(first[:min(len(first), 120)], c.top, "")
+	return narrow, n, "no probe was reached: " + strings.ReplaceAll(first[:min(len(first), 120)], c.top, "")
 }
+
+// answers are the lines that Probe::p writes.
+var answers = regexp.MustCompile(`(?m)^PROBE (\d+) `)
 
 var packageIn = regexp.MustCompile(`(?m)^\s*package\s+([\w:]+)`)
 
@@ -325,17 +377,20 @@ var refused = regexp.MustCompile(`(?:Global symbol|syntax error|Can't redeclare|
 // renumbers is a comment by which perl counts the lines from another one on.
 var renumbers = regexp.MustCompile(`(?m)^#[ \t]*line[ \t]+\d.*`)
 
-// probed writes src to the file at path with a probe for each question, but for those on lines that perl refuses then.
-func (c *checkout) probed(path, src string, ask []Question) bool {
+// probed writes src to the file at path with a probe for each question, but for those on lines that perl refuses then, and
+// gives how many are in it.
+func (c *checkout) probed(path, src string, ask []Question) (put int) {
 	line := func(q Question) int { return 1 + strings.Count(src[:q.Byte], "\n") }
 	out := map[int]bool{}
 	for range 400 {
 		var b strings.Builder
 		at := 0
+		put = 0
 		for i, q := range ask {
 			if !out[line(q)] {
 				fmt.Fprintf(&b, "%sProbe::p(%d, scalar(do { %s })); ", src[at:q.Byte], i, q.Expr)
 				at = q.Byte
+				put++
 			}
 		}
 		write := func(text string) {
@@ -352,10 +407,10 @@ func (c *checkout) probed(path, src string, ask []Question) bool {
 		}
 		if len(out) == n {
 			write(b.String())
-			return at > 0
+			return put
 		}
 	}
-	return false
+	return 0
 }
 
 // where is the directory that file is run in, and PERL5LIB, if perl's own harness sets it.
@@ -392,6 +447,9 @@ func (c *checkout) run(file, out string, args ...string) string {
 		c.t.Fatal(err)
 	}
 	_ = cmd.Wait() // a test may fail or die: what it had until then counts
+	if ctx.Err() != nil {
+		c.late++
+	}
 	for late := time.Now().Add(10 * time.Second); end() == nil; time.Sleep(time.Millisecond) {
 		if time.Now().After(late) {
 			c.t.Fatalf("%s started something that does not end", file)
