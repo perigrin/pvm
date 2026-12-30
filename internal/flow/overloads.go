@@ -4,10 +4,12 @@
 package flow
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/source"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -547,4 +549,63 @@ func (r *run) through(v value, name string) places {
 		next = got
 	}
 	return to.and(nowhere)
+}
+
+// arithmetics are the operators whose result is a number, or an object that stands for one.
+var arithmetics = []string{"+", "-", "*", "/", "%", "**", "neg", "abs", "+=", "-=", "*=", "/=", "%=", "**="}
+
+// misgiven reports the overloads that give an operation what it does not promise, of which perl says nothing: a reference
+// for a text or a number, which is then its address, and something other than a number for a sum.
+func (a *Analysis) misgiven(o Options) {
+	r := a.run
+	if !r.overloads {
+		return
+	}
+	each := func(code string, of func(op *Op, l perlsCall, got Members) string) {
+		a.agreed(code, func(id OpID, op *Op, say func(start, end int, how source.Severity, text string)) {
+			if op.Kind != opOperator && op.Kind != opBuiltin && op.Kind != opPlace || op.negates() {
+				return
+			}
+			all, _, _, _ := r.loads(id, op)
+			for _, l := range all {
+				if op.Kind == opBuiltin { // that only its declaration says to convert it
+					if l.arg >= len(op.wants) {
+						continue
+					} else if w, ok := takes(op.wants[l.arg]); !ok || w.of&(types.Str|types.Num) == 0 || w.fits&Ref == Ref {
+						continue
+					}
+				}
+				got, other := r.places([]perlsCall{l})
+				classes, any := r.classesOf(l.on)
+				if other || got.none() || any || classes.len() != 1 || classes.at(0) <= numbers {
+					continue
+				}
+				if text := of(op, l, got.Members); text != "" {
+					x := op.Args[l.arg]
+					say(x.start, x.end, source.Warning, fmt.Sprintf(text, l.name, r.vars[classes.at(0)].class.name, typeName(got.Members)))
+				}
+			}
+		})
+	}
+	if o.WarnLossyCoercion {
+		each(source.CodeLossyCoercion, func(op *Op, l perlsCall, got Members) string {
+			if l.how != itsValue || got&^(Ref&^Blessed) != 0 || l.name != `""` && l.name != "0+" {
+				return ""
+			}
+			return textGivesReference
+		})
+	}
+	if o.WarnPossibleMismatch {
+		each(source.CodeCoercionMismatch, func(op *Op, l perlsCall, got Members) string {
+			if l.how != itsResult || !slices.Contains(arithmetics, l.name) || got&(numeric|Boolean|Blessed|DualVar) != 0 {
+				return ""
+			}
+			return textGivesNoNumber
+		})
+	}
+}
+
+// negates is whether op only asks whether its operands hold.
+func (op *Op) negates() bool {
+	return op.Name == "!" || op.Name == "not" || op.Name == "xor" || op.Name == "^^" || op.Name == "~~" || op.Name == "isa"
 }

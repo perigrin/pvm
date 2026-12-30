@@ -91,6 +91,16 @@ func (l *lowerer) creates(n node, k *keyword) {
 	slices.Reverse(all)
 	if all[0].unread {
 		l.call(n, []Operand{self, args}, VoidContext, "")
+	} else {
+		asks := &signature{least: 1, most: 1, class: pkg}
+		for _, c := range all {
+			for _, f := range c.fields {
+				if f.param != "" {
+					asks.named = append(asks.named, named{f.param, f.how == "", f.pkg})
+				}
+			}
+		}
+		b.asks = asks
 	}
 	scope := l.scope
 	for _, c := range all {

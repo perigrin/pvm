@@ -2355,7 +2355,7 @@ func (l *lowerer) signature(n node) {
 			at, byName := i, strings.HasPrefix(l.text(p), ":")
 			switch {
 			case byName:
-				asks.named = append(asks.named, named{strings.TrimLeft(l.text(name), ":$"), how == ""})
+				asks.named = append(asks.named, named{strings.TrimLeft(l.text(name), ":$"), how == "", ""})
 			case how == "":
 				asks.least++
 			}

@@ -1084,6 +1084,64 @@ var (
 	moreValues = []string{"\"$]\"", "\"$$\"", "\"$^T\"", "\"$0\"", "sprintf('%d', 3.5)", "'0.0'", "'00'", "\"3\"", "' '", "$^V", "v1.2"}
 )
 
+// TestConstructorsAgainstPerl: each constructor of a class that is said to be refused is refused by perl, in the same
+// words, and each that perl refuses is said to be.
+func TestConstructorsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	random := rand.New(rand.NewSource(1))
+	names := []string{"a", "b", "c"}
+	field := func(i int) string {
+		return fmt.Sprintf("field $f%d %s; ", i, []string{"", "= 1", ":param(" + names[i%3] + ")", ":param(" + names[i%3] + ") = 1", ":param(" + names[i%3] + ") //= 1"}[random.Intn(5)])
+	}
+	src := "use v5.36; use feature 'class'; no warnings;\n"
+	for n := 1; n <= 300; n++ {
+		var args []string
+		for _, i := range random.Perm(4)[:random.Intn(4)] {
+			args = append(args, string("abcz"[i])+" => 1")
+		}
+		src += fmt.Sprintf("class A%d { %s%s} class B%d :isa(A%d) { %s} eval { %s%d->new(%s); 1 } or print 'L', __LINE__, ' ', $@;\n",
+			n, field(0), field(1), n, n, field(2), []string{"A", "B"}[random.Intn(2)], n, strings.Join(args, ", "))
+	}
+	a, err := Analyze("program.pl", []byte(src), cache, load.INC{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, d := range a.Diagnostics {
+		got[1+strings.Count(src[:d.StartByte], "\n")] += d.Message
+	}
+	file := filepath.Join(t.TempDir(), "program.pl")
+	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	same := func(said string) string { // perl names them in the order of a hash, and 5.42 spells the word otherwise
+		head, tail, _ := strings.Cut(strings.Replace(said, "Unrecognised", "Unrecognized", 1), ": ")
+		unknown := strings.Split(tail, ", ")
+		slices.Sort(unknown)
+		return head + strings.Join(unknown, " ")
+	}
+	for _, perl := range strings.Split(perls, ":") {
+		out, err := exec.CommandContext(t.Context(), perl, file).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", perl, err, out)
+		}
+		want := map[int]string{}
+		for _, m := range regexp.MustCompile(`(?m)^L(\d+) (.*) at \S+program\.pl line \d+\.$`).FindAllStringSubmatch(string(out), -1) {
+			n, _ := strconv.Atoi(m[1])
+			want[n] = m[2]
+		}
+		for i, line := range strings.Split(src, "\n") {
+			if n := i + 1; same(got[n]) != same(want[n]) {
+				t.Errorf("%s: %s\n\tsaid %s\n\tperl %s", perl, line, got[n], want[n])
+			}
+		}
+		t.Logf("%s: %d refused", perl, len(want))
+	}
+}
+
 // TestReportsAgainstPerl: each fault that is reported without an option is one that perl complains of on that line, if
 // it gets there. What perl complains of alone is counted.
 func TestReportsAgainstPerl(t *testing.T) {

@@ -739,6 +739,23 @@ this one, first: `run_ci_evidence.pl` (4), `ExtUtils/MakeMaker.pm` (2), `audit_r
 Of the 8,183 files, 51 are not in these counts: the parser refuses 49 when it is given the whole file, as it is
 for `infer`, and `flow` gave up on 2, `generic.pl` of IO-Compress and `t/op/taint.t`.
 
+### 17.4 The new reports of the plan
+
+`infer` has none of these. perl 5.42.0 and 5.44.0 do as the table says:
+
+| Program | Report | perl |
+|---|---|---|
+| `class P { field $x :param = 0; } P->new(y => 1);` | error `Unrecognized parameters for "P" constructor: y` | dies so; 5.42.0 spells it `Unrecognised` |
+| `class P { field $x :param; } P->new;` | error `Required parameter 'x' is missing for "P" constructor` | dies so, and names the class that has the field |
+| `package N { use overload '""' => sub { [] } } "$n"` | with `--warn-lossy-coercion`, a warning ``the overload of `""` in N gives ArrayRef, of which the address is taken`` | silent: the text is `ARRAY(0x...)` |
+| `package M { use overload '+' => sub { 'nope' } } $m + 1` | with `--warn-possible-mismatch`, a warning ``the overload of `+` in M gives Str, and no number`` | silent |
+
+`P->new(%h)`, an odd number of values, and a class with an ADJUST block that may end the program are passed over.
+`TestConstructorsAgainstPerl` holds 300 calls to what perl says of them, on both.
+
+With `--warn-possible-mismatch`, or as a note, `$_[0]{x}` was told of what the calls give at another place of `@_`:
+`sub f { $_[0]{x} } f({}, 5)`. It is held to its own place now.
+
 ## 18. The tests of `psc` in a build with `flow`
 
 `go test -tags flow ./internal/psc` fails in 12 tests. No test and no recorded text was changed for it. Each row is one question:

@@ -275,6 +275,28 @@ func TestReports(t *testing.T) {
 		{`package A { sub new { bless {}, shift } sub run { $_[0]->m } } package B { our @ISA = 'A'; sub m { 1 } } B->new->run;`, ``, plain},
 		{`package A { sub new { bless {}, shift } } package B { sub new { bless {}, shift } sub m { 1 } } my $o = @ARGV ? A->new : B->new; $o->m;`,
 			`info $o->m: Can't locate object method "m" via package "A", on one path of several`, plain},
+		// the parameters of the constructor that perl makes, which it names in the order of a hash
+		{`use v5.36; use experimental 'class'; class P { field $x :param = 0; field $y; } P->new(x => 1); P->new; P->new(y => 1);`,
+			`error P->new(y => 1): Unrecognized parameters for "P" constructor: y`, plain},
+		{`use v5.36; use experimental 'class'; class P { field $x :param(z); } class Q :isa(P) { field $w :param //= 1; } Q->new(z => 1, w => 2); Q->new(w => 1);`,
+			`error Q->new(w => 1): Required parameter 'z' is missing for "P" constructor`, plain},
+		{`use v5.36; use experimental 'class'; class P { field $x :param = 1; ADJUST { exit if $x } } P->new(y => 1);`, ``, plain},
+		{`use v5.36; use experimental 'class'; class P { field $x :param = 1; } my %h = (y => 1); P->new(%h); P->new('x');`, ``, plain},
+		// what an overload gives: perl says nothing of either
+		{`package N { use overload '""' => sub { [] }, fallback => 1 } my $n = bless {}, 'N'; my $x = "$n"; $x = $n eq 'a'; $x = lc $n; $x = !$n; $x = ref $n; $x = defined $n;`,
+			"warning $n: the overload of `\"\"` in N gives ArrayRef, of which the address is taken\nwarning $n: the overload of `\"\"` in N gives ArrayRef, of which the address is taken\nwarning $n: the overload of `\"\"` in N gives ArrayRef, of which the address is taken", Options{WarnLossyCoercion: true}},
+		{`package N { use overload '""' => sub { $_[0]{x} ? [] : 'a' } } my $n = bless {}, 'N'; my $x = "$n";`, ``, all},
+		{`package M { use overload '+' => sub { 'nope' }, '-' => sub { 1 }, '.' => sub { 'a' } } my $m = bless {}, 'M'; my $x = 1 + $m; $x = $m - 1; $x = $m . 1;`,
+			"warning $m: the overload of `+` in M gives Str, and no number", Options{WarnPossibleMismatch: true}},
+		{`package M { use overload '+' => sub { 'nope' }, '""' => sub { [] } } my $m = bless {}, 'M'; my $x = 1 + $m; $x = "$m";`, ``, plain},
+		// what is one of several that do not fit is not told as the undef
+		{`use strict; sub id { $_[0] } my $q = id(undef); my $x = id('abc')->[0];`,
+			`error id('abc'): Can't use a string as an ARRAY ref while "strict refs" in use: this is an Undef|Str`, plain},
+		{`sub id { $_[0] } my $q = id(undef); id([])->m;`, `error id([]): Can't call method "m" on unblessed reference: this is an Undef|ArrayRef`, plain},
+		// an element of `@_` is told from the others
+		{`use strict; sub f { my $x = $_[0]{a}; 1 } f({}, 5);`, ``, all},
+		{`use strict; sub f { my $x = $_[1]{a}; 1 } f(5, {}); f(5, 'a');`,
+			`info $_[1]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Str|HashRef; line 1 gives the Str, on one path of several`, all},
 		// what comes after a bare name that perl may know of may be its argument
 		{`BEGIN { require "x.pl" } my $u; is +$u, 1; is - $u; sub known { 1 } known + $u;`, ``, plain},
 		{`my $u; my $x = is() + $u;`, ``, plain}, // which may give an object with a "+" of its own

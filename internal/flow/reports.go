@@ -526,6 +526,9 @@ func (a *Analysis) report(o Options, all []finding) {
 		a.say(f, refused, 0, "")
 		return
 	}
+	if given := r.givenAt(f.Operand); given != 0 {
+		refused, unsure = refused&(given|Undef), unsure&given
+	}
 	for _, m := range [...]Members{refused & Undef, refused &^ Undef, unsure} {
 		if m == 0 {
 			continue
@@ -571,6 +574,23 @@ func (a *Analysis) report(o Options, all []finding) {
 	if lost != 0 && o.WarnLossyCoercion {
 		a.lossy(f)
 	}
+}
+
+// givenAt is what the callers give at the place in `@_` that o reads, as the type of `$_[0]{x}` does not tell the
+// elements of `@_` apart, or 0 where o is no such read.
+func (r *run) givenAt(o Operand) Members {
+	if o.kind != resultOf {
+		return 0
+	}
+	p := &r.ops[o.op]
+	if p.Kind != opPlace || p.in == 0 || p.index < 0 || r.vars[p.in].argsOf == none {
+		return 0
+	}
+	given := r.ask(question{argsFact, int32(r.vars[p.in].argsOf), 0})
+	if given.none() {
+		return 0
+	}
+	return given.values().position(p.index).Members
 }
 
 // guard is the test that rules bad out of an argument that is a variable, or nothing.

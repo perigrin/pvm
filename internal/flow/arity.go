@@ -17,12 +17,14 @@ type signature struct {
 	least, most int    // how many arguments by position
 	rest        byte   // '@' or '%' where it takes what follows, or 0
 	named       []named
+	class       string // whose constructor it is, that perl makes, or ""
 }
 
 // named is a parameter that a call gives by name.
 type named struct {
 	name     string
 	required bool
+	class    string // that has the field it is for, or ""
 }
 
 // arities reports the calls whose arguments the signature of the sub refuses.
@@ -34,7 +36,9 @@ func (a *Analysis) arities() {
 		}
 		text := ""
 		if b, args := r.ownSub(id, op); b != none && op.shares == 0 && r.bodies[b].asks != nil {
-			text = r.refuses(r.bodies[b].asks, args, id)
+			if s := r.bodies[b].asks; s.class == "" || !r.mayEnd(id) { // it looks at the names when all else is done
+				text = r.refuses(s, args, id)
+			}
 		}
 		say(op.Start, op.End, source.Error, text)
 	})
@@ -133,11 +137,13 @@ func (r *run) refuses(s *signature, args []Operand, id OpID) string {
 	switch {
 	case n < s.least:
 		return arityText("few", s, n, s.least, s.most > s.least || s.rest != 0 || len(s.named) > 0, "least")
-	case n > s.most && s.rest == 0 && len(s.named) == 0:
+	case n > s.most && s.rest == 0 && len(s.named) == 0 && s.class == "":
 		return arityText("many", s, n, s.most, s.most > s.least, "most")
+	case n > s.most && (n-s.most)%2 != 0 && s.class != "": // perl warns, and takes an undef for the last
+		return ""
 	case n > s.most && (n-s.most)%2 != 0 && s.rest != '@':
 		return "Odd name/value argument for subroutine '" + s.sub + "'"
-	case len(s.named) == 0:
+	case len(s.named) == 0 && s.class == "":
 		return ""
 	}
 	var names []string
@@ -155,10 +161,15 @@ func (r *run) refuses(s *signature, args []Operand, id OpID) string {
 	}
 	for _, p := range s.named {
 		if p.required && !slices.Contains(names, p.name) {
+			if p.class != "" { // perl dies of the first
+				return "Required parameter '" + p.name + `' is missing for "` + p.class + `" constructor`
+			}
 			missing = append(missing, p.name)
 		}
 	}
 	switch {
+	case s.class != "" && len(unknown) > 0:
+		return `Unrecognized parameters for "` + s.class + `" constructor: ` + strings.Join(unknown, ", ")
 	case len(unknown) > 0:
 		return "Unrecognized " + inQuotes(unknown) + " to subroutine '" + s.sub + "'"
 	case len(missing) > 0:

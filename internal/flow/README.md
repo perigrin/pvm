@@ -221,11 +221,13 @@ itself shows (`told` in `why.go`): not by an element that is one of several, not
 not read may do, as a `last` out of the block or another sub in the place of `die`. With `--warn-possible-undef` all are
 said. What a
 method is called on is no argument: what is wrong with it is said where the sub reads it, and the arguments are counted
-after it. `lacking` in `arity.go` has the calls of a method that no class of the object has, or not each. Four of the 37
-programs in `testdata/programs.md` that ask for a report do not have it. Three wait for the new reports of the plan: `a
-constructor given a name it does not know`, `an object whose text is a reference` and `an overload that breaks its
-operator's contract is an error perl does not report`. `localtime after => gives nine values` is a gap: `CORE.tpm` says
-only that it is a list.
+after it. `lacking` in `arity.go` has the calls of a method that no class of the object has, or not each. `misgiven` in `overloads.go`
+has the overloads that give a reference where a text or a number is wanted, with `--warn-lossy-coercion`, and something other
+than a number for a sum, with `--warn-possible-mismatch`: perl says nothing of either.
+
+Two of the 37 programs in `testdata/programs.md` that ask for a report do not have it. `localtime after => gives nine values` is a
+gap: `CORE.tpm` says only that it is a list. `an overload that breaks its operator's contract is an error perl does not report` has
+its report at the operation, `bless({}, 'Money') + 1`, and asks for one at the line below, which is a comment.
 
 Known gaps, where perl complains, or a value goes astray, and nothing is said:
 
@@ -234,7 +236,11 @@ Known gaps, where perl complains, or a value goes astray, and nothing is said:
 - of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
   string that is no number, as `CORE.tpm` says of these only that they take a list;
 - `$w *= 2` and `"abc" & 10`, and `-e`, `readline`, `require`, `eval` and `print {$u}` with an undef;
-- in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on;
+- in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on. What may not fit in `$_[0]{x}` is held to what
+  the calls give at that place, also after a `shift`, which moves the places;
+- an overload that gives a reference for a text in `join`, `sprintf` and other builtins that take a list;
+- a constructor of a `class` that is given a hash, or an odd number of values, or that may end the program before it looks at
+  the names;
 - a call with a list of a length that is not known, by a signature, or such a list in a hash; and what may be an empty
   list, as a match that may fail: `ok($x =~ /re/, 'name')` (17 places in the corpora, left out on purpose);
 - a builtin that gives a list of a known length, `{ at => localtime(0) }`, as `CORE.tpm` says of it only that it is a list;
