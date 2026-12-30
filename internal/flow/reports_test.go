@@ -123,6 +123,15 @@ func TestReports(t *testing.T) {
 		{`use strict; sub f { 1 } my $x = "f"->(); $x = ("f" . "g")->(); my $n = "f"; $x = $n->();`,
 			"error $n: Can't use a string as a subroutine ref while \"strict refs\" in use: this is a Str", plain},
 		// one value repeats the undef, and a list does not: which a caller wants is not known
+		// What a call gives, in code that a test in the sub may keep that call from.
+		{`sub d { my $k = shift; if ($k eq 'A') { my @d = @{ shift() } } } d('H', {});`,
+			`info { shift() }: Not an ARRAY reference: this is a HashRef, on one path of several`, plain},
+		{`sub d { my @a = @_; if ($a[0]) { my @d = @{ $a[1] } } } d(0, {});`,
+			`info { $a[1] }: Not an ARRAY reference: this is a HashRef, on one path of several`, plain},
+		{`package B; sub new { bless {}, 'B' } package main; sub d { my ($k, $o) = @_; if ($k) { $o->m } } d(0, B->new);`,
+			`info $o->m: Can't locate object method "m" via package "B", on one path of several`, plain},
+		{`sub d { my $k = shift; my @d = @{ shift() }; 1 } d('H', {});`, `error { shift() }: Not an ARRAY reference: this is a HashRef`, plain},
+		{`sub d { my $k = shift; if ($k) { my $r = {}; my @d = @$r } 1 } d(1);`, `error $r: Not an ARRAY reference: this is a HashRef`, plain},
 		{`my $c = sub { (undef) x 7 };`, `info (undef): left operand of "x": expected Str, got Undef; line 1 gives the undef, on one path of several`, plain},
 		{`sub f { (undef) x 7 } my $x = f();`, "error (undef): left operand of \"x\": expected Str, got Undef\nwarning f(): this keeps the last of 7 values", plain},
 		{`sub f { (undef) x 7 } my @x = f(); my $c = sub { my $u; (3, $u + 1) };`, `error $u: left operand of "+": expected Num, got Undef`, plain},

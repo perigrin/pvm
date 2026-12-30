@@ -130,11 +130,17 @@ const maxCauses = 2000
 // group, whose match is mostly known to have been made by what the program did since; and nothing by a way that is there
 // only because code that is not read may leave a loop or have replaced `die`.
 func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
+	out, _ := r.whence(o, at, of, told)
+	return out
+}
+
+// whence is why, and the subs whose arguments the members came through.
+func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, given map[bodyID]bool) {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
-			return nil
+			return nil, nil
 		}
-		return []cause{{reason: written, start: o.start, end: o.end}}
+		return []cause{{reason: written, start: o.start, end: o.end}}, nil
 	}
 	r.typeOf(o, at) // so that what it reads is worked out
 	steps := r.steps
@@ -147,7 +153,7 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 		r.traced = map[trace]traced{}
 	}
 
-	var out []cause
+	given = map[bodyID]bool{}
 	todo, own := r.sources(func() Type { return single(r.scalar(r.typeOf(o, at))) }, 0)
 	if own {
 		out = append(out, cause{reason: absent, start: o.start, end: o.end})
@@ -160,8 +166,12 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 			continue
 		}
 		seen[p] = true
-		if q := r.facts[p.fact].question; told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0) {
+		q := r.facts[p.fact].question
+		if told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0) {
 			continue
+		}
+		if q.about == argsFact || q.about == givenFact {
+			given[bodyID(q.a)] = true
 		}
 		x, ok := r.traced[trace{p, of, told}]
 		if !ok {
@@ -187,7 +197,22 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 		}
 		return int(a.reason) - int(b.reason)
 	})
-	return slices.Compact(out)
+	return slices.Compact(out), given
+}
+
+// byCall is whether o, which has the members of at each of the operations at, has them of what the calls of the sub give,
+// where not each run of the sub comes there: a test may keep the very call away that gives them.
+func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
+	blocks := make([]blockID, len(at))
+	for i, id := range at {
+		blocks[i] = r.ops[id].block
+	}
+	b := r.blocks[blocks[0]].body
+	if r.bodies[b].code == 0 || r.always(blocks) {
+		return false
+	}
+	_, given := r.whence(o, at[0], of, false)
+	return given[b]
 }
 
 // findGivers notes who gives to each fact, which its own answer does not say.
