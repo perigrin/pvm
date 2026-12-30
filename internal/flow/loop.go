@@ -1185,6 +1185,9 @@ func (r *run) listAfter(id OpID, op *Op, v, as varID) Type {
 		if only.index >= was.list.sure {
 			return loose
 		}
+		if op.Kind == opMake { // it is there
+			return was
+		}
 		return was.withAll(x0)
 	case op.Kind == opMake:
 		if x0 = was.list.position(only.index); only.index >= was.list.sure {

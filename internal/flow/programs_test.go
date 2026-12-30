@@ -265,6 +265,9 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	}
 	late := "my $x = [undef, {a => undef, b => 1}]; my $y = [{a => !!0, b => !!0}, $g]; ($x->[0], $x->[0]) = ($y->[0], $x->[$i]); $x->[1]{a} = $g->{b}; $y->[0]{b} = !!0;\n#? $x->[1]\n"
 	shuffle("an undef that comes late", late, probesOf(late), 20)
+	there := `my ($p, $q) = (0, 0); my @a = ($q, $q, 1); package Q9 { use overload bool => sub { 1 } }
+$a[1] =~ s/^/@a = () if 0; 1/e; for my $r ($p, $q) { $s = [@a, eval { bless $p, 'F0' }] }`
+	shuffle("an element that is there", there, nil, 20)
 	for i := range setting("PVM_FLOW_PROGRAMS", 150) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		src := randomProgram(rand.New(rand.NewSource(seed)))
@@ -364,17 +367,22 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		r := rand.New(rand.NewSource(seed))
 		src := randomProgram(r)
-		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { // a sub that is only asked for is called, and `ref` may be Unread's, or one that a BEGIN imports
-			return strings.Contains(q.Expr, "c()") || strings.Contains(q.Expr, "(ref ") && (strings.Contains(src, "use Unread") || strings.Contains(src, "BEGIN"))
-		})
-		alone(fmt.Sprintf("seed %d", seed), src, questions, func(int) bool { return r.Intn(5) == 0 })
+		alone(fmt.Sprintf("seed %d", seed), src, quietProbes(src), func(int) bool { return r.Intn(5) == 0 })
 	}
+}
+
+// quietProbes is the questions of src that call nothing: a sub that is only asked for is called, and `ref` may be Unread's, or
+// one that a BEGIN imports. The answer to another question may then depend on them.
+func quietProbes(src string) []Question {
+	return slices.DeleteFunc(probesOf(src), func(q Question) bool {
+		return strings.Contains(q.Expr, "c()") || strings.Contains(q.Expr, "(ref ") && (strings.Contains(src, "use Unread") || strings.Contains(src, "BEGIN"))
+	})
 }
 
 // TestLimitIsNotNarrower: maxPlaces only makes types wider. Where a value reaches it depends on the order of the work and
 // on what is asked, so the types may differ among themselves, but each has all that the one without the limit has.
 func TestLimitIsNotNarrower(t *testing.T) {
-	cut := 0
+	cut, compared, skipped := 0, 0, 0
 	limited := func(name, src string, questions []Question, most int) {
 		solved := func(questions []Question, most int, seed int64, everything bool) *Analysis {
 			p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
@@ -397,6 +405,11 @@ func TestLimitIsNotNarrower(t *testing.T) {
 			return // of random ones some do not parse
 		}
 		wider := func(i, at int, how string, a *Analysis) {
+			compared++
+			if len(a.run.uncalled) < len(free.run.uncalled) { // as in TestLessCertainIsNotNarrower
+				skipped++
+				return
+			}
 			if want, got := free.Type(i), a.Type(at); !within(want, got) {
 				t.Errorf("%s, %s, no more than %d places: %s is %s, and %s without the limit\n%s", name, how, most, questions[i].Expr, got, want, src)
 			}
@@ -434,18 +447,25 @@ func TestLimitIsNotNarrower(t *testing.T) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		r := rand.New(rand.NewSource(seed))
 		src := randomProgram(r)
-		limited(fmt.Sprintf("seed %d", seed), src, probesOf(src), 1+r.Intn(4)) // which such a program reaches
+		limited(fmt.Sprintf("seed %d", seed), src, quietProbes(src), 1+r.Intn(4)) // which such a program reaches
 	}
 	if cut < 20 {
 		t.Errorf("only %d runs reached the limit", cut)
 	}
-	t.Logf("%d runs reached the limit", cut)
+	t.Logf("%d runs reached the limit, and %d of %d types were not compared", cut, skipped, compared)
+	if skipped > compared/10 {
+		t.Errorf("%d of %d types were not compared", skipped, compared)
+	}
 }
 
 // TestLessCertainIsNotNarrower: a program that may do one thing more than another has no narrower type anywhere. If one
-// has, a rule is not monotone, or something is known of the one that is not true of it.
+// has, a rule is not monotone, or something is known of the one that is not true of it. A program is not compared where it may
+// call a sub that nothing in the other calls. Such a sub is analysed as if it were given anything, so that it has types at
+// all, and one that is called only with what its calls give it. The first call that may be there so makes the types in it
+// narrower, and rightly: both hold for each run. As it is the count of such subs that tells, a program where one sub is no
+// longer called and another one now is compared, and would be reported.
 func TestLessCertainIsNotNarrower(t *testing.T) {
-	made := 0
+	made, skipped := 0, 0
 	try := func(name, src string, questions []Question) {
 		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), perl542), nil)
 		if err != nil {
@@ -471,6 +491,10 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 			if !maps.EqualFunc(a.run.twice, b.run.twice, func(x, y []span) bool { return len(x) == len(y) }) {
 				continue // where a test splits a statement that changes a variable twice, the order of the changes is known
 			}
+			if len(b.run.uncalled) < len(a.run.uncalled) {
+				skipped++
+				continue
+			}
 			for k, q := range questions {
 				if !within(a.Type(k), b.Type(k)) {
 					t.Errorf("%s: line %d, %s made %s: %s was %s and is %s\n%s", name, 1+strings.Count(src[:c.start], "\n"), was, now, q.Expr, a.Type(k), b.Type(k), src)
@@ -486,7 +510,10 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 		src := randomProgram(rand.New(rand.NewSource(seed)))
 		try(fmt.Sprintf("seed %d", seed), src, probesOf(src))
 	}
-	t.Logf("%d programs were made", made)
+	t.Logf("%d programs were made, and %d of them not compared", made, skipped)
+	if skipped > made/20 {
+		t.Errorf("%d of %d programs were not compared", skipped, made)
+	}
 	if made < 1000 {
 		t.Errorf("only %d programs were made", made)
 	}

@@ -410,7 +410,7 @@ var aSignature = regexp.MustCompile(`\bsub\b[^{;]*\(`)
 // signatures is whether subs have signatures at byte at of the file, and whether that is known.
 func (l *lowerer) signatures(at int) (on, known bool) {
 	first, all := -1, true // the first `use VERSION`, and whether each of them turns signatures on
-	for _, u := range after(l.file, "use", -1) {
+	for _, u := range l.index.after("use") {
 		if m := perlVersion.FindSubmatch(l.file[u:]); m != nil {
 			minor, _ := strconv.Atoi(string(m[1]))
 			if first < 0 {
@@ -419,7 +419,7 @@ func (l *lowerer) signatures(at int) (on, known bool) {
 			on, all = on || minor >= 35, all && minor >= 35
 		}
 	}
-	if len(after(l.file, "signatures", 1)) > 0 || l.hinted {
+	if l.index.has("signatures") || l.hinted {
 		return false, false
 	}
 	if !on {
