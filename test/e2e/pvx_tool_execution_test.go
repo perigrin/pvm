@@ -307,8 +307,8 @@ func TestPVXRunsAProjectsTests(t *testing.T) {
 	}
 	t.Chdir(project)
 
-	for _, command := range []string{"pvx", "run"} {
-		stdout, stderr, err := env.RunPVM(command, "-p", perlPath, "prove", "-rv", "t")
+	for _, command := range [][]string{{"pvx"}, {"run"}, {"tool", "run"}} {
+		stdout, stderr, err := env.RunPVM(append(command, "-p", perlPath, "prove", "-rv", "t")...)
 		if err != nil {
 			t.Errorf("pvm %s prove failed: %v\n%s%s", command, err, stdout, stderr)
 		}

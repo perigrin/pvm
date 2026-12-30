@@ -16,6 +16,7 @@ import (
 	"tamarou.com/pvm/internal/log"
 	"tamarou.com/pvm/internal/project"
 	"tamarou.com/pvm/internal/tool"
+	"tamarou.com/pvm/internal/tool/install"
 )
 
 // osExit allows for test mocking of os.Exit
@@ -236,8 +237,23 @@ func NewCommand() *cobra.Command {
 
 			// Note: Filesystem isolation features have been removed with the elimination of high isolation level
 
+			// A tool of the project comes first, then one that "pvm tool add"
+			// installed. That one runs without the project's modules, which can
+			// be built for another perl.
+			detector := tool.NewDetector()
+			var projectCtx *project.ProjectContext
 			if isolationLevel == "" && !isolated && isolationDir == "" && envName == "" {
-				addProjectPaths(options)
+				projectCtx = currentProject()
+			}
+			runsCode := executeCodeProvided || executeFeaturesCodeProvided
+			switch {
+			case !runsCode && projectCtx != nil && hasProgram(filepath.Join(projectCtx.LocalLibDir, "bin"), args[0]):
+				detector.AddKnownTool(args[0])
+				addProjectPaths(options, projectCtx)
+			case !runsCode && useInstalledTool(options, args[0]):
+				detector.AddKnownTool(args[0])
+			case projectCtx != nil:
+				addProjectPaths(options, projectCtx)
 			}
 
 			// Handle no-install flag
@@ -265,7 +281,6 @@ func NewCommand() *cobra.Command {
 				_, err = ExecuteInlineCode(options)
 			} else {
 				// Use the enhanced tool detector to determine execution mode
-				detector := tool.NewDetector()
 				detector.SetOptions(false, false) // Strict mode, prefer tool mode for ambiguous cases
 
 				detectionResult, detectionErr := detector.DetectExecutionMode(args)
@@ -379,13 +394,18 @@ func NewCommand() *cobra.Command {
 	return cmd
 }
 
-// addProjectPaths lets what pvx runs find the modules and the programs of the
-// project in the current directory, if there is one.
-func addProjectPaths(options *ExecutionOptions) {
+// currentProject returns the project the current directory is in, or nil.
+func currentProject() *project.ProjectContext {
 	ctx, err := project.GetCurrentProject()
 	if err != nil || !ctx.IsProject {
-		return
+		return nil
 	}
+	return ctx
+}
+
+// addProjectPaths lets what pvx runs find the modules and the programs of the
+// project.
+func addProjectPaths(options *ExecutionOptions, ctx *project.ProjectContext) {
 	for _, dir := range []string{
 		filepath.Join(ctx.RootDir, "lib"),
 		filepath.Join(ctx.LocalLibDir, "lib", "perl5"),
@@ -395,4 +415,36 @@ func addProjectPaths(options *ExecutionOptions) {
 		}
 	}
 	options.AdditionalBinPaths = append(options.AdditionalBinPaths, filepath.Join(ctx.LocalLibDir, "bin"))
+}
+
+// useInstalledTool sets options up to run a tool that "pvm tool add" installed,
+// with its own modules and the perl it was installed for. It returns false if
+// there is no such tool.
+func useInstalledTool(options *ExecutionOptions, name string) bool {
+	if name != filepath.Base(name) {
+		return false // a path
+	}
+	storage, err := install.NewToolStorage()
+	if err != nil {
+		return false
+	}
+	installed, err := storage.LoadMetadata(name)
+	if err != nil || !hasProgram(installed.BinPath, name) {
+		return false
+	}
+	options.AdditionalModulePaths = append(options.AdditionalModulePaths, installed.LocalLibPath)
+	options.AdditionalBinPaths = append(options.AdditionalBinPaths, installed.BinPath)
+	if options.PerlVersion == "" {
+		options.PerlVersion = installed.PerlVersion
+	}
+	return true
+}
+
+// hasProgram reports whether dir has a program called name, which is not a path.
+func hasProgram(dir, name string) bool {
+	if name != filepath.Base(name) {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(dir, name))
+	return err == nil && !info.IsDir()
 }
