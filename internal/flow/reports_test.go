@@ -394,6 +394,7 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $v; { no warnings 'exec'; exec "true" unless defined $v; } my $z = $v + 1;`,
 		`my $v; if (!defined $v) { exec("true") or die } my $z = $v + 1;`,
 		`{ exec "true" }; print STDERR "never";`,
+		`my $m = q(strict; $v = 5); my $v; eval "require $m"; my $z = $v + 1;`,
 	}
 	speaks := []string{
 		`my $u; sub show { $u->foo } show();`,
@@ -430,6 +431,7 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`use Carp; sub ck { croak "bad" if ref $_[0]; 1 } my ($v, $w) = (undef, 1); ck($w); my $z = $v + 1;`,
 		`my $v; if (defined $v) { 1 } my $z = $v + 1;`,
 		`use Test::More; my $v; plan(tests => 1); ok(1); my $z = $v + 1;`,
+		`my $v; eval "require Socket; 1" or die; my $z = $v + 1;`,
 		`my $v; { no warnings; exec {"/no/such"} "x"; } my $z = $v + 1;`,
 		`use strict; no warnings 'exec'; my $r = exec {"/no/such"} "x"; my @a = @$r;`,
 	}

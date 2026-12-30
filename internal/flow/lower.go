@@ -812,11 +812,13 @@ func (l *lowerer) declare(text string, at int) varID {
 var (
 	mentioned = regexp.MustCompile(`[$@%&][#\s$]*\{?\s*([\w\p{L}\p{N}]+)`)
 	codeIn    = regexp.MustCompile(`[@$]\{|\((?:\?\??|\*)\{`)
-	putsSubs  = regexp.MustCompile(`\*|ee|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
-	evals     = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
-	globWrite = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
-	aName     = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
-	inputs    = regexp.MustCompile(`\b(?:ARGV|ENV)\b`)
+	// requiresOnly is a text that loads one module. With a variable in it, it may have any code.
+	requiresOnly = regexp.MustCompile(`^\s*require\s+[\w:]+\s*(?:;\s*(?:1\s*;?\s*)?)?$`)
+	putsSubs     = regexp.MustCompile(`\*|ee|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
+	evals        = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
+	globWrite    = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
+	aName        = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
+	inputs       = regexp.MustCompile(`\b(?:ARGV|ENV)\b`)
 )
 
 // mention is what a piece of code that is not lowered names.

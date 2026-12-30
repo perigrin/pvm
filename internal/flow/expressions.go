@@ -2858,7 +2858,14 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 			return l.each(n, name, l.each2(args[1:]), func() Operand { return l.expr(args[0], listIf(name == "map")) }, ctx)
 		}
 	case "eval":
-		return l.evalString(n, ctx, l.topicOr(n, args, 0))
+		x := l.topicOr(n, args, 0)
+		if globs := l.globs; x.kind == literal && requiresOnly.MatchString(x.fixed.text) { // it does what that `require` does
+			y := l.evalString(n, ctx, x)
+			l.ops[y.op].writes, l.ops[y.op].lends = nil, nil
+			l.globs, l.unseen = globs, l.unseen || !l.quiet
+			return y
+		}
+		return l.evalString(n, ctx, x)
 	case "tie", "untie", "dbmopen", "do", "require", "dump":
 		if l.followsTies && !l.quiet && name == "tie" && len(args) > 1 {
 			if v := l.expr(args[0], ScalarContext); v.kind == variable {
