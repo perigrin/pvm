@@ -214,7 +214,9 @@ Known gaps, each a program that perl refuses and of which nothing is said, by `i
 Known false ones, that `internal/infer` has too, both under `use strict` and both of what a `BEGIN` block puts into a glob: the
 bare word `C` after `BEGIN { no strict 'refs'; *{"::C"} = sub () { 1 } }`, whose name stands in a string, and `$x` after
 `BEGIN { package Q; *main::x = \my $y }`, which declares it as an import does. They are among those for which strict errors are
-held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl takes for a name.
+held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl takes for a name; and the constants that a
+module makes in its `import` by names that it is given, as `Test2::Util::HashBase` does: `use Test2::Util::HashBase qw(foo);`
+and `$self->{+FOO}`.
 
 Another false one of both: `sub f($$) {} f CORE;`, where perl takes `CORE` for a class. The parse has no such reading of that word.
 
@@ -280,7 +282,10 @@ by which every array and hash was taken to have places of others, and the call `
 that each program with a class had any value everywhere. The counts of programs that were run before that prove little for
 elements of elements and for objects. So the frame has only the helpers and classes that a program uses, and the test prints
 how many types are not the widest. A part that binds a variable or proves something of it has to read it too
-(`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
+(`W`), or nothing shows that it is wrong. A part that dies on its way shows nothing either: some did for want of a feature or
+of a helper's full name. `TestEachPart` runs each alone until perl gets to its end once, and needs the same `PVM_FLOW_PERL`.
+Two rules are held by programs of their own only, as random ones do not notice when they are broken: that `next::method`
+goes on past a class which is not in the order of the object, and what a variable has that one statement writes twice. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
 fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
 
 `TestDeclaredAgainstPerl` calls the subs that the shipped `.tpm` files declare, with arguments good and bad, but for those
@@ -326,11 +331,12 @@ These are lowered, and have a wide type:
 - a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to, and
   a method that no class of the file has, on an object or a name whose class is not known: code that is not known, which
   gives any value. That a call dies for want of a method is said only of a class that is known, with all over it;
-- `can` with the full name of a sub (`A->can("B::m")`): a CodeRef or undef;
+- `can` with the full name of a sub (`A->can("B::m")`): a CodeRef or undef, and it says nothing of the object;
 - where the file calls `overload->import` in any form, each class may have any overload;
-- where a `BEGIN` block, or a sub that it may call, calls a method by a name that is worked out (`M->$m`), that may bring a
-  sub in the place of any builtin that gives way to one; and where one assigns to a glob by such a name, a class that is
-  named by a bare word (`F->new`) may be a call of a sub with that name (`early` in `lower.go`);
+- where a `BEGIN` block, or a sub that it may call, calls a method by a name that is worked out (`M->$m`), or assigns to a
+  glob by one, that may bring a sub in the place of any builtin that gives way to one; and after such a glob, a class that
+  is named by a bare word (`F->new`) may be a call of a sub with that name. In a file with a `tie` or a `use overload`, a
+  `BEGIN` block may call any sub (`early` in `lower.go`);
 - what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
   may have a number for a name" and "a bless into a class that is not known";
 - a call that writes one element of what it is given writes each one of the same key: "an element is narrowed until a sub
@@ -398,6 +404,11 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
   `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. The same
   holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
+- a builtin is taken for perl's own where code that runs as the file is compiled, but in no `BEGIN` block, puts a sub in its
+  place by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`, or in a
+  handler of attributes (`MODIFY_CODE_ATTRIBUTES`);
+- `$p += 1` where `$p` is a sub that was blessed, with a `nomethod` that writes to `$_[0]`: perl copies the object by it
+  first, and what that writes is not seen;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in

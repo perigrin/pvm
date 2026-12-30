@@ -1288,7 +1288,7 @@ func (r *run) struck(id OpID, v varID) Type {
 // hit is what operation id may put in v without naming it. done is whether that is all that any may.
 func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	op, x := &r.ops[id], &r.vars[v]
-	if r.step() || !r.reached(op.block) {
+	if r.step() || op.looks || !r.reached(op.block) {
 		return Type{}, false
 	}
 	b := r.blocks[op.block].body

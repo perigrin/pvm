@@ -1186,11 +1186,11 @@ func (l *lowerer) classProof(n node) (x Operand, keep [2]Members, proves proof, 
 		name := l.text(k[2])
 		how := map[string]provesClass{"isa": isOf, "can": hasMethod}[name]
 		of, ok := constantString(l.text(down(k[4], true)))
-		if how == provesNothing || !ok || l.subs[name] {
+		if how == provesNothing || !ok || l.subs[name] || how == hasMethod && strings.Contains(of, "::") {
 			return x, keep, proves, false
 		}
-		on := l.invocant(k[0])
-		l.call(n, []Operand{on, {kind: literal, fixed: text(of)}}, ScalarContext, "->"+name)
+		on, asked := l.invocant(k[0]), l.expr(k[4], ScalarContext)
+		l.gave(n, l.call(n, []Operand{on, asked}, ScalarContext, "->"+name))
 		if how == isOf && isPerlsKind(of) {
 			how = isObjectOf
 		}
@@ -1204,6 +1204,7 @@ func (l *lowerer) classProof(n node) (x Operand, keep [2]Members, proves proof, 
 			name, asks, arg, ok := l.asks(down(k[i], true))
 			of, fixed := constantString(l.text(down(k[2-i], true)))
 			if ok && fixed && of != "" && (name == "ref" && !isPerlsKind(of) || asks == isObject) {
+				l.note(n, valueAt{is: Boolean})
 				return l.expr(arg, ScalarContext), ofObject, proof{isExactly, of}, how == "ne"
 			}
 		}
@@ -2639,8 +2640,8 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 			return undefined
 		}
 		return l.made(n, one(Undef))
-	case "defined":
-		if len(args) == 1 && (strings.HasPrefix(l.text(args[0]), "&") || is(down(args[0], false), "term ::= term ARROW PERLY_AMPERSAND")) {
+	case "defined", "exists":
+		if len(args) == 1 && (down(args[0], false).Symbol() == "amper" || is(down(args[0], false), "term ::= term ARROW PERLY_AMPERSAND")) {
 			if _, x := l.callee(args[0]); x != (Operand{}) {
 				l.looks(n, "&{}", x)
 			}
@@ -2937,6 +2938,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 			op.names = l.operand(op.Args[0])
 		}
 	case "write": // a format
+		l.looks(n, "*{}", op.Args...)
 		op.runs = runsAny
 	case "warn":
 		l.warned(n, op.Args)

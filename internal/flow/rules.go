@@ -906,7 +906,11 @@ func givesItself(r *run, id OpID, op *Op) Type {
 		return one(x)
 	}
 	if len(op.Name) == 2 && op.Name[0] == '-' {
-		return one(op.Type.Members | r.overloaded(x, 0))
+		t := one(op.Type.Members | r.overloaded(x, 0))
+		if a := op.Args[0]; a.kind == resultOf && r.ops[a.op].Kind == opBuiltin && r.ops[a.op].Name[0] == '-' { // `-d -r $o` gives what `-r` does
+			t = join(t, r.typeOf(a, id))
+		}
+		return t
 	}
 	switch op.Name {
 	case "keys", "values", "each", "bless":

@@ -186,7 +186,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		})
 	}
 	l.reimports = method("import", 0) || method("export_to_level", 0) || method("export", 0) || follows(after(src, "import", -1), aClass)
-	l.unnamed = l.unnamed || follows(uses, usesIf) || len(begins) > 0 && (l.reimports || callsAny.Match(first) ||
+	l.unnamed = l.unnamed || globComputed.Match(globNamed.ReplaceAll(first, nil)) || follows(uses, usesIf) || len(begins) > 0 && (l.reimports || callsAny.Match(first) ||
 		slices.ContainsFunc(after(src, "use_ok", -1), func(at int) bool { return at > begins[0] }))
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
@@ -351,6 +351,7 @@ var (
 	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
 	globComputed = regexp.MustCompile(`\*\s*\{[^}]|\*\$\w+\s*=[^=~]`)
+	globNamed    = regexp.MustCompile(`\*\s*\{\s*(?:'CORE::GLOBAL::\w+'|"CORE::GLOBAL::\w+")\s*\}`) // which global finds
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
 	// aClass, after `import`, is what `import My::Module "floor"` imports from as the program runs.
@@ -415,7 +416,7 @@ func early(root node, src []byte) (out []byte) {
 			out = append(append(out, src[sub.Span().Start:sub.Span().End]...), '\n')
 		}
 	}
-	if callsOther.Match(out) {
+	if callsOther.Match(out) || len(after(src, "tie", 1)) > 0 || len(after(src, "overload", 1)) > 0 {
 		return src
 	}
 	for _, at := range after(src, "sub", -1) {
@@ -431,7 +432,7 @@ func early(root node, src []byte) (out []byte) {
 }
 
 // callsOther is a call in a BEGIN block of a sub whose name need not stand there.
-var callsOther = regexp.MustCompile(`&\s*[${]|\beval\b\s*[^\s{]|/\w*ee|\boverload\b`)
+var callsOther = regexp.MustCompile(`&\s*[${]|->\s*\(|\beval\b\s*[^\s{]|/\w*ee`)
 
 // --- blocks ---
 
