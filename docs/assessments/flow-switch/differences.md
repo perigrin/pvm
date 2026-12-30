@@ -129,19 +129,14 @@ use File::stat; my $st = stat;
 - **perl:** a sub with that prototype is given `$_`. With the `File::stat` of 5.42.0, whose prototype is `($)`, perl
   refuses the program, and both say so.
 
-## 8. Open, comes back: a name with `::` after the name of a sub
+## 8. No difference any more: a name with `::` after the name of a sub
 
 ```perl
 use Test::More tests => 1; is Foo::Bar(1), 2;
 ```
 
-`cpan/ExtUtils-Manifest/t/Manifest.t` of perl, line 277, with `Data::Dumper::Dumper(...)`, where perl has that sub.
-
-- **infer:** that nothing declares `Foo::Bar`.
-- **flow:** nothing. Where there is a package `Foo::Bar`, this is the method `is` of it, and `flow` does not look for one.
-- **perl:** calls the sub `Foo::Bar`, and dies as there is none. With a package of that name it calls the method.
-
-The note is true, so it is not to be lost. It comes back when `flow` knows the packages of a program, before the switch.
+Both say that nothing declares `Foo::Bar`. Where the program has a package `Foo::Bar` with a sub `is`, `flow` calls that
+method, as perl does, and says nothing of the name. The number keeps its place, as other sections are named by theirs.
 
 ## 9. What may bring a variable: `flow` names the one module that says so
 
@@ -342,27 +337,16 @@ BEGIN { @INC = '../lib' } no utf8;
 ## 12. `psc parse`: a reading taken where none was
 
 `psc parse` shows `unsettled` where it cannot tell how perl reads something. `flow` can tell in these, and takes what perl takes.
-Over the 10,491 files of the corpora that parse, 18.6 million nodes, the trees differ at two nodes, both of the first program.
+Over 8,505 files that parse, each text once, 13.5 million nodes, the trees differ in seven files.
 
-```perl
-use Test; use Pod::Escapes qw(:ALL); ok e2char('65') ne e2char('lt');
-```
+| Program | Where | infer | flow, and perl (`-MO=Deparse`) |
+|---|---|---|---|
+| `isa Local::Child("x")` without the feature `isa` | PerlOnJava's `indirect_isa_feature_gate.t`, lines 10 and 11, and three small programs of our own | unsettled | the method: `'Local::Child'->isa('x')` |
+| `$t = Tgetent Term::Cap ({OSPEED => 9600});` | perl's `Term/ReadLine.pm`, line 379, and `ext/re/re.pm`, line 44 | unsettled | the method: `'Term::Cap'->Tgetent({'OSPEED', 9600})` |
+| `sub _and($) {...} is _and native_to_uni("waf"), native_to_uni('# '), 'x';` | perl's `t/op/bop.t`, lines 99 to 104 | unsettled | the sub `_and`, with one argument |
 
-`cpan/Pod-Escapes/t/10_main.t` of perl, line 68, and `15_name2charnum.t`, line 46, with `e2charnum`.
-
-- **infer:** `term unsettled "ok e2char('65') ne e2char('lt')"`.
-- **flow:** `term` with `NOAMP "ok"` and `optlistexpr "e2char('65') ne e2char('lt')"`: `ok` is called with the comparison.
-- **perl:** the same (`-MO=Deparse`): `&ok(e2char('65') ne e2char('lt'));`
-
-```perl
-sub area { my ($w, $h) = @_; return $w * $h }
-```
-
-In no file of the corpora, as spelled so.
-
-- **infer:** `listop unsettled "return $w * $h"`; the other reading is of `*$h` as a list returned to the handle `$w`.
-- **flow:** `listop` with `LSTOP "return"` and `optlistexpr "$w * $h"`. `return` takes no handle.
-- **perl:** multiplies: `print area(6, 7)` prints 42.
+No file has a node where the two take different readings. Not compared: nine files over 400,000 bytes, and two that `flow` gives
+up on (`generic.pl` of IO-Compress and `t/op/taint.t`).
 
 ## 13. A value that does not fit what reads it
 
