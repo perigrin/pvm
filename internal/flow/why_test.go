@@ -13,7 +13,7 @@ import (
 	"tamarou.com/pvm/internal/chart/load"
 )
 
-var reasonNames = [...]string{"written", "input", "declared", "computed", "absent", "unseen", "tested", "cut"}
+var reasonNames = [...]string{"written", "input", "declared", "computed", "absent", "unseen", "tested", "started", "cut"}
 
 // whys is each cause of the members of that $x has at the end of src, as LINE REASON.
 func whys(t *testing.T, src string, of Members) string {

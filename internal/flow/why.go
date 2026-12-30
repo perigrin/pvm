@@ -20,6 +20,7 @@ const (
 	absent                 // an element that may not be there
 	unseen                 // from code that is not read, or that is not followed
 	ruledOut               // a test had ruled it out, and code that ran since may have brought it back
+	started                // a package variable has it as the program starts, and code that reads the file may have given it another
 	cut                    // of a list of more than maxPositions values, whose last ones are not told apart
 )
 
@@ -27,6 +28,7 @@ const (
 type cause struct {
 	reason
 	start, end int
+	v          varID // that has it from the start
 }
 
 // position is one of what a fact says: the value itself, or of a list what is at that index, or at maxPositions its
@@ -115,7 +117,7 @@ func (r *run) why(o Operand, at OpID, of Members) []cause {
 		if o.fixed.members()&of == 0 {
 			return nil
 		}
-		return []cause{{written, o.start, o.end}}
+		return []cause{{reason: written, start: o.start, end: o.end}}
 	}
 	r.typeOf(o, at) // so that what it reads is worked out
 	steps := r.steps
@@ -130,7 +132,7 @@ func (r *run) why(o Operand, at OpID, of Members) []cause {
 	var out []cause
 	todo, own := r.sources(func() Type { return single(r.scalar(r.typeOf(o, at))) }, 0)
 	if own {
-		out = append(out, cause{absent, o.start, o.end})
+		out = append(out, cause{reason: absent, start: o.start, end: o.end})
 	}
 	seen := map[position]bool{}
 	for len(todo) > 0 && len(seen) < maxCauses {
@@ -226,7 +228,7 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 			break
 		}
 		if !slices.ContainsFunc(args[:maxPositions], func(a Operand) bool { return r.typeOf(a, OpID(q.a)).list != nil }) {
-			return cause{cut, op.Start, op.End}, true
+			return cause{reason: cut, start: op.Start, end: op.End}, true
 		}
 	case argsFact, givenFact:
 		return cause{reason: unseen}, r.uncalled[q.a] // nothing in the file gave it that
@@ -247,17 +249,17 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 		id := OpID(q.a)
 		op := &r.ops[id]
 		if op.runs != runsNothing && !r.back.has(r.before(op.block, id, q.v).Members) && r.wasRuledOut(q.v, op.block, id) {
-			return cause{ruledOut, op.Start, op.End}, true
+			return cause{reason: ruledOut, start: op.Start, end: op.End}, true
 		}
 		if t, _ := r.hit(id, q.v); t.Members&Scalar == Scalar { // it may have been written or not, by code that is not read
-			return cause{unseen, op.Start, op.End}, true
+			return cause{reason: unseen, start: op.Start, end: op.End}, true
 		}
 	case wholeFact, othersFact: // whether it is there yet, or no longer, as other code reads it is not known
 		return cause{reason: unseen}, r.back.of == Undef && r.vars[q.v].group == 0
 	case afterFact:
 		op := &r.ops[q.a]
 		if r.back.of == Undef && op.Kind == opWrite && op.perhaps && r.ops[op.Args[1].op].Name == "outside" { // what a `read` that fails leaves
-			return cause{declares, op.Start, op.End}, true
+			return cause{reason: declares, start: op.Start, end: op.End}, true
 		}
 	}
 	return cause{}, false
@@ -310,7 +312,7 @@ func (r *run) made(f factID, p position) cause {
 	switch q.about {
 	case entryFact:
 		if q.a == 0 && r.vars[q.v].group == 0 { // what a package variable has as the program starts
-			return cause{reason: written}
+			return cause{reason: started, v: q.v}
 		}
 		return cause{reason: unseen}
 	case resultFact, afterFact, struckFact:
@@ -322,7 +324,7 @@ func (r *run) made(f factID, p position) cause {
 	}
 	id := OpID(q.a)
 	op := &r.ops[id]
-	c := cause{unseen, op.Start, op.End}
+	c := cause{reason: unseen, start: op.Start, end: op.End}
 	if q.about != resultFact {
 		x := &r.vars[q.v]
 		switch {
@@ -342,7 +344,7 @@ func (r *run) made(f factID, p position) cause {
 		}
 		for _, a := range op.Args {
 			if a.kind == literal && r.back.has(a.fixed.members()) {
-				return cause{written, a.start, a.end}
+				return cause{reason: written, start: a.start, end: a.end}
 			}
 		}
 	}
@@ -381,7 +383,9 @@ func (r *run) made(f factID, p position) cause {
 		}
 	case opPlace:
 		if undef && !r.targets(op, id).has(0) {
-			c.reason = absent
+			if c.reason, c.v = absent, r.fromStart(result(id)); c.v != 0 {
+				c.reason = started
+			}
 		} else if op.elem == '%' {
 			c.reason = computed // a key
 		}
@@ -391,6 +395,28 @@ func (r *run) made(f factID, p position) cause {
 		}
 	}
 	return c
+}
+
+// fromStart is the package variable that o is, or is an element of, where nothing in the file gives that a value as a
+// whole.
+func (r *run) fromStart(o Operand) varID {
+	for o.kind == resultOf {
+		switch op := &r.ops[o.op]; {
+		case op.Kind == opPlace && op.in != 0:
+			o = Operand{kind: variable, v: op.in}
+		case (op.Kind == opPlace || op.Kind == opMake || op.Kind == opMakeContainer) && len(op.Args) > 0:
+			o = op.Args[0]
+		default:
+			return 0
+		}
+	}
+	if x := &r.vars[o.v]; o.kind != variable || !x.global || x.input || slices.ContainsFunc(x.defs, func(d OpID) bool {
+		k := r.ops[d].Kind
+		return k != opMake && k != opMakeContainer && (k != opWrite || x.sigil == '$')
+	}) {
+		return 0
+	}
+	return o.v
 }
 
 // taints is whether op, a builtin, gives what comes from outside the program, as CORE.tpm says.

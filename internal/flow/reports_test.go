@@ -136,6 +136,11 @@ func TestReports(t *testing.T) {
 		{`sub p { return (1, 2) } my $x = p(); my ($y) = p(); sub q1 { my @l = (1, 2); return @l } $x = q1(); sub r { return wantarray ? (1, 2) : 3 } $x = r(); sub s1 { $_[0] ? (1, 2) : 3 } $x = s1(@ARGV);`,
 			`warning p(): this keeps the last of 2 values`, plain},
 		{`sub p { return (1, 2) } sub q1 { p() } sub r { return p() } my ($x) = q1(); $x = r();`, `warning p(): this keeps the last of 2 values`, plain},
+		// what a package variable has at the start, code that reads the file with `do` may give it
+		{`$self->{C} = $Config{cc} . " -g"; my $o = $Config{optimize}; $o =~ s/a//; my $x = "a$foo"; &$code;`,
+			"info $Config{cc}: left operand of \".\": expected Str, got Undef, unless other code gives %Config a value\ninfo $o: left operand of \"=~\": expected Str, got Undef, unless other code gives %Config a value\ninfo $foo: part of a string: expected Str, got Undef, unless other code gives $foo a value\ninfo $code: Can't use an undefined value as a subroutine reference, unless other code gives $code a value", plain},
+		{`our %h = (a => 1); my $x = $h{b} . "a"; our $u = undef; $x = $u . "a"; { local $v; $x = $v . "a" } my %m; $x = $m{b} . "a";`,
+			"error $h{b}: left operand of \".\": expected Str, got Undef\nerror $u: left operand of \".\": expected Str, got Undef\nerror $v: left operand of \".\": expected Str, got Undef\nerror $m{b}: left operand of \".\": expected Str, got Undef", plain},
 		// what is written out is meant, and so is a `scalar`
 		{`sub g { my ($x, $y) = @_; [$x, $y] } my @a = (1, 2); g(@a[0, 1], 1); g((1, 2), 3); g(qw(a b), 3); g((@a), 3);`,
 			`warning (@a): argument 1 of g is 2 values here: the arguments after it move`, plain},

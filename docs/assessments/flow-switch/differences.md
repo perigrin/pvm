@@ -550,3 +550,16 @@ said of these. Something is said only where the number is known for certain. Not
 `ok($x =~ /re/, 'name')`, where a match that fails gives none. A sub's `return` that hands on what another gives is said
 of only where every caller wants one value. Random lists in hashes were held to perl 5.42.0 and 5.44.0: no report that
 perl does not have, and none missing where the number is known.
+
+### 13.13 New: an undef that a package variable has from the start
+
+```perl
+$self->{CCFLAGS} = $Config{ccflags} . ' -DSTRUCT_TM_HASZONE';    # the whole of a hints/*.pl of perl
+```
+
+- **infer:** nothing.
+- **flow:** `left operand of ".": expected Str, got Undef, unless other code gives %Config a value`, a **note**.
+- **perl:** warns `Use of uninitialized value` where the file runs by itself. `ExtUtils::MakeMaker` reads it with `do` and
+  has given `%Config` and `$self` their values before.
+
+Where the file assigns the variable as a whole, or has `local` or `my` of it, it is an error as for any other.

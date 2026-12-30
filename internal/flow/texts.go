@@ -86,6 +86,8 @@ var (
 
 const guarded = "Add guard: if (%s(%s)) { ... }"
 
+const unlessGiven = ", unless other code gives %s a value"
+
 const testItsUndef = "test the value with `defined`, or give it a default with `//`"
 
 // perlsNames is what perl calls each kind of reference.

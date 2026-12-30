@@ -174,7 +174,9 @@ What a value does not fit is found last, from the types. `reports.go` has what e
 (`wants`), and `judge` holds the types to it: certain where no value fits, possible where some do not. `demands.go` has
 what a sub of the file reads its parameters as (`findDemands`): a call is held to that, and the sub itself says nothing of
 it where all its calls are known. `arity.go` has the calls that a signature refuses, and `counts.go` the lists of
-another number of values than their place takes. `texts.go` has every text of these reports. Known gaps, where perl
+another number of values than their place takes. `texts.go` has every text of these reports. What rests on the
+undef that a package variable has from the start (`started` in `why.go`) is a note, as code that reads the file may have
+given it a value. Known gaps, where perl
 complains, or a value goes astray, and nothing is said:
 
 - of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a

@@ -553,6 +553,13 @@ func (a *Analysis) say(f finding, bad Members, from int, hint string) {
 	if f.unsure {
 		d.Severity, d.Kept = source.Info, cmp.Or(d.Kept, strings.TrimSuffix(d.Message, onlySome))
 	}
+	if bad&Undef != 0 && from == 0 && !f.missing {
+		causes := a.run.why(f.Operand, f.at, Undef)
+		if i := slices.IndexFunc(causes, func(c cause) bool { return c.reason == started }); i >= 0 {
+			d.Severity = source.Info
+			d.Message += fmt.Sprintf(unlessGiven, a.run.vars[causes[i].v].name)
+		}
+	}
 	if from > 0 {
 		d.Severity, d.Kept = source.Info, cmp.Or(d.Kept, d.Message)
 		d.Message += onOnePath(1+bytes.Count(a.names.src[:from-1], []byte("\n")), bad)
