@@ -62,6 +62,21 @@ Perl is parsed by internal/chart, a pure-Go chart parser over perl's own grammar
 No CGO, no C compiler, no tree-sitter, no Node.js required. Cross-compilation works
 with standard `GOOS`/`GOARCH` environment variables.
 
+## Compatibility With Caravan
+
+pvm is as compatible with [Caravan](https://github.com/miyagawa/caravan) as it can
+be (perigrin, 2026-12-29). A project can be used with either, in turn, with no
+file changed.
+
+- `cpanfile`, `cpanfile.snapshot`, `cpanfile.snapshot.sha256` and `.perl-version`
+  are read and written as Caravan does. It is the judge for these files: run
+  `PVM_CARAVAN=/path/to/caravan go test ./internal/pm -run Caravan` when a change
+  touches them.
+- Where pvm has a feature that Caravan has, prefer its names for commands and
+  options.
+- `~/.caravan` and `.caravan/` are its own business. Do not read or write them.
+- Where the two differ, ask Carton before deciding which is wrong.
+
 ## Problem-Solving Philosophy
 - **NEVER create workarounds** - If you find yourself needing a workaround, STOP
 - Think deeply about the root cause of the problem

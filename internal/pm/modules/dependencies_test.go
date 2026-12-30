@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,25 +20,32 @@ import (
 )
 
 // testCPAN serves a distribution for each module and gives its dependencies.
+// One whose phase is "dynamic" is only in what the distribution's Makefile.PL says.
 func testCPAN(t *testing.T, dependencies map[string][]*cpan.Dependency) *cpan.ProviderMock {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dist := strings.TrimSuffix(filepath.Base(r.URL.Path), "-1.0.tar.gz")
+		release := strings.TrimSuffix(filepath.Base(r.URL.Path), ".tar.gz")
+		dist, version := release[:strings.LastIndex(release, "-")], release[strings.LastIndex(release, "-")+1:]
 		module := strings.ReplaceAll(dist, "-", "::")
-		uses := ""
+		uses, prereqs := "", ""
 		for _, dep := range dependencies[module] {
-			if dep.Name != "perl" {
+			if dep.Phase == "dynamic" {
+				prereqs += "'" + dep.Name + "' => '" + dep.Version + "', "
+				continue
+			}
+			if version == "1.0" && dep.Name != "perl" {
 				uses += "use " + dep.Name + ";\n"
 			}
 		}
 		gz := gzip.NewWriter(w)
 		tw := tar.NewWriter(gz)
-		for name, body := range map[string]string{
+		for _, file := range [][2]string{
 			// Needs its dependencies as it is built, so a wrong order fails.
-			"Makefile.PL": uses + "use ExtUtils::MakeMaker;\nWriteMakefile(NAME => '" + module + "', VERSION_FROM => 'lib/" + strings.ReplaceAll(dist, "-", "/") + ".pm');\n",
-			"lib/" + strings.ReplaceAll(dist, "-", "/") + ".pm": "package " + module + ";\n" + uses + "our $VERSION = '1.0';\n1;\n",
+			{"Makefile.PL", uses + "use ExtUtils::MakeMaker;\nWriteMakefile(NAME => '" + module + "', VERSION_FROM => 'lib/" + strings.ReplaceAll(dist, "-", "/") + ".pm', PREREQ_PM => {" + prereqs + "});\n"},
+			{"lib/" + strings.ReplaceAll(dist, "-", "/") + ".pm", "package " + module + ";\n" + uses + "our $VERSION = '" + version + "';\n1;\n"},
 		} {
-			_ = tw.WriteHeader(&tar.Header{Name: dist + "-1.0/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+			name, body := file[0], file[1]
+			_ = tw.WriteHeader(&tar.Header{Name: release + "/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
 			_, _ = tw.Write([]byte(body))
 		}
 		_ = tw.Close()
@@ -52,10 +60,10 @@ func testCPAN(t *testing.T, dependencies map[string][]*cpan.Dependency) *cpan.Pr
 		}
 		dist := strings.ReplaceAll(name, "::", "-")
 		return &cpan.ModuleInfo{Name: name, Version: "1.0", Distribution: dist, DistributionVersion: "1.0",
-			DistributionFile: server.URL + "/" + dist + "-1.0.tar.gz"}, nil
+			DistributionFile: server.URL + "/authors/id/T/TE/TESTER/" + dist + "-1.0.tar.gz"}, nil
 	}
 	provider.GetDependenciesFunc = func(_ context.Context, name string) ([]*cpan.Dependency, error) {
-		return dependencies[name], nil
+		return slices.DeleteFunc(slices.Clone(dependencies[name]), func(d *cpan.Dependency) bool { return d.Phase == "dynamic" }), nil
 	}
 	return provider
 }
