@@ -4,7 +4,8 @@
 # internal/flow
 
 It finds what values each variable and expression of a Perl file may have, at each point of the file, and reports what is
-wrong there. `psc` does not use it yet; `internal/infer` does that work today, and this package does not import it.
+wrong there. `psc` uses it only where it is built with the tag `flow`: `go build -tags flow -o DIR/psc ./cmd/psc`. Without the tag
+`internal/infer` does that work, and this package does not import it.
 
 ## The parts
 

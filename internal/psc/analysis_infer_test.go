@@ -7,6 +7,7 @@ package psc
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -16,6 +17,12 @@ import (
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
+
+// TestFlowBuildCompiles: the build with the tag flow, which nothing else makes, compiles with its tests.
+func TestFlowBuildCompiles(t *testing.T) {
+	out, err := exec.CommandContext(t.Context(), "go", "vet", "-tags", "flow", ".", "../../cmd/psc").CombinedOutput()
+	require.NoError(t, err, string(out))
+}
 
 // TestModuleSourceIsNotAnalysed: a call into a module that has no declarations does not have its source analysed.
 func TestModuleSourceIsNotAnalysed(t *testing.T) {

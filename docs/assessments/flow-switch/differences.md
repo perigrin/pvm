@@ -639,8 +639,8 @@ By line, over the 8,183 files, without an option:
 | 76 `missing-module`, 59 and 23 `syntax` | from psc and the chart, not from `infer`; they stay with the switch |
 | 3 `loop-changes-array` | made by psc itself, in the same way |
 | 58 warnings `coercion-mismatch` | 25 true: `code_too_large.t` 23 (13.1), `repeat.t` 2; 33 false |
-| 23 errors | 9 true: `reduce.t` 6, `weaken_edge_cases.t` 2, `repeat.t` 1; 9 false; 5 without a verdict |
-| 14 notes | 7 on one path, below; 3 more true, of a handle; 2 false; 2 without a verdict |
+| 23 errors | 9 true: `reduce.t` 6, `weaken_edge_cases.t` 2, `repeat.t` 1; 14 false |
+| 14 notes | 7 on one path, below; 3 more true, of a handle; 4 false |
 
 The true ones, each with its reason:
 
@@ -667,8 +667,14 @@ The false ones: `attrs.t` 12 and `coretests.pm` 10; `CompTestUtils.pm` 3 and `is
 NaN and Inf as numbers, 6 (13.2); `POSIX::kill` and `raise` with the name of a signal, 2; `splitpath` with a number as a
 truth, 2; `File/stat.t:243`, `Getopt/Std.t:38`, `<<` before a text, 2, `scalarutil-proto.t:69`, `defined.t:19` and `parser.t:580`.
 
-Of these no verdict was reached: `coreamp.t` 352, 353, 475 and 488 (the chart refuses the file, and psc read it in parts),
-`CPAN/Distribution.pm:3555`, `term_demo.pl:45` and `clean_perlonjava_unicode_collate.pl:57`.
+Seven more are false, each looked at alone:
+
+- `coreamp.t` 352, 353, 475 and 488, `&CORE::bind('foo', 'bear')`, `&CORE::close('tototootot')` and `&CORE::connect('foo', 'bar')`:
+  "expects Glob, got Str". perl takes the string as the name of a handle. It says nothing of its kind, but warns that the handle is
+  not open.
+- `CPAN/Distribution.pm:3555`, `die $provider`: the `undef` comes with the status 0, and this line only with a status below 0.
+- `term_demo.pl:45`: `findConsole` gives two names on every path.
+- `clean_perlonjava_unicode_collate.pl:57`, `unlink $p`: `next unless -e $p` stands before it.
 
 ## 17. New: each report that `infer` does not have, with a verdict
 
@@ -728,3 +734,23 @@ this one, first: `run_ci_evidence.pl` (4), `ExtUtils/MakeMaker.pm` (2), `audit_r
 
 Of the 8,183 files, 51 are not in these counts: the parser refuses 49 when it is given the whole file, as it is
 for `infer`, and `flow` gave up on 2, `generic.pl` of IO-Compress and `t/op/taint.t`.
+
+## 18. The tests of `psc` in a build with `flow`
+
+`go test -tags flow ./internal/psc` fails in 12 tests. No test and no recorded text was changed for it. `aggregate.pl` and
+`Test.pm` need a decision, the rest is a text, a level or a rule that stands above.
+
+| Test | Today | With `flow` | perl 5.42.0 and 5.44.0 |
+|---|---|---|---|
+| `TestCheckCommandOnLoweredTree`, `TestLSPDiagnosticsMatchGolden`: `length_array`, `imported_block`; `aggregate_control.pl` | `call to length: argument 1 expects Undef\|Str, got Array`, an error | `length() used on @a (did you mean "scalar(@a)"?)`, a warning | warns, in the same words |
+| the same two: `ternary_arg`, `length(1 ? @a : "x")` | an error | nothing: **lost** | warns, as it drops the test of a constant before |
+| the same two: `method_instance`, `my $obj; $obj->method()` | nothing | `Can't call method "method" on an undefined value` | dies, in the same words |
+| the same two: `bare_arith`, `my $x; $x + 1` | nothing | `left operand of "+": expected Num, got Undef` | warns |
+| the same two: `str_arith`, `str_compare_num` | nothing | `expected Num, got Str`, a warning | warns |
+| `TestCheckOneRefusedOtherAnalysed`, `TestBlankedTextKeepsAnswers`, `TestKeptErrorGoesWithItsCause` | two reports of one undef | one, at the first (13.8) | warns twice |
+| `TestCheckNoPerlMissIsGapNotRefusal`, `TestShebangInclude` | they look for `call to length` | `length() used on @ARGV ...` | warns |
+| `TestTouchedTextHasNoAnswer` | a type for `${foo}` in the line after a `die` | none (10.1) | never comes there |
+| `TestCheckStrictReportsUnknown`, `TestLSPHonoursOptions` | `--strict` | the option has no effect; it goes at the switch | |
+| `TestReviewFixesAddNoFalsePositives`, `aggregate.pl` | nothing | a note: `Not an ARRAY reference: this is a HashRef, on one path of several` | says nothing: a false note of the kind in 17.3 |
+| `TestPSCCheckLibBaseline` | | a new error, `Test.pm:264`: `call to ord: argument 1 expects Str, got Undef` | true: the pattern there has no group. The branch is for EBCDIC, so here perl never comes to it |
+| the same | 220 notes at most | 246 | see 17.2 |
