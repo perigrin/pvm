@@ -725,4 +725,5 @@ the common sub that asks `ref $x eq 'ARRAY'` gives none here. 5 can happen: `Por
 `t/comp/multiline.t:86` and `:90`, `benchmark_memory.pl:164`. 9 cannot, as the sub tests another argument, or another variable made of
 this one, first: `run_ci_evidence.pl` (4), `ExtUtils/MakeMaker.pm` (2), `audit_regex_warn_mode_retirement.t` (2), `Encode/t/piconv.t` (1).
 
-Of the 8,183 files, 51 are not in these counts: `flow` gave no answer for 49 within 30 seconds, and gave up on 2.
+Of the 8,183 files, 51 are not in these counts: the parser refuses 49 when it is given the whole file, as it is
+for `infer`, and `flow` gave up on 2, `generic.pl` of IO-Compress and `t/op/taint.t`.
