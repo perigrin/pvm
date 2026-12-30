@@ -256,7 +256,10 @@ or a closure that is called there, and where a sub of the file that is called be
 
 A known false error: a sub that tests its argument for the caller is not followed, so `my $u; if (has($u)) { $u->foo }` has the error of
 the undef. So has code after a call of a module, or an `exec`, that ends the program, and after a sub of the file that checks its
-argument and ends with `croak` or `confess`: `sub check { croak "bad" unless ref $_[0]; 1 }`.
+argument and ends with `croak` or `confess`: `sub check { croak "bad" unless ref $_[0]; 1 }`. So has code after an `exit` or a
+`die` that the file puts a sub of its own in the place of, where that sub always ends too: `$z + 1` after
+`BEGIN { *CORE::GLOBAL::exit = sub { CORE::exit(0) } } sub ck { &{"x"} if 0; exit 0 } my $z; ck();`, or after the `die` in
+`BEGIN { *CORE::GLOBAL::die = sub { CORE::die(@_) } } my $z; eval { die "x"; my $q = $z + 1; };`.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has
@@ -423,8 +426,8 @@ These are lowered, and have a wide type:
 - in a file with a `BEGIN` block, a sub may stand in the place of any builtin that gives way to one, and of any constant
   sub, if the file writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
   if it calls a method by such a name (`M->$m`), asks `can` for one, takes a sub by one (`\&{"M::$n"}`), or names an `import`
-  or an `export`; and if it evaluates a text that is not known, or that has a `use`. A glob with its name in the text
-  (`*main::time`, `*{"main::time"}`) opens that one name. A glob or a text in the main part of the file, outside each sub,
+  or an `export`; and if it evaluates a text that is not known, or that has a `use`, a `require` or a `do` of a file. A glob
+  with its name in the text (`*main::time`, `*{"main::time"}`) opens that one name. A glob or a text in the main part of the file, outside each sub,
   block such as `BEGIN`, field, format and `use`, is not counted: it runs when perl has compiled the file, and has chosen
   each builtin in it. Which sub `BEGIN` calls, and how, is not asked: there are too many
   ways to come to code. A glob that is only read (`${*$fh}{x}`, `*$fh{IO}`) is none of these. After a glob by a worked-out

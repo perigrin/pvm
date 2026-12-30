@@ -141,7 +141,15 @@ func TestModuleInPlaceOfExit(t *testing.T) {
 	was := readFrom
 	readFrom = load.INC{Include: []string{"testdata"}}
 	defer func() { readFrom = was }()
-	holds(t, map[string]string{"exit comes back": "use NoExit; my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef"})
+	for how, begin := range map[string]string{
+		"use":                      "use NoExit;",
+		"require in an eval":       "BEGIN { eval { require NoExit } }",
+		"require in a text":        "BEGIN { eval 'require NoExit; 1' }",
+		"do of its file in a text": "BEGIN { eval q{do 'NoExit.pm'} }",
+	} {
+		holds(t, map[string]string{"exit comes back by " + how: begin + " my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef"})
+	}
+	holds(t, map[string]string{"a text that loads nothing": "BEGIN { eval 'my $n = do { 1 }' } my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int"})
 }
 
 func TestWhatIsFound(t *testing.T) {
