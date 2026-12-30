@@ -126,9 +126,13 @@ func (r *run) looksFor(op *Op) (out []step) {
 	case op.Kind == opOperator && op.Step == 1:
 		out = append(out, step{name + "=", itsResult})
 	}
-	if name == "++" || name == "--" {
+	numeric := op.Kind == opOperator || slices.ContainsFunc(coreSubs().Signatures[name], func(s types.Signature) bool {
+		return len(s.Params) > 0 && members(s.Params[0].Type)&(Num|strLeaf) == Num
+	})
+	switch {
+	case name == "++" || name == "--":
 		out = append(out, step{name, itself})
-	} else {
+	case numeric || name == "<>" || name == "-X": // no other builtin has an overload of its name
 		out = append(out, step{name, itsResult})
 	}
 	out = append(out, standsIn[name]...)
@@ -138,9 +142,7 @@ func (r *run) looksFor(op *Op) (out []step) {
 	case "eq", "ne", "lt", "gt", "le", "ge":
 		out = append(out, step{"cmp", itsTruth})
 	}
-	if op.Kind == opOperator || slices.ContainsFunc(coreSubs().Signatures[name], func(s types.Signature) bool {
-		return len(s.Params) > 0 && members(s.Params[0].Type)&(Num|strLeaf) == Num
-	}) {
+	if numeric {
 		how := itsResult
 		if name == "." || name == "x" || name == "!" || op.Kind == opBuiltin {
 			how = orItsOwn

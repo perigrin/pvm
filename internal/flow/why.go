@@ -128,7 +128,7 @@ const maxCauses = 2000
 // why is where the members of that operand o has for operation at came from, in the order of the file. If told, only what
 // a program that takes that path is sure to read: no element that is one of several, of which another may be read, and no
 // group, whose match is mostly known to have been made by what the program did since; and nothing by a way that is there
-// only because code that is not read may leave a loop or have replaced a builtin.
+// only because code that is not read may leave a loop or have replaced `die`.
 func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
@@ -160,8 +160,7 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 			continue
 		}
 		seen[p] = true
-		if q := r.facts[p.fact].question; told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0 ||
-			q.about == resultFact && r.ops[q.a].Kind == opCall && len(r.ops[q.a].wants) > 0) { // of another sub in the place of a builtin
+		if q := r.facts[p.fact].question; told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0) {
 			continue
 		}
 		x, ok := r.traced[trace{p, of, told}]
