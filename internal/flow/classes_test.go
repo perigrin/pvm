@@ -3,7 +3,11 @@
 
 package flow
 
-import "testing"
+import (
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/load"
+)
 
 func TestMethods(t *testing.T) {
 	const animals = "package Animal { sub new { my $class = shift; return bless {}, $class } sub eat { return 1 } }\n" +
@@ -132,6 +136,14 @@ func TestOverloadsByAWorkedOutName(t *testing.T) {
 	holds(t, tests)
 }
 
+// TestModuleInPlaceOfExit: a module that is read puts a sub there for every package.
+func TestModuleInPlaceOfExit(t *testing.T) {
+	was := readFrom
+	readFrom = load.INC{Include: []string{"testdata"}}
+	defer func() { readFrom = was }()
+	holds(t, map[string]string{"exit comes back": "use NoExit; my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef"})
+}
+
 func TestWhatIsFound(t *testing.T) {
 	holds(t, map[string]string{
 		"an import and what UNIVERSAL has by its full name":          "package A; my $z = 1.5; sub import { my $c = shift; $c->SUPER::import(@_); $z = $c; } package main; A->import(\"a\");\nmy $i = A->UNIVERSAL::isa(\"A\"); my $j = A->UNIVERSAL::can(\"import\"); my $k = eval { A->UNIVERSAL::VERSION }; my $l = A->UNIVERSAL::DOES(\"A\");\n#: $z  Str\n#: $i  True | False\n#: $j  CodeRef\n#: $k  Scalar\n#: $l  True | False",
@@ -220,6 +232,16 @@ func TestWhatIsFound(t *testing.T) {
 		"BEGIN calls the export that a can gives":                    "use Time::HiRes (); BEGIN { Time::HiRes->can('export')->('Time::HiRes', 'main', 'time') } my $x = time;\n#: $x  Scalar",
 		"BEGIN calls the export_to_level that a can gives":           "use Time::HiRes (); BEGIN { Time::HiRes->can('export_to_level')->('Time::HiRes', 0, 'x', 'time') } my $x = time;\n#: $x  Scalar",
 		"BEGIN calls an import by a name in two":                     "use Time::HiRes (); BEGIN { \\&{\"Time::HiRes::im\".\"port\"}->('Time::HiRes', 'time') } my $x = time;\n#: $x  Scalar",
+		"a sub in the place of exit comes back":                      "BEGIN { *CORE::GLOBAL::exit = sub { 1 } } use Test::More; my $x = 1; BAIL_OUT('a'); $x = [];\n#: $x  ArrayRef",
+		"a sub in the place of die comes back":                       "BEGIN { *CORE::GLOBAL::die = sub { 1 } } use Carp; my $x = 1; croak('a'); $x = [];\n#: $x  ArrayRef",
+		"an array made at an index leaves holes before it":           "my @r; my $i = @ARGV + 3; push @{$r[$i]}, 1; for my $c (@r) {\n#: $c  Undef | ArrayRef\n$c }",
+		"a read that makes no array leaves none":                     "my @r = ([1]); my $i = @ARGV; my @l = @{$r[$i]}; for my $c (@r) {\n#: $c  ArrayRef\n$c }",
+		"a sub that a text puts in the place of exit":                "BEGIN { no strict \"refs\"; *{\"CORE::GLOBAL::exit\"} = sub { 1 } } my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef",
+		"a sub that a loop puts in the place of die":                 "BEGIN { for (qw(die)) { *{\"CORE::GLOBAL::$_\"} = sub { 1 } } } my $x = 1; if ($0) { $x = {}; die(0) } my $y = $x;\n#: $y  Int | HashRef",
+		"a sub that a loop puts in the place of die, for croak":      "BEGIN { for (qw(die)) { *{\"CORE::GLOBAL::$_\"} = sub { 1 } } } use Carp; my $x = 1; if ($0) { $x = {}; croak(0) } my $y = $x;\n#: $y  Int | HashRef",
+		"an exit ends the path":                                      "my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int",
+		"a string of undef is empty":                                 "my $x; my $y = \"$x\" ? 1 : {};\n#: $y  HashRef",
+		"a croak ends the path":                                      "use Carp; my $x = 1; if (@ARGV) { $x = []; Carp::croak('a') } my $y = $x;\n#: $y  Int",
 		"the main part writes a glob after the builtins":             "BEGIN { 1 } { package Z; no strict 'refs'; my $n = 'main::time'; *$n = sub { [] } } for (1, 2) { my $x = time;\n#: $x  Int\npackage Z; no strict 'refs'; my $n = 'main::time'; (*$n) = sub { [] }; my $r = $n->*{GLOB}; $$r = sub { [] } }",
 		"the main part runs a text after the builtins":               "BEGIN { 1 } our $VERSION = '1.0'; $VERSION = eval $VERSION; package Foo { eval \"*main::time = sub { [] }; $_\" for 1 } my $x = time;\n#: $x  Int",
 		"a text of the main part has its own builtins":               "BEGIN { 1 } { package Z; no strict 'refs'; my $n = 'main::time'; *$n = sub { [] } } my $x = eval 'my $t = time; $t';\n#: $x  Scalar",
