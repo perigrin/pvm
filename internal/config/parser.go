@@ -313,9 +313,6 @@ func mergePVXConfig(target, source *PVXConfig) {
 		target.MaxMemory = source.MaxMemory
 	}
 
-	// Integer fields
-	target.Timeout = source.Timeout
-
 	// Boolean fields (always merge)
 	target.CacheModules = source.CacheModules
 	target.CleanupAfter = source.CleanupAfter

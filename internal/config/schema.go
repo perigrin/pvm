@@ -431,14 +431,6 @@ func getBuiltinSchema() *ConfigSchema {
 						Description: "Script execution isolation level",
 						ValidValues: []interface{}{"global", "local", "clean"},
 					},
-					"timeout": {
-						Name:        "timeout",
-						Type:        "int",
-						Required:    false,
-						Description: "Maximum execution time in seconds",
-						MinValue:    &minZero,
-						MaxValue:    &maxTimeout,
-					},
 					"max_memory": {
 						Name:        "max_memory",
 						Type:        "string",

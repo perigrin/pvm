@@ -170,8 +170,7 @@ func (m *AdvancedMerger) mergePVXConfigAdvanced(target, source *PVXConfig) *PVXC
 	m.mergeStringField(&target.SaveOutputDir, source.SaveOutputDir)
 	m.mergeStringField(&target.CustomModulePath, source.CustomModulePath)
 
-	// Merge numeric and boolean fields
-	target.Timeout = source.Timeout
+	// Merge boolean fields
 	target.CacheModules = source.CacheModules
 	target.CleanupAfter = source.CleanupAfter
 	target.AlwaysInstallDeps = source.AlwaysInstallDeps
@@ -385,7 +384,6 @@ func (cd *ConflictDetector) comparePVMConfigs(prefix string, target, source *PVM
 func (cd *ConflictDetector) comparePVXConfigs(prefix string, target, source *PVXConfig) {
 	cd.compareStringField(prefix+".isolation_level", target.IsolationLevel, source.IsolationLevel)
 	cd.compareStringField(prefix+".max_memory", target.MaxMemory, source.MaxMemory)
-	cd.compareIntField(prefix+".timeout", target.Timeout, source.Timeout)
 }
 
 func (cd *ConflictDetector) comparePMConfigs(prefix string, target, source *PMConfig) {

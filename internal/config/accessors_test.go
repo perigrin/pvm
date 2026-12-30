@@ -89,9 +89,6 @@ func TestGetInt(t *testing.T) {
 	config, err := ParseString(`
 		[pvm]
 		build_jobs = 8
-
-		[pvx]
-		timeout = 300
 	`)
 	if err != nil {
 		t.Fatalf("Failed to parse configuration: %v", err)
@@ -104,7 +101,6 @@ func TestGetInt(t *testing.T) {
 		expected int
 	}{
 		{"pvm", "build_jobs", 8},
-		{"pvx", "timeout", 300},
 		// Test non-existent key
 		{"pvm", "non_existent", 0},
 	}
@@ -336,4 +332,18 @@ func TestExpandEnvironmentVariables_XDGFallbacks(t *testing.T) {
 			t.Errorf("expandEnvironmentVariables($TEST_PREFIX/$XDG_CACHE_HOME/pvm) = %s, expected %s", result, expected)
 		}
 	})
+}
+
+// Configuration files made when pvx had a timeout setting still have it.
+func TestPVXTimeoutInOldFilesIsIgnored(t *testing.T) {
+	config, err := ParseString("[pvx]\ntimeout = 300\nisolation_level = \"local\"\n")
+	if err != nil {
+		t.Fatalf("a file with the old setting should load: %v", err)
+	}
+	if config.PVX.IsolationLevel != "local" {
+		t.Errorf("isolation_level = %q, expected local", config.PVX.IsolationLevel)
+	}
+	if hasPVXKey(config.PVX, "timeout") {
+		t.Error("pvx.timeout should not be a setting")
+	}
 }
