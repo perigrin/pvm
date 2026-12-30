@@ -345,6 +345,7 @@ func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand,
 			if each {
 				x = l.operator(n, "text", x)
 			}
+			plain = plain && code[0] != '@'
 			out = append(out, x)
 		}
 		i = end

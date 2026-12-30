@@ -83,7 +83,8 @@ func TestCodeInStrings(t *testing.T) {
 		"one that does not interpolate":   "my $x = 1;\nmy $s = <<'A';\n@{[ $x = {} ]}\nA\n#: $x  Int",
 		"a pattern may write":             "my $x = 1;\n'a' =~ /a(?{ $x = [] })/;\n#: $x  Int | ArrayRef",
 		"an s///e may write":              "my ( $x, $s ) = ( 1, 'a' );\n$s =~ s/a/$x = []/e;\n#: $x  Int | ArrayRef",
-		"a quote in the code of a string": "my ( $x, $y ) = ( 1, 1 );\nmy $s = \"@{[ $x = qq(@{[ $y = {} ]}) ]}\";\n#: $x  Clean\n#: $y  HashRef",
+		"a quote in the code of a string": "my ( $x, $y ) = ( 1, 1 );\nmy $s = \"@{[ $x = qq(@{[ $y = {} ]}) ]}\";\n#: $x  Str\n#: $y  HashRef",
+		"a list in a block is one text":   "sub f { wantarray ? [] : 1 }\nmy $r = \"@{[ f() ]}\";\n#: $r  Str\nmy $e = \"@{[ 1, '' ]}\";\n#: $e  Str\nmy $d = [1, 'a'];\nmy $s = \"@{$d}[0, 1]\";\n#: $s  Str",
 		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Clean",
 	})
 }
