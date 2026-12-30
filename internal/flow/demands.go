@@ -363,7 +363,13 @@ func (r *run) comesTo(from OpID, start blockID, at []OpID) (some, all bool) {
 // one that has. Of code that is not read it is not asked, or nothing after a call of a module would be certain.
 func (r *run) mayEnd(id OpID) bool {
 	op := &r.ops[id]
-	if op.Kind != opCall || !r.reached(op.block) {
+	if !r.reached(op.block) {
+		return false
+	}
+	if op.ends() || op.Kind == opBuiltin && op.loses && slices.ContainsFunc(coreSubs().Signatures[op.Name], ends) {
+		return true
+	}
+	if op.Kind != opCall {
 		return false
 	}
 	by := r.ranBy(id, op)
@@ -378,7 +384,7 @@ func (r *run) mayEnd(id OpID) bool {
 			r.ending[bodyID(b)] = false // while it is looked at
 			for i := range r.ops {
 				if x := &r.ops[i]; r.blocks[x.block].body == bodyID(b) && r.reached(x.block) &&
-					(x.Kind == opBuiltin && x.loses && (x.Name == "exit" || x.Name == "die") || x.Kind == opCall && r.result(OpID(i)).none() || r.mayEnd(OpID(i))) {
+					(x.Kind == opCall && r.result(OpID(i)).none() || r.mayEnd(OpID(i))) {
 					r.ending[bodyID(b)] = true
 					break
 				}

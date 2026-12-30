@@ -1886,20 +1886,30 @@ func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Ope
 		}
 	}
 	l.assigned = true
-	parts, targets := l.targets(to), []Operand{}
-	for _, p := range parts {
+	var targets []Operand
+	var plural []bool // whether each takes more than one
+	for _, p := range l.targets(to) {
 		if u := down(p, false); l.text(u) == "undef" {
-			targets = append(targets, Operand{kind: literal, fixed: text("")})
+			targets, plural = append(targets, Operand{kind: literal, fixed: text("")}), append(plural, false)
 			continue
 		}
-		targets = append(targets, l.expr(p, ListContext))
+		t := l.expr(p, ListContext)
+		if t.kind == resultOf && l.ops[t.op].Kind == opList && down(p, false).Symbol() == "term" && !slices.ContainsFunc(l.ops[t.op].Args, func(x Operand) bool {
+			return x.kind != resultOf || l.ops[x.op].Kind != opPlace || l.ops[x.op].Context != ScalarContext
+		}) { // a slice with keys that are known is each of its elements
+			for _, x := range l.ops[t.op].Args {
+				targets, plural = append(targets, x), append(plural, false)
+			}
+			continue
+		}
+		targets, plural = append(targets, t), append(plural, l.plural(p))
 	}
 	l.assigned = false
 	all := result(l.emit(n, Op{Kind: opList, Context: ListContext, Args: items}))
 	values := make([]Operand, 0, len(targets))
 	single := len(targets)
-	for i, p := range parts {
-		if l.plural(p) && single == len(targets) {
+	for i := range targets {
+		if plural[i] && single == len(targets) {
 			single = i
 		}
 		if i >= single {
@@ -1921,11 +1931,11 @@ func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Ope
 	sliced := false // a slice took as many as it has keys, so what is left is not known
 	for i, t := range targets {
 		sliced = sliced || asWritten && i > 0
-		slice := l.plural(parts[i]) && (t.kind != resultOf || l.ops[t.op].Kind != opPlace || l.ops[t.op].elem != '@' && l.ops[t.op].elem != '%')
+		slice := plural[i] && (t.kind != resultOf || l.ops[t.op].Kind != opPlace || l.ops[t.op].elem != '@' && l.ops[t.op].elem != '%')
 		if sliced = sliced || slice; sliced {
-			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: listIf(!slice && l.plural(parts[i])), Args: []Operand{all}}))
+			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: listIf(!slice && plural[i]), Args: []Operand{all}}))
 		} else if i > single { // nothing is left for it
-			if values[i] = l.made(n, one(Undef)); l.plural(parts[i]) {
+			if values[i] = l.made(n, one(Undef)); plural[i] {
 				values[i] = l.made(n, list{}.typ())
 			}
 		}

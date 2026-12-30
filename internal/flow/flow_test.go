@@ -74,6 +74,19 @@ func TestSteps(t *testing.T) {
 	})
 }
 
+// TestSliceAssigned: a slice with keys that are known takes a value for each, and what follows it the next ones.
+func TestSliceAssigned(t *testing.T) {
+	holds(t, map[string]string{
+		"of a hash":               "my %h = ( a => 'x', b => 'x' );\n@h{qw(a b)} = ( 1, [] );\nmy ( $x, $y ) = ( $h{a}, $h{b} );\n#: $x  Int\n#: $y  ArrayRef",
+		"of an array, swapped":    "my @a = ( 5, [] );\n@a[0, 1] = @a[1, 0];\nmy ( $x, $y ) = ( $a[0], $a[1] );\n#: $x  ArrayRef\n#: $y  Int",
+		"too few values":          "my %h = ( a => 1, b => 1 );\n@h{qw(a b)} = ('x');\nmy ( $x, $y ) = ( $h{a}, $h{b} );\n#: $x  Str\n#: $y  Undef",
+		"before others":           "my ( %h, $x, @r );\n( @h{qw(a b)}, $x, @r ) = ( 1, 'x', [], {} );\nmy ( $y, $z ) = ( $h{b}, $r[0] );\n#: $x  ArrayRef\n#: $y  Str\n#: $z  HashRef",
+		"of a reference":          "my $r = {};\n@$r{qw(a b)} = ( 1, [] );\nmy $x = $r->{b};\n#: $x  ArrayRef",
+		"one key twice":           "my %h;\n@h{qw(a a)} = ( 1, [] );\nmy $x = $h{a};\n#: $x  ArrayRef",
+		"keys that are not known": "my ( %h, $k );\n$k = shift;\n@h{ $k, 'b' } = ( 1, [] );\nmy $x = $h{b};\n#: $x  Undef | Int | ArrayRef",
+	})
+}
+
 func TestCodeInStrings(t *testing.T) {
 	holds(t, map[string]string{
 		"a block in a string writes":      "my $x = 1;\nmy $s = \"a @{[ $x = [] ]}\";\n#: $x  ArrayRef\n#: $s  Str",
@@ -372,7 +385,7 @@ func TestPositions(t *testing.T) {
 		"a slice in a scalar":       "my @a = ( 1, [], 'abc' );\nmy $x = @a[ 0, 1 ];\n#: $x  ArrayRef",
 		"a slice of a hash":         "my %h = ( a => 1, b => [] );\nmy ( $x, $y ) = @h{ 'b', 'c' };\n#: $x  Undef | ArrayRef\n#: $y  Undef",
 		"a slice by a reference":    "my $r = { a => 1, b => [] };\nmy ( $x, $y ) = ( @$r{qw(b a)}, 1 );\n#: $x  Undef | ArrayRef\n#: $y  Undef | Int",
-		"a slice that is written":   "my @a = ( 1, 2, 3 );\n@a[ 0, 1 ] = ( [], {} );\n#: $a[0]  Undef | Int | ArrayRef | HashRef\n#: $a[2]  Undef | Int | ArrayRef | HashRef",
+		"a slice that is written":   "my @a = ( 1, 2, 3 );\n@a[ 0, 1 ] = ( [], {} );\n#: $a[0]  ArrayRef\n#: $a[2]  Int",
 		"a slice with a sub's key":  "my @a = ( 1, [] );\nmy ( $x, $y ) = @a[ 0, $ARGV[0] ];\n#: $x  Undef | Int | ArrayRef",
 		"of a list":                 "my ( $x, $y, $z ) = ( 1, [], 'a' )[ 1, 0, 7 ];\n#: $x  ArrayRef\n#: $y  Int\n#: $z  Undef",
 		"of a list, twice the same": "sub f { my $t = \"a$ARGV[0]\"; $t }\nmy ( $x, $y ) = ( f() )[ 0, 0 ];\n#: $x  Undef | Str\n#: $y  Undef | Str",
@@ -783,7 +796,7 @@ func TestValues(t *testing.T) {
 	holds(t, map[string]string{
 		"an import may bless":                  "use Unread qw(f);\nmy $x = [];\nmy $y = $x;\nf($y);\n#: $x  ArrayRef | Blessed[Ref[Array]]",
 		"the old of a string":                  "my $s = 'abc';\nmy $id = $s++;\n#: $id  Str",
-		"a slice takes what it has keys for":   "my ( %h, $x );\n( @h{'k', 'l'}, $x ) = ( [], 1, {} );\n#: $x  Undef | Int | ArrayRef | HashRef\n#: $h{k}  Undef | Int | ArrayRef | HashRef",
+		"a slice takes what it has keys for":   "my ( %h, $x );\n( @h{'k', 'l'}, $x ) = ( [], 1, {} );\n#: $x  HashRef\n#: $h{k}  ArrayRef",
 		"parentheses in a list of targets":     "my ( $x, $y, $z, @l );\n( ($x), ( $y, @l ), $z ) = ( 'a', [], {} );\n#: $x  Str\n#: $y  ArrayRef\n#: $l[0]  HashRef\n#: $z  Undef",
 		"local on two":                         "our ( $x, $y );\nlocal ( $x, $y ) = ( 'a', [] );\n#: $x  Undef | Str | ArrayRef",
 		"undef of an array":                    "my @l = 1;\nundef @l;\n#: $l[0]  Undef\npush @l, 'a';\n#: $l[1]  Undef\n#: $l[0]  Str",

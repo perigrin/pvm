@@ -266,7 +266,8 @@ defined $v; $v + 1`.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has
-made the array.
+made the array. So is one after a write by another name, `my $r = \$x; $$r = 5` or `$_ = 3 for $x`, which leaves what `$x` had
+as well.
 
 `TestReportsAgainstPerl` holds each report to perl, over some 20,000 small programs, and `TestSignaturesAgainstPerl` the
 calls that a signature refuses, and `TestCountsAgainstPerl` lists in hashes. `PVM_FLOW_MISSED=1` lists what perl
