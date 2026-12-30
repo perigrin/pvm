@@ -124,6 +124,8 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 				out = append(out, w)
 			}
 		}
+		fallthrough
+	case opNotDone:
 		for i, t := range op.wants {
 			if i < len(op.Args) && !slices.Contains(coreSubs().Writes[op.Name], i) { // it makes a handle in an undef
 				add(op.Args[i], t, argumentOf(op.Name, i, source.CodeTypeMismatch))
@@ -145,6 +147,14 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 		}
 		if op.asCode && op.code == 0 && op.Index == 1 {
 			out = append(out, a.wantOfCode(op))
+		}
+		if a.names.other[op.Start] != nil { // a builtin, unless code that was not read has put a sub in its place
+			for i, t := range op.wants {
+				if a.run.typeOf(op.Args[i], id).list != nil || slices.Contains(coreSubs().Writes[op.Name], i) {
+					break
+				}
+				add(op.Args[i], t, argumentOf(op.Name, i, source.CodeTypeMismatch))
+			}
 		}
 		if len(op.declares) == 0 || slices.ContainsFunc(op.declares, func(s types.Signature) bool { return s.Invocant != nil }) {
 			break

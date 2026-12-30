@@ -880,7 +880,7 @@ func (l *lowerer) evalString(n node, ctx Context, x ...Operand) Operand {
 	// a text that is known and has none of these words puts no sub anywhere
 	l.globs = l.globs || !l.quiet && (len(x) != 1 || x[0].kind != literal || putsSubs.MatchString(x[0].fixed.text))
 	l.topics = true
-	id := l.emit(n, Op{Kind: opNotDone, Name: "eval", Args: x, Context: ctx, writes: vs, lends: vs, runs: runsAny})
+	id := l.emit(n, Op{Kind: opNotDone, Name: "eval", Args: x, Context: ctx, writes: vs, lends: vs, runs: runsAny, wants: wantedOf(coreSubs().Signatures["eval"], len(x))})
 	l.anyJump(none)
 	return result(id)
 }

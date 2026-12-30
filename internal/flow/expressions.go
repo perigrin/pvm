@@ -2745,7 +2745,9 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 			x = []Operand{l.allOf(n, "@_", ListContext)}
 		}
 		called := l.call(n, x, ctx, "")
-		l.ops[called.op].names.part = name == "substr" || name == "vec" || name == "pos"
+		op := &l.ops[called.op]
+		op.names.part = name == "substr" || name == "vec" || name == "pos"
+		op.Name, op.wants = name, wantedOf(coreSubs().Signatures[name], len(x))
 		return called
 	}
 	name = strings.TrimPrefix(name, "CORE::")
