@@ -6,11 +6,13 @@ package pvx
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"tamarou.com/pvm/internal/cli"
 	"tamarou.com/pvm/internal/config"
 	"tamarou.com/pvm/internal/log"
+	"tamarou.com/pvm/internal/project"
 	"tamarou.com/pvm/internal/tool"
 )
 
@@ -22,7 +24,7 @@ func NewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:                "pvx [options] script.pl [args...]",
 		Short:              "Perl Version eXecutor",
-		Long:               "Executes Perl code in isolated environments",
+		Long:               "Runs a Perl script or tool with the perl and the modules of the project.\n\nOptions for pvx go before the script or tool. What follows it is passed on.\nOutside a project, or with an isolation option, the environment is isolated.",
 		DisableFlagParsing: false,
 		DisableAutoGenTag:  true,
 		SilenceUsage:       true,
@@ -229,6 +231,10 @@ func NewCommand() *cobra.Command {
 
 			// Note: Filesystem isolation features have been removed with the elimination of high isolation level
 
+			if isolationLevel == "" && !isolated && isolationDir == "" && envName == "" {
+				addProjectPaths(options)
+			}
+
 			// Handle no-install flag
 			if noInstall {
 				options.AutoInstallModules = false
@@ -330,6 +336,9 @@ func NewCommand() *cobra.Command {
 		},
 	}
 
+	// What follows the script or tool is for that script or tool.
+	cmd.Flags().SetInterspersed(false)
+
 	// Add PVX-specific flags
 	cmd.Flags().Bool("no-install", false, "Don't install missing modules")
 	cmd.Flags().StringP("perl", "p", "", "Use a specific Perl version")
@@ -363,4 +372,22 @@ func NewCommand() *cobra.Command {
 	cmd.Flags().String("name", "", "Create a named persistent isolation environment")
 
 	return cmd
+}
+
+// addProjectPaths lets what pvx runs find the modules and the programs of the
+// project in the current directory, if there is one.
+func addProjectPaths(options *ExecutionOptions) {
+	ctx, err := project.GetCurrentProject()
+	if err != nil || !ctx.IsProject {
+		return
+	}
+	for _, dir := range []string{
+		filepath.Join(ctx.RootDir, "lib"),
+		filepath.Join(ctx.LocalLibDir, "lib", "perl5"),
+	} {
+		if _, err := os.Stat(dir); err == nil {
+			options.AdditionalModulePaths = append(options.AdditionalModulePaths, dir)
+		}
+	}
+	options.AdditionalBinPaths = append(options.AdditionalBinPaths, filepath.Join(ctx.LocalLibDir, "bin"))
 }

@@ -152,6 +152,9 @@ type ExecutionOptions struct {
 	// These paths will be added to the PERL5LIB environment variable in addition to the default ones
 	AdditionalModulePaths []string
 
+	// Directories to put first on PATH, ahead of the selected perl's own
+	AdditionalBinPaths []string
+
 	// Custom module installation path
 	// If set, this path will be used for module installation (PERL_LOCAL_LIB_ROOT)
 	CustomModulePath string
@@ -398,7 +401,11 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 		args = append(args, options.Args...)
 	}
 
-	// Create the command to execute the Perl code
+	return runPerl(perlExe, args, options)
+}
+
+// runPerl runs perlExe with args in the environment that options describe.
+func runPerl(perlExe string, args []string, options *ExecutionOptions) (string, error) {
 	cmd := exec.Command(perlExe, args...)
 
 	// Set environment variables
@@ -416,7 +423,7 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 	cmd.Stderr = &outputBuffer
 
 	// Execute the command
-	log.Debugf("Executing Perl code with command: %s -e '%s'", perlExe, options.InlineCode)
+	log.Debugf("Executing Perl with command: %s %s", perlExe, strings.Join(args, " "))
 	err = execCommand(cmd)
 
 	// Check for execution errors
@@ -856,6 +863,10 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 		}
 	}
 
+	for _, dir := range options.AdditionalBinPaths {
+		prependToPath(&env, dir)
+	}
+
 	// If legacy isolation flag is set, default to local isolation
 	if options.Isolated && options.IsolationLevel == "" {
 		options.IsolationLevel = IsolationLocal
@@ -873,6 +884,13 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 	if options.IsolationLevel == IsolationGlobal {
 		if options.Verbose {
 			log.Infof("Using global isolation - script will run in the current environment")
+		}
+		if len(options.AdditionalModulePaths) > 0 {
+			perl5lib := joinPathList(options.AdditionalModulePaths...)
+			if current := os.Getenv("PERL5LIB"); current != "" {
+				perl5lib = joinPathList(perl5lib, current)
+			}
+			setEnvVar(&env, "PERL5LIB", perl5lib)
 		}
 		return env, nil
 	}
@@ -1453,11 +1471,7 @@ fi
 
 // ExecuteTool executes a Perl tool directly (similar to uvx)
 func ExecuteTool(options *ExecutionOptions, toolName string, toolArgs []string, uiOutput ...*ui.Output) (string, error) {
-	// Get UI for user feedback (optional parameter for backward compatibility)
-	var ui *ui.Output
-	if len(uiOutput) > 0 && uiOutput[0] != nil {
-		ui = uiOutput[0]
-	}
+	// Note: UI parameter preserved for backward compatibility but currently unused
 
 	// Set quiet mode if requested
 	if options != nil && options.Quiet {
@@ -1466,29 +1480,17 @@ func ExecuteTool(options *ExecutionOptions, toolName string, toolArgs []string, 
 		defer log.SetGlobalQuiet(false)
 	}
 
-	// Create a temporary inline code that invokes the tool
-	// This allows us to leverage existing isolation infrastructure
-
-	// Build the command to execute the tool
-	var toolCode string
-	if len(toolArgs) == 0 {
-		// Just run the tool with no arguments
-		toolCode = fmt.Sprintf("exec { '%s' } '%s';", toolName, toolName)
-	} else {
-		// Run the tool with the provided arguments
-		// Need to properly quote arguments for Perl
-		quotedArgs := make([]string, len(toolArgs))
-		for i, arg := range toolArgs {
-			// Simple quoting - escape single quotes and wrap in single quotes
-			escaped := strings.ReplaceAll(arg, "'", "\\'")
-			quotedArgs[i] = fmt.Sprintf("'%s'", escaped)
-		}
-		argsStr := strings.Join(quotedArgs, ", ")
-		toolCode = fmt.Sprintf("exec { '%s' } '%s', %s;", toolName, toolName, argsStr)
+	perlExe, err := resolvePerlExecutable(options)
+	if err != nil {
+		return "", err
 	}
 
-	// Set up options for inline code execution
-	options.InlineCode = toolCode
+	// -S finds the tool on PATH and runs it with this perl, whichever perl its
+	// #! line names.
+	args := toolArgs
+	if toolName != "perl" {
+		args = append([]string{"-S", toolName}, toolArgs...)
+	}
 
 	// Add the tool to required modules if it's not a standard command
 	standardCommands := []string{"perl", "cpan", "prove", "perldoc", "h2ph", "h2xs", "enc2xs", "xsubpp", "corelist"}
@@ -1516,8 +1518,7 @@ func ExecuteTool(options *ExecutionOptions, toolName string, toolArgs []string, 
 		}
 	}
 
-	// Execute as inline code
-	return ExecuteInlineCode(options, ui)
+	return runPerl(perlExe, args, options)
 }
 
 // tryAutoInstallPerl attempts to auto-install a Perl version if auto-install is enabled
