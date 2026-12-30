@@ -5,6 +5,7 @@ package flow
 
 import (
 	"maps"
+	"math"
 	"slices"
 
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -392,21 +393,24 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		}
 		return false
 	}
-	if itself := r.cellOf(o); itself != 0 && !slices.ContainsFunc(at, func(id OpID) bool {
+	// let is the first of the tests of o itself that let in the runs which read it: nothing before that guards them.
+	let, itself := OpID(math.MaxInt32), r.cellOf(o)
+	letIn := func(id OpID) OpID {
 		b := r.ops[id].block
-		for writes := false; len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
+		for ; itself != 0 && len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
 			for i := r.blocks[b].start; i < min(id, r.blocks[b].end); i++ {
-				writes = writes || slices.ContainsFunc(r.ops[i].writes, func(v varID) bool { return held[v] })
+				if slices.ContainsFunc(r.ops[i].writes, func(v varID) bool { return held[v] }) {
+					return none
+				}
 			}
-			if t := r.blocks[b].preds[0].test; writes {
-				return true
-			} else if t != none && r.ops[t].Kind == opTest && r.cellOf(r.ops[t].Args[0]) == itself {
-				return false
+			if t := r.blocks[b].preds[0].test; t != none && r.ops[t].Kind == opTest && r.cellOf(r.ops[t].Args[0]) == itself {
+				return t
 			}
 		}
-		return true
-	}) {
-		return false
+		return none
+	}
+	for _, id := range at {
+		let = min(let, letIn(id))
 	}
 	asks := func(a Operand) (is bool) { // whether a is made of what an operation finds out of a variable of o
 		each(a, func(x Operand) {
@@ -439,6 +443,10 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 			return w == none || w == version(o.v, k)
 		})
 	}
+	last := OpID(none) // what wrote o before let: a test in a loop that comes to it again asks about another value
+	if o.kind == variable && let != none {
+		last = version(o.v, let)
+	}
 	r.lay()
 	for _, b := range r.blocksOf[r.blocks[r.ops[at[0]].block].body] {
 		for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
@@ -448,6 +456,13 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 				kept[op.writes[0]] = append(kept[op.writes[0]], id)
 			} else if of := op.copies(); of != 0 { // which `version` sees through
 				kept[of] = append(kept[of], kept[op.Args[1].v]...)
+			}
+			if id <= let {
+				continue
+			} else if last != none && id > slices.Max(at) {
+				if some, _ := r.comesTo(id, b, []OpID{last}, true); some {
+					continue
+				}
 			}
 			tells := r.mayEnd(id) && (guard(id) || behind(b))
 			if op.Kind == opTest && !tells && r.reached(b) {

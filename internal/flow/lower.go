@@ -78,6 +78,7 @@ type lowerer struct {
 	// within is the node whose statements are lowered.
 	within node
 	ret    *back // where a return in an eval goes; none where it leaves the sub
+	lost   bool  // whether what the sub is asked for is dropped, as the value of a `when` in a loop is
 	cur    blockID
 	body   bodyID
 	fixed  map[string]*constant // the subs that only give a constant, by full name; nil where that is not sure
@@ -122,6 +123,7 @@ type lowerer struct {
 	asked     [][]OpID // the opAsk of each question; none where the code around it is not lowered
 	quiet     bool     // an expression is lowered to look at, and changes nothing
 	shows     bool     // but what it has is noted
+	rewritten []varID  // the variables that show has seen written, which nothing writes
 
 	loaded    *load.Result
 	facts     func(module string) *load.Facts
@@ -719,6 +721,9 @@ func (l *lowerer) add(op Op) OpID {
 		}
 	}
 	if l.quiet {
+		if l.shows {
+			l.rewritten = append(l.rewritten, op.writes...)
+		}
 		op.writes, op.lends, op.runs, op.loses = nil, nil, runsNothing, false
 	}
 	for i := range op.Args {
@@ -1907,29 +1912,38 @@ func (l *lowerer) when(n, cond, body node, ctx Context, value bool) Operand {
 	case l.isTest(cond):
 		l.cond(cond, yes, no)
 	default:
-		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.smartly(n, l.topic(n), cond)}, Keep: truth, runs: runsObject}), yes, no)
+		x := l.smartly(n, l.topic(n), cond)
+		l.holds(n, x, yes, no, 0, nil)
 	}
 	l.start(yes)
 	to, loop := l.topicalizer()
-	in, asks := VoidContext, false
+	in, lost := VoidContext, l.lost // where nothing around it says what is asked for, it is the same as of the sub
+	switch {
+	case l.ret != nil:
+		in = l.ret.ctx
+	case l.bodies[l.body].code != 0:
+		in = tailContext
+	}
 	switch {
 	case to == nil:
 		l.dies(n)
-		in, asks = tailContext, true
+	case value:
+		in = ctx
 	case loop != nil && loop.body == l.within: // perl has nothing that says what is asked for
-		in, asks = ScalarContext, true
-	case loop != nil: // the same as of the sub
-		in, asks = tailContext, true
+		in = ScalarContext
+	case loop == nil && to.value:
+		in = to.ctx
 	default:
-		in, asks = to.ctx, to.value
+		l.lost = true
 	}
 	l.loop = &jumps{next: no, from: l.now(), outer: l.loop, kind: aWhen}
 	var x Operand
 	if body.Symbol() == "mblock" || body.Symbol() == "block" {
-		x = l.block(body, in, asks)
+		x = l.block(body, in, in != VoidContext)
 	} else {
 		l.mayRun(func() { x = l.last(body, in) })
 	}
+	l.lost = lost
 	l.loop = l.loop.outer
 	switch {
 	case to == nil:
@@ -1937,6 +1951,9 @@ func (l *lowerer) when(n, cond, body node, ctx Context, value bool) Operand {
 		l.strays = l.strays || !l.quiet
 		l.stop()
 	case to.kind == aGiven && loop == nil:
+		if to.value && to.ctx == tailContext && in != tailContext { // in a `do`
+			l.giveBack(n, true, func(Context) Operand { return x })
+		}
 		l.out(n, to, x)
 	default:
 		l.putGroupsBack(n, to.from)
@@ -2250,7 +2267,7 @@ func (l *lowerer) inBody(named, early bool, inside func()) bodyID {
 	id := bodyID(len(l.bodies) - 1)
 	l.later = append(l.later, func() {
 		l.src, l.at, l.scope, l.depth, l.pkg = src, at, scope, depth, pkg
-		l.loop, l.assigned, l.ret, l.twofold, l.perhaps = nil, false, nil, 0, false
+		l.loop, l.assigned, l.ret, l.lost, l.twofold, l.perhaps = nil, false, nil, false, 0, false
 		l.start(l.entry(id))
 		inside()
 		l.stop()
