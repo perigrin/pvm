@@ -3,24 +3,26 @@
 
 # internal/flow
 
-It finds what values each variable and expression of a Perl file may have, at each point of the file. `psc` does not use
-it yet; `internal/infer` does that work today, and this package does not import it.
+It finds what values each variable and expression of a Perl file may have, at each point of the file, and reports what is
+wrong there. `psc` does not use it yet; `internal/infer` does that work today, and this package does not import it.
 
 ## The parts
 
-A file goes through four steps, and `Analyze` (`analyze.go`) runs them. A file that does not parse gives a
+A file goes through five steps, and `Analyze` (`analyze.go`) runs them. A file that does not parse gives a
 `*source.Refusal`. No input should make this package panic; where one does, `Analyze` gives an error that says where,
 and no types, so the other files are still analysed.
 
 1. **Load and parse**, with `internal/source`, as `psc` does.
-2. **Lower** (`lower.go`, `expressions.go`, `strings.go`). One walk over the tree writes a `Program` down: operations in
+2. **Compile** (`compile.go`). One walk over the tree in the order of the text, as perl compiles it, reports what perl
+   then refuses. See [Reports](#reports).
+3. **Lower** (`lower.go`, `expressions.go`, `strings.go`). One walk over the tree writes a `Program` down: operations in
    blocks, with edges between the blocks. The tree is not looked at again. Subs are lowered after the code around them.
    Code in a string, a here-document or a pattern is parsed by itself and lowered where it stands. Where a node has
    several readings, `readings` drops those that a declaration rules out; what stays is lowered side by side, as arms
    of which nobody knows the one that is taken. `pick.go` has the names of places, and `eval`, `try` and `return`.
-3. **Finish** (`program.go`, `graph.go`): for each place, which operations may write it by any of its names, and from
+4. **Finish** (`program.go`, `graph.go`): for each place, which operations may write it by any of its names, and from
    where on other code may have a name for it; for the blocks, where versions meet.
-4. **Solve** (`loop.go`), with the rule of each kind of operation (`rules.go`) and what places hold (`places.go`).
+5. **Solve** (`loop.go`), with the rule of each kind of operation (`rules.go`) and what places hold (`places.go`).
 
 `values.go` has the types. A `Members` is a set of kinds of values, one bit each, so a union is `|` and a type that
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
@@ -146,6 +148,81 @@ as "0 but true", and so may a `DualVar`; what the call does is not declared, so 
   empty list, and `select` may give a glob. `CORE.tpm` says `Str` of the three. Each has a `shortcut:` comment, and moves
   there when `psc` uses this package.
 
+## Reports
+
+`Analysis.Diagnostics` has what is reported, each once, in the order of the file. `Options` says what to warn of besides,
+and its `Stop` ends an analysis partway: it is asked every thousand steps and before each file is read, and the cache
+holds only whole files after it.
+
+What perl refuses as it compiles needs no types, and is said of code that is never reached too. So it has its own walk,
+which knows the package, the scope, the declarations so far (`compile_subs.go`) and the warnings that are off, and what
+each node is by its rule (`shape.go`). Where a node has several readings it walks each, drops those that a declaration
+rules out, and drops an error that a reading perl may take does not have.
+
+An error says what perl does, for certain. Where a module that was not read, or a list that is worked out, may change
+that, `refuse` takes it as `rests`: the report is a note then, which names it.
+
+`compile_names.go` has what is said of names: whether a call fits a prototype or what a module's declarations say, what
+cannot be written, a bare word or a variable that `use strict` refuses (`Analysis.Strict`), and the names that nothing
+read declares, with what may bring each (`Analysis.Undeclared`). A variable is in scope from the statement after its own
+`my`; only an `our` counts at once. Which word is a handle, a string or a call goes by `CORE.tpm` and by the subs
+declared so far. Where perl may take `new Foo` for a method call, no error rests on it. With a sub `new` too, perl does
+so only where it has a package or a handle `Foo` by then. `compiler.unnamed` says that it has none, if the file does not
+say the word before and holds nothing before it but what is known to make none: `plainToken` and `plainUse` say what that is.
+
+Known gaps, each a program that perl refuses and of which nothing is said, by `internal/infer` neither:
+
+- under `use strict`, a variable that nothing declares as `$#x`, and one in a string: `"$x"`, `"$h{a}"`, `"@y"`. **These
+  must be there before strict errors are shown to anybody** (issue 01a29c69-c17a), or a file looks clean that is not;
+- a literal in parentheses that is written: `(1)++`;
+- `sort(f(1))` where the prototype of `f` takes two: the parse reads it as sorting by `f`.
+
+Known false ones, that `internal/infer` has too, both under `use strict` and both of what a `BEGIN` block puts into a glob: the
+bare word `C` after `BEGIN { no strict 'refs'; *{"::C"} = sub () { 1 } }`, whose name stands in a string, and `$x` after
+`BEGIN { package Q; *main::x = \my $y }`, which declares it as an import does. They are among those for which strict errors are
+held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl takes for a name.
+
+Another false one of both: `sub f($$) {} f CORE;`, where perl takes `CORE` for a class. The parse has no such reading of that word.
+
+`TestCarriedOver`, with `TestCarriedOverNames`, holds what was found true of the reports of `internal/infer`. Add yours
+there, with what perl says.
+
+## The reason beside a type
+
+`why.go` says of an operand where the members of its type came from and how each was made: `written` in the program,
+`input`, what a builtin or a module `declares`, `computed`, `absent`, `unseen`, `ruledOut` by a test and perhaps brought
+back since, or `cut` from the end of a long list. No rule reads it, and the loop keeps nothing for it. It is asked for a
+report, once the types are finished: `run.why` answers the question of a fact again, by the same rule, while the members
+it asks after are hidden in all that the rule reads. If the answer still has them, the rule made them, and `made` says
+how. Then one read at a time keeps them, and where the answer has them again, they came by that one, and it goes on from
+there. A new kind of operation needs a line in `made` alone, and gets `unseen` without one.
+
+What decides which way a branch goes, where a reference leads or what code runs is read under `lookBack.whole`, which hides
+nothing. A rule that reads something for such an end and not for its value has to do so too.
+
+## What an editor asks
+
+`position.go` answers by byte. Names come from the compile walk, which knows what is in scope where it reads each one: it
+notes what a node names (`compiler.named`) and what one declares (`compiler.declares`), and `DefinitionAt` and `Outline`
+go down the readings that are left. `TypeAt` takes the innermost expression there that the lowering noted a value of
+(`Program.values`), and joins the values, as an expression may be lowered more than once. An operation with the same
+bytes will not do: `qr/a/` also reads `$_`. A call of code that was not read answers with any value. `TypeAt` says nothing
+only of code that no run comes to, and of what is no expression. At the `=` of an assignment to a scalar by its
+name it shows what was written, where the file ties nothing (`written`). The answer for a variable by itself is its type, and that
+of `@a` and `%h` is `Array` and `Hash`.
+
+A sub that nothing in the file calls is called with anything once all else is done (`run.callUnused`): in a module that is
+most of them.
+
+`Options.Untrusted` has the names in text that was taken out of a broken file: variables and subs of these may be anything.
+
+`Settled`, `NameOf`, `NeverReturns` and `WritesLoopVar` are for the warning on a loop that changes its array, which goes
+over the parse by itself. They answer for code that no run comes to as well.
+
+A variable may be `written` by code that may run at any time: a handler or a `DESTROY`. No rule holds that back, as it is
+rare: over perl's library, 218 of 1,457 files have such code, 1,750 operands that may be undef have it from what is written,
+and 40 of these, in 5 files, only by such code.
+
 ## The tests
 
 `testdata/programs.md` has programs with the type of an expression after `#:` or `#~`. The test **asks for the state at
@@ -208,7 +285,8 @@ These are lowered, and have a wide type:
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
-- a call of a sub of a module may write what it is given and run what it can reach, whatever its `.tpm` says of the result.
+- a call of a sub of a module may write what it is given, unless its `.tpm` has `:writes(none)` on it, and run what it can
+  reach.
   So these programs of `programs.md` have wider types than they ask for: "a block in a call may write what `$_` stands
   for", "a declared sub called through a variable may lend what it is given" and "what the block of a reduce gave last
   time" (`first` and `reduce` of `List::Util`), and the three with `weaken`: "a weak reference becomes undef",
@@ -241,7 +319,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   taken for the one of `builtin` or `Scalar::Util`;
 - where one statement declares a name twice (`my $x = [ my $x = 1 ]`, of which perl warns), the last one in the text has the
   name from there on in perl, and the first one here;
-- a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to;
+- a handler, a `DESTROY` or an overload may leave a loop with `last`, as a sub may, and is taken not to. So is a sub of a
+  module, but for one that its `.tpm` says never comes back, as `skip` of `Test::More` does;
 - a `try` that ends in the declaration of a named sub, where its value is wanted as a list, as in
   `my @z = do { try { ctx(); sub zz { 1 } } catch ($e) { } };`: perl calls `ctx` in list context, and it is taken to be void;
 - a handle, an array or a hash that a module or a string that is run ties, where the file itself has no `tie`, is read
@@ -270,7 +349,7 @@ the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of
 tag, an option or a name that is worked out, so is every builtin whose place a sub can take. The same holds after a
 bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is, after
 `use if`, and where a `BEGIN` may call an `import`. One that a sub of another file brings by such a call is missed.
-Nothing is reported yet; stage 3 has to lower a report that rests on the assumption to a note, as `psc` does today.
+What is reported as perl compiles is a note then; a report that needs types has to be one too.
 
 For the stages that follow:
 

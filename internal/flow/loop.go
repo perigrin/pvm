@@ -65,6 +65,11 @@ type run struct {
 	shuffle *rand.Rand
 	// steps is the work done, and limit that after which it is given up. depth is how many facts are being worked out.
 	steps, limit, depth int
+	// back is set while why goes back over the finished types, and givers is who gives to each fact, for that.
+	back   *lookBack
+	givers map[factID][]factID
+	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
+	uncalled map[int32]bool
 }
 
 const (
@@ -79,7 +84,7 @@ func (r *run) gaveUp() bool { return r.steps > r.limit }
 
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
+	r := &run{Program: p, uncalled: map[int32]bool{}, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
 	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
@@ -100,11 +105,34 @@ func (r *run) loop() {
 			r.start(r.about(question{outFact, 0, varID(v)}))
 		}
 	}
-	for len(r.queue) > 0 && !r.gaveUp() {
-		f := r.lowest()
-		r.facts[f].queued = false
-		r.workOut(f)
+	for more := true; more; more = r.callUnused() {
+		for len(r.queue) > 0 && !r.gaveUp() {
+			f := r.lowest()
+			r.facts[f].queued = false
+			r.workOut(f)
+		}
 	}
+}
+
+// callUnused has each sub that nothing calls called with anything, as a sub has types before there is a call of it. It is
+// whether there are any. All of them are found before one is called, so that the end is the same in any order.
+func (r *run) callUnused() bool {
+	if r.gaveUp() {
+		return false
+	}
+	var unused []int32
+	for b := range r.bodies {
+		if r.bodies[b].code != 0 && r.ask(question{argsFact, int32(b), 0}).none() {
+			unused = append(unused, int32(b))
+		}
+	}
+	for _, b := range unused {
+		r.uncalled[b] = true
+		r.give(question{argsFact, b, 0}, anyList)
+		r.give(question{givenFact, b, 0}, one(ScalarRef))
+		r.give(question{wantedFact, b, 0}, one(Boolean|Undef))
+	}
+	return len(unused) > 0
 }
 
 // start works f out if nobody has, or leaves it for later where the order is shuffled.
@@ -158,6 +186,7 @@ func (r *run) lowest() factID {
 
 // workOut joins what f's question has for an answer now with what it had.
 func (r *run) workOut(f factID) {
+	r.halt.step()
 	if r.steps++; r.gaveUp() {
 		return
 	}
@@ -216,6 +245,9 @@ func (r *run) few(t Type) Type {
 
 // read is what fact f has now. The fact that is being worked out hears when it grows.
 func (r *run) read(f factID) Type {
+	if r.back != nil {
+		return r.back.see(f, r.facts[f].typ)
+	}
 	r.start(f)
 	x := &r.facts[f]
 	if n := len(x.readers); r.now != none && (n == 0 || x.readers[n-1] != r.now) {
@@ -318,7 +350,7 @@ func (r *run) answer(q question) Type {
 	case openFact:
 		return isTrue(r.Program.open)
 	case wantedFact:
-		if b := &r.bodies[q.a]; !r.called(bodyID(q.a)) || b.named && !r.vars[b.code].callee { // one that is not used has types too
+		if !r.called(bodyID(q.a)) {
 			return one(Boolean | Undef)
 		}
 	case argsFact:
@@ -342,6 +374,9 @@ func isTrue(b bool) Type {
 
 // taken is whether e is ever passed: its test comes out that way for some value its operand has.
 func (r *run) taken(e edge) bool {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	if !r.reached(e.from) {
 		return false
 	}
@@ -352,7 +387,7 @@ func (r *run) taken(e edge) bool {
 	switch op.Kind {
 	case opCall:
 		if e.arm == strays {
-			return r.Program.strays || r.ranBy(e.test, op).has(0)
+			return r.Program.strays || op.ends() || r.ranBy(e.test, op).has(0)
 		}
 		return !r.result(e.test).none()
 	case opFailed:
@@ -634,7 +669,7 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 		case op.copies() == v:
 			v, at = op.Args[1].v, OpID(q.a)
 		case op.Kind == opMakeContainer && op.Args[0].kind == variable && op.Args[0].v == v:
-			if t := r.arg(op, OpID(q.a), 0); t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads {
+			if t := r.asIs(op, OpID(q.a)); t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads {
 				return q, true
 			}
 			at = OpID(q.a)
@@ -821,7 +856,7 @@ func (r *run) after(id OpID, v varID) Type {
 	}
 	names := func(ref OpID) bool { return r.ops[ref].cell == v }
 	if op.Kind == opMakeContainer && x.base != 0 && !slices.ContainsFunc(op.onto.refs, names) {
-		t := r.arg(op, id, 0)
+		t := r.asIs(op, id)
 		if t.none() {
 			return Type{}
 		}
@@ -1396,6 +1431,9 @@ func (r *run) ofArgs(to places) bool {
 
 // runsCode is whether op runs code that is not its own.
 func (r *run) runsCode(id OpID, op *Op) bool {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	if op.runs != runsObject {
 		return op.runs == runsAny
 	}

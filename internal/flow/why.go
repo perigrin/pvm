@@ -1,0 +1,401 @@
+// ABOUTME: Why a value may have what it has: the operations that a member of its type came from, and how each made it.
+// ABOUTME: No rule reads this. It is worked out for a report, by going back from an operand once the types are finished.
+
+package flow
+
+import (
+	"slices"
+
+	"tamarou.com/pvm/internal/chart/tpm"
+)
+
+// reason is how a member came into a type.
+type reason uint8
+
+const (
+	written  reason = iota // the program says it: `undef`, `my $x;`, a group that a known pattern may pass over
+	input                  // a text from outside the program, or taken out of a text
+	declares               // what a builtin or a module is declared to give
+	computed               // what an operator or a builtin makes
+	absent                 // an element that may not be there
+	unseen                 // from code that is not read, or that is not followed
+	ruledOut               // a test had ruled it out, and code that ran since may have brought it back
+	cut                    // of a list of more than maxPositions values, whose last ones are not told apart
+)
+
+// cause is where a member came from: the bytes of the file that made it, both 0 where no one place did, and how.
+type cause struct {
+	reason
+	start, end int
+}
+
+// position is one of what a fact says: the value itself, or of a list what is at that index, or at maxPositions its
+// rest.
+type position struct {
+	fact factID
+	at   int
+}
+
+func (t Type) members(at int) Members {
+	if t.list == nil {
+		return t.Members
+	}
+	return t.list.position(at).Members
+}
+
+// lookBack is a second answer to a question, after the loop. What it reads lacks the members of, but for what it keeps: where
+// the answer has them then, they came by what was kept, or, where nothing was, the rule itself made them.
+type lookBack struct {
+	of    Members
+	keep  position
+	all   bool // keep everything
+	bare  bool // an element that may not be there says nothing of that
+	reads []position
+	// to is the fact that is looked at where the answer is to another question and only gives to it; given is what it gave.
+	to    factID
+	given Type
+	tells func(factID) // called with each fact that is given anything
+}
+
+func (b *lookBack) has(m Members) bool { return m&b.of != 0 }
+
+// see is what a read of f, which has t, finds.
+func (b *lookBack) see(f factID, t Type) Type {
+	hide := func(v value, at int) value {
+		if !b.has(v.Members) {
+			return v
+		}
+		p := position{f, at}
+		if !slices.Contains(b.reads, p) {
+			b.reads = append(b.reads, p)
+		}
+		if b.all || b.keep == p {
+			return v
+		}
+		if v.Members &^= b.of; v.Members == 0 { // there is a value, whichever
+			if v.Members = Undef; b.of&Undef != 0 {
+				v.Members = Int
+			}
+		}
+		return v
+	}
+	if t.list == nil {
+		return single(hide(t.value, 0))
+	}
+	l := *t.list
+	l.at, l.rest = slices.Clone(l.at), hide(l.rest, maxPositions)
+	for i, v := range l.at {
+		l.at[i] = hide(v, i)
+	}
+	return Type{list: &l}
+}
+
+// whole has what is read until the function it gives is called read as it is: which way a branch goes, where a
+// reference leads and what code runs is no value that comes through.
+func (b *lookBack) whole() func() {
+	was := *b
+	b.all = true
+	return func() { b.all, b.reads = was.all, was.reads }
+}
+
+// asIs is what the first operand of op is, for what turns on it and is not made of it.
+func (r *run) asIs(op *Op, id OpID) value {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
+	return r.arg(op, id, 0)
+}
+
+// maxCauses is how many parts are looked at for one report. What is past them is not said, so a report says less.
+const maxCauses = 2000
+
+// why is where the members of that operand o has for operation at came from, in the order of the file.
+func (r *run) why(o Operand, at OpID, of Members) []cause {
+	if o.kind == literal {
+		if o.fixed.members()&of == 0 {
+			return nil
+		}
+		return []cause{{written, o.start, o.end}}
+	}
+	r.typeOf(o, at) // so that what it reads is worked out
+	steps := r.steps
+	r.steps = 0
+	b := &lookBack{of: of, to: none}
+	r.back = b
+	defer func() { r.back, r.now, r.steps = nil, none, steps }()
+	if r.givers == nil {
+		r.findGivers()
+	}
+
+	var out []cause
+	todo, own := r.sources(func() Type { return single(r.scalar(r.typeOf(o, at))) }, 0)
+	if own {
+		out = append(out, cause{absent, o.start, o.end})
+	}
+	seen := map[position]bool{}
+	for len(todo) > 0 && len(seen) < maxCauses {
+		p := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		for _, f := range append([]factID{p.fact}, r.givers[p.fact]...) {
+			if c, ok := r.stops(f, p); ok {
+				out = append(out, c)
+				continue
+			}
+			from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
+			if own {
+				out = append(out, r.made(f, p))
+			}
+			todo = append(todo, from...)
+		}
+	}
+	slices.SortFunc(out, func(a, b cause) int {
+		if a.start != b.start {
+			return a.start - b.start
+		}
+		return int(a.reason) - int(b.reason)
+	})
+	return slices.Compact(out)
+}
+
+// findGivers notes who gives to each fact, which its own answer does not say.
+func (r *run) findGivers() {
+	r.givers = map[factID][]factID{}
+	r.back.all = true
+	for f := range factID(len(r.facts)) {
+		if !r.facts[f].begun {
+			continue
+		}
+		r.back.tells = func(to factID) {
+			if g := r.givers[to]; to != f && !slices.Contains(g, f) {
+				r.givers[to] = append(g, f)
+			}
+		}
+		r.now, r.back.reads = f, nil
+		r.answer(r.facts[f].question)
+	}
+	r.back.all, r.back.tells = false, nil
+}
+
+// gives is what answering f says to the question to: its answer, or what it gives there.
+func (r *run) gives(f, to factID) Type {
+	r.now, r.back.to, r.back.given = f, to, Type{}
+	if t := r.answer(r.facts[f].question); f == to {
+		return join(t, r.back.given)
+	}
+	return r.back.given
+}
+
+// sources is what answer reads that position at of it has the members from, and whether it has them by itself.
+func (r *run) sources(answer func() Type, at int) (from []position, own bool) {
+	b := r.back
+	b.bare, b.all, b.reads = false, true, nil
+	if !b.has(answer().members(at)) {
+		return nil, false
+	}
+	reads := b.reads
+	b.all, b.keep = false, position{fact: none}
+	if own = b.has(answer().members(at)); own {
+		b.bare = true // to tell what is there from what may not be
+	}
+	if own && b.has(answer().members(at)) {
+		return nil, true
+	}
+	for _, p := range reads {
+		if b.keep = p; b.has(answer().members(at)) {
+			from = append(from, p)
+		}
+	}
+	return from, own
+}
+
+// stops is the cause of p by f where what f reads is not worth following.
+func (r *run) stops(f factID, p position) (cause, bool) {
+	r.back.bare, r.back.all = false, true
+	switch q := r.facts[f].question; q.about {
+	case resultFact:
+		op := &r.ops[q.a]
+		args := op.Args
+		if op.Kind == opCall && op.Index == 1 && op.code == 0 {
+			args = args[1:]
+		}
+		if op.Kind != opList && op.Kind != opCall || p.at != maxPositions || len(args) <= maxPositions || p.fact == f && op.Kind == opCall {
+			break
+		}
+		if !slices.ContainsFunc(args[:maxPositions], func(a Operand) bool { return r.typeOf(a, OpID(q.a)).list != nil }) {
+			return cause{cut, op.Start, op.End}, true
+		}
+	case argsFact, givenFact:
+		return cause{reason: unseen}, r.uncalled[q.a] // nothing in the file gave it that
+	case entryFact: // what may be written at any time is there after each test
+		out, tests := cause{reason: ruledOut}, false
+		for _, e := range r.blocks[q.a].preds {
+			if !r.taken(e) || !r.back.has(r.before(e.from, r.blocks[e.from].end, q.v).Members) {
+				continue
+			}
+			if !r.says(e, q.v) || r.back.has(r.ops[e.test].Keep[e.arm]) {
+				return cause{}, false
+			}
+			op := &r.ops[e.test]
+			out.start, out.end, tests = op.Start, op.End, true
+		}
+		return out, tests && !r.blocks[q.a].entry
+	case struckFact:
+		id := OpID(q.a)
+		op := &r.ops[id]
+		if op.runs != runsNothing && !r.back.has(r.before(op.block, id, q.v).Members) && r.wasRuledOut(q.v, op.block, id) {
+			return cause{ruledOut, op.Start, op.End}, true
+		}
+	}
+	return cause{}, false
+}
+
+// says is whether the test of e, if it has one, says something of v.
+func (r *run) says(e edge, v varID) bool {
+	return e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v)
+}
+
+// wasRuledOut is whether a test is why v lacks the members in block b where the next operation is at.
+func (r *run) wasRuledOut(v varID, b blockID, at OpID) bool {
+	seen := map[blockID]bool{}
+	var from func(b blockID, at OpID) bool
+	from = func(b blockID, at OpID) bool {
+		q := r.version(v, b, at)
+		for q.about == struckFact {
+			q = r.version(v, b, OpID(q.a))
+		}
+		if q.about == afterFact || seen[b] {
+			return false
+		}
+		seen[b] = true
+		return slices.ContainsFunc(r.blocks[b].preds, func(e edge) bool {
+			if !r.taken(e) {
+				return false
+			}
+			end := r.blocks[e.from].end
+			if r.back.has(r.before(e.from, end, v).Members) { // and b has none of it
+				return r.says(e, v)
+			}
+			return from(e.from, end)
+		})
+	}
+	return from(b, at)
+}
+
+// pick is position i of l, of which got is what may be there; or where that is looked away from, what is.
+func (r *run) pick(l list, i int, got value) value {
+	if r.back != nil && r.back.bare && i >= 0 {
+		return l.position(i)
+	}
+	return got
+}
+
+// made is how fact f made the members of p by itself.
+func (r *run) made(f factID, p position) cause {
+	q := r.facts[f].question
+	undef := r.back.of&Undef != 0
+	switch q.about {
+	case entryFact:
+		if q.a == 0 && r.vars[q.v].group == 0 { // what a package variable has as the program starts
+			return cause{reason: written}
+		}
+		return cause{reason: unseen}
+	case resultFact, afterFact, struckFact:
+	default:
+		if x := &r.vars[q.v]; (q.about == wholeFact || q.about == heldFact) && x.input && !r.out(q.v) && !undef {
+			return cause{reason: input}
+		}
+		return cause{reason: unseen}
+	}
+	id := OpID(q.a)
+	op := &r.ops[id]
+	c := cause{unseen, op.Start, op.End}
+	if q.about != resultFact {
+		x := &r.vars[q.v]
+		switch {
+		case op.Kind == opTook && x.group > 0:
+			c.reason = ofGroup(op.Type, undef)
+		case op.Kind == opDeclare:
+			c.reason = written
+		case undef && x.base != 0 && (x.kind == '[' || x.kind == '{') && !r.leads(q.v, op.block, id+1).has(0):
+			c.reason = absent
+		}
+		return c
+	}
+	switch op.Kind {
+	case opWrite, opFill, opMove, opList, opReturn, opChoice, opArm, opTurn, opTake, opAsk, opCall:
+		if op.Kind == opCall && p.fact == f { // what it gives, and not what it hands on
+			break
+		}
+		for _, a := range op.Args {
+			if a.kind == literal && r.back.has(a.fixed.members()) {
+				return cause{written, a.start, a.end}
+			}
+		}
+	}
+	switch op.Kind {
+	case opMade:
+		switch {
+		case op.Name == "$#" || op.Name == "text":
+			c.reason = computed
+		case op.Name == "outside": // what a builtin read
+			c.reason = input
+		case !op.loses && op.Type.values().all().Members != Scalar:
+			c.reason = written
+		}
+	case opDeclare, opNew, opReturn: // a `return;` too
+		c.reason = written
+	case opOperator:
+		if !undef {
+			c.reason = computed
+		}
+	case opCall:
+		if p.fact == f && (len(op.declares) > 0 || !op.Type.none()) {
+			c.reason = declares
+		}
+	case opBuiltin:
+		switch {
+		case op.Name == "=~":
+			c.reason = ofGroup(op.Type, undef)
+		case !undef && op.taints():
+			c.reason = input
+		case undef && op.Name == "[]":
+			c.reason = absent
+		case undef:
+			c.reason = declares
+		default:
+			c.reason = computed
+		}
+	case opPlace:
+		if undef && !r.targets(op, id).has(0) {
+			c.reason = absent
+		} else if op.elem == '%' {
+			c.reason = computed // a key
+		}
+	case opWrite, opFill, opMake, opMakeContainer, opMove, opTake, opTurn:
+		if undef {
+			c.reason = absent
+		}
+	}
+	return c
+}
+
+// taints is whether op, a builtin, gives what comes from outside the program, as CORE.tpm says.
+func (op *Op) taints() bool {
+	where := coreSubs().Tainted[op.Name]
+	return slices.Contains(where, tpm.TaintedResult) || op.Context == ListContext && slices.Contains(where, tpm.TaintedList)
+}
+
+// ofGroup is the reason of what a group has after a match that leaves t.
+func ofGroup(t Type, undef bool) reason {
+	switch {
+	case !undef:
+		return input
+	case t.values().rest.none():
+		return written
+	}
+	return unseen // the pattern is not known
+}

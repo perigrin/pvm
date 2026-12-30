@@ -4,15 +4,19 @@
 package flow
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"maps"
 	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"tamarou.com/pvm/internal/chart/tpm"
 	"tamarou.com/pvm/internal/types"
@@ -173,7 +177,8 @@ func TestDeclaredAgainstPerl(t *testing.T) {
 		t.Skip("PVM_FLOW_PERL names no perl")
 	}
 	r, count := rand.New(rand.NewSource(setting("PVM_FLOW_SEED", 1))), int(setting("PVM_FLOW_PROGRAMS", 3))
-	eachDeclared(t, func(module string, subs map[string][]types.Signature) {
+	eachDeclared(t, func(module string, p *tpm.Package) {
+		subs := p.Signatures
 		if notCalled[module] != "" {
 			return
 		}
@@ -193,6 +198,11 @@ func TestDeclaredAgainstPerl(t *testing.T) {
 						wrong++
 						t.Errorf("%s: %s", call, strings.Join(narrow, "\n"))
 					}
+					if slots, said := p.Writes[name]; said && len(slots) == 0 {
+						if out := wrote(t, perl, module, sub, args); out != "" {
+							t.Errorf("%s is marked :writes(none): %s", call, out)
+						}
+					}
 				}
 			}
 			if answers == 0 {
@@ -202,8 +212,43 @@ func TestDeclaredAgainstPerl(t *testing.T) {
 	})
 }
 
+// wrote is each argument that a call of sub with args changes, "" for none.
+func wrote(t *testing.T, perl, module, sub, args string) string {
+	t.Helper()
+	// a call with an & passes the elements of @v themselves, whatever the prototype
+	src := fmt.Sprintf(declaredStart, module) + `use overload (); use Scalar::Util ();
+sub seen { map { !defined ? 'undef' : join '|', overload::StrVal($_), ref, ref \$_, builtin::is_bool($_) || 0, builtin::created_as_number($_) || 0 } @_ }
+my @v = (` + args + `); my @was = seen(@v);
+eval { &` + sub + `(@v) }; my @is = seen(@v);
+for (0 .. $#was) { print STDERR "WROTE $_: $was[$_], then $is[$_]\n" if $was[$_] ne $is[$_] }
+print STDERR "COMPARED\n";
+`
+	file := filepath.Join(t.TempDir(), "program.pl")
+	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, perl, file).CombinedOutput() // a test that fails exits so
+	if !strings.Contains(string(out), "COMPARED\n") {
+		t.Errorf("%s(%s): compared nothing: %s", sub, args, out)
+	}
+	return strings.Join(regexp.MustCompile(`(?m)^WROTE .*`).FindAllString(string(out), -1), "\n")
+}
+
+// TestWrote: the comparison finds an argument that a call writes.
+func TestWrote(t *testing.T) {
+	perl, _, _ := strings.Cut(os.Getenv("PVM_FLOW_PERL"), ":")
+	if perl == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	if out := wrote(t, perl, "Symbol", "{ sub { chomp($_[1]) } }", `1, "a\n"`); !strings.Contains(out, "WROTE 1: a") {
+		t.Errorf("a chomp of the second argument is not found: %q", out)
+	}
+}
+
 // eachDeclared calls do with each package of the shipped .tpm files.
-func eachDeclared(t *testing.T, do func(module string, subs map[string][]types.Signature)) {
+func eachDeclared(t *testing.T, do func(module string, p *tpm.Package)) {
 	t.Helper()
 	root := filepath.Join("..", "declarations")
 	err := filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
@@ -220,7 +265,7 @@ func eachDeclared(t *testing.T, do func(module string, subs map[string][]types.S
 		}
 		module := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(path, root+string(filepath.Separator)), ".tpm"), string(filepath.Separator), "::")
 		for _, p := range facts.Packages {
-			do(module, p.Signatures)
+			do(module, p)
 		}
 		return nil
 	})
@@ -232,16 +277,24 @@ func eachDeclared(t *testing.T, do func(module string, subs map[string][]types.S
 // TestDeclaredCalls: what a call of a declared sub gives, and how many values.
 func TestDeclaredCalls(t *testing.T) {
 	holds(t, map[string]string{
-		"an import as it runs":  "use POSIX qw(isatty);\n{ package Mine; require Exporter; our @ISA = 'Exporter'; our @EXPORT_OK = 'isatty'; sub isatty { [] } }\nMine->import('isatty');\nmy $x = isatty(0);\n#: $x  Scalar",
-		"an import of a module": "use POSIX qw(isatty);\nmy $x = isatty(0);\n#: $x  Undef | True | False",
-		"a test of nothing":     "use Test::More;\nmy $u;\nmy $x = is($u, 2);\n#: $x  Int | False",
-		"none in a list":        "use Encode;\nmy %h = (enc => find_encoding('nope'), b => 1);\nmy $x = find_encoding('nope');\n#: $h{enc}  Undef | Str | Blessed[Ref]\n#: $x  Undef | Blessed[Ref]",
-		"a glob comes back":     "use Symbol;\nmy $x = qualify(*STDOUT);\n#: $x  Str | Glob | Ref\nmy $y = qualify('x');\n#: $y  Str | Glob | Ref",
-		"no value":              "use Scalar::Util ();\nmy $r = [];\nmy @l = (Scalar::Util::unweaken($r), 2);\n#: $l[0]  Int\nmy $x = Scalar::Util::unweaken($r);\n#: $x  Undef",
-		"a list of numbers":     "use POSIX ();\nmy ($x) = POSIX::strtol('a', 1);\n#: $x  Undef | Int",
-		"a walk of nothing":     "use File::Find;\nmy @l = (find(sub { }), 2);\n#: $l[0]  Undef | Int | False\nmy $x = find(sub { });\n#: $x  Undef | True | False",
-		"a walk":                "use File::Find;\nmy @l = (finddepth(sub { }, '/dev/null'), [2]);\n#: $l[0]  Undef | True | False | ArrayRef",
-		"a word that is no one": "use Locale::Maketext::Simple;\nmy $x = loc();\n#: $x  Undef | Str",
+		"an import as it runs":          "use POSIX qw(isatty);\n{ package Mine; require Exporter; our @ISA = 'Exporter'; our @EXPORT_OK = 'isatty'; sub isatty { [] } }\nMine->import('isatty');\nmy $x = isatty(0);\n#: $x  Scalar",
+		"an import of a module":         "use POSIX qw(isatty);\nmy $x = isatty(0);\n#: $x  Undef | True | False",
+		"a test of nothing":             "use Test::More;\nmy $u;\nmy $x = is($u, 2);\n#: $x  Int | False",
+		"none in a list":                "use Encode;\nmy %h = (enc => find_encoding('nope'), b => 1);\nmy $x = find_encoding('nope');\n#: $h{enc}  Undef | Str | Blessed[Ref]\n#: $x  Undef | Blessed[Ref]",
+		"a glob comes back":             "use Symbol;\nmy $x = qualify(*STDOUT);\n#: $x  Str | Glob | Ref\nmy $y = qualify('x');\n#: $y  Str | Glob | Ref",
+		"no value":                      "use Scalar::Util ();\nmy $r = [];\nmy @l = (Scalar::Util::unweaken($r), 2);\n#: $l[0]  Int\nmy $x = Scalar::Util::unweaken($r);\n#: $x  Undef",
+		"a list of numbers":             "use POSIX ();\nmy ($x) = POSIX::strtol('a', 1);\n#: $x  Undef | Int",
+		"a walk of nothing":             "use File::Find;\nmy @l = (find(sub { }), 2);\n#: $l[0]  Undef | Int | False\nmy $x = find(sub { });\n#: $x  Undef | True | False",
+		"a walk":                        "use File::Find;\nmy @l = (finddepth(sub { }, '/dev/null'), [2]);\n#: $l[0]  Undef | True | False | ArrayRef",
+		"what never comes back":         "use Carp;\nmy $x = shift;\ncroak 'a' unless defined $x;\n#: $x  Str\nmy $y = [];\nif (@ARGV) { $y = 1; croak 'a' }\n#: $y  ArrayRef\n$y = 5;\neval { $y = []; croak 'a' };\n#: $y  Int | ArrayRef",
+		"what may be on another system": "use Fcntl ();\nmy $x = Fcntl::O_ALIAS();\n#: $x  Scalar",
+		"what is given a body":          "use Carp;\nno warnings;\n*croak = sub { 5 };\nmy $x = croak('a');\n#: $x  Scalar",
+		"a skip":                        "use Test::More;\nmy $y = [];\nSKIP: { $y = 1; skip 'a', 1 if @ARGV; $y = {} }\n#: $y  Int | HashRef",
+		"what a test is given":          "use Test::More;\nmy ($x, $y, $z) = ('a', 1, [1]);\nis($x, 'a');\n#: $x  Str\nok($y);\n#: $y  Int\nis_deeply($z, [1]);\n#: $z  ArrayRef | Blessed[Ref[Array]]\n#: $z->[0]  Scalar\ndiag($x);\n#: $x  Scalar",
+		"another sub is":                "use Test::More;\nno warnings;\nmy $x = 'a';\n*is = sub { $_[0] = [] };\nis($x, 'a');\n#: $x  Scalar",
+		"a list for a test":             "use Test::More;\nmy @x = ('a', 1);\nis_deeply(@x);\n#: $x[0]  Scalar",
+		"an overload in a test":         "package O { use overload '\"\"' => sub { $n = []; 'a' } }\nuse Test::More;\nour $n = 1;\nmy $x = bless [], 'O';\nis($x, 'a');\n#: $n  Scalar",
+		"a word that is no one":         "use Locale::Maketext::Simple;\nmy $x = loc();\n#: $x  Undef | Str",
 	})
 }
 
@@ -268,7 +321,8 @@ func TestRenamedLists(t *testing.T) {
 // the loop learns of the argument would show.
 func TestDeclaredIsMonotone(t *testing.T) {
 	kinds := []Members{Undef, False, Int, Num, Str, Glob, ScalarRef, ArrayRef, CodeRef, BlessedArray, DualVar, NaN}
-	eachDeclared(t, func(module string, subs map[string][]types.Signature) {
+	eachDeclared(t, func(module string, p *tpm.Package) {
+		subs := p.Signatures
 		for name, sigs := range subs {
 			for _, ctx := range []Context{ScalarContext, ListContext} {
 				op := &Op{Context: ctx, declares: sigs, plain: true}

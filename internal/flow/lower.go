@@ -114,8 +114,9 @@ type lowerer struct {
 	jumped    map[int]bool     // where a goto stands, and whether it says where it goes
 }
 
-// lower writes down the program of root, the parse of src under loaded. facts is what is known of a module.
-func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts) (*Program, [][]OpID) {
+// lower writes down the program of root, the parse of src under loaded. facts is what is known of a module. h may stop it,
+// and what is done with the program.
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts, untrusted map[string]bool, h *halt) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -130,10 +131,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		}
 	}
 	for _, u := range loaded.Unread {
-		unread[u.Module] = true
+		unread[u.Module] = unread[u.Module] || !u.Hints // else its names are known
 		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
-	l := &lowerer{Program: &Program{twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
+	l := &lowerer{Program: &Program{halt: h, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
@@ -210,6 +211,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
+	l.distrust(untrusted)
 	l.settleSubs()
 	l.joinLabels(len(after(src, "goto", -1)))
 	l.open = l.open || l.globs
@@ -386,6 +388,7 @@ func (l *lowerer) add(op Op) OpID {
 			a.start, a.end = op.Start, op.End
 		}
 	}
+	l.halt.step()
 	l.ops = append(l.ops, op)
 	return OpID(len(l.ops) - 1)
 }
@@ -499,6 +502,7 @@ func (l *lowerer) declare(text string, at int) varID {
 var (
 	mentioned = regexp.MustCompile(`[$@%&][#\s$]*\{?\s*([\w\p{L}\p{N}]+)`)
 	codeIn    = regexp.MustCompile(`[@$]\{|\((?:\?\??|\*)\{`)
+	putsSubs  = regexp.MustCompile(`\*|ee|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
 	evals     = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
 	globWrite = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
 	aName     = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
@@ -641,7 +645,8 @@ func (l *lowerer) notDoneNode(n node, scoped bool, ctx Context) Operand {
 func (l *lowerer) evalString(n node, ctx Context, x ...Operand) Operand {
 	vs := l.inSight()
 	l.input = l.input || !l.quiet
-	l.globs = l.globs || !l.quiet
+	// a text that is known and has none of these words puts no sub anywhere
+	l.globs = l.globs || !l.quiet && (len(x) != 1 || x[0].kind != literal || putsSubs.MatchString(x[0].fixed.text))
 	l.topics = true
 	id := l.emit(n, Op{Kind: opNotDone, Name: "eval", Args: x, Context: ctx, writes: vs, lends: vs, runs: runsAny})
 	l.anyJump(none)
@@ -1379,6 +1384,9 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 				op.lends = []varID{v}
 			}
 			l.emit(n, op)
+			if at, end := x.at-l.at, x.at-l.at+len(x.text); at >= 0 && end <= len(l.src) && string(l.src[at:end]) == x.text && !l.quiet { // as written
+				l.values = append(l.values, valueAt{Operand: Operand{kind: variable, v: v, start: x.at, end: x.at + len(x.text)}, block: l.cur, at: OpID(len(l.ops)), keep: everything})
+			}
 		}
 		l.jump(turn)
 		l.start(turn)

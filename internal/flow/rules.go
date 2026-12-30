@@ -170,6 +170,9 @@ func notDone(r *run, id OpID, op *Op) Type {
 // call is what the subs that a call may run give. Each hears of its arguments, and one that is not known gets them.
 // codeOf is the code that op, the opCall id, calls.
 func (r *run) codeOf(id OpID, op *Op) value {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	switch {
 	case op.code != 0:
 		return value{Members: CodeRef, to: r.vars[op.code].self}
@@ -487,7 +490,7 @@ func take(r *run, id OpID, op *Op) Type {
 	case op.Step == 1: // it is there
 		return single(l.position(op.Index))
 	}
-	return single(l.take(op.Index))
+	return single(r.pick(l, op.Index, l.take(op.Index)))
 }
 
 // turn is what variable op.Index of op.Step has in any turn over the list of op's operands. The variables among them are
@@ -777,7 +780,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 		return one(op.Type.Members | r.overloaded(x, 0))
 	}
 	switch op.Name {
-	case "keys", "values", "each":
+	case "keys", "values", "each", "bless":
 		if len(op.Args) == 0 { // no program
 			return notKnown(r, id, op)
 		}
@@ -897,7 +900,7 @@ func builtin(r *run, id OpID, op *Op) Type {
 			for i, a := range op.Args[1:] {
 				v := l.all().with(Undef)
 				if at, ok := a.fixed.numeric(); ok && at >= 0 && at < 1<<20 {
-					v = l.take(int(at))
+					v = r.pick(l, int(at), l.take(int(at)))
 					if j, twice := first[int(at)]; twice { // an assignment of one may take the string out of the other
 						v = v.with(Undef)
 						out.at[j] = v
@@ -1012,6 +1015,13 @@ func rangeOf(op *Op, m Members) Type {
 	return anyOf(value{Members: Str})
 }
 
+// ends is whether a sub never comes back. One without parameters may be a constant that this system lacks, as O_SHLOCK is
+// on Linux, and another has.
+func ends(sig types.Signature) bool { return sig.Returns == types.None && len(sig.Params) > 0 }
+
+// ends is whether op calls a declared sub that may not come back: by a die, or by a `last` as Test::More's skip does.
+func (op *Op) ends() bool { return slices.ContainsFunc(op.declares, ends) }
+
 // declared is what the module of the sub that op calls says that it gives for args: what the candidates do that take an
 // only argument, up to one that takes all it may be, or all of them where none takes some of that.
 func (r *run) declared(op *Op, args []Type) Type {
@@ -1023,6 +1033,9 @@ func (r *run) declared(op *Op, args []Type) Type {
 	left, covered := is, false
 	for _, sig := range op.declares {
 		t := declared(sig.Returns, sig.ReturnElement, op.Context)
+		if ends(sig) {
+			t = Type{}
+		}
 		all = join(all, t)
 		if covered {
 			continue
@@ -1040,7 +1053,7 @@ func (r *run) declared(op *Op, args []Type) Type {
 	if left != 0 || t.none() { // to say less of an argument that is taken by none would not be monotone
 		t = all
 	}
-	if t.none() {
+	if t.none() && len(op.declares) == 0 {
 		return notKnown(nil, 0, op)
 	}
 	// A module says Num too of a string that reads as a number, "0 but true", and a DualVar's parts may say the same.

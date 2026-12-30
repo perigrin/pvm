@@ -28,8 +28,8 @@ sub cluck :export_ok (List[Str|Boolean|DualVar|Ref] @message) Boolean;
 # is the hashref itself in scalar context and both arguments, the
 # hashref included, in list context; shortmess({x=>1},'b') is 2 (the
 # argument count, an Int, which Str admits) in scalar context and both
-# arguments in list context.
+# arguments in list context, a glob or an undef among them, shortmess([], *STDOUT, undef), as it is.
 multi sub longmess :export_ok (List[Str|Boolean|DualVar|Ref] @message) Str|Ref;
-multi sub longmess :export_ok (List[Str|Boolean|DualVar|Ref] @message) List[Str|Boolean|DualVar|Ref];
+multi sub longmess :export_ok (List[Str|Boolean|DualVar|Ref] @message) List[Undef|Str|Boolean|DualVar|Ref|Glob];
 multi sub shortmess :export_ok (List[Str|Boolean|DualVar|Ref] @message) Str;
-multi sub shortmess :export_ok (List[Str|Boolean|DualVar|Ref] @message) List[Str|Boolean|DualVar|Ref];
+multi sub shortmess :export_ok (List[Str|Boolean|DualVar|Ref] @message) List[Undef|Str|Boolean|DualVar|Ref|Glob];

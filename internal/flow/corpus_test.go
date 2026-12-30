@@ -88,7 +88,7 @@ func runFile(path string, inc load.INC) (took time.Duration, ok bool, err error)
 	}
 	root := s.Root()
 	start := time.Now()
-	p, _ := lower(path, root, src, nil, loaded, func(string) *load.Facts { return &load.Facts{} })
+	p, _ := lower(path, root, src, nil, loaded, func(string) *load.Facts { return &load.Facts{} }, nil, nil)
 	a := solve(p, nil)
 	took = time.Since(start)
 	if a.gaveUp() {
