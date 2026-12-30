@@ -200,19 +200,49 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 	return slices.Compact(out), given
 }
 
-// byCall is whether o, which has the members of at each of the operations at, has them of what the calls of the sub give,
-// where not each run of the sub comes there: a test may keep the very call away that gives them.
+// byCall is whether o, which has the members of at each of the operations at, has them of what a sub was given, by any way
+// that it reads its arguments, where not each run of that sub comes to the operations: a test may keep the very call away
+// that gives them. The operations may be in another sub that it calls.
 func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
-	blocks := make([]blockID, len(at))
-	for i, id := range at {
-		blocks[i] = r.ops[id].block
-	}
-	b := r.blocks[blocks[0]].body
-	if r.bodies[b].code == 0 || r.always(blocks) {
+	_, given := r.whence(o, at[0], of, false)
+	if len(given) == 0 {
 		return false
 	}
-	_, given := r.whence(o, at[0], of, false)
-	return given[b]
+	type step struct {
+		body bodyID
+		past bool // whether a run may pass by what comes after
+	}
+	seen := map[step]bool{}
+	var climb func(at []OpID, past bool) bool
+	climb = func(at []OpID, past bool) bool {
+		blocks := make([]blockID, len(at))
+		for i, id := range at {
+			blocks[i] = r.ops[id].block
+		}
+		b := r.blocks[blocks[0]].body
+		past = past || !r.always(blocks)
+		if given[b] && past {
+			return true
+		}
+		if seen[step{b, past}] || r.bodies[b].code == 0 {
+			return false
+		}
+		seen[step{b, past}] = true
+		if !r.called(b) {
+			return true
+		}
+		for i := range r.ops {
+			id, op := OpID(i), &r.ops[i]
+			if op.Kind != opCall || !r.reached(op.block) {
+				continue
+			}
+			if by := r.ranBy(id, op); (by.has(0) || by.has(r.bodies[b].code)) && climb([]OpID{id}, past) {
+				return true
+			}
+		}
+		return false
+	}
+	return climb(at, false)
 }
 
 // findGivers notes who gives to each fact, which its own answer does not say.
