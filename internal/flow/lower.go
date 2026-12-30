@@ -42,6 +42,13 @@ type lowerer struct {
 
 	// compiled is the readings that are left of each node that has several, by what the names in it mean.
 	compiled map[node][]int
+	// reaching is each expression of which a word on its left takes the rest for its arguments, if it is a sub: see compiler.open.
+	reaching map[node]bool
+	// looked is what is in each node with several readings, by whether it is under a `my`.
+	looked map[struct {
+		node
+		declares bool
+	}]*found
 
 	scope *name
 	// names is the nearest of each name in scope indexed, which seek moves to where it is asked.
@@ -119,7 +126,7 @@ type lowerer struct {
 
 // lower writes down the program of root, the parse of src under loaded. facts is what is known of a module. h may stop it,
 // and what is done with the program.
-func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts, untrusted map[string]bool, compiled map[node][]int, h *halt) (*Program, [][]OpID) {
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts, untrusted map[string]bool, names *compiler, h *halt) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -137,7 +144,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		unread[u.Module] = unread[u.Module] || !u.Hints // else its names are known
 		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
-	l := &lowerer{compiled: compiled, Program: &Program{halt: h, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
+	l := &lowerer{Program: &Program{halt: h, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
@@ -206,6 +213,12 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.flagged = has("re") && flagsAsUsed.Match(src)
 	l.bodies = append(l.bodies, body{parent: none})
 	l.start(l.entry(0))
+	if names != nil {
+		if l.compiled = names.kept; len(names.open) > 0 {
+			l.reaching = map[node]bool{}
+			l.reach(root, names.open)
+		}
+	}
 	l.statements(root, 0, len(src), VoidContext, false)
 	l.stop()
 	for len(l.later) > 0 {
@@ -522,68 +535,19 @@ type mention struct {
 // mentions finds in the tree what n names. A string with code in it is searched as text; where that may be more than
 // the search finds, it names all in sight.
 func (l *lowerer) mentions(n node) mention {
-	m := mention{text: l.text(n)}
-	seen := map[node]bool{}
-	named := map[string]bool{"_": true} // without the sigil, which is another for an element
-	all := false
-	var walk func(n node, declares bool)
-	walk = func(n node, declares bool) {
-		if seen[n] {
-			return
-		}
-		seen[n] = true
-		if n.Symbol() == "bare_statement_utilize" {
-			l.imports(n)
-		}
-		declares = declares || n.Symbol() == "myattrterm" || n.Symbol() == "bare_statement_field_declaration"
-		for r := range n.Readings() {
-			block := rule(n, r) == "term ::= UNIOP block"
-			for i, c := range kids(n, r) {
-				if declares && c.Symbol() == "ASSIGNOP" {
-					declares = false
-				}
-				if !block || i > 0 {
-					walk(c, declares)
-				}
-			}
-		}
-		if n.Readings() > 0 || empty(n) {
-			return
-		}
-		s := l.text(n)
-		switch {
-		case strings.IndexByte("$@%&*", s[0]) >= 0 && n.Symbol() != "FORMRBRACK":
-			named[strings.TrimLeft(plainName(s), "$@%&*#")] = true
-			if declares {
-				m.declared = append(m.declared, n)
-			}
-		case s == "eval" || s == "evalbytes" || s == "CORE::eval" || s == "CORE::evalbytes":
-			all = true
-		case n.Symbol() == "THING" || n.Symbol() == "PMFUNC" || n.Symbol() == "FUNC" && !wordly(s) || n.Symbol() == "FORMRBRACK":
-			if strings.HasPrefix(s, "<<") {
-				from, to, ok := l.hereBody(l.at+n.Span().Start, s)
-				all = all || !ok
-				s = string(l.file[from:to])
-				m.text += s
-			} else if n.Symbol() == "PMFUNC" && strings.Contains(quoted(s).flags, "e") {
-				all = all || strings.Count(quoted(s).flags, "e") > 1 || strings.Contains(s, "#")
-			}
-			if _, ok := constantString(s); strings.Contains(s, "<<") && !ok { // code in it may open a here-document, whose body is elsewhere
-				all = true
-				m.text = string(l.file)
-			}
-			all = all || (codeIn.MatchString(s) || n.Symbol() == "FORMRBRACK") && (strings.Contains(s, "#") || evals.MatchString(s))
-			for _, x := range mentioned.FindAllStringSubmatch(s, -1) {
-				named[x[1]] = true
-			}
-		}
+	f := l.look(n, false)
+	for _, u := range f.uses {
+		l.imports(u)
 	}
-	walk(n, false)
-	if all {
+	m := mention{text: l.text(n) + f.text, declared: f.declared}
+	if f.whole {
+		m.text = string(l.file)
+	}
+	if f.all {
 		m.vars = l.inSight()
 		return m
 	}
-	for name := range named {
+	for name := range f.named {
 		for _, sigil := range "$@%" {
 			if v, ok := l.seek(string(sigil) + name); ok && v > 0 {
 				m.vars = append(m.vars, v)
@@ -592,6 +556,109 @@ func (l *lowerer) mentions(n node) mention {
 	}
 	slices.Sort(m.vars)
 	return m
+}
+
+// found is what is written in a piece of code: the names without the sigil, which is another for an element, the variables
+// that it declares, its `use` statements and the text of the here-documents that it opens. all is whether it may name any
+// variable, and whole whether a here-document may be anywhere in the file.
+type found struct {
+	named          map[string]bool
+	declared, uses []node
+	text           string
+	all, whole     bool
+}
+
+func (f *found) add(g *found) {
+	for name := range g.named {
+		f.named[name] = true
+	}
+	for _, n := range g.declared {
+		if !slices.Contains(f.declared, n) {
+			f.declared = append(f.declared, n)
+		}
+	}
+	for _, n := range g.uses {
+		if !slices.Contains(f.uses, n) {
+			f.uses = append(f.uses, n)
+		}
+	}
+	if !strings.Contains(f.text, g.text) {
+		f.text += g.text
+	}
+	f.all, f.whole = f.all || g.all, f.whole || g.whole
+}
+
+// look finds what is in n, once for a node with several readings, which many others share.
+func (l *lowerer) look(n node, declares bool) *found {
+	type key = struct {
+		node
+		declares bool
+	}
+	if f := l.looked[key{n, declares}]; f != nil {
+		return f
+	}
+	f := &found{named: map[string]bool{"_": true}}
+	if n.Readings() > 1 {
+		if l.looked == nil {
+			l.looked = map[key]*found{}
+		}
+		l.looked[key{n, declares}] = f
+	}
+	l.walked(n, declares, f)
+	return f
+}
+
+// walked adds what is in n to f.
+func (l *lowerer) walked(n node, declares bool, f *found) {
+	l.halt.step()
+	if n.Symbol() == "bare_statement_utilize" && !slices.Contains(f.uses, n) {
+		f.uses = append(f.uses, n)
+	}
+	declares = declares || n.Symbol() == "myattrterm" || n.Symbol() == "bare_statement_field_declaration"
+	for r := range n.Readings() {
+		block := rule(n, r) == "term ::= UNIOP block"
+		for i, c := range kids(n, r) {
+			if declares && c.Symbol() == "ASSIGNOP" {
+				declares = false
+			}
+			switch {
+			case block && i == 0:
+			case c.Readings() > 1:
+				f.add(l.look(c, declares))
+			default:
+				l.walked(c, declares, f)
+			}
+		}
+	}
+	if n.Readings() > 0 || empty(n) {
+		return
+	}
+	s := l.text(n)
+	switch {
+	case strings.IndexByte("$@%&*", s[0]) >= 0 && n.Symbol() != "FORMRBRACK":
+		f.named[strings.TrimLeft(plainName(s), "$@%&*#")] = true
+		if declares && !slices.Contains(f.declared, n) {
+			f.declared = append(f.declared, n)
+		}
+	case s == "eval" || s == "evalbytes" || s == "CORE::eval" || s == "CORE::evalbytes":
+		f.all = true
+	case n.Symbol() == "THING" || n.Symbol() == "PMFUNC" || n.Symbol() == "FUNC" && !wordly(s) || n.Symbol() == "FORMRBRACK":
+		if strings.HasPrefix(s, "<<") {
+			from, to, ok := l.hereBody(l.at+n.Span().Start, s)
+			f.all = f.all || !ok
+			s = string(l.file[from:to])
+			f.text += s
+		} else if n.Symbol() == "PMFUNC" && strings.Contains(quoted(s).flags, "e") {
+			f.all = f.all || strings.Count(quoted(s).flags, "e") > 1 || strings.Contains(s, "#")
+		}
+		if _, ok := constantString(s); strings.Contains(s, "<<") && !ok { // code in it may open a here-document, whose body is elsewhere
+			f.all, f.whole = true, true
+		}
+		f.all = f.all || (codeIn.MatchString(s) || n.Symbol() == "FORMRBRACK") && (strings.Contains(s, "#") || evals.MatchString(s))
+		for _, x := range mentioned.FindAllStringSubmatch(s, -1) {
+			f.named[x[1]] = true
+		}
+	}
 }
 
 // notDone stands in for the code from byte start to end of the text that is read, which is not lowered yet and may do
@@ -1019,6 +1086,7 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 		return l.last(n, ctx)
 	}
 	x, how, c := n.Child(0, 0), n.Child(0, 1).Symbol(), n.Child(0, 2)
+	outer := l.scope
 	switch how {
 	case "KW_IF", "KW_UNLESS":
 		return l.ifElse(n, c, x, node{}, how == "KW_UNLESS", ctx, value)
@@ -1031,10 +1099,12 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 		}
 	case "KW_FOR":
 		var stay []*name // only `$_` ends with the loop
-		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, l.exprs(c), func() {
-			outer := l.scope
+		list := l.exprs(c)
+		outer = l.scope // no turn clears what the list declares
+		l.foreach(n, label, []loopName{{text: "$_", at: l.at + n.Span().Start}}, list, func() {
+			in := l.scope
 			l.mayRun(func() { l.expr(x, VoidContext) })
-			for y := l.scope; y != outer; y = y.next {
+			for y := l.scope; y != in; y = y.next {
 				stay = append(stay, y)
 			}
 		}, func() {})
@@ -1044,10 +1114,20 @@ func (l *lowerer) expressionStatement(n node, label string, ctx Context, value b
 	default:
 		return l.notDoneNode(n, false, ctx)
 	}
+	l.cleared(n, outer)
 	if value { // that of a statement before it, or whatever it left behind
 		return l.unknown(n, ctx)
 	}
 	return Operand{}
+}
+
+// cleared notes that each `my` since outer, in a loop that has no block, is as new: a turn ends with it, as with a block's.
+func (l *lowerer) cleared(n node, outer *name) {
+	for y := l.scope; y != outer; y = y.next {
+		if y.v != none && !l.Program.vars[y.v].global && !l.quiet {
+			l.emit(n, Op{Kind: opDeclare, Type: one(Undef), writes: []varID{y.v}, sure: true})
+		}
+	}
 }
 
 // last lowers n, whose value is that of the sub where it is the last statement of one.
@@ -1833,7 +1913,7 @@ func (l *lowerer) imports(n node) {
 
 // words is the strings of the list n, and whether each of them is there to read, and is a name: no tag and no option.
 func (l *lowerer) words(n node) (words []string, ok bool) {
-	for _, p := range split(down(n, true)) {
+	for _, p := range l.split(down(n, true)) {
 		p = down(p, true)
 		s := l.text(p)
 		fixed, ok := constantString(s)

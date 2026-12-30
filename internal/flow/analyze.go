@@ -98,7 +98,7 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.names = c
 	byPlace := func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) }
 	slices.SortStableFunc(a.Strict, byPlace)
-	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, o.Untrusted, c.kept, h)
+	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, o.Untrusted, c, h)
 	types := newAnalysis(p, asked, questions, nil)
 	a.run, a.asked, a.list = types.run, types.asked, types.list
 	a.settle()

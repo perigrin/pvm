@@ -12,9 +12,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -534,6 +537,9 @@ var (
 		{"sub d# {\ndefer {\nV = E;\n}\nV = E if C;\nreturn 5 }\nd#();\n? W", "my $d# = 1;\nsub d# { defer { $d# = [] } return 5 }\nd#();\n? $d#", "my $d# = 1;\nmy $f# = sub { defer { $d# = V } $d# = 'a'; return };\n$f#->();\n? $d#", "my @d#;\nsub d# { try { return 1 } catch ($e) { } finally { push @d#, V } }\nd#();\n? $d#[0]", "my $d# = 1;\nsub d# { defer { $d# = {} } eval { return 1 }; return $d# }\nmy $e# = d#();\n? $d#\n? $e#",
 			"my $d# = sub {\ndefer { poke(V) }\nV = E;\nreturn };\n$d#->();\n? W", "sub d# {\ntry {\nV = E;\nreturn 1 } catch ($e) { } finally {\nV = E;\n} }\nd#();\n? W",
 			"sub d# { defer { V = E } goto &two }\nV = d#(V, E);\n? W", "for my $e# (1, 2) {\ndefer { V = E }\neval { V = E; last if C };\nV = E;\n}\n? W", "sub d# {\ndefer { V = E }\nfor my $e# (1, 2) { eval { return 1 if C }; return V }\n}\nV = d#();\n? W"},
+		{"my $q# = E for A;\n? $q#", "V = E, my $q# = E while C;\n? $q#", "my ($q#, @q#) = (E, E) until C;\n? $q#\n? $q#[0]", "do { V = E } while (my $q# = C);\n? $q#", "1 while (my $q# = C);\n? $q#", "1 for (my $q# = E);\n? $q#",
+			"my $q# = E if C;\n? $q#", "my $q# = E unless C;\n? $q#", "my $r#;\n$r# = \\(my $q# = E) for 1;\n$q# = E;\n? $q#\n? $$r#", "my %q# = (k => E) for 1;\n? $q#{k}", "sub q# { my $q# = E for 1; $q# }\nV = q#();\n? W", "(my $q# = E) || last for 1, 2;\n? $q#"},
+		{"use Unread 'u#';\nV = !u# - 1;\n? W", "use Unread 'u#';\nV = u# - 1;\n? W", "use Unread 'u#';\nmy @u# = (u# - 1, E);\n? $u#[0]\n? $u#[1]", "use Unread 'u#';\nV = 2 + u# + 1 . 'x';\n? W", "use Unread 'u#';\nV = E if u# - 1 && C;\n? W", "use Unread 'u#';\nV = [E, !u# *2, 1];\n? W->[1]"},
 		{"my @q# = (E);\nfor my $e# (@q#) {\n? $e#\npush @q#, E if @q# < 4;\n}\nV = $q#[2];\n? W", "my @q# = (E);\nmy $r# = \\@q#;\nfor my $e# (@$r#) {\nV = $e#;\npush @$r#, E if @q# < 4;\n}\n? $q#[2]\n? W", "my @q# = (V);\nfor my $e# (@q#) {\nunshift @q#, E if @q# < 4;\n}\n? $q#[2]",
 			"my $q# = [V];\nsub more# { push @$q#, E if @$q# < 4 }\nfor my $e# (@$q#) {\nmore#();\nV = $e#;\n}\n? $q#->[2]\n? W", "my @q# = (V, E);\nfor my ($e#, $f#) (@q#) {\n? $f#\n$q#[@q#] = E if @q# < 5;\n}\n? $q#[4]"},
 		{"my $w#;\nsub w# { $w# = wantarray; E }\nV = do { try { w#() } catch ($e) { } };\n? $w#", "my $w#;\nsub w# { $w# = wantarray; E }\nV = do { V = E; w#(); sub u# { } };\n? $w#\n? W", "my $w#;\nsub w# { $w# = wantarray; E }\nV = [do { ::w#(); package main; }];\n? $w#", "my $w#;\nsub w# { $w# = wantarray; E }\nV = [do { w#(); sub u# { } }];\n? $w#\n? W", "my $w#;\nsub w# { $w# = wantarray; E }\nsub u# { package main { w#() } }\nV = u#();\n? $w#\n? W",
@@ -1019,4 +1025,62 @@ func TestCountsAgainstPerl(t *testing.T) {
 		}
 		t.Logf("%s: %d lists alike, %d by the value", perl, alike, len(item))
 	}
+}
+
+// TestMethodWordsAgainstPerl: a word, a name that may be a class, and what is after it, under all that says which call perl
+// makes of them. A sub gives a number and a method an array, so a reading that perl does not take shows.
+func TestMethodWordsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	dir := files(t, map[string]string{"RdE.pm": "package RdE; sub mine { 1 } package Cls; sub ok { [] } sub mm { [] } 1;\n"})
+	defer func(was load.INC) { readFrom = was }(readFrom)
+	readFrom = load.INC{Include: []string{dir}, Cwd: dir}
+	t.Setenv("PERL5LIB", dir)
+	each := make(chan string)
+	go func() {
+		defer close(each)
+		for _, before := range []string{"", "use RdE; ", "use strict; ", "use strict; use RdE; ", "use RdE; use v5.36; no strict; ", "use RdE; no feature 'indirect'; ", "package My; ", "use RdE; package My; ", "use Unread 'bar'; ", "sub Cls { 2 } ", "use Unread 'Cls'; "} {
+			for _, sub := range []string{"", "sub mm { 1 } ", "sub mm($$) { 1 } ", "sub mm($) { 1 } "} {
+				for _, class := range []string{"Cls", "foo::", "CORE", "Regexp", "Foo", "$c"} {
+					for _, after := range []string{"", "(1)", " (1)", "(1) || 'a'", " (1) ? 5 : 6", " -1", " 1 . 'a'", " 1, 2", ", 2", "(1), 2", " || 2", " && 'a'", " . 'x'", " -1, 2", " ? 5 : 6", " (1) . 'a' eq 'a'", " or 1"} {
+						each <- before + "sub UNIVERSAL::mm { [] } my $c = 'Cls'; " + sub + "my @r = (mm " + class + after + ");\n#? $r[0]\n#? $r[-1]\nmy $r = mm " + class + after + ";\n#? $r\n"
+					}
+				}
+			}
+		}
+	}()
+	var wait sync.WaitGroup
+	var ran, took atomic.Int64
+	for range runtime.GOMAXPROCS(0) {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for src := range each {
+				for _, perl := range strings.Split(perls, ":") {
+					narrow, n := against(t, perl, src)
+					ran.Add(int64(n))
+					for _, s := range narrow {
+						t.Errorf("%s: %s\n%s", perl, s, src)
+					}
+					if n == 0 {
+						continue
+					}
+					a, _ := Analyze("program.pl", []byte(src), cache, readFrom)
+					if a == nil {
+						continue
+					}
+					took.Add(1)
+					for _, d := range slices.Concat(a.Diagnostics, a.Strict) {
+						if d.Severity == source.Error {
+							t.Errorf("%s takes what is refused: %s\n%s", perl, d.Message, src)
+						}
+					}
+				}
+			}
+		}()
+	}
+	wait.Wait()
+	t.Logf("%d answers of perl, %d programs that it takes", ran.Load(), took.Load())
 }

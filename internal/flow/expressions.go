@@ -90,6 +90,8 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 	}
 	rs := l.readings(n)
 	switch {
+	case l.reaching[n]:
+		return l.notDoneNode(n, false, ctx)
 	case n.Readings() == 0:
 		return l.leaf(n, ctx)
 	case len(rs) == 1:
@@ -120,6 +122,42 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 		l.forks[n] = arms
 	}
 	return l.choice(n, arms, ctx)
+}
+
+// reach fills l.reaching below n, and is whether a word in open that no bracket and no `and` or `or` closes in is in n.
+func (l *lowerer) reach(n node, open map[int]bool) bool {
+	in := false
+	for r := range n.Readings() {
+		text, k := rule(n, r), kids(n, r)
+		if text == "term ::= BAREWORD" {
+			return open[n.Span().Start]
+		}
+		if kindOf(text) == aCall && open[n.Span().Start] {
+			l.reaching[n] = true
+			return true
+		}
+		on := false
+		for i, x := range k {
+			if !l.reach(x, open) {
+				continue
+			}
+			switch last := i == len(k)-1; {
+			case text == aChoice && i == 2: // up to the colon
+			case last:
+				on = true
+			case strings.HasPrefix(n.Symbol(), "term") || strings.HasSuffix(n.Symbol(), "opchain") || n.Symbol() == "listexpr":
+				if last := k[len(k)-1].Symbol(); !closes(last) {
+					l.reaching[n], on = true, true
+				}
+			}
+		}
+		in = in || on && text != "expr ::= expr ANDOP expr" && text != "expr ::= expr OROP expr"
+	}
+	return in
+}
+
+func closes(symbol string) bool {
+	return strings.HasSuffix(symbol, "_CLOSE") || symbol == "PERLY_SEMICOLON"
 }
 
 // readings is the readings of n that count: those that no declaration rules out, one of those that say the same.
@@ -618,9 +656,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		case 3: // FUNC()
 			return l.function(n, l.text(k[0]), nil, ctx)
 		case 4:
-			return l.function(n, l.text(k[0]), split(k[2]), ctx)
+			return l.function(n, l.text(k[0]), l.split(k[2]), ctx)
 		}
-		return l.function(n, l.text(k[0]), split(k[1]), ctx)
+		return l.function(n, l.text(k[0]), l.split(k[1]), ctx)
 	case "term ::= UNIOP block":
 		if l.text(k[0]) == "eval" {
 			return l.scoped(n, func() Operand { return l.eval(n, k[1], ctx) })
@@ -632,7 +670,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			args = k[3]
 			if at := block.Span().End; name == "sort" && wordly(l.text(block)) && at < len(l.src) && l.src[at] == '(' {
 				// sort(f(1), 2) sorts what f gives. The chart reads f as the comparison: this works round issue 30c2ba1c.
-				all := split(down(args, false))
+				all := l.split(down(args, false))
 				x := l.call(n, l.exprs(all[0]), ListContext, l.text(block))
 				return l.sorted(n, append([]Operand{x}, l.each2(all[1:])...), ctx)
 			}
@@ -643,11 +681,11 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		return l.made(n, one(Boolean))
 	case "listop ::= LSTOPSUB startanonsub block optlistexpr":
 		code := result(l.emit(n, Op{Kind: opNew, Name: "sub", Type: one(CodeRef), site: l.sub(k[2], false)}))
-		return l.callBy(n, l.text(k[0]), []Operand{code}, split(k[3]), ctx)
+		return l.callBy(n, l.text(k[0]), []Operand{code}, l.split(k[3]), ctx)
 	case "term ::= NOAMP optlistexpr", "term ::= UNIOPSUB term", "term ::= UNIOPSUB":
 		var args []node
 		if len(k) == 2 {
-			args = split(down(k[1], true))
+			args = l.split(down(k[1], true))
 		}
 		return l.callBy(n, l.text(k[0]), nil, args, ctx)
 	case "term ::= amper", "amper ::= PERLY_AMPERSAND indirob", "amper ::= PRIVATEREF", "term ::= amper PERLY_PAREN_OPEN PERLY_PAREN_CLOSE",
@@ -660,7 +698,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		if len(k) > 2 && !is(down(k[0], false), "amper ::= PERLY_AMPERSAND indirob") {
 			var args []node
 			if len(k) == 4 {
-				args = split(down(k[2], true))
+				args = l.split(down(k[2], true))
 			}
 			return l.callBy(n, l.text(k[0]), nil, args, ctx)
 		}
@@ -812,20 +850,28 @@ func (l *lowerer) listOf(n node, args []Operand, ctx Context) Operand {
 }
 
 // split is the parts of n between its commas.
-func split(n node) []node {
+func (l *lowerer) split(n node) []node {
 	n = down(n, false)
+	if l.reaching[n] {
+		return []node{n}
+	}
 	if n.Readings() == 0 && n.Symbol() != "" && !empty(n) {
 		return []node{n}
 	}
 	if empty(n) {
 		return nil
 	}
-	if is(n, "listexpr ::= listexpr PERLY_COMMA term", "listexpr ::= listexpr PERLY_COMMA") {
-		out := split(n.Child(0, 0))
-		if n.Children(0) == 3 {
-			out = append(out, n.Child(0, 2))
+	if rs := l.left(n); len(rs) == 1 {
+		switch rule(n, rs[0]) {
+		case "listexpr ::= listexpr PERLY_COMMA term", "listexpr ::= listexpr PERLY_COMMA":
+			out := l.split(n.Child(rs[0], 0))
+			if n.Children(rs[0]) == 3 {
+				out = append(out, n.Child(rs[0], 2))
+			}
+			return out
+		case "listexpr ::= term":
+			return l.split(n.Child(rs[0], 0))
 		}
-		return out
 	}
 	return []node{n}
 }
@@ -833,7 +879,7 @@ func split(n node) []node {
 // exprs lowers n, the parts of a list, each for as many values as it gives.
 func (l *lowerer) exprs(n node) []Operand {
 	var out []Operand
-	for _, p := range split(down(n, true)) {
+	for _, p := range l.split(down(n, true)) {
 		out = append(out, l.expr(p, ListContext))
 	}
 	return out
@@ -1009,6 +1055,10 @@ func (l *lowerer) testOf(name string) (keep [2]Members, stops int) {
 // cond lowers n as a test and ends the block with it: it goes on in yes where n holds, and in no where it fails.
 func (l *lowerer) cond(n node, yes, no blockID) {
 	n = down(n, true)
+	if l.reaching[n] {
+		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.expr(n, ScalarContext)}, Keep: truth, runs: runsObject}), yes, no)
+		return
+	}
 	from := len(l.values)
 	if n.Readings() == 1 {
 		k := kids(n, 0)
@@ -1166,7 +1216,7 @@ func (l *lowerer) asks(n node) (name string, keep [2]Members, arg node, ok bool)
 	if len(k) == 4 {
 		arg = k[2]
 	}
-	if len(split(arg)) != 1 {
+	if len(l.split(arg)) != 1 {
 		return "", keep, node{}, false
 	}
 	name = strings.TrimPrefix(l.text(k[0]), "CORE::")
@@ -1347,7 +1397,7 @@ var refDeclared = regexp.MustCompile(`^(?:(?:my|our|state)\b[^\\]*|local\b[\s(]*
 
 // renames is whether something in to gets another name for what is there: `\my $x = \$y`.
 func (l *lowerer) renames(to node) bool {
-	parts := split(down(to, true))
+	parts := l.split(down(to, true))
 	if len(parts) > 1 {
 		return slices.ContainsFunc(parts, l.renames)
 	}
@@ -1383,7 +1433,7 @@ func (l *lowerer) assign(n, to node, op string, from node, ctx Context) Operand 
 	}
 	switch op {
 	case "=":
-		if slices.ContainsFunc(split(down(to, true)), l.choosesList) {
+		if slices.ContainsFunc(l.split(down(to, true)), l.choosesList) {
 			return l.notDoneNode(n, false, ctx)
 		}
 		if l.takesList(to) {
@@ -1638,7 +1688,7 @@ func (l *lowerer) assignList(n, to, from node) (Operand, []Operand) {
 
 func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Operand) {
 	late := false // an item is a variable that was just written: perl may copy it once a target before it is written
-	for i, p := range split(down(from, true)) {
+	for i, p := range l.split(down(from, true)) {
 		if i < len(items) && writesOne.MatchString(l.text(p)) {
 			s := l.operand(items[i])
 			late = late || len(s.vars)+len(s.refs) > 0
@@ -1722,11 +1772,11 @@ func (l *lowerer) targets(n node) []node {
 			if t.Children(0) == 2 {
 				return nil
 			}
-			return split(down(t.Child(0, 1), true))
+			return l.split(down(t.Child(0, 1), true))
 		}
 		return []node{n}
 	}
-	parts := split(n)
+	parts := l.split(n)
 	if len(parts) == 1 && down(parts[0], true) == n {
 		return parts
 	}
@@ -1747,7 +1797,7 @@ func (l *lowerer) my(n node, how string, what node, ctx Context) Operand {
 	if t.Readings() == 1 && t.Symbol() == "myterm" {
 		parts = nil
 		if t.Children(0) == 3 {
-			parts = split(down(t.Child(0, 1), true))
+			parts = l.split(down(t.Child(0, 1), true))
 		}
 	}
 	for _, p := range parts {
@@ -1866,11 +1916,11 @@ func (l *lowerer) reference(n, what node, ctx Context) Operand {
 	parts, several := []node{inner}, false
 	switch {
 	case is(inner, "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE"):
-		parts = split(down(inner, true))
+		parts = l.split(down(inner, true))
 		several = len(parts) != 1 || l.plural(parts[0])
 	case inner.Readings() == 1 && inner.Symbol() == "myattrterm":
 		if t := down(inner.Child(0, 1), false); is(t, "myterm ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE") {
-			parts, several = split(down(t.Child(0, 1), true)), true
+			parts, several = l.split(down(t.Child(0, 1), true)), true
 			l.expr(inner, ListContext)
 		}
 	}
@@ -1957,6 +2007,9 @@ func (l *lowerer) lendsOf(s stands) []varID {
 // single is whether n is known to give one scalar in a list too.
 func (l *lowerer) single(n node) bool {
 	n = down(n, false)
+	if l.reaching[n] {
+		return false
+	}
 	if n.Readings() == 1 && n.Children(0) == 1 {
 		n = n.Child(0, 0)
 	}
@@ -2310,7 +2363,7 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 	case b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD"):
 		l.expr(b, ScalarContext)
 	}
-	x := l.function(n, name, split(down(args, true)), ctx)
+	x := l.function(n, name, l.split(down(args, true)), ctx)
 	if h := l.text(b); h != "STDOUT" && h != "STDERR" || l.redirects {
 		l.printed(n)
 	}

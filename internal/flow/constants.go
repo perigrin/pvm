@@ -258,14 +258,14 @@ func (l *lowerer) pragma(how, module string, list node) {
 		if how != "use" || l.quiet {
 			return
 		}
-		parts := split(down(list, true))
+		parts := l.split(down(list, true))
 		all := len(parts) == 1
 		if all {
 			hash := down(parts[0], true)
 			if !is(hash, "anonymous ::= HASHBRACK optexpr PERLY_BRACE_CLOSE") {
 				return
 			}
-			parts = split(hash.Child(0, 1))
+			parts = l.split(hash.Child(0, 1))
 		}
 		for i := 0; i+1 < len(parts) && (all || len(parts) == 2); i += 2 {
 			name := l.text(down(parts[i], true))

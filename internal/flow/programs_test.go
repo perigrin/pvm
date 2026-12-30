@@ -98,7 +98,7 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 		}
 		return &load.Facts{}
 	}
-	p, asked := lower(path, s.Root(), src, questions, loaded, facts, nil, compile(s.Root(), src, loaded, facts, nil).kept, nil)
+	p, asked := lower(path, s.Root(), src, questions, loaded, facts, nil, compile(s.Root(), src, loaded, facts, nil), nil)
 	return p, asked, nil
 }
 

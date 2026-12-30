@@ -47,7 +47,7 @@ func (c *compiler) callParts(n node, r int, text string) (name string, args []no
 // call checks a call of a sub by name.
 func (c *compiler) call(n node, r int, text string) {
 	name, args, amper := c.callParts(n, r, text)
-	if name == "" {
+	if name == "" || name == "CORE" && c.classCORE(n) {
 		return
 	}
 	c.nameSub(n.Child(r, 0), name)
@@ -61,6 +61,10 @@ func (c *compiler) call(n node, r int, text string) {
 	d, ok := c.declaredSub(name, at)
 	if !handle && !c.quoted[n] && (!ok || !amper && d.proto == "" && slices.ContainsFunc(c.unread(name, -1, at), func(u load.Unread) bool { return u.Name != "" && !u.Supplied })) {
 		c.undeclared(n, name)
+	}
+	if n.Children(r) == 2 && c.class[n.Child(r, 1).Span().Start] {
+		c.open[n.Span().Start] = true // the tree has no reading of the method's call
+		return
 	}
 	if amper || c.fitsPrototype(name, n, args) {
 		c.fitsDeclared(name, n, args, amper, amper && n.Children(r) == 1)
@@ -469,6 +473,9 @@ func (c *compiler) bareWord(n node) {
 	if _, ok := c.declaredSub(word, at); ok {
 		return
 	}
+	if c.classCORE(n) {
+		return
+	}
 	c.undeclared(n, word)
 	if c.strict.subs && !c.globs[n] {
 		c.report(source.Diagnostic{StartByte: uint32(at), EndByte: uint32(n.Span().End), Severity: source.Error, Code: source.CodeStrictSubs,
@@ -648,8 +655,15 @@ func (c *compiler) weigh(n node, r int) {
 		f.contradicts = f.contradicts || c.noHandle(c.text(n.Child(r, 0))) // `return $x * $y`
 	}
 	_, _, _, handle := c.slot(n, r)
+	as, class, _, method, several := c.method(n, r)
+	f.contradicts = f.contradicts || method && c.beyond(as, class)
+	handle = handle || method
 	for s := range n.Readings() {
-		if op, word, next, ok := c.slot(n, s); ok {
+		op, word, next, ok := c.slot(n, s)
+		if !ok && !several { // `new Cls || die`
+			op, word, next, ok, _ = c.method(n, s)
+		}
+		if ok {
 			takes, known := c.takesHandle(op, word, next)
 			f.undecided = f.undecided || !known
 			if !known {
@@ -658,7 +672,7 @@ func (c *compiler) weigh(n node, r int) {
 				f.alone = sure && call && strings.HasPrefix(op.Symbol(), "METHCALL")
 				f.bare = f.alone && c.bare(word)
 			}
-			f.contradicts = f.contradicts || known && takes != handle
+			f.contradicts = f.contradicts || known && takes != handle && !several
 			if !known && !handle && strings.HasPrefix(op.Symbol(), "METHCALL") {
 				f.object = c.pkg + " " + c.text(word)
 			}
@@ -674,27 +688,98 @@ func (c *compiler) weigh(n node, r int) {
 	}
 }
 
+// beyond is whether what is after word, a class, is no call of op: `new Foo(1) || 2` gives the method what the parentheses
+// hold, and `new Foo:: (1) || 2` gives it all.
+func (c *compiler) beyond(op, word node) bool {
+	after := c.src[word.Span().End:]
+	if strings.HasSuffix(c.text(word), "::") && len(after) > 0 && after[0] != '(' {
+		return op.Symbol() == "METHCALL"
+	}
+	return op.Symbol() == "METHCALL0" && opensParen.Match(after)
+}
+
+// method is the call of a method that reading r of n starts with, as slot gives it. several is whether that hangs on
+// which reading of a node in it is taken.
+func (c *compiler) method(n node, r int) (op, word, next node, ok, several bool) {
+	for n.Readings() > 0 && n.Children(r) > 0 {
+		if strings.HasPrefix(rule(n, r), "listop ::= METHCALL") {
+			op, word, next, ok = c.slot(n, r)
+			return op, word, next, ok, false
+		}
+		if n, r = n.Child(r, 0), 0; n.Readings() > 1 {
+			return op, word, next, false, true
+		}
+	}
+	return op, word, next, false, false
+}
+
+// methodsOff is whether perl may read name, a declared sub's, as a call of the sub whatever is after it: `use v5.36` turns
+// the feature `indirect` off. Where the text before at only names a feature, both are left.
+func (c *compiler) methodsOff(name string, at int) bool {
+	_, sub := c.declaredSub(name, at)
+	return sub && featured.Match(c.src[:at])
+}
+
+var featured = regexp.MustCompile(`\bfeature\b|\b(?:use|no)\s+v?5\.0?(?:3[5-9]|[4-9]\d)`)
+
+// takesClass is whether perl takes the word s, at at and after name, for the class of whose method that is, and whether
+// that is known.
+func (c *compiler) takesClass(name, s string, at int) (takes, known bool) {
+	d, sub := c.declaredSub(s, at)
+	sub = sub && !d.maybe
+	if strings.HasSuffix(s, "::") || !sub && everyPackage[s] {
+		return true, !c.methodsOff(name, at)
+	}
+	if sub {
+		return false, true
+	}
+	if slices.ContainsFunc(c.loaded.Defined, func(d load.Decl) bool {
+		return d.Pos <= at && strings.HasPrefix(d.Name, s+"::")
+	}) {
+		return true, !c.methodsOff(name, at)
+	}
+	if _, isNew := c.declaredSub(name, at); isNew {
+		unnamed := c.unnamed(s, at)
+		return !unnamed, unnamed
+	}
+	return true, !c.gap(s, -1, at)
+}
+
+// classCORE is whether perl reads n, a word or a call by name, as the class of the method that the word before names. The
+// tree has CORE as no class, so what is around it is not read.
+func (c *compiler) classCORE(n node) bool {
+	at := n.Span().Start
+	m := wordBefore.FindSubmatch(c.src[:at])
+	if m == nil || !c.classIn(string(m[1]), n) || c.text(n)[:4] != "CORE" {
+		return false
+	}
+	c.class[at], c.open[at] = true, true
+	return true
+}
+
+// classIn is whether a call of the sub name, whose arguments start with the node arg, is one of a method, for certain.
+func (c *compiler) classIn(name string, arg node) bool {
+	for arg.Readings() == 1 && arg.Children(0) > 0 {
+		arg = arg.Child(0, 0)
+	}
+	if arg.Readings() > 0 || arg.Symbol() != "BAREWORD" && c.text(arg) != "CORE" || fatComma.Match(c.src[arg.Span().End:]) {
+		return false
+	}
+	at := arg.Span().Start
+	d, sub := c.declaredSub(name, at)
+	takes, known := c.takesClass(name, c.text(arg), at)
+	return sub && !strings.HasPrefix(strings.TrimLeft(d.proto, "; "), "*") && takes && known
+}
+
 // takesHandle is whether perl takes word, after op and before next, for a handle, or the object of `new Foo`, and not for
 // a call, as its toke.c decides; known is false where that turns on what was not read.
 func (c *compiler) takesHandle(op, word, next node) (takes, known bool) {
 	s, at := c.text(word), word.Span().Start
+	if strings.HasPrefix(op.Symbol(), "METHCALL") {
+		return c.takesClass(c.text(op), s, at)
+	}
 	d, sub := c.declaredSub(s, at)
 	sub = sub && !d.maybe
-	if strings.HasPrefix(op.Symbol(), "METHCALL") {
-		if sub {
-			return false, true
-		}
-		if slices.Contains(c.loaded.Loaded, s) && slices.ContainsFunc(c.loaded.Defined, func(d load.Decl) bool {
-			return d.Pos <= at && strings.HasPrefix(d.Name, s+"::")
-		}) {
-			return true, true
-		}
-		if _, isNew := c.declaredSub(c.text(op), at); isNew {
-			unnamed := c.unnamed(s, at)
-			return !unnamed, unnamed
-		}
-		return true, !c.gap(s, -1, at)
-	}
 	name := strings.TrimPrefix(c.text(op), "CORE::")
 	opens := word.Span().End < len(c.src) && c.src[word.Span().End] == '('
 	switch after := next.Span().Start; {
@@ -729,7 +814,8 @@ func (c *compiler) likely(op, word node) (call, sure bool) {
 	if _, isNew := c.declaredSub(c.text(op), at); !isNew {
 		return false, true
 	}
-	return !c.mentions(s, at), true
+	named := c.mentions(s, at)
+	return !named, !named || !c.methodsOff(c.text(op), at)
 }
 
 // bare is whether nothing before word loads anything, read or not.
@@ -742,6 +828,29 @@ func (c *compiler) mentions(name string, at int) bool {
 	name = regexp.QuoteMeta(strings.TrimSuffix(name, "::"))
 	return regexp.MustCompile(`\bpackage\s+` + name + `\b|\b(?:use|require)\s+` + name + `\b|\b` + name + `(?:::|\s*->)|['"]` + name + `['"]`).Match(c.src[:at])
 }
+
+// startsArgument is whether src, after a word, goes on with what is an argument after a list operator, and an operator
+// after a term. shortcut: not where that depends on the text to come, as a pattern or a glob from `/` or `<` does; to find
+// these, parse the file with the word as a sub.
+func startsArgument(src []byte) bool {
+	m := operatorAfter.FindSubmatch(src)
+	if m == nil {
+		return false
+	}
+	switch op := string(m[1]); op[0] {
+	case '~', '.':
+		return true
+	default:
+		return op != "->" && op != "**" && op != "&&" && op[len(op)-1] != '='
+	}
+}
+
+// wordBefore is the word that the text before another ends with.
+var wordBefore = regexp.MustCompile(`([\w:']+)\s+$`)
+
+var opensParen = regexp.MustCompile(`^(?:\s|#.*\n)*\(`)
+
+var operatorAfter = regexp.MustCompile(`^(?:\s|#.*\n)*(~|\.\d|->|\*\*|&&|[-+*%&]=?)`)
 
 // noHandle is whether the builtin op takes none.
 func (c *compiler) noHandle(op string) bool {
@@ -852,6 +961,13 @@ var plainTokens = map[string]bool{
 	"PERLY_PLUS": true, "PERLY_MINUS": true, "PERLY_EXCLAMATION_MARK": true, "PERLY_QUESTION_MARK": true, "PERLY_COLON": true,
 	"PERLY_EQUAL_SIGN": true, "ASSIGNOP": true, "CHRELOP": true, "NCRELOP": true, "CHEQOP": true, "NCEQOP": true, "POSTINC": true, "POSTDEC": true,
 	"PREINC": true, "PREDEC": true, "ANDAND": true, "OROR": true, "DORDOR": true, "ANDOP": true, "OROP": true, "NOTOP": true,
+}
+
+// everyPackage is the packages that perl has before it reads any file.
+var everyPackage = map[string]bool{
+	"CORE": true, "CORE::GLOBAL": true, "DB": true, "DynaLoader": true, "Exporter": true, "IO": true, "IO::File": true, "IO::Handle": true,
+	"Internals": true, "PerlIO": true, "PerlIO::Layer": true, "Regexp": true, "Tie": true, "Tie::Hash": true, "Tie::Hash::NamedCapture": true,
+	"UNIVERSAL": true, "builtin": true, "constant": true, "main": true, "mro": true, "re": true, "utf8": true, "version": true,
 }
 
 // startPackages are the packages that perl has before it reads a file, or once it has read one of those that plainUse

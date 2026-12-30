@@ -49,6 +49,8 @@ type compiler struct {
 	globs  map[node]bool    // the words that name a glob or a handle, which strict allows
 	whole  map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
 	kept   map[node][]int   // the readings that are left, where there are several
+	open   map[int]bool     // the bytes of the words that take what follows for arguments, if a module that was not read has a sub of the name
+	class  map[int]bool     // the bytes of the words CORE that perl reads as a class
 	brings map[int][]string // what the import lists of the statement that ends at a byte name
 	partly map[int]bool     // whether more is in them, which is worked out as it runs
 	passed map[node]bool    // the nodes that are nested in too many readings
@@ -132,7 +134,7 @@ func compile(root node, src []byte, loaded *load.Result, facts func(module strin
 	c := &compiler{src: src, root: root, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
 		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{}, other: map[int]*load.Unread{},
-		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
+		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, open: map[int]bool{}, class: map[int]bool{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
 		xs: map[string]bool{}, named: map[node]naming{}, declares: map[node]Symbol{}, never: map[node]bool{}}
 	for _, d := range loaded.Decls {
 		name := "&" + d.Name
@@ -233,10 +235,15 @@ func (c *compiler) walk(n node) {
 		if op, word, next, ok := c.slot(n, 0); ok && len(c.weighing) > 0 {
 			f := c.weighing[len(c.weighing)-1]
 			if takes, known := c.takesHandle(op, word, next); known {
-				f.contradicts = f.contradicts || !takes
+				f.contradicts = f.contradicts || !takes || c.beyond(op, word)
 			} else if call, sure := c.likely(op, word); call && sure {
 				f.unlikely, f.alone, f.bare = true, true, c.bare(word)
+			} else {
+				f.contradicts = f.contradicts || c.beyond(op, word)
 			}
+		}
+		if len(c.weighing) > 0 && rule(n, 0) == "term ::= NOAMP optlistexpr" && c.classIn(c.text(n.Child(0, 0)), n.Child(0, 1)) {
+			c.contradict() // `my $r = f Foo, 1` in a list
 		}
 		c.visit(n, 0)
 		return
@@ -354,6 +361,9 @@ func (c *compiler) visit(n node, r int) {
 		c.children(n, r)
 		c.nameInToken(n)
 		if text == "term ::= BAREWORD" {
+			if s := c.text(n); startsArgument(c.src[n.Span().End:]) && !startsWith[s] && c.gap(s, -1, n.Span().Start) {
+				c.open[n.Span().Start] = true
+			}
 			c.bareWord(n)
 		}
 	}

@@ -177,14 +177,16 @@ it where all its calls are known. `arity.go` has the calls that a signature refu
 another number of values than their place takes. `texts.go` has every text of these reports. What rests on the
 undef that a package variable has from the start (`started` in `why.go`) is a note, as code that reads the file may have
 given it a value. Nine of the 37 programs in `testdata/programs.md` that ask for a
-report do not have it: `a method called on undef`, `a method called on a lookup that may find nothing`, `a method called on
-a plain reference`, `a method that no class has` and `a method that one of two classes does not have` need method calls,
-`a constructor given a name it does not know` the parameters of a `class`, and `an object whose text is a reference` and
-`an overload that breaks its operator's contract is an error perl does not report` overloads, which are all not read yet;
-`localtime after => gives nine values` needs the number of the values, of which `CORE.tpm` says only that it is a list.
+report do not have it. Eight are due as soon as what they need is read: method calls for `a method called on undef`, `a
+method called on a lookup that may find nothing`, `a method called on a plain reference`, `a method that no class has` and
+`a method that one of two classes does not have`, the parameters of a `class` for `a constructor given a name it does not
+know`, and overloads for `an object whose text is a reference` and `an overload that breaks its operator's contract is an
+error perl does not report`. `localtime after => gives nine values` is a gap: `CORE.tpm` says only that it is a list.
 
 Known gaps, where perl complains, or a value goes astray, and nothing is said:
 
+- where a sub of a module that was not read may take a `/` or a `<` after its name for the start of a pattern or a glob:
+  `FOO / 2` is read as a division. Before `+`, `-`, `*`, `%`, `&` and `~` what may be its arguments is any value;
 - of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
   string that is no number, as `CORE.tpm` says of these only that they take a list;
 - `$w *= 2` and `"abc" & 10`, and `-e`, `readline`, `require`, `eval` and `print {$u}` with an undef;
@@ -212,7 +214,8 @@ bare word `C` after `BEGIN { no strict 'refs'; *{"::C"} = sub () { 1 } }`, whose
 `BEGIN { package Q; *main::x = \my $y }`, which declares it as an import does. They are among those for which strict errors are
 held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl takes for a name.
 
-Another false one of both: `sub f($$) {} f CORE;`, where perl takes `CORE` for a class. The parse has no such reading of that word.
+`f CORE` is `CORE->f`, as perl always has that package; the parse has no such reading, so `flow` reads nothing of what
+is around it. `TestMethodWordsAgainstPerl` holds each sub, class and rest of a call against perl.
 
 `TestCarriedOver`, with `TestCarriedOverNames`, holds what was found true of the reports of `internal/infer`. Add yours
 there, with what perl says.
@@ -224,7 +227,8 @@ declaration rules out (`compiler.kept`), and `several.go` compares them once the
 what perl refuses of it, and what it gives. Where these are known and the same, one is taken (`Analysis.settled`); where
 they are known to differ, the report `ambiguous` says in what; else none is taken and nothing is said. `Analysis.CST` is
 the parse as one tree, in which a node that no reading was taken for has no children. That nothing shows a package `Foo`
-for `ok Foo (1)` is enough to take the call, but not to rule the other out, so no report rests on it.
+for `ok Foo (1)` is enough to take the call, but not to rule the other out, so no report rests on it. A reading that is
+taken takes the note `ambiguous` with it: over the generated programs about 290 notes of `internal/infer` have none here.
 
 Known gaps: that two readings differ in the operands that are refused is not seen yet, as no operand is checked; and in
 more than 64 nested combinations no reading is taken around the innermost ones either.

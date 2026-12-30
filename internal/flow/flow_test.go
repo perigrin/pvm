@@ -125,7 +125,7 @@ func TestConstants(t *testing.T) {
 
 // TestReadings: where nothing says which reading perl takes, what follows holds for each.
 func TestReadings(t *testing.T) {
-	src := "my ( $x, $y ) = ( 1, 1 );\nuse feature 'indirect';\nmy $o = new Foo::Bar( [ $x = 'a' ] );\n#: $x  Str\n#: $y  Int"
+	src := "my ( $x, $y ) = ( 1, 1 );\nsub ok { 1 }\nsub f { 1 }\nmy $o = ok f [ $x = 'a' ];\n#: $x  Str\n#: $y  Int"
 	p, _, err := program("program.pl", []byte(src), cache, load.INC{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -582,7 +582,7 @@ func TestConstantSubs(t *testing.T) {
 		"one that writes":   "my $why;\nsub check :prototype() { $why = 'bad'; 0 }\nif ( !check() ) { my $w = $why;\n#: $w  Undef | Str\n}",
 		"one with more":     "sub A :prototype() { no warnings; 'x'; 3 }\nmy $x = 1;\n$x = [] if !A;\n#: $x  Int",
 		"a my of a test":    "my $x = 'a' if @ARGV;\n@ARGV && ( my $y = 1 );\nmy $f = sub {\n#: $x  Undef | Str\n#: $y  Undef | Int\n};",
-		"a my for a list":   "my $x = 1;\nmy $x = 'a' for @ARGV;\n#: $x  Undef | Str\nmy $f = sub {\n#: $x  Undef | Str\n};",
+		"a my for a list":   "my $x = 1;\nmy $x = 'a' for @ARGV;\n#: $x  Undef\nmy $f = sub {\n#: $x  Undef | Str\n};",
 		"a my in a closure": "my $x = 'a' if 0;\n1 || ( my $y = 1 );\nmy $z = 1 if 1;\nmy $f = sub {\n#: $x  Undef\n#: $y  Undef\n#: $z  Undef | Int\n};",
 		"a my left out":     "my $x if 0;\n#: $x  Undef",
 		"left out, a loop":  "my $x = 1;\nwhile (0) { $x = [] }\n#: $x  Int",
@@ -936,6 +936,8 @@ func TestEveryWay(t *testing.T) {
 		"a sub by another name":                                                   "sub f { [] }\nno warnings;\n*g = \\&f;\nmy $x = g();\n#: $x  ArrayRef\n*h = sub { $_[0] };\n$x = h('a');\n#: $x  Str",
 		"a sub that the package makes up":                                         "no warnings;\nsub AUTOLOAD { [] }\nmy $x = f();\n#: $x  ArrayRef",
 		"a refalias of an element":                                                "use experimental 'refaliasing';\nmy ( @a, %h );\nmy $x = 1;\n\\$a[1] = \\$x;\n\\$h{k} = \\$a[1];\n$h{k} = [];\n#: $x  Int | ArrayRef\n$x = 'a';\n#: $a[1]  Undef | Str | ArrayRef",
+		"a my under a loop's modifier is cleared":                                 "no strict;\nmy $i = 0;\nmy $a = 1 for 1;\nmy $b = 1 while $i++ < 1;\nmy ( $c, @d ) = ( 1, 2 ) for 1;\nmy $e = 1 until $i++;\n1 while ( my $f = $i++ ) < 3;\ndo { 1 } while ( my $g = $i++ ) < 3;\nmy $h = 1 if $i;\n1 for ( my $j = 5 );\nour $k = 1 for 1;\nmy @r;\npush @r, \\( my $l = 1 ) for 1;\n#: $a  Undef\n#: $b  Undef\n#: $c  Undef\n#: $d[0]  Undef\n#: $e  Undef\n#: $f  Undef\n#: $g  Undef\n#: $h  Undef | Int\n#: $j  Int\n#: $k  Int\n#: $l  Undef\n#: ${ $r[0] }  Scalar",
+		"a name that a module may bring takes what follows":                       "no strict;\nuse UnR qw(bar);\nmy $a = !bar - 1;\nmy $b = bar - 1;\nmy $c = 2 + bar + 1 . 'x';\nmy @d = ( bar - 1, 2 );\nmy @e = ( 2, (bar - 1), 3 );\nmy $f = 1 if bar - 1 && 2;\nmy $g = !bar;\nmy $h = !bar() - 1;\nmy $i = 1 ? bar - 1 : 2;\nmy $j = !foo2 == 1;\nmy $k = [ bar *2, 1 ];\n#: $a  Scalar\n#: $b  Scalar\n#: $c  Scalar\n#: $d[1]  Scalar\n#: $e[0]  Int\n#: $f  Undef | Int\n#: $g  True | False\n#: $h  Int | Inf\n#: $i  Scalar\n#: $j  True | False\n#: $k->[1]  Scalar",
 		"a refalias of a variable":                                                "use experimental 'refaliasing';\nmy @a = 1;\n\\my $x = \\$a[0];\n$x = [];\n#: $a[0]  Undef | Int | ArrayRef | HashRef\n\\my @b = \\@a;\n$b[0] = {};\n#: $a[0]  Undef | Int | ArrayRef | HashRef",
 		"an argument that has a name of its own":                                  "my ( $x, @a ) = ( 1, 1 );\nsub f {\n$x = 1;\n$_[0] = [];\n#: $x  Int | ArrayRef\n}\nsub g {\n$a[0] = 1;\n$_[0] = [];\n#: $a[0]  Int | ArrayRef\n}\nf($x);\ng( $a[0] );",
 		"a module's number that is a string":                                      "use POSIX ();\nmy $x = POSIX::access('/', 0);\n#: $x  Undef | Clean",

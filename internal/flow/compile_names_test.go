@@ -177,7 +177,7 @@ func TestCarriedOverNames(t *testing.T) {
 			"sub f($$$) {} f(new Foo (1), 2);\n":              "call_arity",
 			"sub f($$) {} f(new Foo 1, 2);\n":                 "call_arity",
 			"sub f($) {} f(new Foo 1, 2);\n":                  "",
-			"sub f($$) {} f(new Foo (1), 2, 3);\n":            "",
+			"sub f($$) {} f(new Foo (1), 2, 3);\n":            "call_arity",
 		})
 	})
 	t.Run("a prototype that may be a signature", func(t *testing.T) {
@@ -637,6 +637,64 @@ func TestUndeclared(t *testing.T) {
 		}
 		if got := strings.Join(got, ", "); got != want {
 			t.Errorf("%q: %q, want %q", src, got, want)
+		}
+	}
+}
+
+// TestMethodWord: which call perl makes of `new Foo` and the like, as `perl -MO=Deparse` shows it. The sub of the file gives
+// a number, and a method is not followed.
+func TestMethodWord(t *testing.T) {
+	dir := files(t, map[string]string{"RdE.pm": "package RdE; sub mine { 1 } package Cls; sub ok { [] } sub new { [] } 1;\n"})
+	for src, want := range map[string]string{
+		"use RdE; sub ok {1} my $r = ok Cls -1;":                               "Scalar",
+		"sub ok {1} my $r = ok Cls -1;":                                        "Int",
+		"use RdE; use strict; package My; sub new {1} my $r = new Cls || die;": "Scalar",
+		"use RdE; package My; sub new {1} my $r = new Cls(1);":                 "Scalar",
+		"sub ok {1} my $r = ok foo:: 1;":                                       "Scalar",
+		"sub foo {1} sub ok {1} my $r = ok foo:: 1;":                           "Scalar",
+		"sub mk($$) {1} my $r = mk CORE;":                                      "Scalar",
+		"sub mk($$) {1} my $r = mk Regexp;":                                    "Scalar",
+		"my $r = 3; $r = new Foo(1) && 2 ? 5 : 6;":                             "Int",
+		"my $r = new Foo(1) ? 5 : 6;":                                          "Int",
+		"my $r = new Foo (1) ? 5 : 6;":                                         "Int",
+		"my $r = new Foo # the\n (1) ? 5 : 6;":                                 "Int",
+		"package Foo; sub new {1} package main; my $r = new Foo(1) ? 5 : 6;":   "Int",
+		"require Foo; my $r = new Foo(1) ? 5 : 6;":                             "Int",
+		"my $r = new $c (1) ? 5 : 6;":                                          "Scalar",
+		"my $r = new Foo 1 ? 5 : 6;":                                           "Scalar",
+		"sub mk($$) {1} my $r = 'a' . mk CORE || [];":                          "Str | Blessed[Ref]",
+		"use v5.36; sub ok {1} my $r = ok foo::;":                              "Scalar",
+		"sub new {1} my $r = new Foo(1) || 2;":                                 "Int",
+	} {
+		q := Question{Byte: len(src), Expr: "$r"}
+		a, err := Analyze("program.pl", []byte(src+"\n1;\n"), cache, load.INC{Include: []string{dir}, Cwd: dir}, q)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got := a.Type(0).String(); got != want {
+			t.Errorf("%s: $r is %s, want %s", src, got, want)
+		}
+		for _, d := range slices.Concat(a.Diagnostics, a.Strict) {
+			if d.Severity == source.Error {
+				t.Errorf("%s: %s", src, d.Message)
+			}
+		}
+	}
+}
+
+// TestLongLists: a list of calls that perl may read in two ways takes no more steps than the square of its length.
+func TestLongLists(t *testing.T) {
+	for _, item := range []string{"new Foo(1), ", "new Foo 1, ", "new Foo, ", "bar -1, ", "[new Foo(1), 2], "} {
+		steps := func(n int) int {
+			asked := 0
+			if _, err := (Options{Stop: func() error { asked++; return nil }}).Analyze("a.pl", []byte("my @x = ("+strings.Repeat(item, n)+"1);\n"), cache, load.INC{}); err != nil {
+				t.Fatal(err)
+			}
+			return asked
+		}
+		if few, many := steps(20), steps(40); many > 6*few {
+			t.Errorf("%s: %d for 20, and %d for 40", item, few, many)
 		}
 	}
 }

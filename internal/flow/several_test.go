@@ -46,7 +46,7 @@ func TestOneTree(t *testing.T) {
 	for _, c := range []struct{ src, node, want string }{
 		{"sub ar { 1 } my $x = \\&ar;", "ar", "indirob ::= PRIVATEREF"},                                  // the same name, whichever token
 		{"my $x = new Foo(1);", "new Foo(1)", "listop ::= METHCALL indirob PERLY_PAREN_OPEN"},            // an object both ways
-		{"my $x = make Foo(1);", "make Foo(1)", ""},                                                      // what it gives is not known
+		{"my $x = make Foo(1);", "make Foo(1)", "listop ::= METHCALL indirob PERLY_PAREN_OPEN"},          // the parentheses are the call's
 		{"my ($x, $y) = (1, 2); print $x * $y;", "print $x * $y", "listop ::= LSTOP optlistexpr"},        // a print gives the same
 		{"sub f { my ($x, $y) = @_; return $x * $y }", "return $x * $y", "listop ::= LSTOP optlistexpr"}, // return takes no handle
 		{"my sub use {} use strict;", "use strict", "term ::= NOAMP optlistexpr"},                        // there is no package strict

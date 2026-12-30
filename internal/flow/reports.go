@@ -94,9 +94,6 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 	}
 	switch op.Kind {
 	case opOperator:
-		if len(op.Args) == 2 && a.bareName(op.Args[0]) {
-			break
-		}
 		for i, o := range op.Args {
 			if i == 0 && op.Step == 1 || o.start == op.Start && o.end == op.End { // the source does not write it
 				continue
@@ -165,16 +162,6 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 		}
 	}
 	return out
-}
-
-// bareName is whether o is a call by a bare name of a sub that the file does not have: perl may know of one, as after
-// `BEGIN { require ... }`, and then it reads `is +$x` as `is(+$x)`.
-func (a *Analysis) bareName(o Operand) bool {
-	if o.kind != resultOf {
-		return false
-	}
-	op := &a.run.ops[o.op]
-	return op.Kind == opCall && len(op.Args) == 0 && (op.code == 0 || len(a.run.vars[op.code].codes) == 0) && a.names.src[op.End-1] != ')'
 }
 
 // wantOfCode is what op, a call of what is in its first operand, or the test before it, asks of that.
