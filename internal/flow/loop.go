@@ -88,7 +88,8 @@ type run struct {
 	ending   map[varID]bool
 	blocksOf [][]blockID
 	waysOn   [][]blockID
-	// walked is the work on what the subs ask of their parameters, which no limit holds: a test sees how it grows.
+	// walked is the work on what the subs ask of their parameters and on what guards a report, which no limit holds: a test
+	// sees how it grows.
 	walked int
 	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
 	uncalled map[int32]bool
@@ -110,6 +111,12 @@ func (r *run) step() bool {
 	r.halt.step()
 	r.steps++
 	return r.gaveUp()
+}
+
+// walk counts a small piece of the work that walked is of. It only asks whether to stop.
+func (r *run) walk() {
+	r.halt.step()
+	r.walked++
 }
 
 // solve runs p until no fact grows.

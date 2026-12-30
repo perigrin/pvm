@@ -352,7 +352,7 @@ func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
 
 // guarded is whether a call that is given a variable of o, or an `exists` where o is an element, stands before the operations
 // at, which read o, and may tell of it: a test asks what it gave, or it may end the program, and then not each run comes to them.
-// So may a call that ends the program and stands behind a test of the variable.
+// So may a call that ends the program and stands behind a test of the variable, and a test of what was made of it before.
 func (r *run) guarded(o Operand, at []OpID) bool {
 	var each func(o Operand, does func(Operand))
 	each = func(o Operand, does func(Operand)) { // o, and all that it is made of
@@ -374,13 +374,13 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 	held := map[varID]bool{}
 	each(o, func(x Operand) { held[varOf(x)] = true })
 	delete(held, 0)
-	guard := func(id OpID) (is bool) {
-		if op := &r.ops[id]; op.Kind == opCall || op.Name == "exists" && o.kind == resultOf {
-			for _, x := range op.Args {
-				each(x, func(x Operand) { is = is || held[varOf(x)] })
-			}
-		}
+	ofHeld := func(a Operand) (is bool) {
+		each(a, func(x Operand) { is = is || held[varOf(x)] })
 		return is
+	}
+	guard := func(id OpID) bool {
+		op := &r.ops[id]
+		return (op.Kind == opCall || op.Name == "exists" && o.kind == resultOf) && slices.ContainsFunc(op.Args, ofHeld)
 	}
 	behind := func(b blockID) bool { // whether a test of a variable of o lets a run into b
 		for ; len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
@@ -390,19 +390,23 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		}
 		return false
 	}
-	body := r.blocks[r.ops[at[0]].block].body
-	for i := range r.ops {
-		id, op := OpID(i), &r.ops[i]
-		if r.blocks[op.block].body != body || !r.reached(op.block) {
-			continue
-		}
-		tells := r.mayEnd(id) && (guard(id) || behind(op.block))
-		if op.Kind == opTest && !tells {
-			each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) })
-		}
-		if tells {
-			if some, all := r.comesTo(id, op.block, at, true); some && !all {
-				return true
+	kept := map[varID]bool{} // those that have something made of a variable of o, as $ok has in `my $ok = defined $u;`
+	r.lay()
+	for _, b := range r.blocksOf[r.blocks[r.ops[at[0]].block].body] {
+		for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
+			r.walk()
+			op := &r.ops[id]
+			if len(op.writes) > 0 && !held[op.writes[0]] && slices.ContainsFunc(op.Args, ofHeld) {
+				kept[op.writes[0]] = true
+			}
+			tells := r.mayEnd(id) && (guard(id) || behind(b))
+			if op.Kind == opTest && !tells && r.reached(b) {
+				each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) || kept[varOf(x)] })
+			}
+			if tells {
+				if some, all := r.comesTo(id, b, at, true); some && !all {
+					return true
+				}
 			}
 		}
 	}

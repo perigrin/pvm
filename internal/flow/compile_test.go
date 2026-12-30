@@ -228,6 +228,22 @@ func TestStop(t *testing.T) {
 	}
 }
 
+// TestStopWhileReporting: what finds out whether a report is certain asks whether to stop as often as the rest.
+func TestStopWhileReporting(t *testing.T) {
+	src := "my %h = (k => 1); delete $h{k}; my $n = 0;\n" + strings.Repeat("if (exists $h{k}) { $n = $h{k} + 1 }\n", 400)
+	asked := 0
+	a, err := Options{Stop: func() error { asked++; return nil }}.Analyze("x.pl", []byte(src), nil, load.INC{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.run.walked < 400*400 {
+		t.Errorf("walked %d, which does not count the look at each operation for each report", a.run.walked)
+	}
+	if asked < a.run.walked/1000 {
+		t.Errorf("asked %d times, and walked %d", asked, a.run.walked)
+	}
+}
+
 // TestStopInTime: a deadline ends the largest pieces of work soon after it has passed, wherever that is.
 func TestStopInTime(t *testing.T) {
 	late := errors.New("late")
