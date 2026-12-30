@@ -411,7 +411,7 @@ func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 		f.certain = false
 	} else {
 		got := r.scalar(t).Members
-		if w.kind == resultOf && r.ops[w.op].Kind == opNew && r.ops[w.op].Type.Members&Blessed == 0 { // no code has it yet to bless it
+		if w.kind == resultOf && r.ops[w.op].Kind == opNew && r.ops[w.op].Type.Members&(ArrayRef|HashRef|CodeRef) != 0 { // no code has it yet to bless it
 			got &^= Blessed
 		}
 		f = w.judge(got)
@@ -426,10 +426,10 @@ func (w want) judge(got Members) finding {
 	return finding{want: w, got: got, bad: is &^ (w.fits | w.may), certain: !w.open && is&(w.fits|w.may) == 0}
 }
 
-// widestOf is m without what is there only as a part of a wider member.
+// widestOf is m without what is there only as a part of a wider member. A reference to a scalar keeps that it may be one to a glob.
 func widestOf(m Members) Members {
 	for _, f := range [...]struct{ leaf, family Members }{
-		{refLeaf, Ref}, {blessedLeaf, Blessed}, {scalarRefLeaf, ScalarRef}, {strLeaf, Str}, {cleanLeaf, Clean}, {numLeaf, Num}, {intLeaf, Int},
+		{refLeaf, Ref}, {blessedLeaf, Blessed}, {strLeaf, Str}, {cleanLeaf, Clean}, {numLeaf, Num}, {intLeaf, Int},
 	} {
 		if m&f.leaf != 0 {
 			m = m&^f.family | f.leaf

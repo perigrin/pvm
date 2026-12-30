@@ -201,6 +201,7 @@ func TestReports(t *testing.T) {
 		{`my $o; $o->m;`, `error $o: Can't call method "m" on an undefined value`, plain},
 		{`my $o; $o->Foo::m;`, `error $o: Can't call method "m" on an undefined value`, plain},
 		{`my $h = {}; $h->{a}->m;`, `error $h->{a}: Can't call method "m" on an undefined value`, plain},
+		{`my $v = shift; my $n = fileno(\$v);`, "", plain}, // of a glob it is one to a handle
 		{`eval undef; eval 'x'; my $s; eval $s;`, "error undef: call to eval: argument 1 expects Str, got Undef\nerror $s: call to eval: argument 1 expects Str, got Undef", plain},
 		{`BEGIN { require './none.pl' } my $x = 'abc'; my $y = substr($x, 3, undef, 'xy');`, `info undef: call to substr: argument 3 expects Num, got Undef, unless ./none.pl, which is not found, changes that`, plain},
 		{`BEGIN { *CORE::GLOBAL::ord = sub {1} } my $x = ord(undef);`, "", plain},
