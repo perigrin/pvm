@@ -500,12 +500,17 @@ func (a *Analysis) report(o Options, all []finding) {
 		}
 	}
 	if f.unsure {
-		if f.says.tail += onlySome; refused != 0 && f.certain && lost == 0 {
+		if refused != 0 && f.certain && lost == 0 {
 			a.say(f, refused, 0, "")
 		}
 		return
 	}
 	if refused != 0 && f.certain && lost == 0 {
+		at := make([]OpID, len(all))
+		for i, x := range all {
+			at[i] = x.at
+		}
+		f.unsure = r.byCall(f.Operand, refused, at...)
 		a.say(f, refused, 0, "")
 		return
 	}
@@ -599,6 +604,9 @@ func (a *Analysis) say(f finding, bad Members, from int, hint string) {
 	}
 	d := source.Diagnostic{StartByte: uint32(f.start), EndByte: uint32(f.end), Code: f.says.code, Severity: f.says.weight(f, bad),
 		Message: f.says.message(f, bad), Suggestion: hint, UndefAt: from}
+	if f.unsure {
+		d.Message += onlySome
+	}
 	if f.says.call {
 		if rests := a.names.other[a.run.ops[f.at].Start]; rests != nil {
 			if rests.Module == "" {
