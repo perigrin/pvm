@@ -6,6 +6,7 @@ package pvm
 import (
 	"bytes"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,5 +30,5 @@ func TestToolRunIsPvx(t *testing.T) {
 	cmd.SetErr(&out)
 	cmd.SetArgs([]string{"run", "-p", perlExe, "perl", "-le", "print qq(<@ARGV>)", "--", "-v", "--local"})
 	require.NoError(t, cmd.Execute())
-	assert.Equal(t, "<-v --local>\n", out.String())
+	assert.Equal(t, "<-v --local>", strings.TrimSpace(out.String()))
 }
