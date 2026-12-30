@@ -685,9 +685,10 @@ sub d { my $k = shift; if ($k eq 'A') { my @d = @{ shift() } } }
 d('H', {});    # perl says nothing; flow said: error: Not an ARRAY reference: this is a HashRef
 ```
 
-What a call gives, read where that call may not come, is no error since: it is a note, "on one path of several". One place in the code
-(`byCall`) sees to it for every way to read an argument, and for a sub or a closure that the branch calls. No report of these files
-changed by it.
+What a call gives, read where that call may not come, is no error since: it is a note, "on one path of several". The same
+goes for an argument that is missing, for a variable of the code around the sub, for a sub or a closure that the branch calls, and
+where a sub that is called before may `exit` or `die`. One place in the code (`byCall`) sees to all of it. Of the errors in these files
+four became notes, in `TestThread2.pl` and `TestThreadEval.pl`: a closure, given to a thread, reads a variable of the file.
 
 Most stand in tests that ask for the very fault: `avhv.t`, `range.t`, `hashwarn.t`, `lvref.t`, `array_autovivification.t`. The ones that
 can be argued about, one by one:

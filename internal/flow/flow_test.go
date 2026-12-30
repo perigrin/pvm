@@ -85,6 +85,10 @@ func TestCodeInStrings(t *testing.T) {
 		"an s///e may write":              "my ( $x, $s ) = ( 1, 'a' );\n$s =~ s/a/$x = []/e;\n#: $x  Int | ArrayRef",
 		"a quote in the code of a string": "my ( $x, $y ) = ( 1, 1 );\nmy $s = \"@{[ $x = qq(@{[ $y = {} ]}) ]}\";\n#: $x  Str\n#: $y  HashRef",
 		"a list in a block is one text":   "sub f { wantarray ? [] : 1 }\nmy $r = \"@{[ f() ]}\";\n#: $r  Str\nmy $e = \"@{[ 1, '' ]}\";\n#: $e  Str\nmy $d = [1, 'a'];\nmy $s = \"@{$d}[0, 1]\";\n#: $s  Str",
+		"a postfix slice is a list":       "my $o = { l => ['', ''] };\nmy $x = \"$o->{l}->@[0, 1]\";\n#: $x  Str\nmy $y = $x ? [] : {};\n#: $y  ArrayRef | HashRef",
+		"postfix slices of all kinds":     "my $r = { a => '', b => '' };\nmy $x = \"$r->@{qw(a b)}\";\n#: $x  Str\nmy $l = ['', ''];\nmy $y = \"$l->@[0, 1]\";\n#: $y  Str\nmy $z = \"$l->@*\";\n#: $z  Str",
+		"a postfix slice of objects":      "package O;\nuse overload '\"\"' => sub { '' };\npackage main;\nmy $l = [bless([], 'O'), bless([], 'O')];\nmy $x = \"$l->@[0, 1]\";\n#: $x  Str",
+		"an element is no list":           "my $r = { l => ['a', 'b'] };\nmy $s = \"$r->{l}[0]\";\n#: $s  Str\nmy $h = { a => 1 };\nmy $n = \"$h->{a}\";\n#: $n  Str (numeric)",
 		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Str (numeric)",
 	})
 }
