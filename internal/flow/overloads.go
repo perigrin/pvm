@@ -273,6 +273,10 @@ func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare [
 			}
 			break
 		}
+		if op.Name == "." && r.comesFrom(op.Args[0], func(of *Op) bool { return of.Kind == opOperator && of.Name == "." }) {
+			add(0, copies) // `$x . $y . $z` is `.=` from the second on, but where a string or a block ends in between
+			add(0, []step{{".=", itsResult}})
+		}
 		for i := range min(len(op.Args), 2) {
 			if i == 1 && op.Step == 1 && op.Kind == opOperator { // only what is on the left has a `+=`
 				steps = steps[1:]
@@ -398,6 +402,15 @@ func (r *run) calledFor(id OpID, op *Op, l perlsCall, on value) Type {
 	return r.calls(id, o, callee{code: l.code}, nil, list.typ(), to, asked)
 }
 
+// comesFrom is whether x may be the result of an operation that is what, as it is or by a choice.
+func (r *run) comesFrom(x Operand, what func(*Op) bool) bool {
+	if x.kind != resultOf {
+		return false
+	}
+	op := &r.ops[x.op]
+	return what(op) || (op.Kind == opArm || op.Kind == opChoice) && slices.ContainsFunc(op.Args, func(a Operand) bool { return r.comesFrom(a, what) })
+}
+
 // overload makes the calls that perl does for operation id. out is what they give as its result, and plain whether it may
 // have its own, for operands that as says: what an object is made there.
 func (r *run) overload(id OpID, op *Op) (out Type, as []Members, plain bool) {
@@ -439,10 +452,8 @@ func (r *run) overload(id OpID, op *Op) (out Type, as []Members, plain bool) {
 			}
 			out = join(out, single(v))
 		case itsCopy:
-			if op.Name == "++" || op.Name == "--" || op.Step == 1 {
-				copied = copied.or(x.keep(Ref))
-				r.putAll(r.placesOf(r.operand(op.Args[0])), anyKey, x.keep(Ref)) // perl dies of anything else
-			}
+			copied = copied.or(x.keep(Ref))
+			r.putAll(r.placesOf(r.operand(op.Args[0])), anyKey, x.keep(Ref)) // perl dies of anything else
 		case itsValue:
 			if x.Members&Ref != 0 {
 				x.Members = Scalar &^ Ref

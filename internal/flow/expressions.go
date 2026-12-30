@@ -757,7 +757,7 @@ func (l *lowerer) invocant(n node) Operand {
 		}
 		c := l.class(name)
 		c.asked, l.unseen = true, l.unseen || !c.here && name[0] >= 'a' // perl has some of its own
-		if !isClass && l.computed {                                     // a BEGIN block may have put a sub there
+		if !isClass && l.early.has(name) {                              // a BEGIN block may have put a sub there
 			l.maybeSubs[l.codeNamed(name)] = true
 			called, end := l.newBlock(), l.newBlock()
 			l.either(called, end)
@@ -1186,7 +1186,7 @@ func (l *lowerer) classProof(n node) (x Operand, keep [2]Members, proves proof, 
 		name := l.text(k[2])
 		how := map[string]provesClass{"isa": isOf, "can": hasMethod}[name]
 		of, ok := constantString(l.text(down(k[4], true)))
-		if how == provesNothing || !ok || l.subs[name] || how == hasMethod && strings.Contains(of, "::") {
+		if how == provesNothing || !ok || l.subs[name] || how == hasMethod && strings.ContainsAny(of, ":'") {
 			return x, keep, proves, false
 		}
 		on, asked := l.invocant(k[0]), l.expr(k[4], ScalarContext)
@@ -2641,9 +2641,13 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		}
 		return l.made(n, one(Undef))
 	case "defined", "exists":
-		if len(args) == 1 && (down(args[0], false).Symbol() == "amper" || is(down(args[0], false), "term ::= term ARROW PERLY_AMPERSAND")) {
-			if _, x := l.callee(args[0]); x != (Operand{}) {
+		if len(args) != 1 {
+			break
+		}
+		if of := down(args[0], true); of.Symbol() == "amper" || is(of, "term ::= term ARROW PERLY_AMPERSAND") {
+			if _, x := l.callee(of); x != (Operand{}) {
 				l.looks(n, "&{}", x)
+				l.dies(n) // of a reference to anything else
 			}
 			return l.made(n, one(Boolean))
 		}
@@ -2947,7 +2951,18 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 			l.evalString(n, VoidContext)
 		}
 	}
+	if name == "open" && len(picked) > 2 && (picked[1].kind != literal || !strings.HasPrefix(picked[1].fixed.text, "<")) {
+		into, on := l.newBlock(), l.newBlock() // a variable, which an open for writing empties
+		l.branch(l.emit(n, Op{Kind: opTest, Args: picked[2:3], Keep: isRef}), into, on)
+		l.start(into)
+		l.emit(n, Op{Kind: opMade, Type: one(Void), runs: runsPlace, lends: l.lendsOf(l.operand(picked[2]))})
+		l.jump(on)
+		l.start(on)
+	}
 	id := l.emit(n, op)
+	if name == "warn" && l.redirects {
+		l.printed(n)
+	}
 	for _, i := range core.Writes[name] {
 		if i >= len(picked) || sig.Params[i].Sigil == '*' {
 			if i < len(picked) { // a handle is made in an undef

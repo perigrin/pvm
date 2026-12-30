@@ -104,7 +104,7 @@ type lowerer struct {
 	strings   bool             // so may a string
 	utf8      bool             // names may have letters beyond ASCII
 	tying     bool             // a hash or a handle may be tied, and what is done to it is a call
-	computed  bool             // code that runs as the file is compiled may name a sub in a way that is worked out
+	early     globs            // the globs that code may write which runs as the file is compiled
 	redirects bool             // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int              // how many nodes with several readings are open
 	assigned  bool             // the `my` that is lowered now is assigned to at once
@@ -163,12 +163,6 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.tying = !l.followsTies || has("dbmopen")
 	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
-	begins := after(src, "BEGIN", 1)
-	var first []byte // what runs as the file is compiled
-	if len(begins) > 0 && (globComputed.Match(src) || callsAny.Match(src)) {
-		first = early(root, src)
-	}
-	l.computed = globComputed.Match(first)
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
 	uses := after(src, "use", -1)
@@ -186,8 +180,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		})
 	}
 	l.reimports = method("import", 0) || method("export_to_level", 0) || method("export", 0) || follows(after(src, "import", -1), aClass)
-	l.unnamed = l.unnamed || globComputed.Match(globNamed.ReplaceAll(first, nil)) || follows(uses, usesIf) || len(begins) > 0 && (l.reimports || callsAny.Match(first) ||
-		slices.ContainsFunc(after(src, "use_ok", -1), func(at int) bool { return at > begins[0] }))
+	l.unnamed = l.unnamed || follows(uses, usesIf)
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
 	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || other
@@ -203,7 +196,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		l.wanted["hex"], l.wanted["oct"] = true, true
 	}
 	l.utf8 = has("utf8")
-	l.redirects = has("select") || follows(after(src, "open", -1), opensOut)
+	l.redirects = has("select") || follows(after(src, "open", -1), opensOut) || givesOut.Match(src)
 	l.bitwise = holdsForAll(src, uses, bitwise) && !follows(nos, noFeature) &&
 		!slices.ContainsFunc(uses, func(at int) bool { return perlVersion.Match(src[at:]) && !bitwise.Match(src[at:]) })
 	exports := has("import") || has("Exporter") || has("subs")
@@ -222,6 +215,20 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.heads[short] = head
 			l.said[short]++
 			l.wanted[short] = l.wanted[short] || exports // another package of the file may import it
+		}
+	}
+	if has("BEGIN") { // it may call any sub there is, and what that writes may stand in the place of what comes later
+		var at []int
+		for _, m := range globStart.FindAllIndex(src, -1) {
+			at = append(at, m[0])
+		}
+		l.early.see(root, src, at, false)
+		l.unnamed = l.unnamed || l.early.anyone || l.reimports || has("use_ok") || callsAny.Match(src) || importNamed.Match(src) ||
+			slices.ContainsFunc(after(src, "can", -1), func(at int) bool {
+				return arrowBefore.Match(src[max(0, at-1000):at-len("can")]) && !aConstant.Match(src[at:])
+			})
+		for _, name := range l.early.named {
+			l.wanted[name] = true
 		}
 	}
 	for _, at := range after(src, "package", -1) {
@@ -341,6 +348,7 @@ var (
 	aPod          = regexp.MustCompile(`(?m)^=[a-z]+`)
 	noStrict      = regexp.MustCompile(`^\s+strict\b`)
 	opensOut      = regexp.MustCompile(`^(?:[\s(*\\]|#.*\n)*STD(?:OUT|ERR)\b`)
+	givesOut      = regexp.MustCompile(`\*\s*(?:main)?(?:::)?STD(?:OUT|ERR)\s*=[^=~]`)
 	evalsPatterns = regexp.MustCompile(`^\s+re\b[^;]*\beval\b`)
 	bigNumbers    = regexp.MustCompile(`^\s+big(?:int|num|rat|float)\b`)
 	constants     = regexp.MustCompile(`:constant\b`)
@@ -348,10 +356,12 @@ var (
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	bitwise       = regexp.MustCompile(`^\s+(?:v5\.|5\.0)(?:2[89]|[3-9]\d)`)
 	noFeature     = regexp.MustCompile(`^\s+feature\b`)
-	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
-	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
-	globComputed = regexp.MustCompile(`\*\s*\{[^}]|\*\$\w+\s*=[^=~]`)
-	globNamed    = regexp.MustCompile(`\*\s*\{\s*(?:'CORE::GLOBAL::\w+'|"CORE::GLOBAL::\w+")\s*\}`) // which global finds
+	// global is a sub for every package, by its name or none where that is worked out.
+	global = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
+	// globStart is where a glob may start, globNamed one with its last name, and globAssigned one that a text assigns to.
+	globStart    = regexp.MustCompile(`\*(?:\s|#.*\n)*[\w${:'^]|->(?:\s|#.*\n)*\*\*`)
+	globNamed    = regexp.MustCompile(`^\*(?:\s|#.*\n)*(?:(?:[\w:']*[:'])?(\w+)|\{\s*(?:'(?:\w*::)*(\w+)'|"(?:\w*::)*(\w+)")\s*\})`)
+	globAssigned = regexp.MustCompile(`^\*\s*(?:\{[^}]|[\w:$]+[\s)]*=[^=~])`)
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
 	// aClass, after `import`, is what `import My::Module "floor"` imports from as the program runs.
@@ -362,6 +372,9 @@ var (
 	subName = regexp.MustCompile(`^\s+([\w:]+)`)
 	// callsAny is the call of a method whose name is worked out, and may be that of an import.
 	callsAny = regexp.MustCompile(`->(?:\s|#.*\n)*\$[\w{$]`)
+	// importNamed is an import by any other way than a method, and aConstant what `can` has where it cannot give one.
+	importNamed = regexp.MustCompile(`::import\b|['"]import['"]`)
+	aConstant   = regexp.MustCompile(`^\s*\(?\s*(?:'\w+'|"\w+")\s*[^.\sx]`)
 	// arrowBefore is the arrow of a method call, with what may stand before the name.
 	arrowBefore = regexp.MustCompile(`->(?:\s|#.*\n)*$`)
 	tiesOld     = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
@@ -387,52 +400,74 @@ func after(src []byte, word string, n int) (out []int) {
 	return out
 }
 
-// early is the source of the BEGIN blocks below root, or all of src where they may run more than what stands in them.
-func early(root node, src []byte) (out []byte) {
-	for _, end := range after(src, "BEGIN", -1) {
-		at := end - len("BEGIN")
-		n, sub := root, node{}
-		for n.Readings() > 0 {
-			if n.Readings() > 1 {
-				return src
-			}
-			if strings.HasPrefix(n.Symbol(), "bare_statement_sub") {
-				sub = n
-			}
-			i := 0
-			for i < n.Children(0) && (n.Child(0, i).Span().Start > at || n.Child(0, i).Span().End < end) {
-				i++
-			}
-			if i == n.Children(0) {
-				break
-			}
-			n = n.Child(0, i)
-		}
-		switch {
-		case n.Readings() > 0: // a comment, or pod
-		case sub == (node{}) || n.Symbol() != "KW_SUB_named" && n.Symbol() != "BAREWORD" || n.Span().End != end:
-			return src
-		default:
-			out = append(append(out, src[sub.Span().Start:sub.Span().End]...), '\n')
-		}
-	}
-	if callsOther.Match(out) || len(after(src, "tie", 1)) > 0 || len(after(src, "overload", 1)) > 0 {
-		return src
-	}
-	for _, at := range after(src, "sub", -1) {
-		if m := subName.FindSubmatch(src[at:]); m != nil {
-			switch name := string(m[1][bytes.LastIndexByte(m[1], ':')+1:]); {
-			case name == "BEGIN", name == "": // or one without a name, as in `sub :lvalue {`
-			case name == "AUTOLOAD", name == "DESTROY", name == "import" && bytes.Contains(out, []byte("INC")), len(after(out, name, 1)) > 0:
-				return src
-			}
-		}
-	}
-	return out
+// globs is what a file writes as a glob, but to read a slot of it: the names in named, and whether one is worked out.
+type globs struct {
+	named  []string
+	anyone bool
 }
 
-// callsOther is a call in a BEGIN block of a sub whose name need not stand there.
-var callsOther = regexp.MustCompile(`&\s*[${]|->\s*\(|\beval\b\s*[^\s{]|/\w*ee`)
+// see adds the globs of src that start at the places at, each a `*`, which are in n. read is whether only a slot is read
+// of what n gives.
+func (g *globs) see(n node, src []byte, at []int, read bool) {
+	if len(at) == 0 {
+		return
+	}
+	switch r := n.Readings(); {
+	case r > 1: // as `$x->**` always has
+		for _, i := range at {
+			g.add(src[i:])
+		}
+		return
+	case r == 0:
+		for _, i := range at { // a leaf: in a text that eval may run, or else a multiplication
+			if s := n.Symbol(); s != "PERLY_STAR" && s != "MULOP" && s != "POWOP" && globAssigned.Match(src[i:]) {
+				g.add(src[i:])
+			}
+		}
+		return
+	}
+	how, _, _ := strings.Cut(rule(n, 0), " ::=")
+	of := how == "subscripted" || how == "gelem" // what stands first in it is only read
+	switch {
+	case how == "star":
+		if !read {
+			g.add(src[n.Span().Start:n.Span().End])
+		}
+	case n.Children(0) == 1, how == "block", how == "stmtseq", how == "bare_statement_expression":
+	default:
+		read = how == "scalar" || how == "ary" || how == "hsh" || of
+		if how == "subscripted" && n.Child(0, 0).Symbol() == "gelem" && bytes.Contains(src[n.Child(0, 0).Span().End:n.Span().End], []byte("GLOB")) {
+			g.anyone = true // `*$x{GLOB}` is a reference to it
+		}
+	}
+	for i := range n.Children(0) {
+		c := n.Child(0, i)
+		end := 0
+		for end < len(at) && at[end] < c.Span().End {
+			end++
+		}
+		from := 0
+		for from < end && at[from] < c.Span().Start {
+			from++
+		}
+		g.see(c, src, at[from:end], read && (i == 0 || !of))
+		at = at[end:]
+	}
+}
+
+// has is whether the sub name may be given another body by one of them.
+func (g *globs) has(name string) bool {
+	return g.anyone || slices.Contains(g.named, name[strings.LastIndex(name, ":")+1:])
+}
+
+// add adds the glob that s starts with.
+func (g *globs) add(s []byte) {
+	if m := globNamed.FindSubmatch(s); m != nil {
+		g.named = append(g.named, string(m[1])+string(m[2])+string(m[3]))
+	} else {
+		g.anyone = true
+	}
+}
 
 // --- blocks ---
 
