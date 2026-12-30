@@ -21,9 +21,10 @@ var layout = (*program).render
 
 // Source is src, the file at path, formatted. A line of more than long characters is broken where that can be, unless
 // long is 0. The modules it uses are found on inc and kept in cache. A file psc cannot
-// read is an *source.Refusal, and any other error says why the file stays as it is.
-func Source(path string, src []byte, long int, inc load.INC, cache *load.ModuleCache) ([]byte, error) {
-	before, err := read(path, src, inc, cache)
+// read is an *source.Refusal, and any other error says why the file stays as it is. stop, unless nil, is asked as the
+// file is read, and an error it gives ends Source with it.
+func Source(path string, src []byte, long int, inc load.INC, cache *load.ModuleCache, stop func() error) ([]byte, error) {
+	before, err := read(path, src, inc, cache, stop)
 	if err != nil {
 		return nil, err
 	}
@@ -32,9 +33,11 @@ func Source(path string, src []byte, long int, inc load.INC, cache *load.ModuleC
 	if string(out) == string(src) {
 		return src, nil
 	}
-	after, err := read(path, out, inc, cache)
+	after, err := read(path, out, inc, cache, stop)
 	if err == nil {
 		err = same(before, after)
+	} else if stop != nil && stop() != nil {
+		return nil, stop()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("a fault of psc's, not of the file's: formatted, it would not be the same program (%w)", err)
@@ -56,9 +59,12 @@ type program struct {
 }
 
 // read is src as psc reads it, or why it cannot be formatted.
-func read(path string, src []byte, inc load.INC, cache *load.ModuleCache) (*program, error) {
-	loaded := cache.LoadINC(src, inc)
-	tree, err := source.Parse(path, src, loaded, nil)
+func read(path string, src []byte, inc load.INC, cache *load.ModuleCache, stop func() error) (*program, error) {
+	loaded, err := cache.LoadUntil(src, inc, stop)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := source.Parse(path, src, loaded, stop)
 	if err != nil {
 		return nil, err
 	}

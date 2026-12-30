@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // maxContentLength caps the Content-Length value accepted from clients to
@@ -40,6 +41,7 @@ type transport struct {
 	reader *bufio.Reader
 	writer io.Writer
 	mu     sync.Mutex
+	closed bool // nothing more is written
 }
 
 // newTransport wraps r and w in a transport ready for LSP message exchange.
@@ -151,9 +153,30 @@ func (t *transport) send(msg *jsonRPCMessage) {
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
 
 	_, _ = io.WriteString(t.writer, header)
 	_, _ = t.writer.Write(data)
+}
+
+// closeWait is how long close waits for a message to be written: the client may live and read no more.
+const closeWait = time.Second
+
+// close ends the output, once a message that is being written is whole or closeWait is over.
+func (t *transport) close() {
+	closed := make(chan struct{})
+	go func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.closed = true
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(closeWait):
+	}
 }
 
 // mustMarshal marshals v to a json.RawMessage. If v is nil or marshalling

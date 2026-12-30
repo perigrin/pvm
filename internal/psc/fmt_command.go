@@ -48,7 +48,7 @@ func newFmtCommand() *cobra.Command {
 			"file has several hard links, the others keep the old text.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			long, err := config.FmtLineLength()
+			long, err := config.FmtLineLength(".")
 			if err != nil {
 				return err
 			}
@@ -57,14 +57,7 @@ func newFmtCommand() *cobra.Command {
 			// left names a file that stays as it is and says why.
 			left := func(path string, src []byte, err error) {
 				failed = true
-				var refused *infer.NodeRefusal
-				if errors.As(err, &refused) {
-					d := refusal(refused, src)
-					d.Message += "; the file stays as it is"
-					fmt.Fprintln(errW, infer.FormatDiagnostic(printable(path), src, d))
-					return
-				}
-				fmt.Fprintf(errW, "%s: left as it is: %v\n", printable(path), err)
+				fmt.Fprintln(errW, leftAlone(path, src, err))
 			}
 			// one formats src, the text at path, and gives put the result, where --check does not ask for the difference.
 			one := func(c *chartChecker, path string, src []byte, put func(out []byte) error) {
@@ -138,12 +131,23 @@ func newFmtCommand() *cobra.Command {
 	return cmd
 }
 
+// leftAlone says that the file at path, whose text is src, stays as it is, and why: err, which formatting it gave.
+func leftAlone(path string, src []byte, err error) string {
+	var refused *infer.NodeRefusal
+	if errors.As(err, &refused) {
+		d := refusal(refused, src)
+		d.Message += "; the file stays as it is"
+		return infer.FormatDiagnostic(printable(path), src, d)
+	}
+	return fmt.Sprintf("%s: left as it is: %v", printable(path), err)
+}
+
 // format is source, the file at path, formatted with lines of at most long characters, 0 for any number, on the @INC psc
 // check reads it with.
 func (c *chartChecker) format(path string, source []byte, long int) ([]byte, error) {
 	inc := c.inc
 	inc.Include = withShebang(source, c.perlPath, inc.Include)
-	return format.Source(path, source, long, inc, c.cache)
+	return format.Source(path, source, long, inc, c.cache, c.stop)
 }
 
 // writeDiff prints what formatting changes of the file at path.
