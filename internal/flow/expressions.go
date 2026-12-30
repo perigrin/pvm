@@ -296,14 +296,20 @@ func (l *lowerer) write(n node, target, x Operand) {
 		return
 	}
 	s := l.operand(target)
+	if s.other || // it may be `$|`, of which perl takes a number
+		slices.ContainsFunc(s.refs, func(ref OpID) bool { return l.Program.vars[l.ops[ref].in].name == "%ENV" }) {
+		l.looks(n, "text", x)
+	}
 	op := Op{Kind: opWrite, Args: []Operand{target, x}, part: s.part, writes: s.vars}
 	op.sure = target.kind == variable || len(s.vars) == 1 && len(s.refs) == 0 && !s.other
 	if target.kind == resultOf {
 		switch t := &l.ops[target.op]; {
 		case t.Name == "$#": // of the array that it was given
+			l.looks(n, "text", x)
 			l.emit(n, Op{Kind: opMove, Name: "$#", Args: []Operand{t.Args[0], x}})
 			return
 		case t.Name == "substr" || t.Name == "vec": // a part of a string
+			l.looks(n, "text", x)
 			op.Args[1] = l.made(n, one(Str))
 		case t.elem == '@' || t.elem == '%':
 			if target.op == t.names.refs[0] {
@@ -447,11 +453,13 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		if x := down(k[0], false); l.text(k[1]) == "x" && ctx == ListContext &&
 			(x.Symbol() == "QWLIST" || is(x, "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE", "term ::= PERLY_PAREN_OPEN PERLY_PAREN_CLOSE", "term ::= QWLIST")) {
 			items := l.exprs(k[0])
-			if times := l.expr(k[2], ScalarContext); times.kind == literal {
+			times := l.expr(k[2], ScalarContext)
+			if times.kind == literal {
 				if c, ok := times.fixed.numeric(); ok && c >= 0 && c <= maxPositions {
 					return l.listOf(n, slices.Repeat(items, int(c)), ctx)
 				}
 			}
+			l.looks(n, "text", times)
 			x := l.listOf(n, items, ListContext)
 			return result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: ctx, Args: []Operand{x}, names: l.operand(x)}))
 		}
@@ -535,6 +543,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		l.jumpOut(n, l.text(k[0]), label)
 		return l.never(n)
 	case "term ::= KW_REQUIRE term":
+		if !l.word(k[1]) {
+			l.looks(n, "text", l.expr(k[1], ScalarContext))
+		}
 		return l.call(n, nil, ctx, "require")
 	case "scalar ::= CAST_DOLLAR indirob":
 		return l.deref(n, '$', l.expr(k[1], ScalarContext), ScalarContext)
@@ -699,6 +710,16 @@ func (l *lowerer) invocant(n node) Operand {
 		}
 		c := l.class(name)
 		c.asked, l.unseen = true, l.unseen || !c.here && name[0] >= 'a' // perl has some of its own
+		if !isClass && l.computed {                                     // a BEGIN block may have put a sub there
+			l.maybeSubs[l.codeNamed(name)] = true
+			called, end := l.newBlock(), l.newBlock()
+			l.either(called, end)
+			l.start(called)
+			x := l.arm(n, l.call(n, nil, ScalarContext, name), ScalarContext, everything)
+			l.jump(end)
+			l.start(end)
+			return l.choice(n, []Operand{{kind: literal, fixed: text(name)}, x}, ScalarContext)
+		}
 		return Operand{kind: literal, fixed: text(name)}
 	}
 	return l.expr(n, ScalarContext)
@@ -725,6 +746,9 @@ func (l *lowerer) given(n, b node) []Operand {
 	return []Operand{code, l.arm(b, x, ScalarContext, everything)}
 }
 
+// subWord is what names a sub after an `&`, also in braces, where a name with `::` before it is an expression.
+var subWord = regexp.MustCompile(`^(?:((?:::|')\w[\w:']*)|\{\s*([A-Za-z_][\w:']*)\s*\})$`)
+
 // callee is the code that n, `&f` or `$f->&*`, names: a sub by its name, or else the value that leads to it.
 func (l *lowerer) callee(n node) (code varID, x Operand) {
 	n = down(n, false)
@@ -736,6 +760,9 @@ func (l *lowerer) callee(n node) (code varID, x Operand) {
 		i = 0
 	}
 	at := down(n.Child(0, i), false)
+	if m := subWord.FindStringSubmatch(l.text(at)); m != nil {
+		return l.codeNamed(m[1] + m[2]), Operand{}
+	}
 	if at.Symbol() == "BAREWORD" || at.Symbol() == "indirob" && at.Readings() == 0 || at.Symbol() == "PRIVATEREF" || l.word(at) || is(at, "indirob ::= BAREWORD", "indirob ::= PRIVATEREF") {
 		return l.codeNamed(l.text(at)), Operand{}
 	}
@@ -756,10 +783,11 @@ func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
 	return y
 }
 
-// looks notes that perl looks into x as the overload name does, and nothing else is known of what it finds.
-func (l *lowerer) looks(n node, name string, x Operand) {
-	if l.overloads {
-		l.emit(n, Op{Kind: opBuiltin, Name: name, Args: []Operand{x}, Type: one(Void), runs: runsObject})
+// looks notes that perl looks into each of x as the overload name does, or makes a text, a number or a truth of it where
+// that is "text", and nothing else is known of what it finds.
+func (l *lowerer) looks(n node, name string, x ...Operand) {
+	if l.overloads && len(x) > 0 {
+		l.emit(n, Op{Kind: opBuiltin, Name: name, Args: x, Type: one(Void), runs: runsObject})
 	}
 }
 
@@ -2002,11 +2030,15 @@ func (l *lowerer) subscript(n node, k []node, ctx Context) Operand {
 			items = l.exprs(k[1])
 		}
 		x := l.listOf(n, items, ListContext)
-		i := l.literals(l.exprs(key))
+		at := l.exprs(key)
+		i := l.literals(at)
 		if len(i) == 1 && i[0].kind == literal {
 			if at, ok := i[0].fixed.numeric(); ok && at >= 0 && at < 1<<20 && ctx != ListContext {
 				return result(l.emit(n, Op{Kind: opTake, Args: []Operand{x}, Index: int(at), names: l.operand(x)}))
 			}
+		}
+		if len(i) == 0 {
+			l.looks(n, "text", at...)
 		}
 		return result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: ctx, Args: append([]Operand{x}, i...), names: l.operand(x)}))
 	}
@@ -2039,6 +2071,13 @@ func (l *lowerer) key(n node, elem byte) Operand {
 	n = down(n, false)
 	if elem == '{' && aWord.MatchString(l.text(n)) && (n.Symbol() == "BAREWORD" || is(n, "term ::= BAREWORD") || n.Readings() > 1) {
 		return Operand{kind: literal, fixed: text(l.text(n))}
+	}
+	if elem == '{' {
+		if keys := split(down(n, true)); len(keys) > 1 { // which `$;` joins
+			x := l.each2(keys)
+			l.looks(n, "text", x...)
+			return l.made(n, one(Str))
+		}
 	}
 	return l.expr(n, ScalarContext)
 }
@@ -2083,6 +2122,9 @@ func (l *lowerer) slice(n node, k []node, ctx Context, whole bool) Operand {
 	}
 	keys := l.exprs(k[2])
 	fixed := l.literals(keys)
+	if len(fixed) == 0 {
+		l.looks(n, "text", keys...)
+	}
 	pairs := k[0].Symbol() == "kvslice" || strings.HasPrefix(l.text(of), "%") || strings.HasSuffix(l.text(of), "%")
 	switch {
 	case known && !pairs && !whole && len(fixed) > 0:
@@ -2296,9 +2338,10 @@ func (l *lowerer) withBlock(n node, name string, block, args node, ctx Context) 
 			switch {
 			case isBlock:
 				l.loop, l.ret = around, &back{ctx: ScalarContext, end: l.newBlock(), asks: Undef}
-				l.block(b, ScalarContext, true)
+				x := l.block(b, ScalarContext, true)
 				l.jump(l.ret.end)
 				l.start(l.ret.end)
+				l.looks(n, "text", append(l.ret.arms, x)...)
 			case b.Symbol() == "BAREWORD" || is(b, "indirob ::= BAREWORD"):
 				l.compare(l.call(n, l.scalars(n, "$a", "$b"), ScalarContext, l.text(b)), byArgs)
 				l.compare(l.call(n, l.passed(n), ScalarContext, l.text(b)), byTopics)
@@ -2377,6 +2420,9 @@ func (l *lowerer) each(n node, name string, items []Operand, turn func() Operand
 		stop := l.loop.last
 		l.loop = around
 		x = l.arm(n, l.scoped(n, turn), listIf(name == "map"), everything)
+		if name != "map" {
+			l.looks(n, "text", x)
+		}
 		if name == "grep" && l.copied(items) {
 			left = l.arm(n, l.topic(n), ScalarContext, everything)
 		}
@@ -2544,6 +2590,7 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 			targets = []Operand{l.topic(n)}
 		}
 		targets = append(targets, l.each2(args)...)
+		l.looks(n, "text", targets...)
 		for _, t := range targets {
 			l.writeText(n, t, false)
 		}
@@ -2625,7 +2672,7 @@ func (l *lowerer) moved(n node, name string, args []node, ctx Context) (Operand,
 		op.Args = []Operand{l.contained(args[0])}
 		for i, a := range args[1:] {
 			if name == "splice" && i < 2 {
-				l.expr(a, ScalarContext)
+				l.looks(n, "text", l.expr(a, ScalarContext))
 				continue
 			}
 			op.Args = append(op.Args, l.expr(a, ListContext))

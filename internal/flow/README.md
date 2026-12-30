@@ -251,8 +251,9 @@ These are lowered, and have a wide type:
   gives any value. That a call dies for want of a method is said only of a class that is known, with all over it;
 - `can` with the full name of a sub (`A->can("B::m")`): a CodeRef or undef;
 - where the file calls `overload->import` in any form, each class may have any overload;
-- where the file calls a method by a name that is worked out (`M->$m`) and has a `BEGIN`, that may bring a sub in the place
-  of any builtin that gives way to one;
+- where a `BEGIN` block, or a sub that it may call, calls a method by a name that is worked out (`M->$m`), that may bring a
+  sub in the place of any builtin that gives way to one; and where one assigns to a glob by such a name, a class that is
+  named by a bare word (`F->new`) may be a call of a sub with that name (`early` in `lower.go`);
 - what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
   may have a number for a name" and "a bless into a class that is not known";
 - a call that writes one element of what it is given writes each one of the same key: "an element is narrowed until a sub
@@ -331,7 +332,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   perlsyn, "Foreach Loops", and perldiag, "Use of freed value in iteration";
 - a sub that is called with `@x`, takes elements out of `@x` and reads `@_` after that: `$_[0]` may be such a scalar too.
   Perl does not count what `@_` and its stack refer to. This has no such warning in perl's documentation that we know
-  of. `TestAgainstPerl` makes no program that does either of the two.
+  of. `TestAgainstPerl` makes no program that does either of the two, and none whose `nomethod` writes to `$_[0]` where perl
+  has it copy the object (`=`): perl 5.42.0 frees something twice then.
 
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a

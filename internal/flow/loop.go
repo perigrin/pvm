@@ -1403,7 +1403,7 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 		}
 	}
 	mine := r.leads(v, op.block, id)
-	if op.unnamed() && x.shared || r.ofArgs(mine) {
+	if op.unnamed() && x.shared || r.oneTwice(mine) {
 		return all()
 	}
 	var out value
@@ -1428,7 +1428,7 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 			to = r.reaching(op, ref)
 		case (t.elem == '[' || t.elem == '@') != (x.kind == '[' || x.kind == '@'):
 			continue
-		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.ofArgs(mine):
+		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.oneTwice(mine):
 			continue
 		}
 		if !r.mayMeet(to, names) {
@@ -1458,14 +1458,10 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 	return single(out), false
 }
 
-// ofArgs is whether to has the arguments of a sub, or what else has elements two of which may be one place: those that
-// are elements of a container by a refalias.
-func (r *run) ofArgs(to places) bool {
+// oneTwice is whether to has something two elements of which may be one place, by a refalias of an element.
+func (r *run) oneTwice(to places) bool {
 	for i := range to.len() {
 		x := &r.vars[to.at(i)]
-		if x.argsOf != none {
-			return true
-		}
 		for _, ref := range x.renamed {
 			of := r.targets(&r.ops[ref], ref)
 			for j := range of.len() {

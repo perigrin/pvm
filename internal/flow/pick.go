@@ -243,6 +243,7 @@ func (l *lowerer) settleSubs() {
 	}
 	for name, v := range l.globals {
 		x := &l.Program.vars[v]
+		given := len(l.nicknames[v]) > 0 || l.maybeSubs[v] || x.empty && l.anyName != "" // under that name, and not only under one that is worked out
 		if name[0] == '&' {
 			for _, w := range l.anyName.all() {
 				if w != v {
@@ -256,7 +257,7 @@ func (l *lowerer) settleSubs() {
 			continue
 		}
 		short := name[strings.LastIndex(name, ":")+1:]
-		x.unknown = x.unknown || l.globs || len(x.codes) == 0 && (l.exports || len(l.nicknames[v]) == 0) || l.said[short] > count[short]
+		x.unknown = x.unknown || l.globs || len(x.codes) == 0 && (l.exports || !given) || l.said[short] > count[short]
 		if a, ok := l.globals[name[:len(name)-len(short)]+"AUTOLOAD"]; ok && len(x.codes) == 0 && !l.exports && !l.globs && l.said[short] == 0 && v != a {
 			l.nicknames[v] = append(l.nicknames[v], a) // that is called until a glob gives it one
 			x.unknown = false
@@ -308,7 +309,11 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 			l.emit(n, Op{Kind: opBuiltin, Name: "return", Args: []Operand{x}, loses: true})
 			return
 		}
-		l.emit(n, Op{Kind: opReturn, Args: []Operand{x}, Context: ctx, Index: int(l.body)})
+		op := Op{Kind: opReturn, Args: []Operand{x}, Context: ctx, Index: int(l.body)}
+		if l.overloads && x.kind == variable && !l.bodies[l.body].named { // the C code of a module that calls it, as that of List::Util, may make a truth of the variable itself
+			op.lends, op.loses = []varID{x.v}, true
+		}
+		l.emit(n, op)
 	}
 	if once || l.quiet || l.twofold >= maxArms {
 		x := lower(ListContext)

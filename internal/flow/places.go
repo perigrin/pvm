@@ -490,7 +490,7 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 	if !lost && !runs {
 		return
 	}
-	if op.loses {
+	if op.loses || runs {
 		for _, v := range op.lends {
 			r.leak(value{to: r.standing(v)})
 		}
@@ -652,7 +652,7 @@ func (r *run) bodiesOf(v value) (out []bodyID, other bool) {
 		}
 		r.codes[to] = at
 	}
-	return at.bodies, at.unknown || to.has(0) || v.anywhere() || v.Members&(Str|DualVar|Boolean) != 0
+	return at.bodies, at.unknown || to.has(0) || v.anywhere() || v.Members&(Str|DualVar|Boolean|Num) != 0 // or the name of one
 }
 
 // subsAt is the subs at some places, and whether there may be others.

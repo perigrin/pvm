@@ -145,6 +145,8 @@ func (r *run) looksFor(op *Op) (out []step) {
 		how := itsResult
 		if name == "." || name == "x" || name == "!" || op.Kind == opBuiltin {
 			how = orItsOwn
+		} else if name == "++" || name == "--" {
+			how = itself
 		}
 		out = append(out, step{"nomethod", how})
 	}
@@ -291,6 +293,13 @@ func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare [
 		if op.Index == 1 && !op.method || op.Index == 1 && len(op.Args) > 1 {
 			open("&{}", 0)
 		}
+		if name := strings.TrimPrefix(op.Name, "->"); op.method && op.Index == 1 {
+			add(0, conversions)
+		} else if op.method && perlsMethods[name[strings.LastIndex(name, ":")+1:]] != 0 { // its own takes the name of a class or a method
+			for i := range op.Args {
+				add(i, conversions)
+			}
+		}
 		return out, true, other, bare
 	case opPlace, opMakeContainer:
 		if name := opened(op.elem); op.Kind == opPlace && op.in == 0 && name != "" {
@@ -326,6 +335,20 @@ func takesHandle(name string) bool {
 	})
 }
 
+// behind is the operands args, with those of a list or of a part of one in its place.
+func (p *Program) behind(args []Operand) (out []Operand) {
+	for _, a := range args {
+		if a.kind == resultOf {
+			if op := &p.ops[a.op]; op.Kind == opList || op.Kind == opTake || op.Kind == opBuiltin && (op.Name == "[]" || op.Name == "()") {
+				out = append(out, p.behind(op.Args)...)
+				continue
+			}
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 // calledFor is what the call of l gives, which perl makes for operation id.
 func (r *run) calledFor(id OpID, op *Op, l perlsCall, on value) Type {
 	list := list{at: []value{on, {Members: Undef}, {Members: Boolean | Undef}}, sure: 3}
@@ -350,7 +373,7 @@ func (r *run) calledFor(id OpID, op *Op, l perlsCall, on value) Type {
 		list.rest = value{Members: Undef | Boolean}
 	}
 	var to places
-	for _, a := range op.Args {
+	for _, a := range r.behind(op.Args) {
 		to = to.and(r.passed(r.placesOf(r.operand(a))))
 	}
 	if op.Kind == opTest { // what is held of a value without a name
@@ -416,7 +439,7 @@ func (r *run) overload(id OpID, op *Op) (out Type, as []Members, plain bool) {
 		case itsCopy:
 			if op.Name == "++" || op.Name == "--" || op.Step == 1 {
 				copied = copied.or(x.keep(Ref))
-				r.putAll(r.placesOf(r.operand(op.Args[0])), anyKey, x)
+				r.putAll(r.placesOf(r.operand(op.Args[0])), anyKey, x.keep(Ref)) // perl dies of anything else
 			}
 		case itsValue:
 			if x.Members&Ref != 0 {

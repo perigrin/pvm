@@ -593,7 +593,10 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 		if code.none() || on.none() {
 			return nil, gives, false
 		}
-		if code.Members&(Str|DualVar) != 0 {
+		if auto := r.methods["AUTOLOAD"]; code.Members&Undef != 0 && auto != "" { // the name is empty
+			all = append(all, callee{value{Members: CodeRef, to: auto}, on})
+		}
+		if named := code.Members & (Str | DualVar | Boolean | Num | Glob); named != 0 || r.overloads && code.Members&Blessed != 0 {
 			all = append(all, callee{value{Members: CodeRef, to: r.allSubs}, on})
 			if gives = notKnown(r, id, op); r.moreCode() {
 				all = append(all, callee{unknown, on})

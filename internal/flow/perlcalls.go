@@ -57,11 +57,13 @@ func (l *lowerer) warned(n node, all []Operand) {
 		return
 	}
 	x := l.made(n, one(Str))
-	switch len(all) {
-	case 0: // what `$@` has
+	if len(all) == 0 { // what `$@` has
 		x = l.made(n, one(Scalar))
-	case 1:
-		x = l.choice(n, []Operand{l.copy(n, all[0]), x}, ScalarContext)
+	}
+	for i, one := range all {
+		if !slices.ContainsFunc(slices.Concat(all[:i], all[i+1:]), func(o Operand) bool { return o.kind != resultOf }) { // the others may be empty lists
+			x = l.choice(n, []Operand{l.copy(n, one), x}, ScalarContext)
+		}
 	}
 	l.handled(n, x)
 }
