@@ -141,6 +141,9 @@ func TestReports(t *testing.T) {
 			"info $Config{cc}: left operand of \".\": expected Str, got Undef, unless other code gives %Config a value\ninfo $o: left operand of \"=~\": expected Str, got Undef, unless other code gives %Config a value\ninfo $foo: part of a string: expected Str, got Undef, unless other code gives $foo a value\ninfo $code: Can't use an undefined value as a subroutine reference, unless other code gives $code a value", plain},
 		{`our %h = (a => 1); my $x = $h{b} . "a"; our $u = undef; $x = $u . "a"; { local $v; $x = $v . "a" } my %m; $x = $m{b} . "a";`,
 			"error $h{b}: left operand of \".\": expected Str, got Undef\nerror $u: left operand of \".\": expected Str, got Undef\nerror $v: left operand of \".\": expected Str, got Undef\nerror $m{b}: left operand of \".\": expected Str, got Undef", plain},
+		{`use strict; my $f; my $i = defined &$f; my $g; $i = exists &{$g}; my $h = sub { 1 }; $i = defined &$h; $i = defined &foo; $h = "x"; $i = defined &$h;`,
+			"error $f: operand of \"&\": expected CodeRef, got Undef\nerror {$g}: operand of \"&\": expected CodeRef, got Undef", plain},
+		{`no warnings; my $f; my $i = defined &$f;`, ``, plain},
 		// what is written out is meant, and so is a `scalar`
 		{`sub g { my ($x, $y) = @_; [$x, $y] } my @a = (1, 2); g(@a[0, 1], 1); g((1, 2), 3); g(qw(a b), 3); g((@a), 3);`,
 			`warning (@a): argument 1 of g is 2 values here: the arguments after it move`, plain},

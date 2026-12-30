@@ -176,15 +176,14 @@ what a sub of the file reads its parameters as (`findDemands`): a call is held t
 it where all its calls are known. `arity.go` has the calls that a signature refuses, and `counts.go` the lists of
 another number of values than their place takes. `texts.go` has every text of these reports. What rests on the
 undef that a package variable has from the start (`started` in `why.go`) is a note, as code that reads the file may have
-given it a value. Known gaps, where perl
-complains, or a value goes astray, and nothing is said:
+given it a value. Known gaps, where perl complains, or a value goes astray, and nothing is said:
 
 - of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
   string that is no number, as `CORE.tpm` says of these only that they take a list;
 - `$w *= 2` and `"abc" & 10`, and `-e`, `readline`, `require`, `eval` and `print {$u}` with an undef;
 - in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on;
 - a call with a list of a length that is not known, by a signature, or such a list in a hash; and what may be an empty
-  list, as a match that may fail;
+  list, as a match that may fail: `ok($x =~ /re/, 'name')` (17 places in the corpora, left out on purpose);
 - a builtin that gives a list of a known length, `{ at => localtime(0) }`, as `CORE.tpm` says of it only that it is a list;
 - `$_` that no `for`, `map` or `grep` gives its value, as in `while (<STDIN>) { f($_) }`: it has any value, even right after
   the write, and so nothing is said of it (`internal/infer` says nothing there either);

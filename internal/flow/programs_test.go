@@ -29,10 +29,12 @@ type sample struct {
 	want      []string
 	atMost    []bool // a narrower type would be true too
 	runs      []string
-	reports   int
+	reports   map[int]string // of the lines that need one: "certain", or "possible" where an option may have to ask for it
 }
 
 var typeComment = regexp.MustCompile(`(?m)^[ \t]*#([:~!])[ \t]+(\S.*?)[ \t]{2,}(\S.*?)[ \t]*$`)
+
+var reportComment = regexp.MustCompile(`# (certain|possible):`)
 
 var programs = sync.OnceValues(func() ([]sample, error) {
 	src, err := os.ReadFile("testdata/programs.md")
@@ -47,14 +49,14 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: no program", name)
 		}
-		p := sample{name: name, src: code + "\n", runs: []string{""}}
+		p := sample{name: name, src: code + "\n", runs: []string{""}, reports: map[int]string{}}
 		if _, runs, ok := strings.Cut(rest[:len(rest)-len(code)], "\nruns: "); ok {
 			runs, _, _ = strings.Cut(runs, "\n")
 			p.runs = strings.Split(runs, "|")
 		}
 		for _, m := range typeComment.FindAllStringSubmatchIndex(p.src, -1) {
 			if p.src[m[2]] == '!' {
-				p.reports++
+				p.reports[2+strings.Count(p.src[:m[2]], "\n")] = "possible"
 				continue
 			}
 			want := p.src[m[6]:m[7]]
@@ -62,7 +64,11 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 			p.want = append(p.want, want)
 			p.atMost = append(p.atMost, p.src[m[2]] == '~')
 		}
-		p.reports += strings.Count(p.src, "# certain:") + strings.Count(p.src, "# possible:")
+		for i, line := range strings.Split(p.src, "\n") {
+			if m := reportComment.FindStringSubmatch(line); m != nil {
+				p.reports[i+1] = m[1]
+			}
+		}
 		out = append(out, p)
 	}
 	return out, nil
@@ -132,8 +138,21 @@ func TestPrograms(t *testing.T) {
 			passing = append(passing, p.name)
 		}
 	}
-	// shortcut: nothing is reported yet, so no program has its reports right; stage 3 counts them here
-	got := fmt.Sprintf("types %d of %d\nwidest %d of %d\nreports 0\n\n%s\n", len(passing), typed, widest, answers, strings.Join(passing, "\n"))
+	reported, reporting := 0, 0
+	for _, p := range allPrograms(t) {
+		if len(p.reports) == 0 {
+			continue
+		}
+		reporting++
+		if wrong := reportsOf(t, p); wrong == "" {
+			reported++
+			passing = append(passing, "reports: "+p.name)
+		} else if testing.Verbose() {
+			fmt.Printf("%s: %s\n", p.name, wrong)
+		}
+	}
+	got := fmt.Sprintf("types %d of %d\nwidest %d of %d\nreports %d of %d\n\n%s\n", len(passing)-reported, typed, widest, answers, reported, reporting,
+		strings.Join(passing, "\n"))
 	fmt.Printf("%d of %d answers are the widest type\n", widest, answers)
 	const file = "testdata/passing.txt"
 	if *update {
@@ -160,6 +179,36 @@ func TestPrograms(t *testing.T) {
 		}
 	}
 	t.Errorf("got %q, recorded %q", strings.Split(got, "\n")[:3], before[:min(3, len(before))])
+}
+
+// reportsOf is what is wrong with the reports of p: a line that needs one and has none, or an error at another.
+func reportsOf(t *testing.T, p sample) string {
+	lines := func(o Options, only source.Severity) map[int]bool {
+		a, err := o.Analyze("program.pl", []byte(p.src), cache, load.INC{})
+		if err != nil {
+			t.Fatalf("%s: %v", p.name, err)
+		}
+		out := map[int]bool{}
+		for _, d := range a.Diagnostics {
+			if d.Severity <= only {
+				out[1+strings.Count(p.src[:d.StartByte], "\n")] = true
+			}
+		}
+		return out
+	}
+	plain := lines(Options{}, source.Warning)
+	all := lines(Options{WarnPossibleUndef: true, WarnPossibleMismatch: true, WarnLossyCoercion: true}, source.Info)
+	for _, line := range slices.Sorted(maps.Keys(p.reports)) {
+		if kind := p.reports[line]; kind == "certain" && !plain[line] || !all[line] {
+			return fmt.Sprintf("line %d has no report, and needs a %s one", line, kind)
+		}
+	}
+	for line := range lines(Options{}, source.Error) {
+		if p.reports[line] == "" {
+			return fmt.Sprintf("line %d has an error, and needs none", line)
+		}
+	}
+	return ""
 }
 
 // TestNothingTooNarrow: a type that leaves out what a run may have is where a false report comes from. Where a narrower

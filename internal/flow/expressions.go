@@ -2485,8 +2485,11 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		return l.made(n, one(Undef))
 	case "defined", "exists":
 		if len(args) == 1 && strings.HasPrefix(l.text(args[0]), "&") { // that calls nothing
-			l.callee(args[0])
-			return l.made(n, one(Boolean))
+			is := Op{Kind: opMade, Name: name, Type: one(Boolean)}
+			if code, x := l.callee(args[0]); code == 0 && x != (Operand{}) {
+				is.Args = []Operand{x}
+			}
+			return result(l.emit(n, is))
 		}
 	case "map", "grep":
 		if len(args) > 1 {

@@ -80,6 +80,7 @@ var (
 	partOfString = wording{code: source.CodeCoercionMismatch, head: "part of a string"}
 	indexText    = wording{code: source.CodeTypeMismatch, head: "array index"}
 	keyText      = wording{code: source.CodeTypeMismatch, head: "hash key"}
+	askedOfCode  = wording{code: source.CodeCoercionMismatch, head: `operand of "&"`}
 	startOfRange = wording{code: source.CodeCoercionMismatch, head: "start of the range"}
 	endOfRange   = wording{code: source.CodeCoercionMismatch, head: "end of the range"}
 )

@@ -125,6 +125,10 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 				add(op.Args[i], t, argumentOf(op.Name, i, source.CodeTypeMismatch))
 			}
 		}
+	case opMade:
+		if (op.Name == "defined" || op.Name == "exists") && len(op.Args) > 0 { // `defined &$x`
+			return []want{{Operand: op.Args[0], of: types.CodeRef, fits: everything &^ Undef, says: askedOfCode}}
+		}
 	case opTest:
 		if op.Name == "&" {
 			return []want{a.wantOfCode(op)}

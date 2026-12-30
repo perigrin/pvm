@@ -563,3 +563,18 @@ $self->{CCFLAGS} = $Config{ccflags} . ' -DSTRUCT_TM_HASZONE';    # the whole of 
   has given `%Config` and `$self` their values before.
 
 Where the file assigns the variable as a whole, or has `local` or `my` of it, it is an error as for any other.
+
+`my $f; my $is = defined &$f;` is new too: `operand of "&": expected CodeRef, got Undef`, an error, where perl warns `Use of
+uninitialized value $f in subroutine dereference`. `infer` says nothing.
+
+### 13.14 No difference, for the record: two errors of today that `flow` has too
+
+Found when the errors over perl's own files and PerlOnJava's tests were read by hand.
+
+- **False:** `use IO::Select; IO::Select::has_error();`, in perl's `dist/IO/t/io_sel.t`, lines 120 and 127. Both say
+  `no declared candidate takes 0 argument(s)`, an error. Perl runs it, gives an empty list, and warns only that the method
+  is deprecated. The declaration asks for an object in every candidate. One more in `IO/Select.tpm` ends it:
+  `multi sub has_error () List[FileHandle|BlessedRef|Int|ArrayRef];` (tried, and not built in).
+- **True:** `ok(defined $str || $str eq '', ...)`, in PerlOnJava's `dereference_syntax.t`, line 143. The right side runs only
+  where `$str` is undef, and perl warns there each time: `Use of uninitialized value $str in string eq`. The value never
+  is undef in that test, so nobody sees it.
