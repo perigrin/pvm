@@ -386,22 +386,36 @@ func (r *run) comesTo(from OpID, start blockID, at []OpID, forSome bool) (some, 
 }
 
 // mayEnd is whether operation id calls a sub of the file that has an `exit` or a `die` or a call that never comes back, or calls
-// one that has. Of code that is not read it is not asked, or nothing after a call of a module would be certain.
+// one that has, or one in the place of these. Of code that is not read it is not asked, or nothing after a call of a module
+// would be certain.
 func (r *run) mayEnd(id OpID) bool {
 	op := &r.ops[id]
-	if !r.reached(op.block) {
+	itself := op.mayEndIt()
+	if !itself && op.Kind != opCall || !r.reached(op.block) {
 		return false
 	}
-	if op.mayExit || op.ends() || op.Kind == opBuiltin && (coreSubs().MayExit[op.Name] || op.loses && slices.ContainsFunc(coreSubs().Signatures[op.Name], ends)) {
+	if itself {
 		return true
-	}
-	if op.Kind != opCall {
-		return false
 	}
 	if r.ending == nil {
 		r.findEnding()
 	}
 	return slices.ContainsFunc(r.ranBy(id, op).all(), func(c varID) bool { return r.ending[c] })
+}
+
+// mayEndIt is whether op may end the program or die by itself.
+func (op *Op) mayEndIt() bool {
+	switch op.Kind {
+	case opBuiltin:
+		if coreSubs().MayExit[op.Name] || op.loses && slices.ContainsFunc(coreSubs().Signatures[op.Name], ends) {
+			return true
+		}
+	case opCall:
+		if op.Name == "exit" || op.Name == "die" { // a sub in its place, which may do the same
+			return true
+		}
+	}
+	return op.mayExit || op.ends()
 }
 
 // findEnding notes the subs that may end the program or die, by themselves or by a sub that they call.
@@ -421,7 +435,7 @@ func (r *run) findEnding() {
 			}
 			continue
 		}
-		if r.result(id).none() || op.mayExit || op.ends() {
+		if op.mayEndIt() || r.result(id).none() {
 			todo = append(todo, c)
 		}
 		for _, to := range r.ranBy(id, op).all() {

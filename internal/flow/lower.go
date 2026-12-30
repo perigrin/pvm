@@ -148,6 +148,13 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			subs["CORE::GLOBAL::"+d.Name] = true
 		}
 	}
+	for _, module := range loaded.Loaded {
+		for _, glob := range facts(module).Globs { // every builtin's sub for all packages, of whichever file
+			if strings.HasPrefix(glob, "CORE::GLOBAL::") {
+				subs[glob] = true
+			}
+		}
+	}
 	unnamed, index := false, wordsOf(src)
 	if index.has("GLOBAL") {
 		for _, m := range global.FindAllSubmatch(src, -1) {

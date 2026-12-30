@@ -91,8 +91,15 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 		if f := known[module]; f != nil {
 			return f
 		}
-		// what is asked here only a declaration says, so with no @INC the source of a module that has none is not read
+		// Only a declaration says what is asked here, but for the globs that a loaded module writes. With no @INC the
+		// source of another that has none is not read.
 		f, _, _ := cache.ModuleFacts(module, load.INC{Version: inc.Version})
+		if f == nil && slices.Contains(a.Loaded.Loaded, module) {
+			var err error
+			if f, _, err = cache.FactsUntil(module, inc, h.asked); err != nil {
+				panic(h)
+			}
+		}
 		known[module] = cmp.Or(f, &load.Facts{})
 		return known[module]
 	}

@@ -1486,6 +1486,9 @@ func (l *lowerer) declares(name string, ctx Context) []types.Signature {
 			out = append(out, sigs[i])
 		}
 	}
+	if slices.ContainsFunc(out, ends) && (l.isSub("exit") || l.isSub("die")) {
+		return nil // what the module ends by may be a sub that comes back
+	}
 	return out
 }
 
@@ -2778,6 +2781,7 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		if slices.ContainsFunc(coreSubs().Signatures[name], ends) {
 			on := l.newBlock()
 			l.edge(on, called.op, survives)
+			l.stop()
 			l.start(on)
 		}
 		return called

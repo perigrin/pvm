@@ -414,7 +414,7 @@ func (r *run) store(id OpID, op *Op, x value) value {
 		if more := r.passed(to); more != to {
 			r.putAll(more, anyKey, x)
 		}
-		if p.elem == '[' && p.index != 0 && op.Kind != opMakeContainer { // it may leave a hole
+		if p.elem == '[' && p.index != 0 && (op.Kind != opMakeContainer || op.Step != 0) { // it may leave a hole
 			if t := r.listAt(p, id); !t.none() && (t.list.loose || p.index == noIndex || p.index < 0 && t.list.sure == 0 || p.index > t.list.sure) {
 				r.putAll(to, p.key, value{Members: Undef})
 			}

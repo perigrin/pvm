@@ -44,7 +44,7 @@ func holds(t *testing.T, tests map[string]string) {
 					}
 				}
 			}
-			a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
+			a, err := Analyze("program.pl", []byte(src), cache, readFrom, questions...)
 			if err != nil {
 				t.Fatal(err)
 			}

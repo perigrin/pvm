@@ -381,6 +381,16 @@ put it in `notCalled`.
 `TestCodeAgainstPerl` does the same for real code: it copies a distribution, puts probes between the statements of a test
 or a module, and runs the tests. It takes some dozens of files of `T1_CORPUS` and `PERL5_CORPUS`, or those that the file
 `PVM_FLOW_FILES` lists. The corpora are their tests' own, so run it where they may write and start what they like.
+An answer whose type is Scalar proves nothing, as any value fits it. So the test counts the others first, and names each
+file that gave no answer or only Scalar. `PVM_FLOW_RECORD` names a file that this is added to: compare it with the one of the run
+before, or a file that falls silent is not noticed. The test itself only fails where more than half of the files are silent.
+
+To run all of core, list each `.pm` and `.t` under `cpan`, `dist`, `ext`, `lib` and `t` of perl's source in
+`PVM_FLOW_FILES`, some 200 files at a time, and set `PVM_FLOW_PERL` to an installed perl. A module is run as that perl has it, and
+a test as the source has it. `t/op/taint.t` is given up: it takes 11.9 million steps, and `maxSteps` is 5 million.
+psc cannot read five files of `cpan/Test-Simple/t`, which call subs without parentheses that a module names only as it
+runs: `modules/Compare/Custom.t`, `modules/Compare/Delta.t`, `modules/Tools/Compare.t`, `modules/Tools/Subtest.t` and
+`regression/10-set_and_dne.t`.
 
 `TestLessCertainIsNotNarrower` needs no perl: it changes a program so that it may do one thing more, and no type may
 get narrower by that. It finds rules that are not monotone. Only where the change has a sub called that nothing called
@@ -502,9 +512,16 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a sub of a module that has a `.tpm` gives what that declares, though another module that the file loads may put its own
   in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
   `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. The same
-  holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
-- a builtin is taken for perl's own where code that runs as the file is compiled, but in no `BEGIN` block, puts a sub in its
-  place by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`; in the
+  holds of a sub of the file that a module puts another in the place of, or a test: that of `Test2::API::Breakage` has
+  `local *Test2::API::Breakage::upgrade_suggested = sub {...}`, and `$want` in the module then has a string of another kind.
+  What the file itself does to the name is seen;
+- a builtin is taken for perl's own where a file that `BEGIN` loads by its path puts a sub in its place
+  (`BEGIN { require "./NoExit.pm" }`, with `*CORE::GLOBAL::exit = sub { 1 }` in it), or a module does by a name that is
+  worked out (`*{"CORE::GLOBAL::$_"} = sub { 1 } for qw(exit die);`). So what follows an `exit` that comes back is taken as
+  not reached. The loader would have to read such a file, and to say of a module that it writes a glob whose name begins
+  with `CORE::GLOBAL::`. A module that writes the name out is seen;
+- the same holds where code that runs as the file is compiled, in the file but in no `BEGIN` block, puts a sub in the
+  place of a builtin by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`; in the
   `import` of a package of the same file, as in `use lib do { $INC{'Own.pm'} = 1; () }; use Own;`; or in a
   handler of attributes (`MODIFY_CODE_ATTRIBUTES`). To count each `use` whose arguments may call a sub of the file as a
   `BEGIN` block made some 3,650 more operations of perl's library the widest type;
