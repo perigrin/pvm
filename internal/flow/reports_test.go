@@ -454,6 +454,7 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $u; if (!$u) { my $d = defined $u; if ($d) { print $u . "1" } }`,
 		`my $ok = 0; my $u; if (defined $u) { $ok = 1 } if ($ok) { print $u . "1" }`,
 		`my $u; my $mode = defined $u ? "set" : "unset"; if ($mode eq "set") { print $u . "1" }`,
+		`my $u; exit unless has($u); if (!$u) { print "m" . $u } sub has { defined $_[0] }`,
 		`my ($u, $err); $err++ unless defined $u; exit if $err; print $u . "1";`,
 		`my $u; for my $n (0, 1) { if (!$u) { print $u . "1" if $n } last unless has($u) } sub has { defined $_[0] }`,
 		`my $u; if (!$u) { sub has { defined $_[0] } next1($u); print $u . "1" } sub next1 { exit 0 unless defined $_[0] }`,

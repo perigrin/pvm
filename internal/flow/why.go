@@ -459,8 +459,10 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 			} else if of := op.copies(); of != 0 { // which `version` sees through
 				kept[of] = append(kept[of], kept[op.Args[1].v]...)
 			}
-			if id <= let {
-				continue
+			if id <= let { // but what keeps the runs away from that test keeps them from the read
+				if op.Kind != opTest || op.Args[0].kind != resultOf || !guard(op.Args[0].op) {
+					continue
+				}
 			} else if last != none && id > slices.Max(at) {
 				if some, _ := r.comesTo(id, b, []OpID{last}, true); some {
 					continue
