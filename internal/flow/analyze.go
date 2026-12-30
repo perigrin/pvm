@@ -86,15 +86,13 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	if a.SPPF, err = source.Parse(path, src, a.Loaded, h.asked); err != nil {
 		return nil, err
 	}
-	known := map[string]*load.Facts{} // cache reads a module again each time
+	known := map[string]*load.Facts{} // cache works them out again each time
 	facts := func(module string) *load.Facts {
 		if f := known[module]; f != nil {
 			return f
 		}
-		f, _, err := cache.FactsUntil(module, inc, h.asked)
-		if err != nil {
-			panic(h)
-		}
+		// what is asked here only a declaration says, so with no @INC the source of a module that has none is not read
+		f, _, _ := cache.ModuleFacts(module, load.INC{Version: inc.Version})
 		known[module] = cmp.Or(f, &load.Facts{})
 		return known[module]
 	}

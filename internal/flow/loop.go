@@ -115,7 +115,7 @@ func (r *run) step() bool {
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
 	r := &run{Program: p, uncalled: map[int32]bool{}, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), gave: map[gift]handed{}, setAt: map[setOf]int32{}, codes: map[places]subsAt{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
-	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
+	r.facts = make([]fact, len(p.ops)+len(p.blocks), 4*len(p.ops)+len(p.blocks)) // most files come to three or four for each
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
 	}
@@ -1133,8 +1133,13 @@ func (r *run) mayDie(id OpID, op *Op) bool {
 		if op.in != 0 {
 			return false
 		}
-		if kind := map[byte]Members{'$': ScalarRef, '@': ArrayRef, '[': ArrayRef, '%': HashRef, '{': HashRef}[op.elem]; kind != 0 {
-			return !leadsThere(op.Args[0], kind)
+		switch op.elem {
+		case '$':
+			return !leadsThere(op.Args[0], ScalarRef)
+		case '@', '[':
+			return !leadsThere(op.Args[0], ArrayRef)
+		case '%', '{':
+			return !leadsThere(op.Args[0], HashRef)
 		}
 	case opBuiltin:
 		return op.Name != "leave" && op.Name != "defined" && op.Name != "ref" && op.Name != "wantarray"

@@ -213,6 +213,21 @@ func items(n node) []node {
 	return []node{n}
 }
 
+// lastItem is the last of items(n), found without the ones before it.
+func lastItem(n node) (node, bool) {
+	for !empty(n) {
+		switch u, _, text := core(n); text {
+		case "listexpr ::= listexpr PERLY_COMMA term":
+			return u.Child(0, 2), true
+		case "listexpr ::= listexpr PERLY_COMMA":
+			n = u.Child(0, 0)
+		default:
+			return n, true
+		}
+	}
+	return n, false
+}
+
 // parenthesized is the items in n where it is written in parentheses.
 func parenthesized(n node) ([]node, bool) {
 	u, k, _ := core(n)

@@ -81,6 +81,9 @@ func (a *Analysis) findDemands() {
 	}
 	each(func(id OpID, op *Op) {
 		for _, w := range a.wants(id, op) {
+			if _, _, ok := r.param(w.Operand, id); !ok {
+				continue
+			}
 			if off := a.names.quietAt(w.start); !w.says.dies { // what perl does not say there is no matter at a call
 				if off.uninitialized {
 					w.fits |= Undef
@@ -145,8 +148,8 @@ func (a *Analysis) around(op *Op, w want) string {
 	if w.start < op.Start || w.end > op.End {
 		return perlsNames[w.says.kind]
 	}
-	src := string(a.names.src)
-	s := strings.TrimSpace(src[op.Start:w.start] + src[w.end:op.End])
+	src := a.names.src
+	s := strings.TrimSpace(string(src[op.Start:w.start]) + string(src[w.end:op.End]))
 	if i := strings.IndexAny(s, "[{"); i >= 0 && len(s) > 12 { // a long key says nothing here
 		s = s[:i+1] + "..." + map[byte]string{'[': "]", '{': "}"}[s[i]]
 	}

@@ -699,6 +699,9 @@ func (l *lowerer) add(op Op) OpID {
 		}
 	}
 	l.halt.step()
+	if len(l.ops) == cap(l.ops) { // append adds a quarter, and copies each large operation five times on the way
+		l.ops = slices.Grow(l.ops, len(l.ops)+64)
+	}
 	l.ops = append(l.ops, op)
 	return OpID(len(l.ops) - 1)
 }
