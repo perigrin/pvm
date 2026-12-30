@@ -652,6 +652,10 @@ The true ones, each with its reason:
 - `t/op/dbm.t:67`, `t/op/readline.t:280`, `t/op/tiehandle.t:274`: an undef given to `dbmopen`, `readline` and `print`. Where the
   word `tied` or `dbmopen` stands in the file, a handle may be tied, and what is done to it is a call of its class.
 
+One that an earlier state of `flow` had as an error, and `infer` never, is a note now: `$found = $found + 1` in `t/test.pl:1333`, of a
+`my $found;`. perl warns there. Further down in the loop stands `die "Could not find ..." unless $found;`, a call that ends the program
+behind a test of `$found`, and so it is taken for a guard: it comes after the line in each turn, and before that of the next one.
+
 **Seven notes on one path**, of an undef that the program shows. The rest of what the value may be is not known there, and by the
 rule of 13.5 nothing is said without `--warn-possible-undef`:
 

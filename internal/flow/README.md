@@ -257,7 +257,9 @@ gives a hash. `byCall` sees to it once for all: for each way to read an argument
 or a closure that is called there, and where a sub of the file that is called before may `exit` or `die`.
 
 So it is with a call that is handed the variable and may tell of it, `if (has($u)) { $u->foo }` or `check($u); $u->foo` where `check` may
-`die` (`guarded`): what it found is not followed, and the read behind it is a note.
+`die` (`guarded`): what it found is not followed, and the read behind it is a note. A variable that keeps the answer guards too,
+`my $ok = has($u); if ($ok) { $u->foo }`, until `$ok` or `$u` is written again. Nothing guards a read that a test of the variable
+itself lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain there.
 
 A call that ends the program behind a test of the variable is one too, `$usage->() unless defined $v; $v + 1`.
 

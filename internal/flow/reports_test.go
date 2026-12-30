@@ -412,6 +412,9 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $v; { no warnings 'exec'; exec "true" unless defined $v; } my $z = $v + 1;`,
 		`my $v; if (!defined $v) { exec("true") or die } my $z = $v + 1;`,
 		`{ exec "true" }; print STDERR "never";`,
+		`my $u; sub has { defined $_[0] } my $ok = has($u); $ok = 0 if $0 eq "no"; if ($ok) { $u->foo }`,
+		`my $u; sub has { defined $_[0] } $u = undef; my $ok = has($u); if ($ok) { $u->foo }`,
+		`my $u; sub has { defined $_[0] } my $ok = has($u); my $also = $ok; if ($also) { $u->foo }`,
 		`my $m = q(strict; $v = 5); my $v; eval "require $m"; my $z = $v + 1;`,
 	}
 	speaks := []string{
@@ -422,6 +425,11 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub f { my $k = shift; my $v = shift; $v + 1 } f(1);`,
 		`sub f { my ($k) = @_; my $c = sub { $k->foo }; $c->() } f(undef);`,
 		`my $u; if ($0) { $u->foo }`,
+		`my $u; sub has { defined $_[0] } my $ok = has($u); $ok = 1; if ($ok) { $u->foo }`,
+		`my $u = 1; sub has { defined $_[0] } my $ok = has($u); $u = undef; if ($ok) { $u->foo }`,
+		`my $u; my $n = $u // 0; if ($n == 0) { $u->foo }`,
+		`my $u; sub sz { 1 } my $n = sz($u); die "no\n" unless $n == 1; print "bad '$u'" unless defined $u;`,
+		`my $u; sub sz { 1 } if (sz($u) == 1) { if ($u) { 1 } else { my $z = $u + 1 } }`,
 		`my @l = (1); my $x = $l[5] + 1;`,
 		`sub f { my @l = (1); $l[5] + 1 } f(2);`,
 		`sub e { my @a = @_; my @d = @{ $a[0] }; 1 } sub d { my @b = @_; e($b[1]); 1 } d(0, {});`,
