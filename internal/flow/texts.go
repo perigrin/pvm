@@ -130,8 +130,11 @@ func (t wording) message(f finding, bad Members) string {
 	}
 	if t.method != "" {
 		on := "unblessed reference: this is " + aType(f.got)
-		if bad == Undef {
+		switch {
+		case bad == Undef:
 			on = "an undefined value"
+		case bad&Undef != 0:
+			on = "an undefined value or " + on
 		}
 		return fmt.Sprintf("Can't call method %q on %s", t.method, on)
 	}
@@ -140,8 +143,14 @@ func (t wording) message(f finding, bad Members) string {
 		name = "a subroutine"
 	}
 	switch {
-	case bad == Undef: // of what else it may be, the type says that it may be undef too
+	case bad == Undef:
 		return "Can't use an undefined value as " + name + " reference"
+	case bad&Undef != 0: // it is not known which of the two perl says
+		other := "another reference"
+		if bad&(Str|Boolean|DualVar) != 0 {
+			other = "a string"
+		}
+		return "Can't use an undefined value or " + other + " as " + name + " reference: this is " + aType(f.got)
 	case bad&(Str|Boolean|DualVar) != 0:
 		return "Can't use a string as " + name + " ref while \"strict refs\" in use: this is " + aType(f.got)
 	}

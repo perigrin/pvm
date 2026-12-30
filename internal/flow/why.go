@@ -418,6 +418,8 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 				switch op := &r.ops[x.op]; op.Kind {
 				case opCall, opBuiltin, opOperator, opMade:
 					is = is || slices.ContainsFunc(op.Args, ofHeld)
+				case opArm: // of `defined $u ? 'set' : 'unset'`, and not of `$u // 0`, which gives $u itself
+					is = is || behind(op.block) && !ofHeld(a)
 				}
 			}
 		})
@@ -429,7 +431,7 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		}
 		return none
 	}
-	kept := map[varID][]OpID{}             // what wrote those that keep an answer, as $ok does in `my $ok = defined $u;`
+	kept := map[varID][]OpID{}             // what wrote those that keep an answer, as $ok does in `my $ok = defined $u;` or `$ok = 1 if defined $u;`
 	keeps := func(v varID, id OpID) bool { // whether v has one before id that still holds of o
 		by := version(v, id)
 		return slices.ContainsFunc(kept[v], func(k OpID) bool {
@@ -452,7 +454,7 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
 			r.walk()
 			op := &r.ops[id]
-			if len(op.writes) > 0 && !held[op.writes[0]] && slices.ContainsFunc(op.Args, asks) {
+			if len(op.writes) > 0 && !held[op.writes[0]] && (behind(b) || slices.ContainsFunc(op.Args, asks)) {
 				kept[op.writes[0]] = append(kept[op.writes[0]], id)
 			} else if of := op.copies(); of != 0 { // which `version` sees through
 				kept[of] = append(kept[of], kept[op.Args[1].v]...)

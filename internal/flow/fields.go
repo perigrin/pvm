@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"tamarou.com/pvm/internal/chart/load"
 )
 
 // keyword is a class that the keyword `class` declares.
@@ -40,9 +42,14 @@ func (l *lowerer) byKeyword(n node) {
 	if !strings.HasPrefix(n.Symbol(), "bare_statement_class") || l.quiet {
 		return
 	}
+	l.class(l.pkg).here = true
+	if !l.perlsOwn(n) {
+		l.unseen = true
+		l.inBody(true, true, func() { l.over(n, []Operand{l.unknown(n, ScalarContext)}) })
+		return
+	}
 	k := &keyword{}
 	l.keywords[l.pkg] = k
-	l.class(l.pkg).here = true
 	for i := range n.Children(0) {
 		c := n.Child(0, i)
 		if c.Symbol() != "optattrlist" {
@@ -57,6 +64,18 @@ func (l *lowerer) byKeyword(n node) {
 		}
 	}
 	l.unwritten(l.codeIn(l.pkg+"::new"), func() { l.creates(n, k) })
+}
+
+// perlsOwn is whether the `class` of n is that of perl, and not one that a module may have brought which is not read, as the
+// loader had to take it to read the file. Object::Pad has one with another `new`, objects of another kind and other attributes: of
+// such a class nothing is known but the subs that stand in it.
+func (l *lowerer) perlsOwn(n node) bool {
+	at := l.at + n.Span().End
+	return !slices.ContainsFunc(l.loaded.Unread, func(u load.Unread) bool {
+		return u.Supplied && u.Hints && u.Pos <= at && u.Module != "experimental" && slices.ContainsFunc(l.loaded.Hints, func(h load.Hint) bool {
+			return h.Module == u.Module && h.Pragma == "feature" && slices.Contains(h.Args, "class")
+		})
+	})
 }
 
 // unwritten lowers inside as the body of the sub code, which perl makes.
@@ -210,6 +229,9 @@ func (l *lowerer) self(n node) Operand {
 	x, _ := l.moved(n, "shift", nil, ScalarContext)
 	self := Operand{kind: variable, v: l.declare("$self", -1-l.at-n.Span().Start)}
 	l.write(n, self, x)
+	if l.keywords[l.pkg] == nil {
+		return self
+	}
 	on := l.newBlock()
 	l.edge(on, l.emit(n, Op{Kind: opTest, Args: []Operand{self}, Keep: [2]Members{Object}, proves: proof{isOf, l.pkg}}), 0)
 	l.stop()

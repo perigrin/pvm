@@ -291,12 +291,26 @@ func TestReports(t *testing.T) {
 		{`package M { use overload '+' => sub { 'nope' }, '""' => sub { [] } } my $m = bless {}, 'M'; my $x = 1 + $m; $x = "$m";`, ``, plain},
 		// what is one of several that do not fit is not told as the undef
 		{`use strict; sub id { $_[0] } my $q = id(undef); my $x = id('abc')->[0];`,
-			`error id('abc'): Can't use a string as an ARRAY ref while "strict refs" in use: this is an Undef|Str`, plain},
-		{`sub id { $_[0] } my $q = id(undef); id([])->m;`, `error id([]): Can't call method "m" on unblessed reference: this is an Undef|ArrayRef`, plain},
+			`error id('abc'): Can't use an undefined value or a string as an ARRAY reference: this is an Undef|Str`, plain},
+		{`use strict; sub g { my $k = shift; return if $k; [] } my $q = %{ g(1) };`, `error { g(1) }: Can't use an undefined value or another reference as a HASH reference: this is an Undef|ArrayRef`, plain},
+		{`sub id { $_[0] } my $q = id(undef); id([])->m;`, `error id([]): Can't call method "m" on an undefined value or unblessed reference: this is an Undef|ArrayRef`, plain},
 		// an element of `@_` is told from the others
 		{`use strict; sub f { my $x = $_[0]{a}; 1 } f({}, 5);`, ``, all},
 		{`use strict; sub f { my $x = $_[1]{a}; 1 } f(5, {}); f(5, 'a');`,
 			`info $_[1]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Str|HashRef; line 1 gives the Str, on one path of several`, all},
+		{`use strict; sub f { shift; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		{`use strict; sub f { @_ = reverse @_; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		{`use strict; sub f { splice @_, 0, 1; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		{`use strict; sub f { $_[0] = $_[1]; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		// the `class` of a module has another `new`, and objects of another kind
+		{`use Object::Pad; class P { field $x :param = 1; } P->new(y => 1);`, ``, all},
+		{`use Object::Pad 0.8; class P { field $x :param; sub BUILDARGS { my $c = shift; return (x => $_[0]) } } P->new(a => 5);`, ``, all},
+		{`use Object::Pad; class P { field $x :param :accessor = 1; method m { $x } method n { $self->{y}; $self->[0]; $self->z } } my $p = P->new; $p->x(5)->foo; $p->[0]; $p->{a}; $p->m; $p->m->foo; P->DOES('x'); P->other;`, ``, all},
+		{`use MooseX::Declare; class P { has x => (is => 'rw'); method m { $self->x } } P->new(x => 1)->m; P->new->{x}; P->meta->name;`, ``, all},
 		// what comes after a bare name that perl may know of may be its argument
 		{`BEGIN { require "x.pl" } my $u; is +$u, 1; is - $u; sub known { 1 } known + $u;`, ``, plain},
 		{`my $u; my $x = is() + $u;`, ``, plain}, // which may give an object with a "+" of its own
@@ -437,6 +451,9 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $u; sub has { defined $_[0] } my $ok = has($u); $ok = 0 if $0 eq "no"; if ($ok) { $u->foo }`,
 		`my $u; if (!$u) { if (has($u)) { print $u . "1" } } sub has { defined $_[0] } `,
 		`my $u; if (!$u) { my $d = defined $u; if ($d) { print $u . "1" } }`,
+		`my $ok = 0; my $u; if (defined $u) { $ok = 1 } if ($ok) { print $u . "1" }`,
+		`my $u; my $mode = defined $u ? "set" : "unset"; if ($mode eq "set") { print $u . "1" }`,
+		`my ($u, $err); $err++ unless defined $u; exit if $err; print $u . "1";`,
 		`my $u; for my $n (0, 1) { if (!$u) { print $u . "1" if $n } last unless has($u) } sub has { defined $_[0] }`,
 		`my $u; if (!$u) { sub has { defined $_[0] } next1($u); print $u . "1" } sub next1 { exit 0 unless defined $_[0] }`,
 		`use strict; use feature 'switch'; no warnings 'deprecated', 'experimental'; sub it { my $c = wantarray ? "list" : defined(wantarray) ? "scalar" : undef; my $s = "called in $c context"; 1 } sub f { my $k = shift; given ($k) { when (1) { it() } default { it() } } return $k } my $r = f(1);`,

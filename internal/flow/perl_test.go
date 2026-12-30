@@ -1084,6 +1084,62 @@ var (
 	moreValues = []string{"\"$]\"", "\"$$\"", "\"$^T\"", "\"$0\"", "sprintf('%d', 3.5)", "'0.0'", "'00'", "\"3\"", "' '", "$^V", "v1.2"}
 )
 
+// TestOverloadsAgainstPerl: a conversion that is said to give a reference is what perl calls there.
+func TestOverloadsAgainstPerl(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	src, n := "no warnings; my ($c, @l, %h); $c = '';\n", 0
+	for _, has := range []string{`'""'`, "'0+'", `'""', '0+'`, `'""', 'bool'`, "'0+', 'bool'", `'""', '-'`, `'""', 'nomethod'`, "'0+', 'nomethod'"} {
+		for _, back := range []string{"", ", fallback => undef", ", fallback => 0", ", fallback => 1"} {
+			n++
+			var subs []string
+			for _, name := range strings.Split(has, ", ") {
+				subs = append(subs, name+" => sub { $c .= "+name+" . ' '; [] }")
+			}
+			src += fmt.Sprintf("package P%d { use overload %s%s }\n", n, strings.Join(subs, ", "), back)
+			for _, run := range []string{"$m + 1", "1 - $m", "$m == 1", "$m <=> 1", "$m eq 'a'", "$m lt 'a'", "$m . 'x'", "'x' . $m", `"x$m"`, `"$m"`, "$m x 2", "'' x $m", "abs $m", "int $m",
+				"sqrt $m", "-$m", "$l[$m]", "$h{$m}", "length $m", "uc $m", "substr($m, 0, 1)", "chr $m", "join(',', $m, 1)", "$m & 1", "$m ** 2", "$m =~ /a/", "sprintf('%s', $m)"} {
+				src += fmt.Sprintf("{ my $m = bless [], 'P%d'; $c = ''; eval { my $x = %s; 1 }; print 'L', __LINE__, \" $c\\n\"; }\n", n, run)
+			}
+		}
+	}
+	a, err := Options{WarnLossyCoercion: true}.Analyze("program.pl", []byte(src), cache, load.INC{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "program.pl")
+	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(src, "\n")
+	for _, perl := range strings.Split(perls, ":") {
+		out, err := exec.CommandContext(t.Context(), perl, file).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", perl, err, out)
+		}
+		called := map[string]string{}
+		for _, m := range regexp.MustCompile(`(?m)^L(\d+) (.*)$`).FindAllStringSubmatch(string(out), -1) {
+			called[m[1]] = m[2]
+		}
+		said := 0
+		for _, d := range a.Diagnostics {
+			m := regexp.MustCompile("^the overload of `(.*?)`").FindStringSubmatch(d.Message)
+			if m == nil {
+				continue
+			}
+			said++
+			if n := 1 + strings.Count(src[:d.StartByte], "\n"); strings.TrimSpace(called[strconv.Itoa(n)]) != m[1] {
+				t.Errorf("%s calls %q: %s\n\tsays %s", perl, called[strconv.Itoa(n)], lines[n-1], d.Message)
+			}
+		}
+		if t.Logf("%d said", said); said < 100 {
+			t.Errorf("only %d said", said)
+		}
+	}
+}
+
 // TestConstructorsAgainstPerl: each constructor of a class that is said to be refused is refused by perl, in the same
 // words, and each that perl refuses is said to be.
 func TestConstructorsAgainstPerl(t *testing.T) {
