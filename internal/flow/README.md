@@ -264,8 +264,9 @@ or a closure that is called there, and where a sub of the file that is called be
 
 So it is with a call that is handed the variable and may tell of it, `if (has($u)) { $u->foo }` or `check($u); $u->foo` where `check` may
 `die` (`guarded`): what it found is not followed, and the read behind it is a note. A variable that keeps the answer guards too,
-`my $ok = has($u); if ($ok) { $u->foo }`, until `$ok` or `$u` is written again. Nothing guards a read that a test of the variable
-itself lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain there.
+`my $ok = has($u); if ($ok) { $u->foo }`, until `$ok` or `$u` is written again. Nothing before a test
+of the variable itself guards a read that this test lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain
+there. What stands between the two does.
 
 A call that ends the program behind a test of the variable is one too, `$usage->() unless defined $v; $v + 1`.
 
@@ -425,8 +426,6 @@ These are lowered, and have a wide type:
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - what a `when` or a `~~` matches with, where that is no literal, may be a sub or have one in it: a sub of the file is given the
   value, and an array that holds a sub or a reference calls any. The match proves nothing of either side;
-- a `when` in an `if` in a loop asks its last call for what the sub around it is asked for, and what that gives counts among
-  what the sub gives, which it does not;
 - tied variables: any value, but for a scalar that is tied by its own name (`tie my $x, ...`) to a class of the file, where
   no other kind of `tie`, no `tied` and no `TIEHANDLE` is in the file: that has what `FETCH` gives, at any time
   (`perlcalls.go`). So these programs come out wider than they ask for: "a tied hash gives what FETCH gives", "a tied handle

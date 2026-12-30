@@ -125,13 +125,27 @@ func (l *lowerer) reading(n node, ctx Context) Operand {
 	return l.choice(n, arms, ctx)
 }
 
-// show notes what the parts of n have, a node that l.reaching has. Nothing that they write is written.
+// variablesOf are those that x is made of.
+func (l *lowerer) variablesOf(x Operand) (out []varID) {
+	if x.kind == variable {
+		return []varID{x.v}
+	}
+	if x.kind == resultOf {
+		for _, a := range l.ops[x.op].Args {
+			out = append(out, l.variablesOf(a)...)
+		}
+	}
+	return out
+}
+
+// show notes what the parts of n have, a node that l.reaching has. Nothing that they write is written, and a variable that they
+// write is left out, as what it has would be from before.
 func (l *lowerer) show(n node) {
 	if l.quiet {
 		return
 	}
-	scope, from := l.scope, len(l.ops)
-	l.quiet, l.shows = true, true
+	scope, from, shown := l.scope, len(l.ops), len(l.values)
+	l.quiet, l.shows, l.rewritten = true, true, nil
 	defer func() { l.scope, l.quiet, l.shows = scope, false, false }()
 	var visit func(n node)
 	visit = func(n node) {
@@ -139,12 +153,15 @@ func (l *lowerer) show(n node) {
 		if n.Readings() == 0 {
 			return
 		}
-		for _, k := range kids(n, l.left(n)[0]) {
+		for i, k := range kids(n, l.left(n)[0]) {
 			switch {
 			case l.reaching[down(k, false)], strings.HasPrefix(k.Symbol(), "listexpr"), strings.HasPrefix(k.Symbol(), "optlistexpr"):
 				visit(k)
 			case strings.HasPrefix(k.Symbol(), "term"), is(k, "indirob ::= scalar"):
-				l.expr(k, ListContext)
+				x := l.expr(k, ListContext)
+				if i == 0 && rule(n, l.left(n)[0]) == "termbinop ::= term ASSIGNOP term" { // `f $x = 1`, read as `f($x) = 1`
+					l.rewritten = append(l.rewritten, l.variablesOf(x)...)
+				}
 			}
 		}
 	}
@@ -152,6 +169,10 @@ func (l *lowerer) show(n node) {
 	for i := from; i < len(l.ops); i++ {
 		l.ops[i].looks = true
 	}
+	made := func(x Operand) bool {
+		return slices.ContainsFunc(l.variablesOf(x), func(v varID) bool { return slices.Contains(l.rewritten, v) })
+	}
+	l.values = append(l.values[:shown], slices.DeleteFunc(l.values[shown:], func(x valueAt) bool { return made(x.Operand) })...)
 }
 
 // reach fills l.reaching below n, and is whether a word in open that no bracket and no `and` or `or` closes in is in n.
@@ -649,7 +670,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			l.globs = l.globs || !l.quiet && l.ret != nil // it leaves the eval as nothing else does
 			l.leaves(n)
 			l.leaps++ // what is deferred runs before the call
-			l.giveBack(n, false, func(ctx Context) Operand {
+			l.sentBack(n, false, func(ctx Context) Operand {
 				x := l.ampersand(n, to, l.passed(n), ctx)
 				l.gave(k[1], x)
 				return x
@@ -663,7 +684,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 				return l.notDoneNode(n, false, ctx)
 			}
 			l.globs = l.globs || !l.quiet && l.ret != nil                                               // as above
-			l.giveBack(n, false, func(ctx Context) Operand { return l.run(n, 0, x, l.passed(n), ctx) }) // a sub, or a label
+			l.sentBack(n, false, func(ctx Context) Operand { return l.run(n, 0, x, l.passed(n), ctx) }) // a sub, or a label
 		}
 		l.jumpOut(n, l.text(k[0]), label)
 		return l.never(n)
@@ -1356,7 +1377,22 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 		l.jump(yes)
 		return
 	}
-	l.fork(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject}), [2]blockID{yes, no}, at, won)
+	l.holds(n, x, yes, no, at, won)
+}
+
+// holds ends the block with the test of whether x holds, as fork does. `$v ~~ 'a'` leads to yes only where $v is defined: an
+// undef matches no string and no number.
+func (l *lowerer) holds(n node, x Operand, yes, no blockID, at int, won func()) {
+	test := l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: truth, runs: runsObject})
+	if op := &l.ops[max(x.op, 0)]; x.kind != resultOf || op.Kind != opOperator || op.Name != "~~" || op.Args[1].kind != literal || op.Args[1].fixed.members()&Undef != 0 {
+		l.fork(test, [2]blockID{yes, no}, at, won)
+	} else {
+		v, on := op.Args[0], l.newBlock()
+		l.fork(test, [2]blockID{on, no}, at, won)
+		l.start(on)
+		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{v}, Keep: isDefined, runs: runsNothing}), yes, no)
+		l.test = test
+	}
 }
 
 // plainTargets is a list of variables, which are picked with no code that a match would have to come before.

@@ -6078,3 +6078,90 @@ for ( 1, 2 ) {
 }
 #: $seen  Undef | HashRef
 ```
+
+## a `when` of a `given` that something follows is asked for what the sub is
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my ( $last, $in, $loose, $made, $void );
+sub kind { return wantarray ? [] : defined wantarray ? {} : 1 }
+sub last_of {
+    given ( $_[0] ) {
+        when (1) { $last = kind(); kind() }
+        default  { kind() }
+    }
+    return 5;
+}
+my $x = last_of(1);
+#: $x  Int
+sub note_it { $in = wantarray ? [] : defined wantarray ? {} : 1 }
+sub f {
+    my $k = shift;
+    given ($k) {
+        when (1) { note_it() }
+        default  { note_it() }
+    }
+    return 5;
+}
+my $y = f(1);
+#: $y  Int
+#: $in  Undef | HashRef
+sub in_loop { $loose = wantarray ? [] : defined wantarray ? {} : 1 }
+sub g {
+    for my $k (@_) {
+        given ($k) {
+            when (1) { in_loop() }
+        }
+    }
+    return 5;
+}
+my ($z) = g(1);
+#: $z  Int
+sub early {
+    for (@_) {
+        when (1) { return [] }
+        when (2) { 's' }
+    }
+    return 5;
+}
+my $e = early(1);
+#: $e  ArrayRef | Int
+#: $loose  Undef | ArrayRef
+sub in_do { $made = wantarray ? [] : defined wantarray ? {} : 1 }
+given (1) {
+    my $r = do { when (1) { in_do() } };
+}
+#: $made  Undef | HashRef
+sub at_file { $void = wantarray ? [] : defined wantarray ? {} : 1 }
+given (1) {
+    when (1) { at_file() }
+}
+#: $void  Undef | Int
+```
+
+## a match with a string or a number proves that there is a value
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $v = @ARGV ? undef : 'a';
+if ( $v ~~ 'a' ) {
+    #: $v  Str
+}
+else {
+    #: $v  Undef | Str
+}
+if ( $v ~~ undef ) {
+    #~ $v  Undef | Str
+}
+my %o = ( mode => $v );
+given ( $o{mode} ) {
+    when ('') { }
+    when ('a') {
+        #: $_  Str
+    }
+}
+```
