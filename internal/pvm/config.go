@@ -317,8 +317,6 @@ func isIntKey(section, key string) bool {
 		return key == "cache_retention_days" ||
 			key == "max_cache_size" ||
 			key == "max_retries"
-	case "pvx":
-		return key == "timeout"
 	}
 	return false
 }
@@ -446,12 +444,6 @@ func updatePVXValue(cfg *config.PVXConfig, key, value string) error {
 		cfg.IsolationLevel = value
 	case "max_memory":
 		cfg.MaxMemory = value
-	case "timeout":
-		var err error
-		cfg.Timeout, err = parseInt(value)
-		if err != nil {
-			return err
-		}
 	case "cache_modules":
 		var err error
 		cfg.CacheModules, err = parseBool(value)
@@ -888,8 +880,6 @@ func unsetPVXValue(cfg, defaultCfg *config.PVXConfig, key string) error {
 		cfg.IsolationLevel = defaultCfg.IsolationLevel
 	case "max_memory":
 		cfg.MaxMemory = defaultCfg.MaxMemory
-	case "timeout":
-		cfg.Timeout = defaultCfg.Timeout
 	case "cache_modules":
 		cfg.CacheModules = defaultCfg.CacheModules
 	case "cleanup_after":

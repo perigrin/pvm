@@ -3,6 +3,8 @@
 package e2e
 
 import (
+	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -40,11 +42,10 @@ func TestPVXExecuteFeatures(t *testing.T) {
 			t.Fatal("Expected PVX -e with say to fail, but it succeeded")
 		}
 
-		// Check that it failed with a compilation error (either in stdout or stderr)
-		combinedOutput := stdout + stderr
-		if !strings.Contains(combinedOutput, "Do you need to predeclare say") &&
-			!strings.Contains(combinedOutput, "exit code 255") {
-			t.Errorf("Expected Perl compilation error or exit code 255, got stdout: %s, stderr: %s", stdout, stderr)
+		// perl exits with 255 when code does not compile
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) || exitError.ExitCode() != 255 {
+			t.Errorf("Expected exit code 255, got %v, stdout: %s, stderr: %s", err, stdout, stderr)
 		}
 	})
 

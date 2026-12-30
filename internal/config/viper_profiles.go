@@ -145,7 +145,6 @@ func (vpm *ViperProfileManager) setDefaults(v *viper.Viper) {
 	v.SetDefault("config.pvx.cleanup_after", defaultConfig.PVX.CleanupAfter)
 	v.SetDefault("config.pvx.isolation_level", defaultConfig.PVX.IsolationLevel)
 	v.SetDefault("config.pvx.always_install_deps", defaultConfig.PVX.AlwaysInstallDeps)
-	v.SetDefault("config.pvx.timeout", defaultConfig.PVX.Timeout)
 	v.SetDefault("config.pvx.max_memory", defaultConfig.PVX.MaxMemory)
 	v.SetDefault("config.pvx.isolated_output", defaultConfig.PVX.IsolatedOutput)
 	v.SetDefault("config.pvx.save_output_dir", defaultConfig.PVX.SaveOutputDir)
@@ -256,7 +255,6 @@ func (vpm *ViperProfileManager) configToViper(config *Config) *viper.Viper {
 		v.Set("config.pvx.cleanup_after", config.PVX.CleanupAfter)
 		v.Set("config.pvx.isolation_level", config.PVX.IsolationLevel)
 		v.Set("config.pvx.always_install_deps", config.PVX.AlwaysInstallDeps)
-		v.Set("config.pvx.timeout", config.PVX.Timeout)
 		v.Set("config.pvx.max_memory", config.PVX.MaxMemory)
 		v.Set("config.pvx.isolated_output", config.PVX.IsolatedOutput)
 		v.Set("config.pvx.save_output_dir", config.PVX.SaveOutputDir)
@@ -330,7 +328,6 @@ func (vpm *ViperProfileManager) viperToConfig(v *viper.Viper) (*Config, error) {
 			CleanupAfter:            v.GetBool("config.pvx.cleanup_after"),
 			IsolationLevel:          v.GetString("config.pvx.isolation_level"),
 			AlwaysInstallDeps:       v.GetBool("config.pvx.always_install_deps"),
-			Timeout:                 v.GetInt("config.pvx.timeout"),
 			MaxMemory:               v.GetString("config.pvx.max_memory"),
 			IsolatedOutput:          v.GetBool("config.pvx.isolated_output"),
 			SaveOutputDir:           expandEnvironmentVariables(v.GetString("config.pvx.save_output_dir")),

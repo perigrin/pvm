@@ -319,7 +319,6 @@ func (m *ConfigManager) formatAsYAML(config *Config) string {
 	if config.PVX != nil {
 		builder.WriteString("pvx:\n")
 		builder.WriteString(fmt.Sprintf("  isolation_level: %s\n", config.PVX.IsolationLevel))
-		builder.WriteString(fmt.Sprintf("  timeout: %d\n", config.PVX.Timeout))
 		builder.WriteString(fmt.Sprintf("  max_memory: %s\n", config.PVX.MaxMemory))
 		builder.WriteString("\n")
 	}
@@ -504,8 +503,6 @@ func getPVXValue(config *PVXConfig, field string) interface{} {
 	switch field {
 	case "isolation_level":
 		return config.IsolationLevel
-	case "timeout":
-		return config.Timeout
 	case "max_memory":
 		return config.MaxMemory
 	}
@@ -517,10 +514,6 @@ func setPVXValue(config *PVXConfig, field string, value interface{}) error {
 	case "isolation_level":
 		if str, ok := value.(string); ok {
 			config.IsolationLevel = str
-		}
-	case "timeout":
-		if num, ok := value.(int); ok {
-			config.Timeout = num
 		}
 	case "max_memory":
 		if str, ok := value.(string); ok {

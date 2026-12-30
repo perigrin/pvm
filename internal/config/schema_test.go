@@ -104,23 +104,9 @@ func TestSchemaValidator(t *testing.T) {
 	t.Run("RangeValidation", func(t *testing.T) {
 		config := NewDefaultConfig()
 
-		// Test negative timeout
-		config.PVX.Timeout = -1
-		errors := sv.ValidateConfig(config)
-		hasTimeoutError := false
-		for _, err := range errors {
-			if strings.Contains(err.Error(), "timeout") && strings.Contains(err.Error(), "at least") {
-				hasTimeoutError = true
-				break
-			}
-		}
-		if !hasTimeoutError {
-			t.Error("Expected validation error for negative timeout")
-		}
-
 		// Test excessive build jobs
 		config.PVM.BuildJobs = 100
-		errors = sv.ValidateConfig(config)
+		errors := sv.ValidateConfig(config)
 		hasBuildJobsError := false
 		for _, err := range errors {
 			if strings.Contains(err.Error(), "build_jobs") && strings.Contains(err.Error(), "at most") {
@@ -295,7 +281,6 @@ func TestSchemaValidator(t *testing.T) {
 		// Test boundary values
 		config.MCP.Port = 1                             // minimum valid port
 		config.PVM.BuildJobs = 1                        // minimum valid build jobs
-		config.PVX.Timeout = 0                          // minimum valid timeout
 		config.MCP.MaxConcurrentRequests = 1            // minimum valid concurrent requests
 		config.MCP.RequestTimeout = 1 * time.Nanosecond // minimum positive duration
 
@@ -310,7 +295,6 @@ func TestSchemaValidator(t *testing.T) {
 		// Test maximum boundary values
 		config.MCP.Port = 65535                // maximum valid port
 		config.PVM.BuildJobs = 64              // maximum recommended build jobs
-		config.PVX.Timeout = 3600              // maximum recommended timeout
 		config.MCP.MaxConcurrentRequests = 100 // maximum recommended concurrent requests
 
 		errors = sv.ValidateConfig(config)

@@ -75,7 +75,7 @@ none of these.
 | Install tool | `uv tool install` | `pvm tool install` | |
 | List tools | `uv tool list` | `pvm tool list` | |
 | Uninstall tool | `uv tool uninstall` | `pvm tool uninstall` | |
-| Run ephemerally | `uvx` | `pvx` | |
+| Run tool | `uvx`, `uv tool run` | `pvx`, `pvm tool run` | The same command. The tool of the project comes first, then an installed one |
 
 **Status: Full parity.**
 

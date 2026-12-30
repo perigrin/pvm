@@ -39,15 +39,8 @@ func (c *Config) GetString(section, key string) string {
 
 // GetInt returns an integer configuration value
 func (c *Config) GetInt(section, key string) int {
-	switch section {
-	case "pvm":
-		if c.PVM != nil {
-			return getPVMInt(c.PVM, key)
-		}
-	case "pvx":
-		if c.PVX != nil {
-			return getPVXInt(c.PVX, key)
-		}
+	if section == "pvm" && c.PVM != nil {
+		return getPVMInt(c.PVM, key)
 	}
 	return 0
 }
@@ -137,13 +130,6 @@ func getPSCString(c *PSCConfig, key string) string {
 func getPVMInt(c *PVMConfig, key string) int {
 	if key == "build_jobs" {
 		return c.BuildJobs
-	}
-	return 0
-}
-
-func getPVXInt(c *PVXConfig, key string) int {
-	if key == "timeout" {
-		return c.Timeout
 	}
 	return 0
 }
@@ -374,7 +360,7 @@ func hasPVMKey(c *PVMConfig, key string) bool {
 
 func hasPVXKey(c *PVXConfig, key string) bool {
 	switch key {
-	case "isolation_level", "max_memory", "timeout", "cache_modules",
+	case "isolation_level", "max_memory", "cache_modules",
 		"cleanup_after", "always_install_deps", "isolated_output",
 		"save_output_dir", "custom_module_path":
 		return true
