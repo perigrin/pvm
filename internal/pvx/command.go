@@ -4,8 +4,10 @@
 package pvx
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -98,6 +100,9 @@ func NewCommand() *cobra.Command {
 				IsolationDir: isolationDir,
 				NoCleanup:    noCleanup,
 				EnvName:      envName,
+				Stdin:        cmd.InOrStdin(),
+				Stdout:       cmd.OutOrStdout(),
+				Stderr:       cmd.ErrOrStderr(),
 			}
 
 			// Fill in values from configuration if available and not overridden by command line flags
@@ -240,8 +245,6 @@ func NewCommand() *cobra.Command {
 				options.AutoInstallModules = false
 			}
 
-			var output string
-
 			if executeCode != "" || executeFeaturesCode != "" {
 				// Determine which code to execute and whether to enable features
 				var codeToExecute string
@@ -259,7 +262,7 @@ func NewCommand() *cobra.Command {
 				log.Debugf("Executing Perl code: %s (features enabled: %v)", codeToExecute, enableFeatures)
 				options.InlineCode = codeToExecute
 				options.EnableFeatures = enableFeatures
-				output, err = ExecuteInlineCode(options)
+				_, err = ExecuteInlineCode(options)
 			} else {
 				// Use the enhanced tool detector to determine execution mode
 				detector := tool.NewDetector()
@@ -291,16 +294,16 @@ func NewCommand() *cobra.Command {
 				switch detectionResult.Mode {
 				case tool.ModeTool:
 					log.Debugf("Executing tool: %s", detectionResult.ToolName)
-					output, err = ExecuteTool(options, detectionResult.ToolName, detectionResult.Arguments)
+					_, err = ExecuteTool(options, detectionResult.ToolName, detectionResult.Arguments)
 				case tool.ModeScript:
 					options.ScriptPath = detectionResult.ScriptPath
 					options.Args = detectionResult.Arguments
 					log.Debugf("Executing Perl script: %s", detectionResult.ScriptPath)
-					output, err = ExecuteScript(options)
+					_, err = ExecuteScript(options)
 				case tool.ModeInline:
 					log.Debugf("Executing inline code: %s", detectionResult.InlineCode)
 					options.InlineCode = detectionResult.InlineCode
-					output, err = ExecuteInlineCode(options)
+					_, err = ExecuteInlineCode(options)
 				default:
 					log.Errorf("Unknown execution mode: %s", detectionResult.Mode)
 					osExit(1)
@@ -323,9 +326,11 @@ func NewCommand() *cobra.Command {
 				ui.Info("Isolated output is enabled but no save directory was specified. Output files will be discarded after execution.")
 			}
 
-			// Print output regardless of error (may contain diagnostic information)
-			if output != "" {
-				ui.Printf("%s", output)
+			// A command that failed has said why itself
+			var exitError *exec.ExitError
+			if errors.As(err, &exitError) {
+				osExit(exitCodeOf(exitError))
+				return
 			}
 
 			// Handle execution error

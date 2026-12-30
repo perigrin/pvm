@@ -8,8 +8,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -171,6 +173,12 @@ type ExecutionOptions struct {
 
 	// Timeout for script execution (0 means no timeout)
 	Timeout time.Duration
+
+	// Where the input comes from and the output goes, as it is written. When
+	// Stdout is nil there is no input, and the output is returned instead.
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
 }
 
 // ExecuteResult contains the result of script execution
@@ -272,82 +280,7 @@ func ExecuteScript(options *ExecutionOptions, uiOutput ...*ui.Output) (string, e
 		}
 	}
 
-	// Set up timeout context
-	var ctx context.Context
-	var cancel context.CancelFunc
-	if options.Timeout > 0 {
-		ctx, cancel = context.WithTimeout(context.Background(), options.Timeout)
-		defer cancel()
-	} else {
-		// Default timeout of 5 minutes for safety
-		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-	}
-
-	// Create the command to execute the script with timeout
-	cmd := exec.CommandContext(ctx, perlExe, buildArguments(options)...)
-	if shebangNamesPvx(options.ScriptPath) {
-		// perl starts the program a script's #! line names when that line has
-		// no "perl" in it, which here is pvx again, without end. It does so
-		// only when its own argv[0] has "perl" in it. $^X is not affected.
-		cmd.Args[0] = "pvx"
-	}
-
-	// Set environment variables
-	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
-	if err != nil {
-		return "", err
-	}
-	cmd.Env = env
-
-	// Note: Working directory setup for isolated output was removed - output directory is created separately
-
-	// Configure output capture
-	var outputBuffer bytes.Buffer
-	cmd.Stdout = &outputBuffer
-	cmd.Stderr = &outputBuffer
-
-	// Execute the command
-	log.Debugf("Executing Perl script with command: %s %s", perlExe, strings.Join(buildArguments(options), " "))
-	// Using a function variable to allow for mocking in tests
-	err = execCommand(cmd)
-
-	// Check for execution errors
-	exitCode := 0
-	if err != nil {
-		// Check if this is a timeout error
-		if ctx.Err() == context.DeadlineExceeded {
-			cleanupIsolationDir(options)
-			return outputBuffer.String(), errors.NewExecutionError(
-				ErrExecutionFailed,
-				fmt.Sprintf("Script execution timed out after %v", options.Timeout),
-				err)
-		}
-
-		if exitError, ok := err.(*exec.ExitError); ok {
-			// Get the exit code if possible
-			if status, ok := exitError.Sys().(syscall.WaitStatus); ok {
-				exitCode = status.ExitStatus()
-			}
-			// Cleanup isolation directory if needed
-			cleanupIsolationDir(options)
-			return outputBuffer.String(), errors.NewExecutionError(
-				ErrExecutionFailed,
-				fmt.Sprintf("Script execution failed with exit code %d", exitCode),
-				err)
-		}
-		// Cleanup isolation directory if needed
-		cleanupIsolationDir(options)
-		return outputBuffer.String(), errors.NewExecutionError(
-			ErrExecutionFailed,
-			"Script execution failed",
-			err)
-	}
-
-	// Cleanup isolation directory if needed
-	cleanupIsolationDir(options)
-
-	return outputBuffer.String(), nil
+	return runPerl(perlExe, buildArguments(options), options)
 }
 
 // ExecuteInlineCode runs Perl code directly with the specified options
@@ -404,9 +337,27 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 	return runPerl(perlExe, args, options)
 }
 
-// runPerl runs perlExe with args in the environment that options describe.
+// runPerl runs perlExe with args in the environment that options describe. It
+// returns the output, unless options say where that goes.
 func runPerl(perlExe string, args []string, options *ExecutionOptions) (string, error) {
-	cmd := exec.Command(perlExe, args...)
+	what := "Code"
+	if options.ScriptPath != "" {
+		what = "Script"
+	}
+
+	ctx := context.Background()
+	if options.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, options.Timeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, perlExe, args...)
+	if options.ScriptPath != "" && shebangNamesPvx(options.ScriptPath) {
+		// perl starts the program a script's #! line names when that line has
+		// no "perl" in it, which here is pvx again, without end. It does so
+		// only when its own argv[0] has "perl" in it. $^X is not affected.
+		cmd.Args[0] = "pvx"
+	}
 
 	// Set environment variables
 	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
@@ -414,45 +365,52 @@ func runPerl(perlExe string, args []string, options *ExecutionOptions) (string, 
 		return "", err
 	}
 	cmd.Env = env
+	defer cleanupIsolationDir(options)
 
 	// Note: Working directory setup for isolated output was removed - output directory is created separately
 
-	// Configure output capture
 	var outputBuffer bytes.Buffer
 	cmd.Stdout = &outputBuffer
 	cmd.Stderr = &outputBuffer
+	if options.Stdout != nil {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = options.Stdin, options.Stdout, options.Stderr
+
+		// Ctrl-C goes to the command as well. Stay until it ends, to clean up
+		// and to report its exit code.
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
+	}
 
 	// Execute the command
 	log.Debugf("Executing Perl with command: %s %s", perlExe, strings.Join(args, " "))
+	// Using a function variable to allow for mocking in tests
 	err = execCommand(cmd)
-
-	// Check for execution errors
-	exitCode := 0
-	if err != nil {
-		if exitError, ok := err.(*exec.ExitError); ok {
-			// Get the exit code if possible
-			if status, ok := exitError.Sys().(syscall.WaitStatus); ok {
-				exitCode = status.ExitStatus()
-			}
-			// Cleanup isolation directory if needed
-			cleanupIsolationDir(options)
-			return outputBuffer.String(), errors.NewExecutionError(
-				ErrExecutionFailed,
-				fmt.Sprintf("Code execution failed with exit code %d", exitCode),
-				err)
-		}
-		// Cleanup isolation directory if needed
-		cleanupIsolationDir(options)
-		return outputBuffer.String(), errors.NewExecutionError(
-			ErrExecutionFailed,
-			"Code execution failed",
-			err)
+	output := outputBuffer.String()
+	if err == nil {
+		return output, nil
 	}
 
-	// Cleanup isolation directory if needed
-	cleanupIsolationDir(options)
+	if ctx.Err() == context.DeadlineExceeded {
+		return output, errors.NewExecutionError(
+			ErrExecutionFailed,
+			fmt.Sprintf("%s execution timed out after %v", what, options.Timeout),
+			ctx.Err())
+	}
+	message := what + " execution failed"
+	if exitError, ok := err.(*exec.ExitError); ok {
+		message += fmt.Sprintf(" with exit code %d", exitCodeOf(exitError))
+	}
+	return output, errors.NewExecutionError(ErrExecutionFailed, message, err)
+}
 
-	return outputBuffer.String(), nil
+// exitCodeOf returns the exit code of a command that failed. As in a shell, it
+// is 128 and the signal's number for one that a signal ended.
+func exitCodeOf(err *exec.ExitError) int {
+	if status, ok := err.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal())
+	}
+	return err.ExitCode()
 }
 
 // cleanupIsolationDir removes the temporary isolation directory if one was created
