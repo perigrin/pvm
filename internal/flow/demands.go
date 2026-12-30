@@ -92,21 +92,32 @@ func (a *Analysis) findDemands() {
 			add(id, demand{want: w, line: a.lineOf(op.Start), how: readText(w.says, a.around(op, w)), sees: everything, sure: true})
 		}
 	})
+	type call struct {
+		id   OpID
+		b    bodyID
+		args []Operand
+		told int // how many of the demands of b it has handed on
+	}
+	var calls []call
+	each(func(id OpID, op *Op) {
+		if b, args := r.ownSub(id, op); b != none {
+			calls = append(calls, call{id, b, args, 0})
+			a.methods[b] = a.methods[b] || op.method && !r.bodies[b].ofClass
+		}
+	})
 	for more := true; more; {
 		more = false
-		each(func(id OpID, op *Op) {
-			b, args := r.ownSub(id, op)
-			if b == none {
-				return
-			}
-			a.methods[b] = a.methods[b] || op.method && !r.bodies[b].ofClass
-			for _, d := range a.demands[b] {
+		for i := range calls {
+			c := &calls[i]
+			id, args, asked := c.id, c.args, a.demands[c.b][c.told:]
+			c.told += len(asked)
+			for _, d := range asked {
 				if d.at < len(args) && !slices.ContainsFunc(args[:d.at], func(o Operand) bool { return r.typeOf(o, id).list != nil }) {
 					d.want.Operand = args[d.at]
 					more = add(id, d) || more
 				}
 			}
-		})
+		}
 	}
 	for _, all := range a.demands { // the first that is sure says the most
 		slices.SortStableFunc(all, func(x, y demand) int {
@@ -302,28 +313,37 @@ func (r *run) param(o Operand, at OpID) (p param, from OpID, ok bool) {
 	return p, from, ok
 }
 
+// lay notes the blocks of each body, in order, and where a run may go from each block.
+func (r *run) lay() {
+	if r.waysOn != nil {
+		return
+	}
+	r.blocksOf, r.waysOn = make([][]blockID, len(r.bodies)), make([][]blockID, len(r.blocks))
+	for i := range r.blocks {
+		x := &r.blocks[i]
+		r.blocksOf[x.body] = append(r.blocksOf[x.body], blockID(i))
+		for _, e := range x.preds {
+			if r.taken(e) {
+				r.waysOn[e.from] = append(r.waysOn[e.from], blockID(i))
+			}
+		}
+	}
+}
+
 // always is whether each run of their sub comes to one of the operations. A sub of the file that is called on the way may
 // end the program or die.
 func (r *run) always(at []OpID) bool {
-	body := r.blocks[r.ops[at[0]].block].body
-	start := slices.IndexFunc(r.blocks, func(b block) bool { return b.body == body })
-	_, all := r.comesTo(r.blocks[start].start, blockID(start), at)
+	r.lay()
+	start := r.blocksOf[r.blocks[r.ops[at[0]].block].body][0]
+	_, all := r.comesTo(r.blocks[start].start, start, at, false)
 	return all
 }
 
 // comesTo is whether some run that is at operation from, in block start, comes to one of the operations at of the same sub,
-// and whether all do.
-func (r *run) comesTo(from OpID, start blockID, at []OpID) (some, all bool) {
-	body, next := r.blocks[start].body, map[blockID][]blockID{}
-	for i := range r.blocks {
-		if x := &r.blocks[i]; x.body == body {
-			for _, e := range x.preds {
-				if r.taken(e) {
-					next[e.from] = append(next[e.from], blockID(i))
-				}
-			}
-		}
-	}
+// and whether all do. If not asked for some, it says that only as far as it had to look. The nearest block is first: mostly
+// a way out is near.
+func (r *run) comesTo(from OpID, start blockID, at []OpID, forSome bool) (some, all bool) {
+	r.lay()
 	stops := map[blockID]OpID{}
 	for _, id := range at {
 		b := r.ops[id].block
@@ -333,9 +353,9 @@ func (r *run) comesTo(from OpID, start blockID, at []OpID) (some, all bool) {
 	}
 	all = true
 	seen, todo := map[blockID]bool{}, []blockID{start}
-	for first := from; len(todo) > 0; first = none {
-		x := todo[len(todo)-1]
-		if todo = todo[:len(todo)-1]; seen[x] {
+	for first := from; len(todo) > 0 && (all || forSome && !some); first = none {
+		x := todo[0]
+		if todo = todo[1:]; seen[x] {
 			continue
 		}
 		seen[x] = true
@@ -346,15 +366,15 @@ func (r *run) comesTo(from OpID, start blockID, at []OpID) (some, all bool) {
 		if stop = stop && end >= first; !stop {
 			end = r.blocks[x].end
 		}
-		for id := first; id < end; id++ {
-			all = all && !r.mayEnd(id)
+		for id := first; id < end && all; id++ {
+			all = !r.mayEnd(id)
 		}
 		if stop {
 			some = true
 			continue
 		}
-		all = all && len(next[x]) > 0
-		todo = append(todo, next[x]...)
+		all = all && len(r.waysOn[x]) > 0
+		todo = append(todo, r.waysOn[x]...)
 	}
 	return some, all
 }
@@ -372,27 +392,41 @@ func (r *run) mayEnd(id OpID) bool {
 	if op.Kind != opCall {
 		return false
 	}
-	by := r.ranBy(id, op)
-	for b := range r.bodies {
-		if c := r.bodies[b].code; c == 0 || !by.has(c) {
+	if r.ending == nil {
+		r.findEnding()
+	}
+	return slices.ContainsFunc(r.ranBy(id, op).all(), func(c varID) bool { return r.ending[c] })
+}
+
+// findEnding notes the subs that may end the program or die, by themselves or by a sub that they call.
+func (r *run) findEnding() {
+	r.ending = map[varID]bool{}
+	by := map[varID][]varID{} // the subs whose calls may run each
+	var todo []varID
+	for i := range r.ops {
+		id, op := OpID(i), &r.ops[i]
+		c := r.bodies[r.blocks[op.block].body].code
+		if c == 0 || !r.reached(op.block) {
 			continue
 		}
-		if _, ok := r.ending[bodyID(b)]; !ok {
-			if r.ending == nil {
-				r.ending = map[bodyID]bool{}
+		if op.Kind != opCall {
+			if r.mayEnd(id) {
+				todo = append(todo, c)
 			}
-			r.ending[bodyID(b)] = false // while it is looked at
-			for i := range r.ops {
-				if x := &r.ops[i]; r.blocks[x.block].body == bodyID(b) && r.reached(x.block) &&
-					(x.Kind == opCall && r.result(OpID(i)).none() || r.mayEnd(OpID(i))) {
-					r.ending[bodyID(b)] = true
-					break
-				}
-			}
+			continue
 		}
-		if r.ending[bodyID(b)] {
-			return true
+		if r.result(id).none() || op.mayExit || op.ends() {
+			todo = append(todo, c)
+		}
+		for _, to := range r.ranBy(id, op).all() {
+			by[to] = append(by[to], c)
 		}
 	}
-	return false
+	for len(todo) > 0 {
+		c := todo[len(todo)-1]
+		if todo = todo[:len(todo)-1]; !r.ending[c] {
+			r.ending[c] = true
+			todo = append(todo, by[c]...)
+		}
+	}
 }

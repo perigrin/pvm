@@ -83,8 +83,11 @@ type run struct {
 	back   *lookBack
 	givers map[factID][]factID
 	traced map[trace]traced
-	// ending is, of the subs that were asked, whether they may end the program or die.
-	ending map[bodyID]bool
+	// ending is the subs that may end the program or die, by their code, for mayEnd. blocksOf is the blocks of each body,
+	// and waysOn where a run may go from each block, see lay.
+	ending   map[varID]bool
+	blocksOf [][]blockID
+	waysOn   [][]blockID
 	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
 	uncalled map[int32]bool
 }

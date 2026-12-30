@@ -48,6 +48,7 @@ type trace struct {
 
 // traced is where these came from: causes, and what else is to be looked at. Many reports ask for the same.
 type traced struct {
+	own    []factID // those that gave the members themselves
 	causes []cause
 	from   []position
 	given  map[bodyID]bool // see whence
@@ -135,12 +136,12 @@ const maxCauses = 2000
 // group, whose match is mostly known to have been made by what the program did since; and nothing by a way that is there
 // only because code that is not read may leave a loop or have replaced `die`.
 func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
-	out, _ := r.whence(o, at, of, told)
+	out, _ := r.whence(o, at, of, told, false)
 	return out
 }
 
-// whence is why, and the subs whose arguments or variables the members came through, on the way into another.
-func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, given map[bodyID]bool) {
+// whence is why, and, if asked who, the subs whose arguments or variables the members came through, on the way into another.
+func (r *run) whence(o Operand, at OpID, of Members, told, who bool) (out []cause, given map[bodyID]bool) {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
 			return nil, nil
@@ -163,7 +164,9 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 	todo, own := r.sources(read, 0)
 	if own {
 		out = append(out, cause{reason: absent, start: o.start, end: o.end})
-		r.turnsOn(read, r.blocks[r.ops[at].block].body, given)
+		if who {
+			r.turnsOn(read, r.blocks[r.ops[at].block].body, given)
+		}
 	}
 	in := map[position]bodyID{} // that reads it
 	for _, p := range todo {
@@ -193,12 +196,16 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 				from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
 				if own {
 					x.causes = append(x.causes, r.made(f, p))
-					if x.given == nil {
-						x.given = map[bodyID]bool{}
-					}
-					r.turnsOn(func() Type { return r.gives(f, p.fact) }, b, x.given)
+					x.own = append(x.own, f)
 				}
 				x.from = append(x.from, from...)
+			}
+			r.traced[trace{p, of, told}] = x
+		}
+		if who && x.given == nil && len(x.own) > 0 {
+			x.given = map[bodyID]bool{}
+			for _, f := range x.own {
+				r.turnsOn(func() Type { return r.gives(f, p.fact) }, b, x.given)
 			}
 			r.traced[trace{p, of, told}] = x
 		}
@@ -289,7 +296,7 @@ func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
 	if r.bodies[r.blocks[r.ops[at[0]].block].body].code == 0 {
 		return false
 	}
-	_, given := r.whence(o, at[0], of, false)
+	_, given := r.whence(o, at[0], of, false, true)
 	if len(given) == 0 {
 		return false
 	}
@@ -394,7 +401,7 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 			each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) })
 		}
 		if tells {
-			if some, all := r.comesTo(id, op.block, at); some && !all {
+			if some, all := r.comesTo(id, op.block, at, true); some && !all {
 				return true
 			}
 		}
@@ -411,7 +418,7 @@ func (r *run) findGivers() {
 			continue
 		}
 		r.back.tells = func(to factID) {
-			if g := r.givers[to]; to != f && !slices.Contains(g, f) {
+			if g := r.givers[to]; to != f && (len(g) == 0 || g[len(g)-1] != f) {
 				r.givers[to] = append(g, f)
 			}
 		}
