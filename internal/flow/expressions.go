@@ -1469,6 +1469,9 @@ func (l *lowerer) declares(name string, ctx Context) []types.Signature {
 			out = append(out, sigs[i])
 		}
 	}
+	if slices.ContainsFunc(out, ends) && (l.subs["CORE::GLOBAL::exit"] || l.subs["CORE::GLOBAL::die"]) {
+		return nil // what the module ends by may be a sub that comes back
+	}
 	return out
 }
 
