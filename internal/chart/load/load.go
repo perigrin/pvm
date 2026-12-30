@@ -111,10 +111,13 @@ type Result struct {
 	Operators []Operator
 	Unread    []Unread
 	Loaded    []string
-	Refused   []Refusal
-	Skipped   []Skipped
-	Error     *CompileError
-	Errors    []*CompileError
+	// Globs are those that the source of a module in Loaded assigns to by name, in a sub of it too, whether it runs or not.
+	// One by a name that is worked out makes the module's facts Dynamic instead.
+	Globs   []string
+	Refused []Refusal
+	Skipped []Skipped
+	Error   *CompileError
+	Errors  []*CompileError
 	// Withheld are the modules and files not found at the file's statements that are no error since perl may find them,
 	// with why, in file order.
 	Withheld []Unread
