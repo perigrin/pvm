@@ -353,12 +353,15 @@ func (r *run) always(at []OpID) bool {
 	return true
 }
 
-// mayEnd is whether operation id calls a sub of the file that has an `exit` or a `die`, or calls one that has. Of code that
-// is not read it is not asked, or nothing after a call of a module would be certain.
+// mayEnd is whether operation id calls a sub of the file that has an `exit` or a `die`, or calls one that has, or one in the
+// place of these. Of code that is not read it is not asked, or nothing after a call of a module would be certain.
 func (r *run) mayEnd(id OpID) bool {
 	op := &r.ops[id]
 	if op.Kind != opCall || !r.reached(op.block) {
 		return false
+	}
+	if op.Name == "exit" || op.Name == "die" { // a sub in its place, which may do the same
+		return true
 	}
 	by := r.ranBy(id, op)
 	for b := range r.bodies {

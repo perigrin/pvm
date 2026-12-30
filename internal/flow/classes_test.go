@@ -3,7 +3,11 @@
 
 package flow
 
-import "testing"
+import (
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/load"
+)
 
 func TestMethods(t *testing.T) {
 	const animals = "package Animal { sub new { my $class = shift; return bless {}, $class } sub eat { return 1 } }\n" +
@@ -132,6 +136,14 @@ func TestOverloadsByAWorkedOutName(t *testing.T) {
 	holds(t, tests)
 }
 
+// TestModuleInPlaceOfExit: a module that is read puts a sub there for every package.
+func TestModuleInPlaceOfExit(t *testing.T) {
+	was := readFrom
+	readFrom = load.INC{Include: []string{"testdata"}}
+	defer func() { readFrom = was }()
+	holds(t, map[string]string{"exit comes back": "use NoExit; my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef"})
+}
+
 func TestWhatIsFound(t *testing.T) {
 	holds(t, map[string]string{
 		"an import and what UNIVERSAL has by its full name":          "package A; my $z = 1.5; sub import { my $c = shift; $c->SUPER::import(@_); $z = $c; } package main; A->import(\"a\");\nmy $i = A->UNIVERSAL::isa(\"A\"); my $j = A->UNIVERSAL::can(\"import\"); my $k = eval { A->UNIVERSAL::VERSION }; my $l = A->UNIVERSAL::DOES(\"A\");\n#: $z  Str\n#: $i  True | False\n#: $j  CodeRef\n#: $k  Scalar\n#: $l  True | False",
@@ -229,7 +241,6 @@ func TestWhatIsFound(t *testing.T) {
 		"a sub that a loop puts in the place of die, for croak":      "BEGIN { for (qw(die)) { *{\"CORE::GLOBAL::$_\"} = sub { 1 } } } use Carp; my $x = 1; if ($0) { $x = {}; croak(0) } my $y = $x;\n#: $y  Int | HashRef",
 		"an exit ends the path":                                      "my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int",
 		"a string of undef is empty":                                 "my $x; my $y = \"$x\" ? 1 : {};\n#: $y  HashRef",
-		"a sub that a module puts in the place of exit":              "use NoExit; my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef",
 		"a croak ends the path":                                      "use Carp; my $x = 1; if (@ARGV) { $x = []; Carp::croak('a') } my $y = $x;\n#: $y  Int",
 		"the main part writes a glob after the builtins":             "BEGIN { 1 } { package Z; no strict 'refs'; my $n = 'main::time'; *$n = sub { [] } } for (1, 2) { my $x = time;\n#: $x  Int\npackage Z; no strict 'refs'; my $n = 'main::time'; (*$n) = sub { [] }; my $r = $n->*{GLOB}; $$r = sub { [] } }",
 		"the main part runs a text after the builtins":               "BEGIN { 1 } our $VERSION = '1.0'; $VERSION = eval $VERSION; package Foo { eval \"*main::time = sub { [] }; $_\" for 1 } my $x = time;\n#: $x  Int",

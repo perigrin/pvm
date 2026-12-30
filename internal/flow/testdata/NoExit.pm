@@ -1,5 +1,5 @@
 # ABOUTME: A module that has exit come back in every package.
-# ABOUTME: TestWhatIsFound uses it.
+# ABOUTME: TestModuleInPlaceOfExit uses it.
 package NoExit;
 use v5.36;
 
