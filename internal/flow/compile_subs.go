@@ -299,7 +299,8 @@ func (c *compiler) containers(written string, n node, args []node) {
 	if len(args) != 1 || name != "length" && name != "defined" {
 		return
 	}
-	is, _ := c.shape(args[0])
+	arg := c.chosen(args[0])
+	is, _ := c.shape(arg)
 	if is != '@' && is != '%' {
 		return
 	}
@@ -311,7 +312,7 @@ func (c *compiler) containers(written string, n node, args []node) {
 	if c.quiet.syntax || rests != nil && rests.Module == "" {
 		return
 	}
-	of = cmp.Or(c.variable(inner(args[0])), of)
+	of = cmp.Or(c.variable(inner(arg)), of)
 	d := source.Diagnostic{StartByte: uint32(args[0].Span().Start), EndByte: uint32(args[0].Span().End), Severity: source.Warning,
 		Code: source.CodeTypeMismatch, Message: fmt.Sprintf(textLength, of, map[byte]string{'@': "", '%': "keys "}[is]+of)}
 	if rests != nil {
@@ -345,6 +346,25 @@ func (c *compiler) shape(arg node) (is byte, what string) {
 		}
 	}
 	return 0, ""
+}
+
+// chosen is what arg is where a number or a string that is written chooses it: perl drops the test as it compiles.
+func (c *compiler) chosen(arg node) node {
+	for {
+		u := inner(arg)
+		if u.Readings() != 1 || rule(u, 0) != aChoice {
+			return arg
+		}
+		test := c.text(inner(u.Child(0, 0)))
+		is, ok := literalNumber(test)
+		if s, quoted := constantString(test); quoted {
+			is, ok = text(s), true
+		}
+		if !ok {
+			return arg
+		}
+		arg = u.Child(0, 4-2*btoi(is.truth()))
+	}
 }
 
 // inner is arg without what stands around it and leaves it what it is: parentheses, `my` and `local`.
