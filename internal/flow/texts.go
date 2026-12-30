@@ -84,6 +84,8 @@ var (
 	endOfRange   = wording{code: source.CodeCoercionMismatch, head: "end of the range"}
 )
 
+const guarded = "Add guard: if (%s(%s)) { ... }"
+
 const testItsUndef = "test the value with `defined`, or give it a default with `//`"
 
 // perlsNames is what perl calls each kind of reference.

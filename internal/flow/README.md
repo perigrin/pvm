@@ -184,6 +184,8 @@ complains, or a value goes astray, and nothing is said:
 - a call with a list of a length that is not known, by a signature, or such a list in a hash; and what may be an empty
   list, as a match that may fail;
 - a builtin that gives a list of a known length, `{ at => localtime(0) }`, as `CORE.tpm` says of it only that it is a list;
+- `$_` that no `for`, `map` or `grep` gives its value, as in `while (<STDIN>) { f($_) }`: it has any value, even right after
+  the write, and so nothing is said of it (`internal/infer` says nothing there either);
 - an operator after a bare name that nothing declares, `is +$x`: perl may read an argument there.
 
 `TestReportsAgainstPerl` holds each report to perl, over some 20,000 small programs, and `TestSignaturesAgainstPerl` the

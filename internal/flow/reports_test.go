@@ -136,6 +136,13 @@ func TestReports(t *testing.T) {
 		{`sub p { return (1, 2) } my $x = p(); my ($y) = p(); sub q1 { my @l = (1, 2); return @l } $x = q1(); sub r { return wantarray ? (1, 2) : 3 } $x = r(); sub s1 { $_[0] ? (1, 2) : 3 } $x = s1(@ARGV);`,
 			`warning p(): this keeps the last of 2 values`, plain},
 		{`sub p { return (1, 2) } sub q1 { p() } sub r { return p() } my ($x) = q1(); $x = r();`, `warning p(): this keeps the last of 2 values`, plain},
+		// what is written out is meant, and so is a `scalar`
+		{`sub g { my ($x, $y) = @_; [$x, $y] } my @a = (1, 2); g(@a[0, 1], 1); g((1, 2), 3); g(qw(a b), 3); g((@a), 3);`,
+			`warning (@a): argument 1 of g is 2 values here: the arguments after it move`, plain},
+		{`sub p { return (1, 2) } my $x = scalar(p()); $x = scalar p(); print scalar( p() ) + p();`, `warning p(): this keeps the last of 2 values`, plain},
+		// what a sub ends with is lowered for each context that a caller may want
+		{`use Not::There; sub f { my ($y) = @_; $y + 1 } f(undef); f(lc shift); sub g { my ($z) = @_; return $z * 2 } g(undef);`,
+			"error undef: call to f: argument 1 expects Num, got Undef; line 1 reads it with \"+\"\nwarning lc shift: call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"\nerror undef: call to g: argument 1 expects Num, got Undef; line 1 reads it with \"*\"", plain},
 		// what comes after a bare name that perl may know of may be its argument
 		{`BEGIN { require "x.pl" } my $u; is +$u, 1; is - $u; sub known { 1 } known + $u;`, ``, plain},
 		{`my $u; my $x = is() + $u;`, `error $u: right operand of "+": expected Num, got Undef`, plain},
@@ -174,6 +181,26 @@ func TestReportCodes(t *testing.T) {
 		}
 		if len(got) != 1 || got[0] != want {
 			t.Errorf("%s: %v, want %s", src, got, want)
+		}
+	}
+}
+
+// TestGuards: the hint is a test that rules out what does not fit, and nothing where none does.
+func TestGuards(t *testing.T) {
+	all := Options{WarnPossibleUndef: true, WarnPossibleMismatch: true}
+	for src, want := range map[string]string{
+		`use Scalar::Util "blessed"; my $x = blessed($ARGV[0]); print lc($x);`:                        "Add guard: if (defined($x)) { ... }",
+		`use Scalar::Util "blessed"; my $x = blessed($ARGV[0]); print lc($x . "a");`:                  "",
+		`use Scalar::Util "weaken"; my $x = @ARGV ? {} : "x"; weaken($x);`:                            "Add guard: if (ref($x)) { ... }",
+		`my $x = @ARGV ? {} : \*STDIN; close($x);`:                                                    "",
+		`use Scalar::Util "blessed"; sub f { my ($y) = @_; lc $y } my $x = blessed($ARGV[0]); f($x);`: "Add guard: if (defined($x)) { ... }",
+		`my $x = undef; print lc($x);`:                                                                "",
+	} {
+		a, err := all.Analyze("program.pl", []byte(src), cache, load.INC{})
+		if err != nil || len(a.Diagnostics) != 1 {
+			t.Errorf("%s: %v, %v", src, a.Diagnostics, err)
+		} else if got := a.Diagnostics[0].Suggestion; got != want {
+			t.Errorf("%s: %q, want %q (%s)", src, got, want, a.Diagnostics[0].Message)
 		}
 	}
 }

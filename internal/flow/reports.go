@@ -6,6 +6,7 @@ package flow
 import (
 	"bytes"
 	"cmp"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -470,11 +471,11 @@ func (a *Analysis) report(o Options, all []finding) {
 			continue
 		}
 		if i := slices.IndexFunc(from, func(c cause) bool { return c.reason == written && c.end > 0 }); i >= 0 && (asked || m == Undef) {
-			a.say(f, m, 1+from[i].start, "")
+			a.say(f, m, 1+from[i].start, a.guard(f, m))
 			return
 		}
 		if asked && len(from) > 0 && f.got&Scalar != Scalar && !slices.ContainsFunc(from, func(c cause) bool { return c.reason == unseen }) {
-			a.say(f, m, 0, "")
+			a.say(f, m, 0, a.guard(f, m))
 			return
 		}
 	}
@@ -482,6 +483,21 @@ func (a *Analysis) report(o Options, all []finding) {
 		a.lossy(f)
 	}
 }
+
+// guard is the test that rules bad out of an argument that is a variable, or nothing.
+func (a *Analysis) guard(f finding, bad Members) string {
+	name := string(a.names.src[f.start:f.end])
+	switch {
+	case !f.says.call && !f.says.own || !aScalar.MatchString(name):
+	case bad == Undef && f.bad == Undef:
+		return fmt.Sprintf(guarded, "defined", name)
+	case bad&Ref == 0 && f.got&Ref != 0 && f.got&Ref&^f.fits == 0:
+		return fmt.Sprintf(guarded, "ref", name)
+	}
+	return ""
+}
+
+var aScalar = regexp.MustCompile(`^\$\w+$`)
 
 // numericText is whether the program writes a number there, in quotes or not.
 func (a *Analysis) numericText(c cause) bool {

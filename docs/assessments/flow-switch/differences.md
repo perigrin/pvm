@@ -510,6 +510,12 @@ the sub then, where every call of it is known.
 A string whose content is not known (`f("a" . $x)`) is said of without an option, by the specification, where it is an
 operand of the same file only with `--warn-possible-mismatch`.
 
+`while (<STDIN>) { f($_) }` is not reported, by `infer` neither: the type of `$_` is any value there. `for (@ARGV) { f($_) }`
+is.
+
+The hint `Add guard: if (defined($x)) { ... }`, or `ref($x)`, is given at such a call too. `infer` has it at a call of a
+builtin only; its third one, `builtin::is_bool`, is dropped, as no program was found that makes it.
+
 ### 13.11 New: a call that the signature refuses
 
 `infer` says nothing of these. `flow` has perl's own words, and perl dies of each. Named parameters are of perl 5.44.
@@ -539,7 +545,8 @@ the whole list is odd. The code is `value-count`.
 | `sub e { return } sub f { my ($x, $y) = @_; ... } f(e(), 1);` | `argument 1 of f is an empty list here: the arguments after it move`, a warning | no word |
 | `sub p { return (1, 2) } my $x = p();` | `this keeps the last of 2 values`, a warning | no word |
 
-Something is said only where the number is known for certain. Nothing is said of what may be an empty list, as in
+A list that is written out at the call, `f(@x[0, 1], 1)` or `f((1, 2), 3)`, is meant, and so is `scalar p()`: nothing is
+said of these. Something is said only where the number is known for certain. Nothing is said of what may be an empty list, as in
 `ok($x =~ /re/, 'name')`, where a match that fails gives none. A sub's `return` that hands on what another gives is said
 of only where every caller wants one value. Random lists in hashes were held to perl 5.42.0 and 5.44.0: no report that
 perl does not have, and none missing where the number is known.

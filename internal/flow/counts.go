@@ -5,6 +5,7 @@ package flow
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"tamarou.com/pvm/internal/source"
@@ -30,7 +31,7 @@ func (a *Analysis) counts() {
 		}
 		text := "" // where a caller may want them all, as of `return f()`, the call has more than one context
 		if op.Context == ScalarContext {
-			if b, _ := r.ownSub(id, op); b != none && returns[b] > 1 {
+			if b, _ := r.ownSub(id, op); b != none && returns[b] > 1 && !toScalar.Match(a.names.src[max(0, op.Start-40):op.Start]) {
 				text = fmt.Sprintf(textLast, returns[b])
 			}
 		}
@@ -124,12 +125,15 @@ func (a *Analysis) passes(id OpID, op *Op, last map[bodyID]int, say func(start, 
 		switch n, m := r.number(o, id); {
 		case n == 0 && m == 0:
 			text = fmt.Sprintf(textNoArgument, i+1, a.nameOf(b, op))
-		case n == m && n > 1:
+		case n == m && n > 1 && r.itemsOf(o) != n: // else they are written out here
 			text = fmt.Sprintf(textArguments, i+1, a.nameOf(b, op), n)
 		}
 		say(o.start, o.end, source.Warning, text)
 	}
 }
+
+// toScalar is what stands before a call that is to keep only the last.
+var toScalar = regexp.MustCompile(`\bscalar[\s(]*$`)
 
 // parameters is the position of the last parameter of each sub, from 1.
 func (a *Analysis) parameters() map[bodyID]int {

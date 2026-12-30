@@ -38,6 +38,21 @@ func (a *Analysis) findDemands() {
 		says wording
 	}
 	seen := map[key]bool{}
+	type place struct { // what a sub ends with is lowered for each context that a caller may want
+		body       bodyID
+		start, end int
+		kind       Kind
+		name       string
+	}
+	placeOf := func(id OpID) place {
+		x := &r.ops[id]
+		return place{r.blocks[x.block].body, x.Start, x.End, x.Kind, x.Name}
+	}
+	copies := map[place][]blockID{}
+	for i := range r.ops {
+		p := placeOf(OpID(i))
+		copies[p] = append(copies[p], r.ops[i].block)
+	}
 	add := func(id OpID, d demand) bool {
 		w := d.want
 		p, from, ok := r.param(w.Operand, id)
@@ -52,7 +67,7 @@ func (a *Analysis) findDemands() {
 		if r.vars[w.v].reads == 0 { // else its type is what it is read as, and nothing tests it
 			d.sees &= t.Members
 		}
-		d.param, d.sure = p, d.sure && r.always(r.ops[id].block)
+		d.param, d.sure = p, d.sure && r.always(copies[placeOf(id)])
 		a.demands[p.body] = append(a.demands[p.body], d)
 		return true
 	}
@@ -259,9 +274,9 @@ func (r *run) param(o Operand, at OpID) (p param, from OpID, ok bool) {
 	return p, from, ok
 }
 
-// always is whether each run of its sub comes to block b.
-func (r *run) always(b blockID) bool {
-	body := r.blocks[b].body
+// always is whether each run of their sub comes to one of the blocks.
+func (r *run) always(blocks []blockID) bool {
+	body := r.blocks[blocks[0]].body
 	next, start := map[blockID][]blockID{}, blockID(none)
 	for i := range r.blocks {
 		if x := &r.blocks[i]; x.body == body {
@@ -275,7 +290,10 @@ func (r *run) always(b blockID) bool {
 			}
 		}
 	}
-	seen, todo := map[blockID]bool{b: true}, []blockID{start}
+	seen, todo := map[blockID]bool{}, []blockID{start}
+	for _, b := range blocks {
+		seen[b] = true
+	}
 	for len(todo) > 0 {
 		x := todo[len(todo)-1]
 		if todo = todo[:len(todo)-1]; seen[x] {
