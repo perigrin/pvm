@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/types"
 )
@@ -31,7 +32,53 @@ const maxArms = 3
 func (l *lowerer) expr(n node, ctx Context) Operand {
 	x := l.reading(n, ctx)
 	x.start, x.end = l.at+n.Span().Start, l.at+n.Span().End
+	if y, ok := l.written(n, x); ok {
+		l.gave(n, y)
+	} else {
+		l.gave(n, x)
+	}
 	return x
+}
+
+// toName is an assignment to a scalar by its name, or to a handler.
+var toName = regexp.MustCompile(`^(?:(?:my|our|local)\b\s*)?\$(?:SIG\s*\{|[\w:]+\s*[^\w\s:\[{(-])`)
+
+// written is what n just wrote to x, for who asks what `our $x = 5` gives: what x has where other code may write to it is
+// anything, but that code does not run between the two. Only a tie may give another value.
+func (l *lowerer) written(n node, x Operand) (Operand, bool) {
+	if l.quiet || l.tying || len(l.ops) == 0 {
+		return x, false
+	}
+	w := &l.ops[len(l.ops)-1]
+	if w.Kind != opWrite || w.Args[0].kind != x.kind || w.Args[0].v != x.v || w.Args[0].op != x.op {
+		return x, false
+	}
+	return w.Args[1], toName.MatchString(l.text(n))
+}
+
+// gave notes that x is what n gives, for who asks by position.
+func (l *lowerer) gave(n node, x Operand) { l.note(n, valueAt{Operand: x, keep: everything}) }
+
+func (l *lowerer) note(n node, x valueAt) {
+	if !l.quiet {
+		x.start, x.end, x.block, x.at = l.at+n.Span().Start, l.at+n.Span().End, l.cur, OpID(len(l.ops))
+		l.values = append(l.values, x)
+	}
+}
+
+// gaveOneOf notes that n gives what a gave, if that is of keep, or else what b did. Both are noted past from.
+func (l *lowerer) gaveOneOf(n node, from int, a, b node, keep Members) {
+	for _, x := range l.values[from:] {
+		switch (cst.Span{Start: x.start - l.at, End: x.end - l.at}) {
+		case a.Span():
+			x.keep &= keep
+		case b.Span():
+		default:
+			continue
+		}
+		x.start, x.end = l.at+n.Span().Start, l.at+n.Span().End
+		l.values = append(l.values, x)
+	}
 }
 
 // reading is expr but for the bytes. Where n has several readings that nothing declared settles, they stand beside each other as
@@ -795,7 +842,9 @@ func (l *lowerer) exprs(n node) []Operand {
 func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 	stop, on, end := l.newBlock(), l.newBlock(), l.newBlock()
 	if ctx == VoidContext && name != "//" {
+		from, keep := len(l.values), truth[0]
 		if name == "&&" {
+			keep = truth[1]
 			l.cond(a, on, stop)
 		} else {
 			l.cond(a, stop, on)
@@ -804,6 +853,7 @@ func (l *lowerer) logical(n node, name string, a, b node, ctx Context) Operand {
 		l.mayRun(func() { l.expr(b, ctx) })
 		l.jump(stop)
 		l.start(stop)
+		l.gaveOneOf(n, from, a, b, keep)
 		return l.nothing(n, ScalarContext)
 	}
 	x, won, at := l.matchOr(a, name != "//")
@@ -888,6 +938,7 @@ func (l *lowerer) testOf(name string) (keep [2]Members, stops int) {
 // cond lowers n as a test and ends the block with it: it goes on in yes where n holds, and in no where it fails.
 func (l *lowerer) cond(n node, yes, no blockID) {
 	n = down(n, true)
+	from := len(l.values)
 	if n.Readings() == 1 {
 		k := kids(n, 0)
 		switch rule(n, 0) {
@@ -895,6 +946,7 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			if l.text(k[0]) == "not" && l.isSub("not") {
 				break
 			}
+			l.note(n, valueAt{is: Boolean})
 			l.cond(k[1], no, yes)
 			return
 		case "expr ::= expr ANDOP expr", "termbinop ::= term ANDAND term":
@@ -902,6 +954,7 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			l.cond(k[0], on, no)
 			l.start(on)
 			l.mayRun(func() { l.cond(k[2], yes, no) })
+			l.gaveOneOf(n, from, k[0], k[2], truth[1])
 			return
 		case "expr ::= expr OROP expr", "termbinop ::= term OROR term":
 			if op := l.text(k[1]); op == "xor" || op == "^^" {
@@ -911,9 +964,11 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			l.cond(k[0], yes, on)
 			l.start(on)
 			l.mayRun(func() { l.cond(k[2], yes, no) })
+			l.gaveOneOf(n, from, k[0], k[2], truth[0])
 			return
 		case "termbinop ::= term ASSIGNOP term":
 			if l.text(k[1]) == "=" && l.takesList(k[0]) { // how many values there were
+				l.note(n, valueAt{is: Int})
 				if plainTargets.MatchString(l.text(k[0])) && l.condMatched(n, k[0], k[2], yes, no) {
 					return
 				}
@@ -923,6 +978,11 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			}
 		}
 		if x, keep, ok := l.proof(n); ok {
+			if name, _, _, _ := l.asks(n); name == "ref" {
+				l.note(n, valueAt{is: Str})
+			} else if name == "" || name == "defined" {
+				l.note(n, valueAt{is: Boolean})
+			}
 			l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject}), yes, no)
 			return
 		}
@@ -1066,6 +1126,15 @@ func (l *lowerer) guard(name string) string {
 		kind = k
 	}
 	return kind
+}
+
+// leavesArgs is whether each module that sub name may come from says that it writes none of its arguments.
+func (l *lowerer) leavesArgs(name string) bool {
+	from := l.from(name)
+	return len(from) > 0 && !slices.ContainsFunc(from, func(f *load.Facts) bool {
+		slots, said := f.Writes[name[strings.LastIndex(name, ":")+1:]]
+		return !said || len(slots) > 0
+	})
 }
 
 // from is what is known of each module that sub name may come from, and nothing where it may be another sub.
@@ -1677,9 +1746,13 @@ func (l *lowerer) local(n, what node, ctx Context) Operand {
 	x := l.expr(what, ctx)
 	s := l.operand(x)
 	l.input = l.input || !l.quiet && inputs.MatchString(l.text(what))
-	l.globs = l.globs || !l.quiet && s.glob
 	if l.quiet {
 		return x
+	}
+	if name, ok := l.starName(down(what, false)); ok { // it is empty for a while, and an assignment to it is lowered as one
+		l.Program.vars[l.codeNamed(name)].unknown = true
+	} else {
+		l.globs = l.globs || s.glob
 	}
 	for _, ref := range s.refs {
 		if in := l.ops[ref].in; in != 0 {
@@ -2000,9 +2073,20 @@ func (l *lowerer) callBy(n node, name string, block []Operand, args []node, ctx 
 			return x
 		}
 	}
-	x := l.call(n, append(slices.Clip(block), l.each2(args)...), ctx, name)
+	given := append(slices.Clip(block), l.each2(args)...)
+	var copies []Operand
+	if !l.quiet && len(block) == 0 && l.leavesArgs(name) {
+		for i, a := range args {
+			copies = append(copies, given[i])
+			if l.single(a) {
+				copies[i] = l.copy(n, given[i])
+			}
+		}
+	}
+	x := l.call(n, given, ctx, name)
 	if x.kind == resultOf && !l.quiet {
 		op := &l.ops[x.op]
+		op.copied = copies
 		op.declares, op.plain = l.declares(name, ctx), len(args) == 1 && len(block) == 0 && l.single(args[0])
 	}
 	return x
@@ -2284,7 +2368,7 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		if l.anytime || l.strangers { // a handler
 			op.runs = runsAny
 		}
-		l.emit(n, op)
+		l.gave(n, result(l.emit(n, op)))
 		l.leave()
 		return l.never(n)
 	case "scalar":
@@ -2462,7 +2546,7 @@ func (l *lowerer) writeText(n node, t Operand, surely bool) {
 	if t.kind == resultOf && (l.ops[t.op].elem == '@' || l.ops[t.op].elem == '%') { // each that it has, and no more
 		t = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Args: []Operand{t}, names: l.operand(t)}))
 	}
-	l.write(n, t, l.made(n, one(Str)))
+	l.write(n, t, result(l.emit(n, Op{Kind: opMade, Name: "text", Type: one(Str)})))
 	if last := &l.ops[len(l.ops)-1]; last.Kind == opWrite && !surely {
 		last.sure, last.perhaps = false, true
 	}
@@ -2615,6 +2699,9 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 			continue
 		}
 		l.writeText(n, picked[i], false)
+		if w := &l.ops[len(l.ops)-1]; w.Kind == opWrite && slices.Contains(core.Tainted[name], i) {
+			l.ops[w.Args[1].op].Name = "outside"
+		}
 	}
 	if name == "formline" { // a field with a `^` takes what it prints off its variable
 		for _, x := range picked[min(1, len(picked)):] {
