@@ -74,7 +74,7 @@ func (a *Analysis) lacking() {
 		switch {
 		case without == "", without == "main" && !all: // that a `bless` may get no class is not known
 			say(op.Start, op.End, source.Error, "")
-		case all:
+		case all && !r.byCall(op.Args[0], on.Members, id):
 			say(op.Start, op.End, source.Error, fmt.Sprintf(textNoMethod, name, without))
 		default:
 			say(op.Start, op.End, source.Info, fmt.Sprintf(textNoMethod, name, without)+onlySome)

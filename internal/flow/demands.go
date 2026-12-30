@@ -48,10 +48,10 @@ func (a *Analysis) findDemands() {
 		x := &r.ops[id]
 		return place{r.blocks[x.block].body, x.Start, x.End, x.Kind, x.Name}
 	}
-	copies := map[place][]blockID{}
+	copies := map[place][]OpID{}
 	for i := range r.ops {
 		p := placeOf(OpID(i))
-		copies[p] = append(copies[p], r.ops[i].block)
+		copies[p] = append(copies[p], OpID(i))
 	}
 	add := func(id OpID, d demand) bool {
 		w := d.want
@@ -302,9 +302,10 @@ func (r *run) param(o Operand, at OpID) (p param, from OpID, ok bool) {
 	return p, from, ok
 }
 
-// always is whether each run of their sub comes to one of the blocks.
-func (r *run) always(blocks []blockID) bool {
-	body := r.blocks[blocks[0]].body
+// always is whether each run of their sub comes to one of the operations. A sub of the file that is called on the way may
+// end the program or die.
+func (r *run) always(at []OpID) bool {
+	body := r.blocks[r.ops[at[0]].block].body
 	next, start := map[blockID][]blockID{}, blockID(none)
 	for i := range r.blocks {
 		if x := &r.blocks[i]; x.body == body {
@@ -318,19 +319,68 @@ func (r *run) always(blocks []blockID) bool {
 			}
 		}
 	}
-	seen, todo := map[blockID]bool{}, []blockID{start}
-	for _, b := range blocks {
-		seen[b] = true
+	stops := map[blockID]OpID{}
+	for _, id := range at {
+		b := r.ops[id].block
+		if was, ok := stops[b]; !ok || id < was {
+			stops[b] = id
+		}
 	}
+	seen, todo := map[blockID]bool{}, []blockID{start}
 	for len(todo) > 0 {
 		x := todo[len(todo)-1]
 		if todo = todo[:len(todo)-1]; seen[x] {
 			continue
 		}
-		if seen[x] = true; len(next[x]) == 0 {
+		seen[x] = true
+		end, stop := stops[x]
+		if !stop {
+			end = r.blocks[x].end
+		}
+		for id := r.blocks[x].start; id < end; id++ {
+			if r.mayEnd(id) {
+				return false
+			}
+		}
+		if stop {
+			continue
+		}
+		if len(next[x]) == 0 {
 			return false
 		}
 		todo = append(todo, next[x]...)
 	}
 	return true
+}
+
+// mayEnd is whether operation id calls a sub of the file that has an `exit` or a `die`, or calls one that has. Of code that
+// is not read it is not asked, or nothing after a call of a module would be certain.
+func (r *run) mayEnd(id OpID) bool {
+	op := &r.ops[id]
+	if op.Kind != opCall || !r.reached(op.block) {
+		return false
+	}
+	by := r.ranBy(id, op)
+	for b := range r.bodies {
+		if c := r.bodies[b].code; c == 0 || !by.has(c) {
+			continue
+		}
+		if _, ok := r.ending[bodyID(b)]; !ok {
+			if r.ending == nil {
+				r.ending = map[bodyID]bool{}
+			}
+			r.ending[bodyID(b)] = false // while it is looked at
+			for i := range r.ops {
+				if x := &r.ops[i]; r.blocks[x.block].body == bodyID(b) && r.reached(x.block) &&
+					(x.Kind == opBuiltin && x.loses && (x.Name == "exit" || x.Name == "die") || r.mayEnd(OpID(i))) {
+					r.ending[bodyID(b)] = true
+					break
+				}
+			}
+		}
+		if r.ending[bodyID(b)] {
+			return true
+		}
+	}
+	return false
 }
