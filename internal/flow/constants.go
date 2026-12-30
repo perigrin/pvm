@@ -306,6 +306,13 @@ func (l *lowerer) constants(n node) (ok bool) {
 		}
 		parts = l.split(first.Child(0, 1))
 	}
+	if all {
+		defer func() {
+			if ok {
+				l.note(first, valueAt{is: HashRef})
+			}
+		}()
+	}
 	of := map[string][]node{}
 	var names []string
 	for i := 0; i < len(parts); i += 2 {

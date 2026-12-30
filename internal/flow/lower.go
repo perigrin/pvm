@@ -723,6 +723,8 @@ func rule(n node, r int) string {
 
 func empty(n node) bool { return n.Span().Start == n.Span().End }
 
+const inBrackets = "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE"
+
 // down is n, or what stands alone in it: the node below it that has a rule of more than one symbol, a leaf in it, or
 // several readings. Parentheses are gone through where parens says so.
 func down(n node, parens bool) node {
@@ -730,7 +732,7 @@ func down(n node, parens bool) node {
 		switch {
 		case n.Children(0) == 1 && n.Child(0, 0).Readings() > 0:
 			n = n.Child(0, 0)
-		case parens && rule(n, 0) == "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
+		case parens && rule(n, 0) == inBrackets:
 			n = n.Child(0, 1)
 		default:
 			return n

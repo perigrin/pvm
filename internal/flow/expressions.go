@@ -1160,7 +1160,13 @@ func (l *lowerer) testOf(name string) (keep [2]Members, stops int) {
 
 // cond lowers n as a test and ends the block with it: it goes on in yes where n holds, and in no where it fails.
 func (l *lowerer) cond(n node, yes, no blockID) {
-	n = down(n, true)
+	n = down(n, false)
+	if is(n, inBrackets) { // which give what stands in them
+		in, from := n.Child(0, 1), len(l.values)
+		l.cond(in, yes, no)
+		l.gaveOneOf(n, from, in, in, everything)
+		return
+	}
 	if l.reaching[n] {
 		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.expr(n, ScalarContext)}, Keep: truth, runs: runsObject}), yes, no)
 		return
@@ -1209,6 +1215,12 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 				l.note(n, valueAt{is: Str})
 			} else if name == "" || name == "defined" {
 				l.note(n, valueAt{is: Boolean})
+			} else {
+				var gives Members
+				for _, sig := range l.declares(l.text(n.Child(0, 0)), ScalarContext) {
+					gives |= members(sig.Returns)
+				}
+				l.note(n, valueAt{is: gives})
 			}
 			runs := runsObject
 			if keep == isDefined { // asks no overload
@@ -1497,15 +1509,15 @@ func (l *lowerer) reads(n node) bool {
 }
 
 // whileCond is cond for the test of a `while`, to which perl adds a `defined` where it reads a handle.
-func (l *lowerer) whileCond(n node, yes, no blockID) {
-	n = down(n, true)
+func (l *lowerer) whileCond(all node, yes, no blockID) {
+	n := down(all, true)
 	read := n
 	assigns := is(n, "termbinop ::= term ASSIGNOP term") && l.text(n.Child(0, 1)) == "=" && !l.takesList(n.Child(0, 0))
 	if assigns {
 		read = n.Child(0, 2)
 	}
 	if !l.reads(read) {
-		l.cond(n, yes, no)
+		l.cond(all, yes, no)
 		return
 	}
 	x := l.expr(n, ScalarContext)
