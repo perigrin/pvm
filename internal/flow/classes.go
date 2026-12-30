@@ -77,7 +77,7 @@ func className(name string) string {
 // settled is v with the classes that its classes stand for, where one is that of whatever a sub was called on. That holds
 // while one call of the sub runs, and v may outlive it.
 func (r *run) settled(v value) value {
-	if v.Members&(asNames|asNumbers) == 0 {
+	if v.Members&asNames == 0 { // a number needs nothing said
 		v.is = ""
 		return v
 	}
@@ -276,7 +276,7 @@ func (r *run) classesOf(v value) (of places, any bool) {
 func (r *run) ofPlace(p varID, of places) places {
 	m := r.blesser(p)
 	switch {
-	case m.none():
+	case m.none(): // nothing has blessed it yet
 		return ""
 	case m.is == "":
 		return of

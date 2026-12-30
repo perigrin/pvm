@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"maps"
 	"slices"
 
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -20,6 +21,7 @@ const (
 	absent                 // an element that may not be there
 	unseen                 // from code that is not read, or that is not followed
 	ruledOut               // a test had ruled it out, and code that ran since may have brought it back
+	started                // a package variable has it as the program starts, and code that reads the file may have given it another
 	cut                    // of a list of more than maxPositions values, whose last ones are not told apart
 )
 
@@ -27,6 +29,7 @@ const (
 type cause struct {
 	reason
 	start, end int
+	v          varID // that has it from the start
 }
 
 // position is one of what a fact says: the value itself, or of a list what is at that index, or at maxPositions its
@@ -34,6 +37,20 @@ type cause struct {
 type position struct {
 	fact factID
 	at   int
+}
+
+// trace is a position, and the members that are looked for there.
+type trace struct {
+	position
+	of   Members
+	told bool
+}
+
+// traced is where these came from: causes, and what else is to be looked at. Many reports ask for the same.
+type traced struct {
+	causes []cause
+	from   []position
+	given  map[bodyID]bool // see whence
 }
 
 func (t Type) members(at int) Members {
@@ -55,6 +72,7 @@ type lookBack struct {
 	to    factID
 	given Type
 	tells func(factID) // called with each fact that is given anything
+	told  bool         // see why
 }
 
 func (b *lookBack) has(m Members) bool { return m&b.of != 0 }
@@ -78,6 +96,9 @@ func (b *lookBack) see(f factID, t Type) Type {
 			}
 		}
 		return v
+	}
+	if b.of == everything { // what has nothing is read too
+		b.reads = append(b.reads, position{f, 0})
 	}
 	if t.list == nil {
 		return single(hide(t.value, 0))
@@ -109,28 +130,44 @@ func (r *run) asIs(op *Op, id OpID) value {
 // maxCauses is how many parts are looked at for one report. What is past them is not said, so a report says less.
 const maxCauses = 2000
 
-// why is where the members of that operand o has for operation at came from, in the order of the file.
-func (r *run) why(o Operand, at OpID, of Members) []cause {
+// why is where the members of that operand o has for operation at came from, in the order of the file. If told, only what
+// a program that takes that path is sure to read: no element that is one of several, of which another may be read, and no
+// group, whose match is mostly known to have been made by what the program did since; and nothing by a way that is there
+// only because code that is not read may leave a loop or have replaced `die`.
+func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
+	out, _ := r.whence(o, at, of, told)
+	return out
+}
+
+// whence is why, and the subs whose arguments or variables the members came through, on the way into another.
+func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, given map[bodyID]bool) {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
-			return nil
+			return nil, nil
 		}
-		return []cause{{written, o.start, o.end}}
+		return []cause{{reason: written, start: o.start, end: o.end}}, nil
 	}
 	r.typeOf(o, at) // so that what it reads is worked out
 	steps := r.steps
 	r.steps = 0
-	b := &lookBack{of: of, to: none}
+	b := &lookBack{of: of, to: none, told: told}
 	r.back = b
 	defer func() { r.back, r.now, r.steps = nil, none, steps }()
 	if r.givers == nil {
 		r.findGivers()
+		r.traced = map[trace]traced{}
 	}
 
-	var out []cause
-	todo, own := r.sources(func() Type { return single(r.scalar(r.typeOf(o, at))) }, 0)
+	given = map[bodyID]bool{}
+	read := func() Type { return single(r.scalar(r.typeOf(o, at))) }
+	todo, own := r.sources(read, 0)
 	if own {
-		out = append(out, cause{absent, o.start, o.end})
+		out = append(out, cause{reason: absent, start: o.start, end: o.end})
+		r.turnsOn(read, r.blocks[r.ops[at].block].body, given)
+	}
+	in := map[position]bodyID{} // that reads it
+	for _, p := range todo {
+		in[p] = r.blocks[r.ops[at].block].body
 	}
 	seen := map[position]bool{}
 	for len(todo) > 0 && len(seen) < maxCauses {
@@ -140,16 +177,37 @@ func (r *run) why(o Operand, at OpID, of Members) []cause {
 			continue
 		}
 		seen[p] = true
-		for _, f := range append([]factID{p.fact}, r.givers[p.fact]...) {
-			if c, ok := r.stops(f, p); ok {
-				out = append(out, c)
-				continue
+		q := r.facts[p.fact].question
+		if told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0) {
+			continue
+		}
+		b := r.comesIn(q, in[p], given)
+		x, ok := r.traced[trace{p, of, told}]
+		if !ok {
+			r.halt.step()
+			for _, f := range append([]factID{p.fact}, r.givers[p.fact]...) {
+				if c, ok := r.stops(f, p); ok {
+					x.causes = append(x.causes, c)
+					continue
+				}
+				from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
+				if own {
+					x.causes = append(x.causes, r.made(f, p))
+					if x.given == nil {
+						x.given = map[bodyID]bool{}
+					}
+					r.turnsOn(func() Type { return r.gives(f, p.fact) }, b, x.given)
+				}
+				x.from = append(x.from, from...)
 			}
-			from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
-			if own {
-				out = append(out, r.made(f, p))
+			r.traced[trace{p, of, told}] = x
+		}
+		out, todo = append(out, x.causes...), append(todo, x.from...)
+		maps.Copy(given, x.given)
+		for _, from := range x.from {
+			if _, ok := in[from]; !ok {
+				in[from] = b
 			}
-			todo = append(todo, from...)
 		}
 	}
 	slices.SortFunc(out, func(a, b cause) int {
@@ -158,7 +216,131 @@ func (r *run) why(o Operand, at OpID, of Members) []cause {
 		}
 		return int(a.reason) - int(b.reason)
 	})
-	return slices.Compact(out)
+	return slices.Compact(out), given
+}
+
+// comesIn adds to given the sub whose arguments the answer to q is of, or that has the variable of q, where in, another,
+// reads it as it was when it was called. It is the body that q is asked of.
+func (r *run) comesIn(q question, in bodyID, given map[bodyID]bool) bodyID {
+	switch q.about {
+	case argsFact, givenFact:
+		given[bodyID(q.a)] = true
+		return bodyID(q.a)
+	case entryFact:
+		in = r.blocks[q.a].body
+	case othersFact:
+		in = bodyID(q.a)
+	case afterFact, struckFact, hitFact, resultFact:
+		return r.blocks[r.ops[q.a].block].body
+	}
+	v := q.v
+	for r.vars[v].base != 0 {
+		v = r.vars[v].base
+	}
+	x := &r.vars[v]
+	home := x.body
+	if x.global {
+		home = 0
+	}
+	if v != 0 && home != none && home != in {
+		given[home] = true
+	}
+	return in
+}
+
+// turnsOn adds to given, as comesIn does, for all that answer, asked in a body, reads, whatever it has: that a value is
+// not there is because of what is.
+func (r *run) turnsOn(answer func() Type, in bodyID, given map[bodyID]bool) {
+	b := r.back
+	was := *b
+	b.of, b.all, b.bare, b.reads = everything, true, false, nil
+	defer func() { *b = was }()
+	type read struct {
+		fact factID
+		in   bodyID
+	}
+	var todo []read
+	seen := map[factID]bool{}
+	asks := func(answer func() Type, in bodyID) {
+		b.reads = nil
+		answer()
+		for _, p := range b.reads {
+			if !seen[p.fact] {
+				seen[p.fact] = true
+				todo = append(todo, read{p.fact, in})
+			}
+		}
+	}
+	for asks(answer, in); len(todo) > 0 && len(seen) < maxCauses; {
+		f := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		in := r.comesIn(r.facts[f.fact].question, f.in, given)
+		for _, g := range append([]factID{f.fact}, r.givers[f.fact]...) {
+			asks(func() Type { return r.gives(g, f.fact) }, in)
+		}
+	}
+}
+
+// byCall is whether o, which has the members of at each of the operations at, has them of what comes into the sub that reads
+// it, as an argument by any way that it reads those or in a variable of the code around it, where not each run of what gave
+// it comes to the operations: a test may keep the very run away that has them. The operations may be in another sub that
+// it calls.
+func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
+	if r.bodies[r.blocks[r.ops[at[0]].block].body].code == 0 {
+		return false
+	}
+	_, given := r.whence(o, at[0], of, false)
+	if len(given) == 0 {
+		return false
+	}
+	comes := func(b bodyID) bool { // whether it came into b, or into a sub around it
+		for ; b != none; b = r.bodies[b].parent {
+			if given[b] {
+				return true
+			}
+		}
+		return false
+	}
+	type step struct {
+		body bodyID
+		past bool // whether a run may pass by what comes after
+		out  bool // whether what is above has not come yet to the sub whose variable it is
+	}
+	seen := map[step]bool{}
+	var climb func(at []OpID, past, out bool) bool
+	climb = func(at []OpID, past, out bool) bool {
+		b := r.blocks[r.ops[at[0]].block].body
+		past = past || !r.always(at)
+		if out = !given[b] && (out || comes(b)); past && (out || given[b]) {
+			return true
+		}
+		if seen[step{b, past, out}] || r.bodies[b].code == 0 {
+			return false
+		}
+		seen[step{b, past, out}] = true
+		called := false
+		for i := range r.ops {
+			id, op := OpID(i), &r.ops[i]
+			if op.Kind != opCall || !r.reached(op.block) {
+				continue
+			}
+			var calls places
+			all, _, _ := r.callees(id, op)
+			for _, c := range all {
+				calls = calls.and(c.code.to)
+			}
+			if !calls.has(0) && !calls.has(r.bodies[b].code) {
+				continue
+			}
+			another := calls.len() > 1
+			if another && comes(b) || climb([]OpID{id}, past || another, out) {
+				return true
+			}
+			called = true
+		}
+		return !(called && r.called(b)) && comes(b) // nothing in the file says when it runs
+	}
+	return climb(at, false, false)
 }
 
 // findGivers notes who gives to each fact, which its own answer does not say.
@@ -226,7 +408,7 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 			break
 		}
 		if !slices.ContainsFunc(args[:maxPositions], func(a Operand) bool { return r.typeOf(a, OpID(q.a)).list != nil }) {
-			return cause{cut, op.Start, op.End}, true
+			return cause{reason: cut, start: op.Start, end: op.End}, true
 		}
 	case argsFact, givenFact, wantedFact:
 		return cause{reason: unseen}, r.uncalled[q.a] // nothing in the file gave it that
@@ -247,15 +429,26 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 		id := OpID(q.a)
 		op := &r.ops[id]
 		if op.runs != runsNothing && !r.back.has(r.before(op.block, id, q.v).Members) && r.wasRuledOut(q.v, op.block, id) {
-			return cause{ruledOut, op.Start, op.End}, true
+			return cause{reason: ruledOut, start: op.Start, end: op.End}, true
+		}
+		if t, _ := r.hit(id, q.v); t.Members&Scalar == Scalar { // it may have been written or not, by code that is not read
+			return cause{reason: unseen, start: op.Start, end: op.End}, true
+		}
+	case wholeFact, othersFact: // whether it is there yet, or no longer, as other code reads it is not known
+		return cause{reason: unseen}, r.back.of == Undef && r.vars[q.v].group == 0
+	case afterFact:
+		op := &r.ops[q.a]
+		if r.back.of == Undef && op.Kind == opWrite && op.perhaps && r.ops[op.Args[1].op].Name == "outside" { // what a `read` that fails leaves
+			return cause{reason: declares, start: op.Start, end: op.End}, true
 		}
 	}
 	return cause{}, false
 }
 
-// says is whether the test of e, if it has one, says something of v.
+// says is whether the test of e, if it has one, says something of v. That of an object with an overload does not
+// say it alone: the sub of it is given the variable, and may write it.
 func (r *run) says(e edge, v varID) bool {
-	return e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v)
+	return e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) && !(r.overloads && r.runsCode(e.test, &r.ops[e.test]))
 }
 
 // wasRuledOut is whether a test is why v lacks the members in block b where the next operation is at.
@@ -299,8 +492,8 @@ func (r *run) made(f factID, p position) cause {
 	undef := r.back.of&Undef != 0
 	switch q.about {
 	case entryFact:
-		if q.a == 0 && r.vars[q.v].group == 0 { // what a package variable has as the program starts
-			return cause{reason: written}
+		if r.vars[q.v].group == 0 && (q.a == 0 || undef && r.fromStart(Operand{kind: variable, v: q.v}) != 0) { // what a package variable has as the program starts
+			return cause{reason: started, v: q.v}
 		}
 		return cause{reason: unseen}
 	case resultFact, afterFact, struckFact:
@@ -312,7 +505,7 @@ func (r *run) made(f factID, p position) cause {
 	}
 	id := OpID(q.a)
 	op := &r.ops[id]
-	c := cause{unseen, op.Start, op.End}
+	c := cause{reason: unseen, start: op.Start, end: op.End}
 	if q.about != resultFact {
 		x := &r.vars[q.v]
 		switch {
@@ -332,7 +525,7 @@ func (r *run) made(f factID, p position) cause {
 		}
 		for _, a := range op.Args {
 			if a.kind == literal && r.back.has(a.fixed.members()) {
-				return cause{written, a.start, a.end}
+				return cause{reason: written, start: a.start, end: a.end}
 			}
 		}
 	}
@@ -343,6 +536,9 @@ func (r *run) made(f factID, p position) cause {
 			c.reason = computed
 		case op.Name == "outside": // what a builtin read
 			c.reason = input
+		case op.Name == "groups":
+			c.reason = ofGroup(op.Type, undef)
+		case op.Name == "some": // of a list, whose length is not known
 		case !op.loses && op.Type.values().all().Members != Scalar:
 			c.reason = written
 		}
@@ -371,7 +567,9 @@ func (r *run) made(f factID, p position) cause {
 		}
 	case opPlace:
 		if undef && !r.targets(op, id).has(0) {
-			c.reason = absent
+			if c.reason, c.v = absent, r.fromStart(result(id)); c.v != 0 {
+				c.reason = started
+			}
 		} else if op.elem == '%' {
 			c.reason = computed // a key
 		}
@@ -381,6 +579,28 @@ func (r *run) made(f factID, p position) cause {
 		}
 	}
 	return c
+}
+
+// fromStart is the package variable that o is, or is an element of, where nothing in the file gives that a value as a
+// whole.
+func (r *run) fromStart(o Operand) varID {
+	for o.kind == resultOf {
+		switch op := &r.ops[o.op]; {
+		case op.Kind == opPlace && op.in != 0:
+			o = Operand{kind: variable, v: op.in}
+		case (op.Kind == opPlace || op.Kind == opMake || op.Kind == opMakeContainer) && len(op.Args) > 0:
+			o = op.Args[0]
+		default:
+			return 0
+		}
+	}
+	if x := &r.vars[o.v]; o.kind != variable || !x.global || x.input || slices.ContainsFunc(x.defs, func(d OpID) bool {
+		k := r.ops[d].Kind
+		return k != opMake && k != opMakeContainer && (k != opWrite || x.sigil == '$')
+	}) {
+		return 0
+	}
+	return o.v
 }
 
 // taints is whether op, a builtin, gives what comes from outside the program, as CORE.tpm says.

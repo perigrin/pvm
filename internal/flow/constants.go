@@ -77,12 +77,21 @@ func (c *constant) members() Members {
 		}
 		return False
 	case aString: // a number only where it is what perl prints for it, so that nothing of its text is lost
-		if c.text == "" || strings.Trim(c.text, "-+.e0123456789") != "" {
-			return Str
+		switch t := strings.ToLower(c.text); {
+		case t == "":
+			return emptyLeaf
+		case looksNumeric.MatchString(t):
+		case strings.Contains(t, "nan") || strings.Contains(t, "inf"): // perl reads some more of those
+			return strLeaf | cleanLeaf
+		default:
+			return strLeaf
+		}
+		if strings.Trim(c.text, "-+.e0123456789") != "" {
+			return cleanLeaf
 		}
 		var err error
 		if n, err = strconv.ParseFloat(c.text, 64); err != nil || printed(n) != c.text || strings.Contains(c.text, "e") && math.Abs(n) >= 1 && math.Abs(n) < 1<<64 {
-			return Str // "1e+16" is a whole number of 64 bits for perl, and is printed as one
+			return Clean // "1e+16" is a whole number of 64 bits for perl, and is printed as one
 		}
 	}
 	switch {
@@ -263,14 +272,14 @@ func (l *lowerer) pragma(how, module string, list node) {
 		if how != "use" || l.quiet {
 			return
 		}
-		parts := split(down(list, true))
+		parts := l.split(down(list, true))
 		all := len(parts) == 1
 		if all {
 			hash := down(parts[0], true)
 			if !is(hash, "anonymous ::= HASHBRACK optexpr PERLY_BRACE_CLOSE") {
 				return
 			}
-			parts = split(hash.Child(0, 1))
+			parts = l.split(hash.Child(0, 1))
 		}
 		for i := 0; i+1 < len(parts) && (all || len(parts) == 2); i += 2 {
 			name := l.text(down(parts[i], true))
@@ -285,7 +294,7 @@ func (l *lowerer) pragma(how, module string, list node) {
 // constants makes the subs of the `use constant` n, which the body around it gives what each of them returns. ok is false,
 // and nothing lowered, where the names are not known.
 func (l *lowerer) constants(n node) (ok bool) {
-	parts := split(down(n.Child(0, n.Children(0)-2), true))
+	parts := l.split(down(n.Child(0, n.Children(0)-2), true))
 	if len(parts) == 0 || strings.HasPrefix(l.text(n), "no") {
 		return false
 	}
@@ -295,7 +304,7 @@ func (l *lowerer) constants(n node) (ok bool) {
 		if len(parts) > 1 {
 			return false
 		}
-		parts = split(first.Child(0, 1))
+		parts = l.split(first.Child(0, 1))
 	}
 	of := map[string][]node{}
 	var names []string
@@ -328,8 +337,8 @@ func (l *lowerer) constants(n node) (ok bool) {
 		} else {
 			list := l.listOf(n, l.each2(values), ListContext)
 			gives(list, ListContext)
-			gives(result(l.emit(n, Op{Kind: opTake, Args: []Operand{list}})), ScalarContext) // one value is that one
-			gives(l.made(n, one(Undef|Int)), ScalarContext)                                  // and more are counted
+			gives(result(l.emit(n, Op{Kind: opTake, Args: []Operand{list}})), ScalarContext)                // one value is that one
+			gives(result(l.emit(n, Op{Kind: opMade, Name: "some", Type: one(Undef | Int)})), ScalarContext) // and more are counted
 		}
 	}
 	return true

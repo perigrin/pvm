@@ -17,9 +17,9 @@ and no types, so the other files are still analysed.
    then refuses. See [Reports](#reports).
 3. **Lower** (`lower.go`, `expressions.go`, `strings.go`). One walk over the tree writes a `Program` down: operations in
    blocks, with edges between the blocks. The tree is not looked at again. Subs are lowered after the code around them.
-   Code in a string, a here-document or a pattern is parsed by itself and lowered where it stands. Where a node has
-   several readings, `readings` drops those that a declaration rules out; what stays is lowered side by side, as arms
-   of which nobody knows the one that is taken. `pick.go` has the names of places, and `eval`, `try` and `return`.
+   Code in a string, a here-document or a pattern is parsed by itself and lowered where it stands. Where the compile walk
+   left a node several readings, they are lowered side by side, as arms of which nobody knows the one that is taken.
+   `pick.go` has the names of places, and `eval`, `try` and `return`.
 4. **Finish** (`program.go`, `graph.go`): for each place, which operations may write it by any of its names, and from
    where on other code may have a name for it; for the blocks, where versions meet.
 5. **Solve** (`loop.go`), with the rule of each kind of operation (`rules.go`) and what places hold (`places.go`).
@@ -204,6 +204,68 @@ declared so far. Where perl may take `new Foo` for a method call, no error rests
 so only where it has a package or a handle `Foo` by then. `compiler.unnamed` says that it has none, if the file does not
 say the word before and holds nothing before it but what is known to make none: `plainToken` and `plainUse` say what that is.
 
+What a value does not fit is found last, from the types. `reports.go` has what each operation asks of its operands
+(`wants`), and `judge` holds the types to it: certain where no value fits, possible where some do not. `demands.go` has
+what a sub of the file reads its parameters as (`findDemands`): a call is held to that, and the sub itself says nothing of
+it where all its calls are known. `arity.go` has the calls that a signature refuses, and `counts.go` the lists of
+another number of values than their place takes. `texts.go` has every text of these reports. What rests on the
+undef that a package variable has from the start (`started` in `why.go`) is a note, as code that reads the file may have
+given it a value. A string that is proven to be no number is told of where a number is asked for, and one whose text is not
+known with `--warn-possible-mismatch` only, also at a call. That is the orchestrator's call of 2026-12-30, not perigrin's,
+and departs from the specification, by which a call is told without being asked: perl warns by the text, of which the type
+has no proof, and over 8,183 files all 4 such reports were false. No program in `testdata/programs.md` asks for one without
+the option. Of an undef on one path a note is made where the rest of the type is known, and only by a way that the program
+itself shows (`told` in `why.go`): not by an element that is one of several, not by `$1`, and not by what only code that is
+not read may do, as a `last` out of the block or another sub in the place of `die`. With `--warn-possible-undef` all are
+said. What a
+method is called on is no argument: what is wrong with it is said where the sub reads it, and the arguments are counted
+after it. `lacking` in `arity.go` has the calls of a method that no class of the object has, or not each. Four of the 37
+programs in `testdata/programs.md` that ask for a report do not have it. Three wait for the new reports of the plan: `a
+constructor given a name it does not know`, `an object whose text is a reference` and `an overload that breaks its
+operator's contract is an error perl does not report`. `localtime after => gives nine values` is a gap: `CORE.tpm` says
+only that it is a list.
+
+Known gaps, where perl complains, or a value goes astray, and nothing is said:
+
+- where a sub of a module that was not read may take a `/` or a `<` after its name for the start of a pattern or a glob:
+  `FOO / 2` is read as a division. Before `+`, `-`, `*`, `%`, `&` and `~` what may be its arguments is any value;
+- of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
+  string that is no number, as `CORE.tpm` says of these only that they take a list;
+- `$w *= 2` and `"abc" & 10`, and `-e`, `readline`, `require`, `eval` and `print {$u}` with an undef;
+- in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on;
+- a call with a list of a length that is not known, by a signature, or such a list in a hash; and what may be an empty
+  list, as a match that may fail: `ok($x =~ /re/, 'name')` (17 places in the corpora, left out on purpose);
+- a builtin that gives a list of a known length, `{ at => localtime(0) }`, as `CORE.tpm` says of it only that it is a list;
+- a call that may be of several subs, as a method of two classes: none of them is held to its arguments, nor says anything of them;
+- a method called on `""` or on a false value, by a name in a variable (`$o->$m`), or on the name of a class that is not in the file;
+- a `method` of a `class` that is given another number of arguments is told in the words of perl 5.42, which does not count
+  the object. perl 5.44 does: "got 1; expected 2" for "got 0; expected 1";
+- `$1` after a match that may have failed, or a group that it may pass over, without `--warn-possible-undef`: 97 such
+  notes over perl's files and PerlOnJava's were looked into, and close to half were false, as what the program did since
+  tells which group matched;
+- `$a` and `$b` outside of a `sort`: they have any value, and so nothing is said of `$a x undef`. Nor is anything said of what is
+  done to a handle in a file with the word `tied` or `dbmopen`;
+- `$_` that no `for`, `map` or `grep` gives its value, as in `while (<STDIN>) { f($_) }`: it has any value, even right after
+  the write, and so nothing is said of it (`internal/infer` says nothing there either);
+- an operator after a bare name that nothing declares, `is +$x`: perl may read an argument there.
+
+What comes into a sub, as an argument or in a variable of the code around it, is an error only where each run that has it comes to
+the line that reads it. Else it is a note, on one path of several: `if ($k eq 'A') { @{ shift() } }` may never run for the call that
+gives a hash. `byCall` sees to it once for all: for each way to read an argument, for one that is missing, for a read in another sub
+or a closure that is called there, and where a sub of the file that is called before may `exit` or `die`.
+
+A known false error: a sub that tests its argument for the caller is not followed, so `my $u; if (has($u)) { $u->foo }` has the error of
+the undef. So has code after a call of a module, or an `exec`, that ends the program, and after a sub of the file that checks its
+argument and ends with `croak` or `confess`: `sub check { croak "bad" unless ref $_[0]; 1 }`.
+
+Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
+(`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has
+made the array.
+
+`TestReportsAgainstPerl` holds each report to perl, over some 20,000 small programs, and `TestSignaturesAgainstPerl` the
+calls that a signature refuses, and `TestCountsAgainstPerl` lists in hashes. `PVM_FLOW_MISSED=1` lists what perl
+alone complains of.
+
 Known gaps, each a program that perl refuses and of which nothing is said, by `internal/infer` neither:
 
 - under `use strict`, a variable that nothing declares as `$#x`, and one in a string: `"$x"`, `"$h{a}"`, `"@y"`. **These
@@ -218,10 +280,24 @@ held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl 
 module makes in its `import` by names that it is given, as `Test2::Util::HashBase` does: `use Test2::Util::HashBase qw(foo);`
 and `$self->{+FOO}`.
 
-Another false one of both: `sub f($$) {} f CORE;`, where perl takes `CORE` for a class. The parse has no such reading of that word.
+`f CORE` is `CORE->f`, as perl always has that package; the parse has no such reading, so `flow` reads nothing of what
+is around it. `TestMethodWordsAgainstPerl` holds each sub, class and rest of a call against perl.
 
 `TestCarriedOver`, with `TestCarriedOverNames`, holds what was found true of the reports of `internal/infer`. Add yours
 there, with what perl says.
+
+## Several readings
+
+`f (1)` may be two calls or one, where a module that was not read may declare `f`. `compiler.readings` leaves those that no
+declaration rules out (`compiler.kept`), and `several.go` compares them once the types are finished: what each declares,
+what perl refuses of it, and what it gives. Where these are known and the same, one is taken (`Analysis.settled`); where
+they are known to differ, the report `ambiguous` says in what; else none is taken and nothing is said. `Analysis.CST` is
+the parse as one tree, in which a node that no reading was taken for has no children. That nothing shows a package `Foo`
+for `ok Foo (1)` is enough to take the call, but not to rule the other out, so no report rests on it. A reading that is
+taken takes the note `ambiguous` with it: over the generated programs about 290 notes of `internal/infer` have none here.
+
+Known gaps: that two readings differ in the operands that are refused is not seen yet, as no operand is checked; and in
+more than 64 nested combinations no reading is taken around the innermost ones either.
 
 ## The reason beside a type
 
@@ -398,6 +474,11 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - `use integer` is seen only in the file, and not where a module turns it on for the file;
 - a value that a test shows to be no object may be one all the same where something blesses what it leads to, unless that
   is `bless {}` or `bless []`: which comes first is not looked at;
+- `if ($x)`, `$x == 1` and the like prove what they say of an object from another module too, whether that module was read or
+  not. An overload of its truth, `eq` or `==` that writes to `$_[0]` changes `$x` itself (perl 5.42.0 and 5.44.0), so
+  `$x` may be undef after `if ($x)`. Only the overloads of the file's own classes are followed, and in a file that has any,
+  a test of an object whose class is not known proves nothing. To say so everywhere would leave no guard of an argument.
+  `defined $x`, `ref $x` and `blessed $x` call no overload;
 - `is_bool`, `blessed`, `reftype` or `looks_like_number` may be another sub of that name, where a glob puts it in, and are
   taken for the one of `builtin` or `Scalar::Util`;
 - where one statement declares a name twice (`my $x = [ my $x = 1 ]`, of which perl warns), the last one in the text has the
@@ -427,6 +508,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   is written loses what `my $g = *f; $g->()` gives;
 - where a `BEGIN` block calls a sub by a name in a variable without `strict` (`my $n = "M::im" . "port"; $n->('M', 'time')`):
   it looks like the call of any code. Nor is a text seen that a substitution with `ee` runs there;
+- nor is an `import` seen that a `BEGIN` block finds by a name that is put together
+  (`BEGIN { UNIVERSAL::can('Time::HiRes', 'im' . 'port')->(...) }`), nor a sub that a text puts into the entry of a package
+  (`BEGIN { eval q($main::{c} = sub { [] }) }`);
 - a warning that perl gives of itself, as of `1 + undef`, is not seen to write to the variable that STDERR was opened to;
 - `$p += 1` where `$p` is a sub that was blessed, with a `nomethod` that writes to `$_[0]`: perl copies the object by it
   first, and what that writes is not seen;

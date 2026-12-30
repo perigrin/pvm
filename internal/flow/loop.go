@@ -82,6 +82,9 @@ type run struct {
 	// back is set while why goes back over the finished types, and givers is who gives to each fact, for that.
 	back   *lookBack
 	givers map[factID][]factID
+	traced map[trace]traced
+	// ending is, of the subs that were asked, whether they may end the program or die.
+	ending map[bodyID]bool
 	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
 	uncalled map[int32]bool
 }
@@ -163,12 +166,16 @@ func (r *run) callUnused() bool {
 		}
 	}
 	for _, b := range unused {
-		r.uncalled[b] = true
-		r.give(question{argsFact, b, 0}, anyList)
-		r.give(question{givenFact, b, 0}, one(ScalarRef))
-		r.give(question{wantedFact, b, 0}, one(Boolean|Undef))
+		r.callWithAnything(b)
 	}
 	return len(unused) > 0
+}
+
+func (r *run) callWithAnything(b int32) {
+	r.uncalled[b] = true
+	r.give(question{argsFact, b, 0}, anyList)
+	r.give(question{givenFact, b, 0}, one(ScalarRef))
+	r.give(question{wantedFact, b, 0}, one(Boolean|Undef))
 }
 
 // start works f out if nobody has, or leaves it for later where the order is shuffled.
@@ -441,6 +448,20 @@ func (r *run) taken(e edge) bool {
 	if !r.reached(e.from) {
 		return false
 	}
+	told := r.back != nil && r.back.told
+	if told {
+		for at := e; ; at = r.blocks[at.from].preds[0] { // it was reached, so this comes to an end
+			if at.arm == survives || at.arm == strays && at.test == none {
+				return false
+			}
+			if len(r.blocks[at.from].preds) != 1 {
+				break
+			}
+		}
+	}
+	if e.arm == survives {
+		return true
+	}
 	if e.test == none {
 		return true
 	}
@@ -448,7 +469,7 @@ func (r *run) taken(e edge) bool {
 	switch op.Kind {
 	case opCall:
 		if e.arm == strays {
-			return r.Program.strays || op.ends() || r.ranBy(e.test, op).has(0)
+			return op.ends() || !told && (r.Program.strays || r.ranBy(e.test, op).has(0))
 		}
 		return !r.result(e.test).none()
 	case opFailed:
@@ -621,7 +642,7 @@ func (r *run) before(b blockID, at OpID, v varID) Type {
 		if x.any || x.loosely || (r.weakens || r.ties) && r.out(v) || x.anytime || !x.tracked {
 			return loose
 		}
-	case x.any || (r.weakens && len(x.lentBy) > 0 || r.tiesOne && r.lent(v, at)) && r.out(v):
+	case x.any || (r.weakens && len(x.lentBy) > 0 && r.lent(v, at) && (x.lentBy[0] != at || r.mayRepeat(v, at)) || r.tiesOne && r.lent(v, at)) && r.out(v):
 		return one(Scalar)
 	case x.loosely:
 		return single(r.ask(question{wholeFact, 0, v}).with(Undef))
@@ -722,15 +743,16 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 			return q, false
 		}
 		r.marked(v)
-		q = r.version(v, b, at)
-		op := &r.ops[max(0, q.a)]
-		switch {
-		case q.about == entryFact:
+		if q = r.version(v, b, at); q.about == entryFact {
 			if r.over[b] == none || r.meet(v, b) {
 				return q, true
 			}
 			b = r.next(v, b)
 			at = r.blocks[b].end
+			continue
+		}
+		op := &r.ops[q.a]
+		switch {
 		case q.about == struckFact:
 			if t, _ := r.hit(OpID(q.a), v); !t.none() {
 				return q, true
@@ -836,6 +858,11 @@ func (r *run) between(b bodyID, v varID) value {
 	out := r.ask(question{othersFact, int32(b), v}).value
 	if len(x.lentBy) > 0 {
 		out = out.or(r.ask(question{heldFact, int32(anyKey), v}).value)
+	}
+	if x.sigil == '$' && x.standsFor.some() {
+		if by := r.passed(r.standing(v)); by != x.self {
+			out = out.or(r.elements(by, '$', 0))
+		}
 	}
 	return out
 }
@@ -1182,6 +1209,9 @@ func (r *run) listAfter(id OpID, op *Op, v, as varID) Type {
 	case v == as && !r.kept(only, ref0, id) || !r.steady(only, ref0, id): // the element may be anywhere by now, or gone
 		if only.index >= was.list.sure {
 			return loose
+		}
+		if op.Kind == opMake { // it is there
+			return was
 		}
 		return was.withAll(x0)
 	case op.Kind == opMake:

@@ -1,0 +1,8 @@
+# ABOUTME: Declares what perl has of utf8:: before anything is loaded; `use utf8` is the loader's own.
+# ABOUTME: Measured on perl 5.42.0 and 5.44.0, and read in universal.c.
+
+package utf8;
+
+# is_utf8 of a string, a wide string, undef, a reference or a glob is a
+# boolean. It reads its argument alone.
+sub is_utf8 :writes(none) (Any $string) Boolean;

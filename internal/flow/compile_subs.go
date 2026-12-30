@@ -107,7 +107,7 @@ func (c *compiler) sub(n node, r int) {
 		}
 		c.children(n, r)
 	})
-	if h.name == "BEGIN" || c.text(n.Child(r, 0)) == "BEGIN" { // `BEGIN {}` has no name of its own
+	if bareName(colons(h.name)) == "BEGIN" || c.text(n.Child(r, 0)) == "BEGIN" { // `BEGIN {}` has no name of its own
 		c.begins(n)
 	}
 	if h.name == "" {
@@ -293,6 +293,9 @@ func (c *compiler) arguments(n node, r int) (args []node) {
 // number of its arguments.
 func (c *compiler) builtinArity(written string, n node, args []node) {
 	name, k := strings.TrimPrefix(written, "CORE::"), len(args)
+	if rests := c.mayOverride(written, n.Span().Start); rests != nil && !c.core.Strong[name] {
+		c.other[n.Span().Start] = rests
+	}
 	fits, most := c.takes(name)
 	if fits == nil || fits(k) || slices.ContainsFunc(args, func(a node) bool { return !c.counted(a) }) {
 		return

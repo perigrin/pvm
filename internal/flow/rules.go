@@ -659,12 +659,12 @@ func makeContainer(r *run, id OpID, op *Op) Type {
 
 // What each test lets through, first where it holds. An object may say anything of its truth.
 var (
-	truth     = [2]Members{^(Undef | False), ^(True | Ref) | Blessed}
+	truth     = [2]Members{^(Undef | False | emptyLeaf), ^(True | Ref | strLeaf | cleanLeaf) | Blessed} // "0" is an Int
 	isDefined = [2]Members{^Undef, Undef}
 	isRef     = [2]Members{Ref, ^Ref | Blessed} // `ref` gives a class, and "0" is false
 	// isNumber is what looks_like_number proves, and a pattern that only a number matches. A string stays one, and converts
 	// without a warning.
-	isNumber  = [2]Members{^(Undef | False | strLeaf | Glob | refLeaf | ScalarRef | ArrayRef | HashRef | CodeRef), ^(Num | Inf | NaN)}
+	isNumber  = [2]Members{^(Undef | False | dirty | Glob | refLeaf | ScalarRef | ArrayRef | HashRef | CodeRef), ^(Num | Inf | NaN)}
 	isObject  = [2]Members{Blessed, ^Regex}
 	isBoolean = [2]Members{Boolean, ^Boolean}
 )
@@ -676,7 +676,7 @@ func isKind(name string, class bool) ([2]Members, bool) {
 		"ARRAY": {ArrayRef, BlessedArray}, "HASH": {HashRef, BlessedHash}, "CODE": {CodeRef, BlessedCode},
 	}[name]
 	if class {
-		return [2]Members{k[0] | Blessed | refLeaf, ^Members(0)}, ok
+		return [2]Members{k[0] | Blessed&^Regex | refLeaf, ^Members(0)}, ok
 	}
 	return [2]Members{k[0] | k[1] | refLeaf | blessedLeaf, ^(k[0] | k[1])}, ok
 }
@@ -692,7 +692,7 @@ func asNumber(m Members) (n Members, object bool) {
 	if m&(Undef|Boolean|Glob|Ref) != 0 {
 		n |= Int
 	}
-	if m&(strLeaf|cleanLeaf|DualVar) != 0 {
+	if m&(dirty|cleanLeaf|DualVar) != 0 {
 		n |= Num | Inf | NaN
 	}
 	return whole(n), m&Blessed != 0
@@ -761,7 +761,10 @@ func operator(r *run, id OpID, op *Op) (out Type) {
 	case ".", "x", "|.", "&.", "^.", "~.":
 		return one(Str | r.overloaded(x|y, 0))
 	case "text": // one value in quotes is made a string, whatever its class says of `.`
-		return one(Str)
+		if r.typeOf(op.Args[0], id).list != nil { // of a list all are joined
+			return one(Str)
+		}
+		return one(asText(x))
 	case "|", "&", "^", "~", "<<", ">>":
 		if op.Index != 0 { // no `bitwise` feature: two strings give a string
 			return one(Str | r.overloaded(x|y, 0))
@@ -810,6 +813,21 @@ func stepped(m Members, name, fixity string) (out Members) {
 	return out
 }
 
+// asText is what the values m are as strings.
+func asText(m Members) Members {
+	out := m & (dirty | cleanLeaf | True)
+	if m&(Undef|False) != 0 {
+		out |= emptyLeaf
+	}
+	if m&(Num|Inf|NaN) != 0 {
+		out |= Clean
+	}
+	if m&(DualVar|Glob|Ref) != 0 {
+		out |= Str
+	}
+	return out
+}
+
 // negated is what `!` gives of m.
 func negated(m Members) Members {
 	var out Members
@@ -829,7 +847,7 @@ func arithmetic(name string, x, a, b Members) Members {
 	switch name {
 	case "neg":
 		out = a
-		if x&(strLeaf|cleanLeaf|DualVar) != 0 { // -"abc" is "-abc"
+		if x&(dirty|cleanLeaf|DualVar) != 0 { // -"abc" is "-abc"
 			out |= Str
 		}
 		return out
@@ -1023,6 +1041,9 @@ func givesItself(r *run, id OpID, op *Op) Type {
 				v = v.or(r.typeOf(a, id).values().all())
 			}
 			if op.Name == "grep" {
+				if op.Keep[0] != 0 {
+					v.Members &= op.Keep[0]
+				}
 				return anyOf(v)
 			}
 			l.at = slices.Repeat([]value{v}, len(l.at)) // as many, in any order
@@ -1075,7 +1096,7 @@ func givesItself(r *run, id OpID, op *Op) Type {
 		}
 		return l.typ()
 	case "..":
-		return rangeOf(op, x|r.arg(op, id, 1).Members)
+		return rangeOf(op, x, r.arg(op, id, 1).Members)
 	}
 	if ofNumbers(op.Name) {
 		for i := range op.Args {
@@ -1143,13 +1164,15 @@ func ofNumbers(name string) bool {
 	return len(sigs) == 1 && len(sigs[0].Params) > 0 && !slices.ContainsFunc(sigs[0].Params, func(p types.Param) bool { return p.Type != types.Num })
 }
 
-// rangeOf is what `..` gives between two values that are m together.
-func rangeOf(op *Op, m Members) Type {
-	if op.Context != ListContext {
+// rangeOf is what `..` gives: perl counts, or steps the text of from on as `++` does.
+func rangeOf(op *Op, from, to Members) Type {
+	switch {
+	case op.Context != ListContext:
 		return one(Str | False)
-	}
-	if m&(strLeaf|cleanLeaf|DualVar|Undef|False|Ref|Glob) == 0 {
+	case from&^Int == 0, (from|to)&(dirty|cleanLeaf|DualVar|Undef|False|Ref|Glob) == 0:
 		return anyOf(value{Members: Int})
+	case from&^Clean == 0:
+		return anyOf(value{Members: Clean})
 	}
 	return anyOf(value{Members: Str})
 }
@@ -1195,9 +1218,13 @@ func (r *run) declared(op *Op, args []Type) Type {
 	if t.none() && len(op.declares) == 0 {
 		return notKnown(nil, 0, op)
 	}
-	// A module says Num too of a string that reads as a number, "0 but true", and a DualVar's parts may say the same.
-	if t.values().all().Members&(numLeaf|DualVar) != 0 {
+	// A module says Num too of a string that reads as a number, "0 but true", which perl converts without a warning, and the
+	// text of a DualVar is any.
+	switch m := t.values().all().Members; {
+	case m&DualVar != 0:
 		t = t.withAll(value{Members: Str})
+	case m&numLeaf != 0:
+		t = t.withAll(value{Members: Clean})
 	}
 	return t
 }

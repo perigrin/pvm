@@ -60,6 +60,8 @@ func TestMethods(t *testing.T) {
 
 func TestOverloads(t *testing.T) {
 	holds(t, map[string]string{
+		"a list in a string is one text":            "package A { use overload '0+' => sub { 1 }, fallback => 1 }\nmy @p = (1, 2);\nmy $x = \"@p\";\n#: $x  Str\nmy @q = (1e20, undef);\nmy $y = \"@q\";\n#: $y  Str\nmy $z = \"@q[0, 1]\";\n#: $z  Str",
+		"a DESTROY that writes by another name":     "use feature 'refaliasing'; no warnings;\nmy $p;\npackage H { sub DESTROY { $p = {} } }\n$p = bless [], 'H';\n\\my $w = \\$p;\n$w = \\1;\n#: $w  Undef | ScalarRef | HashRef | Blessed[Ref[Array]]",
 		"the operands, and which way round":         "package A { use overload '-' => sub { [@_] } }\nmy $o = bless {}, 'A';\nmy ($x, $y) = ($o - 1.5, 'b' - $o);\n#: $x  ArrayRef\nmy ($s, $t, $u) = @$x;\nmy ($e, $f, $g) = @$y;\n#~ $s  Undef | Str | False | Blessed[Ref[Hash]]\n#~ $u  Undef | Str | False | Blessed[Ref[Hash]]",
 		"a result that is not a number":             "package A { use overload '+' => sub { [] }, '*' => 'times'; sub times { return {} } }\nmy $o = bless [], 'A';\nmy ($x, $y, $z) = ($o + 1, 2 * $o, 3 + 4);\n#: $x  ArrayRef\n#: $y  HashRef\n#: $z  Int",
 		"an overload that is inherited":             "package A { use overload '+' => 'plus'; sub new { return bless [], shift } sub plus { return 1 } }\npackage B { use parent -norequire, 'A'; sub plus { return [] } }\nmy ($x, $y) = (A->new + 1, B->new + 1);\n#: $x  Int\n#: $y  ArrayRef",
@@ -103,10 +105,37 @@ func TestOverloads(t *testing.T) {
 	})
 }
 
+// TestOverloadsByAWorkedOutName: a sub that is written to a glob by a name that is worked out may be any overload that perl
+// has, and none by the name of another builtin.
+func TestOverloadsByAWorkedOutName(t *testing.T) {
+	const number = "Undef | Num | Inf | NaN | ArrayRef"
+	tests := map[string]string{}
+	for _, c := range []struct{ key, gives, code, is string }{
+		{"abs", "[7]", "abs $o", number + " | Blessed[Ref[Array]]"},
+		{"int", "[7]", "int $o", "Undef | Int | Inf | NaN | ArrayRef"},
+		{"sqrt", "[7]", "sqrt $o", number},
+		{"sin", "[7]", "sin $o", number},
+		{"cos", "[7]", "cos $o", number},
+		{"exp", "[7]", "exp $o", number},
+		{"log", "[7]", "log $o", number},
+		{"atan2", "[7]", "atan2 $o, 1", number},
+		{"<>", "[7]", "scalar <$o>", "Scalar"},
+		{"-X", "[7]", "-e $o", "Undef | Str | False | DualVar | Glob | ArrayRef"},
+		{"qr", "qr/(b)/", "'ab' =~ $o; $1", "Undef | Str"}, // what it writes to $z shows that it ran, and so for bool
+		{"bool", "0", "$o ? 1 : 2", "Undef | Int"},
+		{"ref", "[7]", "ref $o", "Str"},
+		{"length", "[7]", "length $o", "Undef | Int"},
+	} {
+		tests[c.key] = "no strict 'refs'; no warnings;\npackage P { use overload '+' => sub { 1 }; sub new { bless [], shift } }\n" +
+			"my $z = 1; my $n = 'P::(' . '" + c.key + "'; *$n = sub { $z = {}; " + c.gives + " };\nmy $o = P->new;\nmy $x = eval { " + c.code + " };\n#: $x  " + c.is + "\n#: $z  Int | HashRef"
+	}
+	holds(t, tests)
+}
+
 func TestWhatIsFound(t *testing.T) {
 	holds(t, map[string]string{
 		"an import and what UNIVERSAL has by its full name":          "package A; my $z = 1.5; sub import { my $c = shift; $c->SUPER::import(@_); $z = $c; } package main; A->import(\"a\");\nmy $i = A->UNIVERSAL::isa(\"A\"); my $j = A->UNIVERSAL::can(\"import\"); my $k = eval { A->UNIVERSAL::VERSION }; my $l = A->UNIVERSAL::DOES(\"A\");\n#: $z  Str\n#: $i  True | False\n#: $j  CodeRef\n#: $k  Scalar\n#: $l  True | False",
-		"an isa, a DOES and a VERSION over perl's":                   "package A; sub new { bless {}, shift } sub isa { my $s = shift; my $r = $s->SUPER::isa(@_); [$r] } sub DOES { my $s = shift; [$s->SUPER::DOES(@_)] } sub VERSION { my $s = shift; my @r = $s->SUPER::VERSION(@_); \\@r } package main; my $x = A->new->isa(\"B\"); my $y = A->DOES(\"A\"); my $z = A->VERSION;\n#: $x  ArrayRef\n#: $y  True | False | ArrayRef\n#: $z  Scalar",
+		"an isa, a DOES and a VERSION over perl's":                   "package A; sub new { bless {}, shift } sub isa { my $s = shift; my $r = $s->SUPER::isa(@_); [$r] } sub DOES { my $s = shift; [$s->SUPER::DOES(@_)] } sub VERSION { my $s = shift; my @r = $s->SUPER::VERSION(@_); \\@r } package main; my $x = A->new->isa(\"B\"); my $y = A->DOES(\"A\"); my $z = A->VERSION;\n#: $x  ArrayRef\n#: $y  ArrayRef\n#: $z  ArrayRef",
 		"a can over perl's":                                          "package A; sub new { bless {}, shift } sub can { my ($s,$m)=@_; $s->SUPER::can($m) || sub {\"auto\"} } package main; my $c = A->new->can(\"zip\"); my $d = A->new->can(\"new\");\n#: $c  CodeRef\n#: $d  CodeRef",
 		"a sub that gives the class":                                 "sub KIND { \"Foo\" } sub ODD () { return $ARGV[0] ? \"Foo\" : \"Bar\" } package Foo; sub count { [] } package Bar; sub count { 1.5 } package main; my $n = KIND->count; my $m = ODD->count; my $k = KIND::->can(\"x\");\nuse constant { L => \"Foo\", M => ($ARGV[0] || \"Bar\") }; my $o = L->count; my $p = M->count;\n#: $n  ArrayRef | Blessed[Ref[Array]]\n#: $m  Num | ArrayRef | Blessed[Ref[Array]]\n#: $k  Scalar\n#: $o  ArrayRef | Blessed[Ref[Array]]\n#: $p  Scalar",
 		"a constant that is the class":                               "use constant CLASS=>\"Foo\"; package Foo; sub count { my @l=@_; scalar @l } package main; my $n = CLASS->count; my $m = CLASS->can(\"count\");\n#: $n  Int\n#: $m  CodeRef",

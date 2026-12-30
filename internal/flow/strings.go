@@ -6,6 +6,7 @@ package flow
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -271,13 +272,41 @@ func (l *lowerer) hereEnd(from int, word string, indented bool) (end, after int)
 	return -1, -1
 }
 
+// givesList is whether root, the code of a piece of a string, is an array or a slice, whose values the string joins.
+func givesList(root node) bool {
+	for n := root; ; {
+		u, k, text := core(n)
+		switch k {
+		case aVariable:
+			return !strings.HasPrefix(text, "scalar ::=")
+		case aSlice:
+			return true
+		case aCast:
+			return strings.HasSuffix(text, "CAST_SNAIL")
+		case other:
+		default:
+			return false
+		}
+		if u.Readings() != 1 {
+			return u.Readings() == 0 || !strings.HasSuffix(rule(u, 0), "CAST_STAR") // which it is is not known, but `$x->$*` is one
+		}
+		below := kids(u, 0)
+		if len(below) == 0 {
+			return false
+		}
+		n = slices.MaxFunc(below, func(a, b node) int { // a statement, down to its term
+			return (a.Span().End - a.Span().Start) - (b.Span().End - b.Span().Start)
+		})
+	}
+}
+
 // parts lowers s, the inside of a string at byte at of the file, and is the string they make.
 func (l *lowerer) parts(n node, s string, at int) Operand {
 	pieces, plain := l.pieces(n, s, at, false)
 	if len(pieces) == 1 && plain {
 		return l.operator(n, "text", pieces[0])
 	}
-	x := l.made(n, one(Str))
+	x := result(l.emit(n, Op{Kind: opMade, Name: "text", Type: one(Str)}))
 	if l.overloads && len(pieces) > 0 { // an object that comes first has its `.` called with what is after it
 		x, pieces = pieces[0], pieces[1:]
 	}
@@ -339,12 +368,16 @@ func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand,
 			}
 			out = append(out, x)
 		} else {
-			each := l.overloads && !pattern && code[0] == '@'
-			ctx := listIf(each)
-			x := l.piece(code, at+i, true, func(root node) Operand { return l.statements(root, 0, 0, ctx, true) })
+			many, each := true, false
+			x := l.piece(code, at+i, true, func(root node) Operand {
+				many = givesList(root)
+				each = many && l.overloads && !pattern
+				return l.statements(root, 0, 0, listIf(each), true)
+			})
 			if each {
 				x = l.operator(n, "text", x)
 			}
+			plain = plain && !many
 			out = append(out, x)
 		}
 		i = end

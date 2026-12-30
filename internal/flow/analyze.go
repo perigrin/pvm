@@ -48,10 +48,14 @@ type Analysis struct {
 	SPPF       *cst.SPPF    // its parse
 	Loaded     *load.Result // and what was loaded for it
 
-	names *compiler // what each name in it means
-	run   *run
-	asked [][]OpID
-	list  []bool
+	names    *compiler           // what each name in it means
+	demands  map[bodyID][]demand // what each sub asks of its parameters
+	methods  map[bodyID]bool     // the subs that are called as methods, with what they are called on first
+	reported map[said][]blockID  // the faults that were reported, each with the blocks that it was reported in
+	settled  map[node]int
+	run      *run
+	asked    [][]OpID
+	list     []bool
 }
 
 // Analyze is Options.Analyze with none set.
@@ -94,11 +98,16 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()
 	a.names = c
 	byPlace := func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) }
-	slices.SortStableFunc(a.Diagnostics, byPlace)
 	slices.SortStableFunc(a.Strict, byPlace)
-	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, o.Untrusted, h)
+	p, asked := lower(path, a.SPPF.Root(), src, questions, a.Loaded, facts, o.Untrusted, c, h)
 	types := newAnalysis(p, asked, questions, nil)
 	a.run, a.asked, a.list = types.run, types.asked, types.list
+	a.settle()
+	a.judge(o)
+	a.arities()
+	a.lacking()
+	a.counts()
+	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil
 }
 

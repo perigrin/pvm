@@ -191,10 +191,15 @@ func (a *Analysis) typeOf(v cst.Span) (t Type, met, reached bool) {
 	if t.Members != Void {
 		t.Members &^= Void
 	}
+	return only(t), met, reached
+}
+
+// only is t, or the value that it has where it is a list of one.
+func only(t Type) Type {
 	if t.list != nil && t.list.rest.none() && len(t.list.at) == 1 && t.list.sure == 1 {
-		t = single(t.list.at[0])
+		return single(t.list.at[0])
 	}
-	return t, met, reached
+	return t
 }
 
 // DefinitionAt is the declaration, in this file, of the variable or sub named over byte off. A string, a here-document
@@ -244,13 +249,10 @@ func (a *Analysis) Outline() []Symbol {
 
 // --- what the warning on a loop that changes its array asks ---
 
-// Settled is the reading of n that is left, where only one is.
+// Settled is the reading of n that perl takes, or one that says the same.
 func (a *Analysis) Settled(n cst.SPPFNode) (reading int, ok bool) {
-	left := a.names.left(n)
-	if len(left) != 1 {
-		return 0, false
-	}
-	return left[0], true
+	reading, ok = a.settled[n]
+	return reading, ok || n.Readings() == 1
 }
 
 // NameOf is the variable or the sub that n names, and where that is declared: empty where nothing in the file declares it.

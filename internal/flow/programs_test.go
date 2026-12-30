@@ -30,10 +30,12 @@ type sample struct {
 	want      []string
 	atMost    []bool // a narrower type would be true too
 	runs      []string
-	reports   int
+	reports   map[int]string // of the lines that need one: "certain", or "possible" where an option may have to ask for it
 }
 
 var typeComment = regexp.MustCompile(`(?m)^[ \t]*#([:~!])[ \t]+(\S.*?)[ \t]{2,}(\S.*?)[ \t]*$`)
+
+var reportComment = regexp.MustCompile(`# (certain|possible):`)
 
 var programs = sync.OnceValues(func() ([]sample, error) {
 	src, err := os.ReadFile("testdata/programs.md")
@@ -48,14 +50,14 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: no program", name)
 		}
-		p := sample{name: name, src: code + "\n", runs: []string{""}}
+		p := sample{name: name, src: code + "\n", runs: []string{""}, reports: map[int]string{}}
 		if _, runs, ok := strings.Cut(rest[:len(rest)-len(code)], "\nruns: "); ok {
 			runs, _, _ = strings.Cut(runs, "\n")
 			p.runs = strings.Split(runs, "|")
 		}
 		for _, m := range typeComment.FindAllStringSubmatchIndex(p.src, -1) {
 			if p.src[m[2]] == '!' {
-				p.reports++
+				p.reports[2+strings.Count(p.src[:m[2]], "\n")] = "possible"
 				continue
 			}
 			want := p.src[m[6]:m[7]]
@@ -63,7 +65,11 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 			p.want = append(p.want, want)
 			p.atMost = append(p.atMost, p.src[m[2]] == '~')
 		}
-		p.reports += strings.Count(p.src, "# certain:") + strings.Count(p.src, "# possible:")
+		for i, line := range strings.Split(p.src, "\n") {
+			if m := reportComment.FindStringSubmatch(line); m != nil {
+				p.reports[i+1] = m[1]
+			}
+		}
 		out = append(out, p)
 	}
 	return out, nil
@@ -90,12 +96,13 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 	if err != nil {
 		return nil, nil, err
 	}
-	p, asked := lower(path, s.Root(), src, questions, loaded, func(module string) *load.Facts {
+	facts := func(module string) *load.Facts {
 		if f, _, ok := cache.ModuleFacts(module, inc); ok {
 			return f
 		}
 		return &load.Facts{}
-	}, nil, nil)
+	}
+	p, asked := lower(path, s.Root(), src, questions, loaded, facts, nil, compile(s.Root(), src, loaded, facts, nil), nil)
 	return p, asked, nil
 }
 
@@ -135,8 +142,21 @@ func TestPrograms(t *testing.T) {
 			passing = append(passing, p.name)
 		}
 	}
-	// shortcut: nothing is reported yet, so no program has its reports right; stage 3 counts them here
-	got := fmt.Sprintf("types %d of %d\nwidest %d of %d\nreports 0\n\n%s\n", len(passing), typed, widest, answers, strings.Join(passing, "\n"))
+	reported, reporting := 0, 0
+	for _, p := range allPrograms(t) {
+		if len(p.reports) == 0 {
+			continue
+		}
+		reporting++
+		if wrong := reportsOf(t, p); wrong == "" {
+			reported++
+			passing = append(passing, "reports: "+p.name)
+		} else if testing.Verbose() {
+			fmt.Printf("%s: %s\n", p.name, wrong)
+		}
+	}
+	got := fmt.Sprintf("types %d of %d\nwidest %d of %d\nreports %d of %d\n\n%s\n", len(passing)-reported, typed, widest, answers, reported, reporting,
+		strings.Join(passing, "\n"))
 	fmt.Printf("%d of %d answers are the widest type\n", widest, answers)
 	const file = "testdata/passing.txt"
 	if *update {
@@ -163,6 +183,36 @@ func TestPrograms(t *testing.T) {
 		}
 	}
 	t.Errorf("got %q, recorded %q", strings.Split(got, "\n")[:3], before[:min(3, len(before))])
+}
+
+// reportsOf is what is wrong with the reports of p: a line that needs one and has none, or an error at another.
+func reportsOf(t *testing.T, p sample) string {
+	lines := func(o Options, only source.Severity) map[int]bool {
+		a, err := o.Analyze("program.pl", []byte(p.src), cache, load.INC{})
+		if err != nil {
+			t.Fatalf("%s: %v", p.name, err)
+		}
+		out := map[int]bool{}
+		for _, d := range a.Diagnostics {
+			if d.Severity <= only {
+				out[1+strings.Count(p.src[:d.StartByte], "\n")] = true
+			}
+		}
+		return out
+	}
+	plain := lines(Options{}, source.Warning)
+	all := lines(Options{WarnPossibleUndef: true, WarnPossibleMismatch: true, WarnLossyCoercion: true}, source.Info)
+	for _, line := range slices.Sorted(maps.Keys(p.reports)) {
+		if kind := p.reports[line]; kind == "certain" && !plain[line] || !all[line] {
+			return fmt.Sprintf("line %d has no report, and needs a %s one", line, kind)
+		}
+	}
+	for line := range lines(Options{}, source.Error) {
+		if p.reports[line] == "" {
+			return fmt.Sprintf("line %d has an error, and needs none", line)
+		}
+	}
+	return ""
 }
 
 // TestNothingTooNarrow: a type that leaves out what a run may have is where a false report comes from. Where a narrower
@@ -197,6 +247,7 @@ func TestOrderDoesNotMatter(t *testing.T) {
 		if err != nil {
 			return // TestPrograms says so, and of random ones some do not parse
 		}
+		p.most = 1000 // where a value reaches it, the types depend on the order
 		plain := newAnalysis(p, asked, questions, nil)
 		for seed := range times {
 			shuffled := newAnalysis(p, asked, questions, rand.New(rand.NewSource(seed+1)))
@@ -214,6 +265,9 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	}
 	late := "my $x = [undef, {a => undef, b => 1}]; my $y = [{a => !!0, b => !!0}, $g]; ($x->[0], $x->[0]) = ($y->[0], $x->[$i]); $x->[1]{a} = $g->{b}; $y->[0]{b} = !!0;\n#? $x->[1]\n"
 	shuffle("an undef that comes late", late, probesOf(late), 20)
+	there := `my ($p, $q) = (0, 0); my @a = ($q, $q, 1); package Q9 { use overload bool => sub { 1 } }
+$a[1] =~ s/^/@a = () if 0; 1/e; for my $r ($p, $q) { $s = [@a, eval { bless $p, 'F0' }] }`
+	shuffle("an element that is there", there, nil, 20)
 	for i := range setting("PVM_FLOW_PROGRAMS", 150) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		src := randomProgram(rand.New(rand.NewSource(seed)))
@@ -328,7 +382,7 @@ func quietProbes(src string) []Question {
 // TestLimitIsNotNarrower: maxPlaces only makes types wider. Where a value reaches it depends on the order of the work and
 // on what is asked, so the types may differ among themselves, but each has all that the one without the limit has.
 func TestLimitIsNotNarrower(t *testing.T) {
-	cut, compared, skipped := 0, 0, 0
+	cut, compared := 0, 0
 	limited := func(name, src string, questions []Question, most int) {
 		solved := func(questions []Question, most int, seed int64, everything bool) *Analysis {
 			p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
@@ -352,10 +406,7 @@ func TestLimitIsNotNarrower(t *testing.T) {
 		}
 		wider := func(i, at int, how string, a *Analysis) {
 			compared++
-			if len(a.run.uncalled) < len(free.run.uncalled) { // as in TestLessCertainIsNotNarrower
-				skipped++
-				return
-			}
+			a.run.callAsIn(free.run)
 			if want, got := free.Type(i), a.Type(at); !within(want, got) {
 				t.Errorf("%s, %s, no more than %d places: %s is %s, and %s without the limit\n%s", name, how, most, questions[i].Expr, got, want, src)
 			}
@@ -398,20 +449,15 @@ func TestLimitIsNotNarrower(t *testing.T) {
 	if cut < 20 {
 		t.Errorf("only %d runs reached the limit", cut)
 	}
-	t.Logf("%d runs reached the limit, and %d of %d types were not compared", cut, skipped, compared)
-	if skipped > compared/10 {
-		t.Errorf("%d of %d types were not compared", skipped, compared)
-	}
+	t.Logf("%d runs reached the limit, and %d types were compared", cut, compared)
 }
 
 // TestLessCertainIsNotNarrower: a program that may do one thing more than another has no narrower type anywhere. If one
-// has, a rule is not monotone, or something is known of the one that is not true of it. A program is not compared where it may
-// call a sub that nothing in the other calls. Such a sub is analysed as if it were given anything, so that it has types at
-// all, and one that is called only with what its calls give it. The first call that may be there so makes the types in it
-// narrower, and rightly: both hold for each run. As it is the count of such subs that tells, a program where one sub is no
-// longer called and another one now is compared, and would be reported.
+// has, a rule is not monotone, or something is known of the one that is not true of it. A sub that nothing calls is analysed
+// as if it were given anything, so that it has types at all, and one that is called only with what its calls give it. The
+// first call that may be there so makes the types in it narrower, and rightly. callAsIn has it called with anything too.
 func TestLessCertainIsNotNarrower(t *testing.T) {
-	made, skipped := 0, 0
+	made := 0
 	try := func(name, src string, questions []Question) {
 		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), perl542), nil)
 		if err != nil {
@@ -437,10 +483,7 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 			if !maps.EqualFunc(a.run.twice, b.run.twice, func(x, y []span) bool { return len(x) == len(y) }) {
 				continue // where a test splits a statement that changes a variable twice, the order of the changes is known
 			}
-			if len(b.run.uncalled) < len(a.run.uncalled) {
-				skipped++
-				continue
-			}
+			b.run.callAsIn(a.run)
 			for k, q := range questions {
 				if !within(a.Type(k), b.Type(k)) {
 					t.Errorf("%s: line %d, %s made %s: %s was %s and is %s\n%s", name, 1+strings.Count(src[:c.start], "\n"), was, now, q.Expr, a.Type(k), b.Type(k), src)
@@ -456,10 +499,7 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 		src := randomProgram(rand.New(rand.NewSource(seed)))
 		try(fmt.Sprintf("seed %d", seed), src, probesOf(src))
 	}
-	t.Logf("%d programs were made, and %d of them not compared", made, skipped)
-	if skipped > made/20 {
-		t.Errorf("%d of %d programs were not compared", skipped, made)
-	}
+	t.Logf("%d programs were made", made)
 	if made < 1000 {
 		t.Errorf("only %d programs were made", made)
 	}
@@ -469,7 +509,7 @@ var (
 	others    = []string{"[]", "1", "2.5", "'s'", "undef", "{}", "!!0", "9**9**9"}
 	plain     = regexp.MustCompile(`^(?:\d[\d.]*|'[^']*')$`)
 	using     = regexp.MustCompile(`^(?:use|no)\s[^;]*;$`)
-	named     = regexp.MustCompile(`^sub\s+([\w:]+)\s*\{`)
+	calledIt  = regexp.MustCompile(`^sub\s+([\w:]+)\s*\{`)
 	declaring = regexp.MustCompile(`\b(?:my|our|state|local|goto)\b`)
 )
 
@@ -493,7 +533,7 @@ func lessCertain(n cst.SPPFNode, src string) (out []change) {
 			return []change{{start, end, "($ARGV[9] ? '%s' : 'other')%.0s"}}
 		}
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional":
-		if m := named.FindStringSubmatch(text); m != nil {
+		if m := calledIt.FindStringSubmatch(text); m != nil {
 			out = append(out, change{start, end, "%s BEGIN { *" + m[1] + " = sub { %s } if $ARGV[9] }"}, change{start, end, "%s BEGIN { no strict 'refs'; *{$ARGV[9]} = sub { %s } if $ARGV[9] }"})
 		}
 	case "bare_statement_package_definition":
@@ -510,6 +550,16 @@ func lessCertain(n cst.SPPFNode, src string) (out []change) {
 		out = append(out, lessCertain(n.Child(0, i), src)...)
 	}
 	return out
+}
+
+// callAsIn calls with anything each sub that nothing calls in o. In r something may call it, with less than anything.
+func (r *run) callAsIn(o *run) {
+	for b := range o.uncalled {
+		if !r.uncalled[b] {
+			r.callWithAnything(b)
+		}
+	}
+	r.empty()
 }
 
 // askAll has every fact worked out that there may be.
@@ -612,8 +662,8 @@ func parseType(s string) (Type, error) {
 		switch p {
 		case "Scalar":
 			m, found = m|Scalar, true
-		case "Clean": // no type is written so: the tests see by it that a string converts without a warning
-			m, found = m|Clean, true
+		case "Clean", "Dirty", "Empty": // no type is written so: the tests see by it what perl makes of a string as a number
+			m, found = m|map[string]Members{"Clean": cleanLeaf, "Dirty": strLeaf, "Empty": emptyLeaf}[p], true
 		}
 		for _, n := range names {
 			if n.name == p {

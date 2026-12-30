@@ -14,7 +14,7 @@ import (
 	"tamarou.com/pvm/internal/source"
 )
 
-// refuses checks the codes of the errors of each program, strict's too, on inc.
+// refuses checks the codes of the errors that perl gives of each program as it compiles it, strict's too, on inc.
 func refuses(t *testing.T, inc load.INC, programs map[string]string) {
 	t.Helper()
 	for src, want := range programs {
@@ -25,7 +25,7 @@ func refuses(t *testing.T, inc load.INC, programs map[string]string) {
 		}
 		var got []string
 		for _, d := range slices.Concat(a.Diagnostics, a.Strict) {
-			if d.Severity == source.Error {
+			if d.Severity == source.Error && d.Code != source.CodeTypeMismatch && d.Code != source.CodeCoercionMismatch {
 				got = append(got, d.Code)
 			}
 		}
@@ -58,7 +58,7 @@ func TestCarriedOverNames(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, d := range a.Diagnostics {
-				if d.Severity == source.Error && d.Code != source.CodeArityMismatch {
+				if d.Severity == source.Error && d.Code != source.CodeArityMismatch && d.Code != source.CodeTypeMismatch && d.Code != source.CodeCoercionMismatch && d.Code != source.CodeValueCount {
 					t.Errorf("%q: %v", f[0], d)
 				}
 			}
@@ -177,7 +177,7 @@ func TestCarriedOverNames(t *testing.T) {
 			"sub f($$$) {} f(new Foo (1), 2);\n":              "call_arity",
 			"sub f($$) {} f(new Foo 1, 2);\n":                 "call_arity",
 			"sub f($) {} f(new Foo 1, 2);\n":                  "",
-			"sub f($$) {} f(new Foo (1), 2, 3);\n":            "",
+			"sub f($$) {} f(new Foo (1), 2, 3);\n":            "call_arity",
 		})
 	})
 	t.Run("a prototype that may be a signature", func(t *testing.T) {
@@ -199,7 +199,7 @@ func TestCarriedOverNames(t *testing.T) {
 			"use if $^X, feature => 'signatures'; sub f ($) {1} f(1, 2);\n":                                 "",
 			"BEGIN { my $x = 'signatures'; require feature; feature->import($x) } sub f ($) {1} f(1, 2);\n": "",
 			"BEGIN { $^H{feature_signatures} = 1; $^H |= 0x1c020000 } sub f ($) {1} f(1, 2);\n":             "",
-			"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n":                                           "",
+			"use feature 'signatures'; sub f ($x) {1} f(1, 2);\n":                                           "arity-mismatch",
 			// a block that is not read cannot undefine a lexical sub
 			"my sub f ($) {1} BEGIN { foo() if 0 } f(1, 2);\n": "call_arity",
 		})
@@ -318,6 +318,17 @@ func TestCarriedOverNames(t *testing.T) {
 			`sub f($$){1} BEGIN { my $n="f"."oo"; open $n,"<","/dev/null" } my $k = f foo;`:                                                    "",
 			`sub f($$){1} BEGIN { my $n="f"."oo"; ${$n."::x"} = 1 } my $k = f foo;`:                                                            "",
 			`sub f($$){1} BEGIN { my $n="f"."oo"; keys %{$n."::"} } my $k = f foo;`:                                                            "",
+			`sub f($$){1} sub main::BEGIN { my $n="f"."oo"; open $n,"<","/dev/null" } my $k = f foo;`:                                          "",
+			`sub f($$){1} sub A::BEGIN { my $n="f"."oo"; open $n,"<","/dev/null" } my $k = f foo;`:                                             "",
+			`sub f($$){1} sub ::BEGIN { my $n="f"."oo"; open $n,"<","/dev/null" } my $k = f foo;`:                                              "",
+			`sub f($$){1} sub main'BEGIN { my $n="f"."oo"; open $n,"<","/dev/null" } my $k = f foo;`:                                           "",
+			`sub f($$){1} my $y = v102.111.111.58.58.120->[0]; my $k = f foo;`:                                                                 "",
+			`sub f($$){1} my $y = 102.111.111.58.58.120->[0]; my $k = f foo;`:                                                                  "",
+			`sub f($$){1} my $y = 102.111; my $k = f foo;`:                                                                                     "call_arity",
+			`use v5.10; sub f($$){1} my $k = f foo;`:                                                                                           "call_arity",
+			`sub f($$){1} package foo; package main; my $k = f main::main::foo;`:                                                               "",
+			`sub f($$){1} my $k = f main::main::STDIN;`:                                                                                        "",
+			`sub f($$){1} my $k = f main::main::foo;`:                                                                                          "call_arity",
 			`sub f($$){1} use constant K => bless([],"f"."oo"); my $k = f foo;`:                                                                "",
 			`sub f($$){1} use strict eval('$foo::x = 1; "refs"'); my $k = f foo;`:                                                              "",
 			`sub f($$){1} my $z = $!{ENOENT}; my $k = f Errno;`:                                                                                "",
@@ -594,19 +605,22 @@ func TestNotes(t *testing.T) {
 // TestUndeclared: the names that nothing read declares, and what may bring each.
 func TestUndeclared(t *testing.T) {
 	for src, want := range map[string]string{
-		"foo(1);":                                      "main foo",
-		"foo(1); sub foo {1}":                          "",
-		"sub foo {1} foo(1); &foo; P::bar();":          "main P::bar",
-		"package P; use strict; $x = 1; $y[0] = 1;":    "P $x, P @y",
-		"use NoSuchModule; foo(1);":                    "main foo < NoSuchModule",
-		"use NoSuchModule; use Other 'foo'; foo(1);":   "main foo < Other",
-		"foo(1); use NoSuchModule;":                    "main foo",
-		"use NoSuchModule; P::foo(1);":                 "main P::foo",
-		"defined &foo; exists &foo; print STDERR (1);": "",
-		"require XSLoader; XSLoader::load(); foo(1);":  "main XSLoader::load",
-		"my sub f {1} f(1); { my sub g {1} } g(1);":    "main g",
-		"new Foo (1);":                                 "",
-		"sub new { 2 } new UNIVERSAL (1);":             "",
+		"foo(1);":                                                       "main foo",
+		"foo(1); sub foo {1}":                                           "",
+		"sub foo {1} foo(1); &foo; P::bar();":                           "main P::bar",
+		"package P; use strict; $x = 1; $y[0] = 1;":                     "P $x, P @y",
+		"use NoSuchModule; foo(1);":                                     "main foo < NoSuchModule",
+		"use NoSuchModule; use Other 'foo'; foo(1);":                    "main foo < Other",
+		"foo(1); use NoSuchModule;":                                     "main foo",
+		"use NoSuchModule; P::foo(1);":                                  "main P::foo",
+		"defined &foo; exists &foo; print STDERR (1);":                  "",
+		"require XSLoader; XSLoader::load(); foo(1);":                   "main XSLoader::load",
+		"my sub f {1} f(1); { my sub g {1} } g(1);":                     "main g",
+		"new Foo (1);":                                                  "",
+		"sub is {1} is Foo::Bar(1), 2;":                                 "main Foo::Bar",
+		"sub is {1} $Foo::Bar::x = 1; is Foo::Bar::f(1), 2;":            "main Foo::Bar::f",
+		"sub is {1} package Foo::Bar { sub is {1} } is Foo::Bar(1), 2;": "",
+		"sub new { 2 } new UNIVERSAL (1);":                              "",
 		"use NoSuchModule; BEGIN { if ($x) { require Other; Other->import('foo') } } foo(1);": "main foo < BEGIN",
 		"use NoSuchModule; BEGIN { require Other; Other->import(qw(foo bar)); } foo(1);":      "main foo < Other < Other",
 		"use NoSuchModule; BEGIN { eval { require Other; import Other 'foo' }; } foo(1);":     "main foo < Other < BEGIN",
@@ -626,6 +640,73 @@ func TestUndeclared(t *testing.T) {
 		}
 		if got := strings.Join(got, ", "); got != want {
 			t.Errorf("%q: %q, want %q", src, got, want)
+		}
+	}
+}
+
+// TestMethodWord: which call perl makes of `new Foo` and the like, as `perl -MO=Deparse` shows it. The sub of the file gives
+// a number, or the name of the class where it is called as a method.
+func TestMethodWord(t *testing.T) {
+	dir := files(t, map[string]string{"RdE.pm": "package RdE; sub mine { 1 } package Cls; sub ok { [] } sub new { [] } 1;\n"})
+	for src, want := range map[string]string{
+		"use RdE; sub ok {1} my $r = ok Cls -1;":                               "Scalar",
+		"sub ok {1} my $r = ok Cls -1;":                                        "Int",
+		"use RdE; use strict; package My; sub new {1} my $r = new Cls || die;": "Scalar",
+		"use RdE; package My; sub new {1} my $r = new Cls(1);":                 "Scalar",
+		"sub ok {$_[0]} my $r = ok foo:: 1;":                                   "Str",
+		"sub foo {1} sub ok {$_[0]} my $r = ok foo:: 1;":                       "Str",
+		"sub mk($$) {1} my $r = mk CORE;":                                      "Scalar",
+		"sub mk($$) {1} my $r = mk Regexp;":                                    "Scalar",
+		"my $r = 3; $r = new Foo(1) && 2 ? 5 : 6;":                             "Int",
+		"my $r = new Foo(1) ? 5 : 6;":                                          "Int",
+		"my $r = new Foo (1) ? 5 : 6;":                                         "Int",
+		"my $r = new Foo # the\n (1) ? 5 : 6;":                                 "Int",
+		"package Foo; sub new {1} package main; my $r = new Foo(1) ? 5 : 6;":   "Int",
+		"require Foo; my $r = new Foo(1) ? 5 : 6;":                             "Int",
+		"my $r = new $c (1) ? 5 : 6;":                                          "None",
+		"my $r = new Foo 1 ? 5 : 6;":                                           "Undef | Blessed[Ref]",
+		"sub mk($$) {1} my $r = 'a' . mk CORE || [];":                          "Str | Blessed[Ref]",
+		"use v5.36; sub ok {1} my $r = ok foo::;":                              "Scalar",
+		"sub new {1} my $r = new Foo(1) || 2;":                                 "Int",
+	} {
+		q := Question{Byte: len(src), Expr: "$r"}
+		a, err := Analyze("program.pl", []byte(src+"\n1;\n"), cache, load.INC{Include: []string{dir}, Cwd: dir}, q)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got := a.Type(0).String(); got != want {
+			t.Errorf("%s: $r is %s, want %s", src, got, want)
+		}
+		for _, d := range slices.Concat(a.Diagnostics, a.Strict) {
+			if d.Severity == source.Error {
+				t.Errorf("%s: %s", src, d.Message)
+			}
+		}
+	}
+}
+
+// TestLongLists: a list of calls that perl may read in two ways takes no more steps than the cube of its length, as many as the
+// parser has nodes for it, and is not lowered for each reading and item.
+func TestLongLists(t *testing.T) {
+	size := func(before, item string, n int) (steps, ops int) {
+		a, err := (Options{Stop: func() error { steps++; return nil }}).Analyze("a.pl", []byte(before+"my @x = ("+strings.Repeat(item, n)+"1);\n"), cache, load.INC{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return steps, len(a.run.ops)
+	}
+	for _, before := range []string{"", "use Unread @l; "} {
+		for _, item := range []string{"new Foo(1), ", "new Foo 1, ", "new Foo, ", "bar -1, ", "[new Foo(1), 2], ", "bar Foo, 1, "} {
+			few, _ := size(before, item, 20)
+			for _, n := range []int{40, 64, 70, 200} {
+				if n == 200 && item == "new Foo 1, " { // the parser alone takes 12 s
+					continue
+				}
+				if many, ops := size(before, item, n); many > few*n*n*n/8000 || ops > 100*n {
+					t.Errorf("%s%s: %d steps for 20, and %d and %d operations for %d", before, item, few, many, ops, n)
+				}
+			}
 		}
 	}
 }

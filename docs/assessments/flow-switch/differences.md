@@ -1,8 +1,9 @@
 # What `internal/flow` reports differently from `internal/infer`
 
 Each place where the two say something else of the same program, with what perl 5.42.0 does there. It is for perigrin, before
-psc runs on `flow`. It covers the reports that `flow` has so far: what perl refuses as it compiles, `use strict`, and the names
-that nothing read declares.
+psc runs on `flow`. It covers what perl refuses as it compiles, `use strict`, the names that nothing read declares (1 to 12),
+a value that does not fit what reads it (13), and calls of a method (15). 16 is what is lost, and 17 the verdict on each
+report that `infer` does not have.
 
 ## What was compared
 
@@ -11,6 +12,10 @@ that nothing read declares.
 | perl's recorded refusals and calls, and every `.pl`, `.pm` and `.t` under the `testdata` directories | 4,129 | 2, both on one line (1) |
 | every string in the tests of `infer`, `conformance` and `psc`, as a program, without modules and with perl's library | 13,092 | 3, on two programs (2, 3) |
 | every `.pl`, `.pm` and `.t` of perl's library, perl's own tests and the PerlOnJava tests | 7,273 | 65 lines: 2 (1), 28 (5), 1 (6), 1 (7), 1 (8), and 16 variables, each once with and once without the other modules (9) |
+
+The first rows are of the reports of 1 to 12. For 13, 15, 16 and 17 both ran over 8,183 files outside our own test data: every
+`.pl`, `.pm` and `.t` of perl 5.42.0's library, of perl's sources and of PerlOnJava. The chart refuses 49 of them whole, and
+`flow` gave up on two (IO-Compress's `generic.pl` and perl's `t/op/taint.t`): of these 51 nothing is compared.
 
 ## 1. A class after `new`, where the package has a sub `new`
 
@@ -60,6 +65,9 @@ sub f($$) {1} BEGIN { my $n = "f"."oo"; open $n, "<", "/dev/null" } my $x = f fo
 
 There the error of `infer` is wrong, and so it is after `$!{ENOENT}` or a `glob` where the word is one of
 the packages that these load, as `f Carp`.
+
+**How often:** in the 10,934 files of perl's library and the corpora the error shows in none, neither with this rule nor
+with the wider one that `flow` had before it. The loss is seen only in programs written to show it.
 
 ## 3. Prose that happens to parse
 
@@ -126,19 +134,14 @@ use File::stat; my $st = stat;
 - **perl:** a sub with that prototype is given `$_`. With the `File::stat` of 5.42.0, whose prototype is `($)`, perl
   refuses the program, and both say so.
 
-## 8. Open, comes back: a name with `::` after the name of a sub
+## 8. No difference any more: a name with `::` after the name of a sub
 
 ```perl
 use Test::More tests => 1; is Foo::Bar(1), 2;
 ```
 
-`cpan/ExtUtils-Manifest/t/Manifest.t` of perl, line 277, with `Data::Dumper::Dumper(...)`, where perl has that sub.
-
-- **infer:** that nothing declares `Foo::Bar`.
-- **flow:** nothing. Where there is a package `Foo::Bar`, this is the method `is` of it, and `flow` does not look for one.
-- **perl:** calls the sub `Foo::Bar`, and dies as there is none. With a package of that name it calls the method.
-
-The note is true, so it is not to be lost. It comes back when `flow` knows the packages of a program, before the switch.
+Both say that nothing declares `Foo::Bar`. Where the program has a package `Foo::Bar` with a sub `is`, `flow` calls that
+method, as perl does, and says nothing of the name. The number keeps its place, as other sections are named by theirs.
 
 ## 9. What may bring a variable: `flow` names the one module that says so
 
@@ -189,7 +192,7 @@ The 712 where `infer` says more:
 | places | what is there | `infer`'s answer | |
 |---|---|---|---|
 | 245 | a call of a method, or a variable that has its result | a guess | 10.2 |
-| 173 | a call by a name that other code may give another sub | false in the programs shown, but for 21 places, a loss | 10.3 |
+| 173 | a call by a name that other code may give another sub | false in the programs shown, but for 12 places, a loss | 10.3 |
 | 110 | a variable or an element that other code can write, mostly as it was given to a sub that was not read | right as a rule | 10.4 |
 | 35 | an assignment to an element | false in the program shown | 10.5 |
 | 83 | `unpack` | false | 10.6 |
@@ -246,10 +249,8 @@ package H; sub TIEHANDLE { bless [] } sub PRINT { [] } package main;
 tie *OUT, 'H'; select(OUT); my $x = print 'a'; print STDOUT ref($x), "\n";
 ```
 
-Two are a loss, 21 places in two test files:
-
-- 9 calls of `utf8::is_utf8`, which nothing declares to `flow`;
-- 12 calls in a file with `*{'audit_void'} = \&{'audit_source'};`. The names are constants there, and `flow` does not read them.
+One is a loss, 12 calls in one test file with `*{'audit_void'} = \&{'audit_source'};`. The names are constants there, and
+`flow` does not read them. The other 9 were calls of `utf8::is_utf8`, which is declared since.
 
 ### 10.4 What a sub was given
 
@@ -316,7 +317,286 @@ use Carp; my $x = shift; croak 'a' unless defined $x; print $x;
 - `flow` takes `None` for the word only from a sub with parameters. `Fcntl::O_SHLOCK` is `None` in our files because Linux
   has none, and gives a number on a system that has it, so there `flow` says any value and `infer` says `None`.
 
-## 11. A sub that `BEGIN` may put in the place of a builtin or a constant
+## 11. `utf8::is_utf8` is declared: what `psc` stops saying
+
+`flow` needs to know that `utf8::is_utf8` gives true or false. So `utf8` has a file of its own now, like `Carp` and `List::Util`,
+and `psc` no longer looks for `utf8.pm` itself. Of the 110 files of the corpora that call `utf8::is_utf8`, and a quarter of the
+others that name `utf8`, that takes away two notes and changes nothing else.
+
+| Where | `psc` said | perl |
+|---|---|---|
+| perl's `lib/locale.t`, line 2401, `no utf8;` | utf8 is not found, but perl may look elsewhere | run from its directory `t`, as it is meant to be: finds it |
+| perl's `lib/utf8.t`, line 18, `no utf8;` | the same | the same |
+
+It takes away one true error as well, which no file of the corpora has:
+
+```perl
+BEGIN { @INC = '../lib' } no utf8;
+```
+
+- **before:** error: Can't locate utf8.pm in @INC. **now:** nothing.
+- **perl:** refuses the program where there is no `../lib/utf8.pm`, and runs it where there is one.
+- It is so today for `use Carp` and `use List::Util`, and for each other module that has a file of its own. For `use strict`, which has
+  none, the error is there.
+
+## 12. `psc parse`: a reading taken where none was
+
+`psc parse` shows `unsettled` where it cannot tell how perl reads something. `flow` can tell in these, and takes what perl takes.
+Over 8,505 files that parse, each text once, 13.5 million nodes, the trees differ in seven files.
+
+| Program | Where | infer | flow, and perl (`-MO=Deparse`) |
+|---|---|---|---|
+| `isa Local::Child("x")` without the feature `isa` | PerlOnJava's `indirect_isa_feature_gate.t`, lines 10 and 11, and three small programs of our own | unsettled | the method: `'Local::Child'->isa('x')` |
+| `$t = Tgetent Term::Cap ({OSPEED => 9600});` | perl's `Term/ReadLine.pm`, line 379, and `ext/re/re.pm`, line 44 | unsettled | the method: `'Term::Cap'->Tgetent({'OSPEED', 9600})` |
+| `sub _and($) {...} is _and native_to_uni("waf"), native_to_uni('# '), 'x';` | perl's `t/op/bop.t`, lines 99 to 104 | unsettled | the sub `_and`, with one argument |
+
+No file has a node where the two take different readings. Not compared: nine files over 400,000 bytes, and two that `flow` gives
+up on (`generic.pl` of IO-Compress and `t/op/taint.t`).
+
+## 13. A value that does not fit what reads it
+
+Two rules say how much each weighs:
+
+- **perigrin's ruling** (2026-12-29): what perl runs but warns about is an error, as `1 + undef` is today. A string that
+  is no number stays a warning.
+- **The orchestrator's call**, shown to perigrin on 2026-12-29 and not objected to, but no ruling: where perl dies, the
+  report has perl's own words and is an error; what perl runs without a word is a warning.
+
+Compared over the 1,508 files of the unit corpus, without
+an option. No line of that corpus has a report of 13.11. The counts over all 8,183 files are in 16 and 17. Every program below was run by perl 5.42.0 and 5.44.0 with `-w`, and both say the same.
+
+### 13.1 Lost: a conversion that the program asks for (23 places, true reports)
+
+By the specification, `$x + 0` and `"" . $x` ask for a conversion, and nothing is said of one. Perl still warns where the
+text is no number, so these are **true reports that the rule loses**, and not false ones.
+
+```perl
+my $x = "" + .0;
+my $y = " " / 0.1e1;
+my $s = "3abc"; my $z = $s + 0;
+```
+
+`code_too_large.t`, 23 places without an option; `numification.t` and others with `--warn-lossy-coercion`.
+
+- **infer:** `left operand of "+": expected Num, got Str`; for the last, `lossy coercion of Str to Num` with the option.
+- **flow:** nothing.
+- **perl:** `Argument "" isn't numeric in addition (+)`, and the like for each. A reference (`0 + $r`, `"" . $r`,
+  `"" . qr/a/`) is converted without a word: there the silence is right.
+
+### 13.2 Lost: infinity as a number (3 places)
+
+```perl
+use POSIX; my $x = POSIX::HUGE_VAL() > 1;
+```
+
+- **infer:** `left operand of ">": expected Num, got Inf`.
+- **flow:** nothing.
+- **perl:** nothing. The warning is wrong.
+
+### 13.3 Lost: a sub of a module, where anything may be assigned to a glob (1 place, a true report)
+
+```perl
+use Scalar::Util qw(weaken);
+Scalar::Util->import('unweaken');
+my $n = 42; weaken($n);
+```
+
+`refcount/weaken_edge_cases.t:19`.
+
+- **infer:** `call to weaken: argument 1 expects Undef|Ref, got Int`.
+- **flow:** nothing: a method that is not read may give `weaken` another sub. Without the second line it says the same as
+  `infer`.
+- **perl:** `Can't weaken a nonreference`.
+
+### 13.4 Lost with an option: a file handle that a sub gives
+
+```perl
+use File::Temp "tempfile"; my ($fh, $name) = tempfile(); close $fh;
+```
+
+- **infer**, with `--warn-possible-undef`: `call to close: argument 1 expects Glob, got Scalar`.
+- **flow:** nothing. That a handle may be undef is said only where it is certain (13.6).
+- **perl:** nothing. The error is wrong.
+
+### 13.5 An undef on one path: a note without an option
+
+```perl
+my $e = @ARGV ? 1 : undef;
+my $x = "n $e";
+```
+
+- **infer:** nothing without `--warn-possible-undef`, except of an operand and an argument.
+- **flow:** the note `part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`,
+  where the program itself writes the undef, or leaves the variable without a value, and nothing in between may have
+  replaced it, and where the rest of what the value may be is known. Of a value that may be anything nothing is said: the
+  undef is one that some element of a shared hash was given, most of the time. Nor is there a note, without
+  `--warn-possible-undef`, of an element that is one of several, of `$1`, of what a `read` that fails leaves, or of what only
+  code that is not read may bring about, as a `last` out of the block or another sub in the place of `die`.
+- `my $x; $x = 1 if $c; $x + 1` keeps its note. 17.2 says how many of them are right.
+- **perl:** `Use of uninitialized value $e in concatenation (.) or string`, when that path is taken.
+
+### 13.6 New: undef where infer does not look (25 places with 13.7)
+
+`infer` says nothing of any of these. It knows the undef of `my $u = undef;`, but not that of `my $u;`.
+
+| Program | flow | perl |
+|---|---|---|
+| `my $u; my $x = $u + 1;` | `left operand of "+": expected Num, got Undef` | `Use of uninitialized value $u in addition (+)` |
+| `my $u; my $x = "a $u";` | `part of a string: expected Str, got Undef` | `… in concatenation (.) or string` |
+| `my $u; $u =~ /x/;` | `left operand of "=~": expected Str, got Undef` | `… in pattern match (m//)` |
+| `my $u; my $x = -$u;` | `operand of "-": expected Num, got Undef` | `… in negation (-)` |
+| `my $u; my @x = 1 .. $u;` | `end of the range: expected Int, got Undef` | `… in range (or flop)` |
+| `my %h; my $u; my $x = $h{$u};` | `hash key expects Str, got Undef` | `… in hash element` |
+| `my $u; close $u;` | `call to close: argument 1 expects Glob, got Undef` | `… in ref-to-glob cast` |
+| `use strict; my $u; my @l = @$u;` | `Can't use an undefined value as an ARRAY reference` | the same, and dies |
+
+### 13.7 New: what is not the kind of reference that is asked for
+
+| Program | flow | perl |
+|---|---|---|
+| `my $r = {a => 1}; my $x = $r->[0];` | `Not an ARRAY reference: this is a HashRef` | `Not an ARRAY reference` |
+| `use strict; my $s = "abc"; my @l = @$s;` | `Can't use a string as an ARRAY ref while "strict refs" in use: this is a Str` | `Can't use string ("abc") as an ARRAY ref while "strict refs" in use` |
+| `my $s = "abc"; my $x = $s + 1;` | `left operand of "+": expected Num, got Str`, a warning | `Argument "abc" isn't numeric in addition (+)` |
+
+### 13.8 One fault, one report
+
+```perl
+my $u = undef; my $x = $u + 1; my $y = $u + 2;
+```
+
+- **infer:** two errors.
+- **flow:** one, at the first. The others say nothing new of the same value.
+- **perl:** warns twice.
+
+### 13.9 A question for the switch: a number compared with an undef, and a string that is no number
+
+```perl
+my $u = undef; my $x = $u == 1;
+my $y = 42 + "x";
+```
+
+- **infer and flow:** `left operand of "==": expected Num, got Undef`, a **warning**, for `==`, `!=`, `<`, `>`, `<=`,
+  `>=` and `<=>`; and `right operand of "+": expected Num, got Str`, a **warning**. For `$u + 1`, and for `$u eq "a"`, it
+  is an error.
+- **perl:** `Use of uninitialized value $u in numeric eq (==)`, and `Argument "x" isn't numeric in addition (+)`. It warns
+  of both, and goes on.
+- **Why they are warnings today:** of the comparisons, the comment in `internal/infer/judge.go` says that these operators
+  "execute via coercion in every case". No ruling names them. By the words of the ruling of 2026-12-29 on the new reports
+  both would be errors; as recorded results of today they stay as they are until perigrin says otherwise.
+- **How many lines of today's records would go from a warning to an error**, without an option:
+
+| Record | a comparison with an undef | a string that is no number |
+|---|---|---|
+| the unit corpus (1,508 files) | 0 | 351; without `code_too_large.t`, 4: `postderef.t` 3, `compile_warning_handler.t` 1 |
+| `internal/psc/testdata/lib_baseline.txt` | 2 | 0 |
+| perl's `t` (no record of today, for the measure) | 12 | 8 |
+| perl's library, `lib/5.42.0` (the same) | 0 | 0 |
+
+### 13.10 New: what a sub of the file reads its parameters as, said at the call
+
+`infer` says nothing of these. `flow` says at the call what the sub does with the argument, once, and nothing inside
+the sub then, where every call of it is known.
+
+| Program | flow | perl, inside the sub |
+|---|---|---|
+| `sub f { my ($x) = @_; $x * 2 } f(undef);` | `call to f: argument 1 expects Num, got Undef; line 1 reads it with "*"`, an error | `Use of uninitialized value $x in multiplication (*)` |
+| the same with `f()` | `call to f: argument 1 is missing; line 1 reads it with "*"`, an error | the same |
+| the same with `f("abc")` | `call to f: argument 1 expects Num, got Str; line 1 reads it with "*"`, a warning | `Argument "abc" isn't numeric in multiplication (*)` |
+| `use strict; sub f { my ($l) = @_; $l->[0] } f({});` | `call to f: argument 1 expects ArrayRef, got HashRef; line 1 reads it with "->[0]"`, an error | `Not an ARRAY reference`, and dies |
+| `sub f { my ($x, $y) = @_; return 1 if $y; $x + 1 } f(undef, 0);` | the text of the first, with `, on one path of several`: a note | warns when it comes there |
+| `use strict; my $c = []; $c->();` | `Not a CODE reference: this is an ArrayRef`, an error | `Not a CODE reference`, and dies |
+
+A string whose content is not known, as in `f("a" . $x)`, is said of with `--warn-possible-mismatch` only, at a call as
+anywhere else. A string that is proven to be no number, `f("abc")` or `f("")`, needs no option. **This is the orchestrator's
+call of 2026-12-30, not a ruling by perigrin, and it departs from the specification, by which a call is told without being
+asked.** Over 8,183 files outside our own test data (perl's library, perl's sources and PerlOnJava) it was said 4 times
+without an option, and all 4 were false. Perl warns by what the string holds, and the type has no proof of that:
+
+| Program | the string is | perl |
+|---|---|---|
+| `f(sprintf "%d", 3.5)` | always a number | no word |
+| `my ($n) = $s =~ /(\d+)/; f($n)` (3 of the 4) | a number, but for digits of another script | no word |
+| `f(lc $x)` | anything | by its content |
+
+The fourth was a wrong type, which is right now: `for my $row (0 .. $height - 1)` counts, whatever the end is.
+
+`while (<STDIN>) { f($_) }` is not reported, by `infer` neither: the type of `$_` is any value there. `for (@ARGV) { f($_) }`
+is.
+
+The hint `Add guard: if (defined($x)) { ... }`, or `ref($x)`, is given at such a call too. `infer` has it at a call of a
+builtin only; its third one, `builtin::is_bool`, is dropped, as no program was found that makes it.
+
+### 13.11 New: a call that the signature refuses
+
+`infer` says nothing of these. `flow` has perl's own words, and perl dies of each. Named parameters are of perl 5.44.
+
+| Program | flow and perl |
+|---|---|
+| `use v5.36; sub f ($x, $y) { 1 } f(1);` | `Too few arguments for subroutine 'main::f' (got 1; expected 2)` |
+| `use v5.36; sub f ($x, $y = 5) { 1 } f(1, 2, 3);` | `Too many arguments for subroutine 'main::f' (got 3; expected at most 2)` |
+| `use v5.36; sub f ($x, %h) { 1 } f(1, 2);` | `Odd name/value argument for subroutine 'main::f'` |
+| `use v5.44; sub f ($x, :$y) { 1 } f(1);` | `Missing required named parameter 'y' to subroutine 'main::f'` |
+| `use v5.44; sub f ($x, :$y) { 1 } f(1, y => 1, z => 2);` | `Unrecognized named parameter 'z' to subroutine 'main::f'` |
+
+Nothing is said of a call with a list of unknown length, or with a name that is worked out. 200 random files of 60 calls
+each, on perl 5.42.0 and 5.44.0, had each such report in perl's words and none that perl does not have.
+
+### 13.12 New: a list of another number of values than its place takes
+
+`infer` says nothing of these. Perl itself warns of the first two, and of the third and fourth where
+the whole list is odd. The code is `value-count`.
+
+| Program | flow | perl |
+|---|---|---|
+| `my %h = (1, 2, 3);` and `{ 1 }` | `Odd number of elements in hash assignment`, `... in anonymous hash`, an error; quiet under `no warnings 'misc'` | the same words, a warning |
+| `my %h = {};` | `Reference found where even-sized list expected`, an error | the same words, a warning |
+| `sub e { return } my %h = (name => e(), role => 1);` | `the value of "name" is an empty list here: the next key becomes its value`, an error | `Odd number of elements in hash assignment`, or no word where the whole is even |
+| `sub p { return (7, 'role', 8) } my %h = (name => p());` | `the value of "name" is 3 values here: the others become keys and values of their own`, a warning; an error where the whole list is odd | no word where the whole is even |
+| `sub e { return } sub f { my ($x, $y) = @_; ... } f(e(), 1);` | `argument 1 of f is an empty list here: the arguments after it move`, a warning | no word |
+| `sub p { return (1, 2) } my $x = p();` | `this keeps the last of 2 values`, a warning | no word |
+
+A list that is written out at the call, `f(@x[0, 1], 1)` or `f((1, 2), 3)`, is meant, and so is `scalar p()`: nothing is
+said of these. Something is said only where the number is known for certain. Nothing is said of what may be an empty list, as in
+`ok($x =~ /re/, 'name')`, where a match that fails gives none. A sub's `return` that hands on what another gives is said
+of only where every caller wants one value. Random lists in hashes were held to perl 5.42.0 and 5.44.0: no report that
+perl does not have, and none missing where the number is known.
+
+### 13.13 New: an undef that a package variable has from the start
+
+```perl
+$self->{CCFLAGS} = $Config{ccflags} . ' -DSTRUCT_TM_HASZONE';    # the whole of a hints/*.pl of perl
+```
+
+- **infer:** nothing.
+- **flow:** `left operand of ".": expected Str, got Undef, unless other code gives %Config a value`, a **note**.
+- **perl:** warns `Use of uninitialized value` where the file runs by itself. `ExtUtils::MakeMaker` reads it with `do` and
+  has given `%Config` and `$self` their values before.
+
+Where the file assigns the variable as a whole, or has `local` or `my` of it, it is an error as for any other. In a sub it is
+the same note as outside one.
+
+`my $f; my $is = defined &$f;` is new too: `operand of "&": expected CodeRef, got Undef`, an error, where perl warns `Use of
+uninitialized value $f in subroutine dereference`. `infer` says nothing.
+
+So is the key of a list that fills a hash. `my $u; my %h = ($u => 1);` and `{ $u => 1 }` say `hash key expects Str, got Undef`,
+an error, where perl warns `Use of uninitialized value $u in list assignment`, or `in anonymous hash ({})`. For a reference,
+`my %h = ($r => 1)`, it is the note of `$h{$r}`, and with `--warn-lossy-coercion` only. `infer` says nothing of either.
+
+### 13.14 No difference, for the record: three errors of today that `flow` has too
+
+Found when the errors over perl's own files and PerlOnJava's tests were read by hand.
+
+- **False:** `use IO::Select; IO::Select::has_error();`, in perl's `dist/IO/t/io_sel.t`, lines 120 and 127. Both say
+  `no declared candidate takes 0 argument(s)`, an error. Perl runs it, gives an empty list, and warns only that the method
+  is deprecated. The declaration asks for an object in every candidate. One more in `IO/Select.tpm` ends it:
+  `multi sub has_error () List[FileHandle|BlessedRef|Int|ArrayRef];` (tried, and not built in).
+- **False:** `my $u; my @f = glob($u);` and `glob(undef)`. Both say `argument 1 expects Str, got Undef`, an error. Perl 5.42.0
+  and 5.44.0 run it and say nothing, also under `use warnings`. `Str|Undef $pattern` in `CORE.tpm` ends it (not built in).
+- **True:** `ok(defined $str || $str eq '', ...)`, in PerlOnJava's `dereference_syntax.t`, line 143. The right side runs only
+  where `$str` is undef, and perl warns there each time: `Use of uninitialized value $str in string eq`. The value never
+  is undef in that test, so nobody sees it.
+
+## 14. A sub that `BEGIN` may put in the place of a builtin or a constant
 
 `infer` does not look for this. `flow` takes a builtin, and a constant sub of the file, for a call of unknown code where the
 file has a `BEGIN` block and writes a glob by a name that is worked out, in a sub or in another part that may run before the
@@ -335,3 +615,116 @@ types lost there could come back with a rule that follows what the block calls.
 
 Of the 2,120, some 1,920 come from a text that is not known. Where such a text stands in the main part, as
 `$VERSION = eval $VERSION` does in many modules, it costs nothing with the last rule.
+
+## 15. New: calls of a method
+
+`infer` says nothing of these. Where perl dies, `flow` has perl's words and an error. Both perls say the same but for the last.
+
+| Program | flow | perl |
+|---|---|---|
+| `my $u; $u->m;` | `Can't call method "m" on an undefined value` | the same |
+| `my $r = []; $r->m;` | `Can't call method "m" on unblessed reference: this is an ArrayRef` | `Can't call method "m" on unblessed reference` |
+| `package A { sub new { bless {}, shift } } A->new->m;` | `Can't locate object method "m" via package "A"` | the same |
+| `my $o = @ARGV ? A->new : B->new; $o->m;`, where only `B` has `m` | the text above with `, on one path of several`: a note | dies when it is an `A` |
+| `class P { method m ($x) { } } P->new->m;` | `Too few arguments for subroutine 'P::m' (got 0; expected 1)` | 5.42.0 the same; 5.44.0 counts the object: `got 1; expected 2` |
+
+Nothing is said where a class has a parent that is not in the file, an `AUTOLOAD`, or a method that a module or a worked-out name may have added.
+
+## 16. Lost: what `infer` reports and `flow` does not
+
+By line, over the 8,183 files, without an option:
+
+| Reports | What they are |
+|---|---|
+| 76 `missing-module`, 59 and 23 `syntax` | from psc and the chart, not from `infer`; they stay with the switch |
+| 3 `loop-changes-array` | made by psc itself, in the same way |
+| 58 warnings `coercion-mismatch` | 25 true: `code_too_large.t` 23 (13.1), `repeat.t` 2; 33 false |
+| 23 errors | 9 true: `reduce.t` 6, `weaken_edge_cases.t` 2, `repeat.t` 1; 9 false; 5 without a verdict |
+| 14 notes | 7 on one path, below; 3 more true, of a handle; 2 false; 2 without a verdict |
+
+The true ones, each with its reason:
+
+- `cpan/Scalar-List-Utils/t/reduce.t`, lines 121, 124, 154, 156, 160 and 162: `reduce` with what is no code. The file runs
+  `eval "$a + $b"`, a text that nobody has read, and that may define a `reduce`.
+- `weaken_edge_cases.t:19`, in two copies: 13.3.
+- `t/op/repeat.t`, lines 34 to 36: `$a x undef`, `$a x "foo"`, `$a x "3rd"`. `$a` and `$b` belong to `sort`, so they have any
+  value, also an object with an `x` of its own. With `$v` in the place of `$a` all three are said.
+- `t/op/dbm.t:67`, `t/op/readline.t:280`, `t/op/tiehandle.t:274`: an undef given to `dbmopen`, `readline` and `print`. Where the
+  word `tied` or `dbmopen` stands in the file, a handle may be tied, and what is done to it is a call of its class.
+
+**Seven notes on one path**, of an undef that the program shows. The rest of what the value may be is not known there, and by the
+rule of 13.5 nothing is said without `--warn-possible-undef`:
+
+| Place | Why the rest is not known |
+|---|---|
+| `Term/ANSIColor.pm` 533 and 538, `$attr . $_` | another sub may stand in the place of `color` |
+| `lib/perl5db.pl:2518`, `"$_" . (defined(${...}) ? ... : undef)` | a variable that is found by a name that is worked out |
+| `t/op/pack.t` 582 and 583, `$total - $mult` | `$total` may be an object, and so what `/` gives |
+| `t/test.pl:1091`, `"tmp_" . _num_to_alpha($$)` | another sub may stand in the place of `_num_to_alpha` |
+| `JSON/PP.pm:875`, `$ch !~ /[0-9a-fA-F]/` | another sub may stand in the place of `next_chr` |
+
+The false ones: `attrs.t` 12 and `coretests.pm` 10; `CompTestUtils.pm` 3 and `is_deeply` in `bless.t` 2, which take a list for a value;
+NaN and Inf as numbers, 6 (13.2); `POSIX::kill` and `raise` with the name of a signal, 2; `splitpath` with a number as a
+truth, 2; `File/stat.t:243`, `Getopt/Std.t:38`, `<<` before a text, 2, `scalarutil-proto.t:69`, `defined.t:19` and `parser.t:580`.
+
+Of these no verdict was reached: `coreamp.t` 352, 353, 475 and 488 (the chart refuses the file, and psc read it in parts),
+`CPAN/Distribution.pm:3555`, `term_demo.pl:45` and `clean_perlonjava_unicode_collate.pl:57`.
+
+## 17. New: each report that `infer` does not have, with a verdict
+
+Over the same files `flow` has 352 reports on lines where `infer` has none: 167 errors, 7 warnings and 178 notes. All were read
+by hand, the notes with their source.
+
+### 17.1 Errors and warnings: 174, none false in these files
+
+That holds for the files that were read, and is no proof for others. `aggregate.pl`, one of `psc`'s own tests, had a false error that
+none of these files showed:
+
+```perl
+sub d { my $k = shift; if ($k eq 'A') { my @d = @{ shift() } } }
+d('H', {});    # perl says nothing; flow said: error: Not an ARRAY reference: this is a HashRef
+```
+
+What a call gives, read where that call may not come, is no error since: it is a note, "on one path of several". The same
+goes for an argument that is missing, for a variable of the code around the sub, for a sub or a closure that the branch calls, and
+where a sub that is called before may `exit` or `die`. One place in the code (`byCall`) sees to all of it. Of the errors in these files
+four became notes, in `TestThread2.pl` and `TestThreadEval.pl`: a closure, given to a thread, reads a variable of the file.
+
+Most stand in tests that ask for the very fault: `avhv.t`, `range.t`, `hashwarn.t`, `lvref.t`, `array_autovivification.t`. The ones that
+can be argued about, one by one:
+
+| Place | Line | Text and level | Why |
+|---|---|---|---|
+| `t/op/do.t:98` | `$x = sub { do { return do { 1; @a }, do { 2; @b } }; 3 }->()` | `this keeps the last of 2 values`, a warning | perl says nothing; the test wants it so |
+| `caller_wantarray_context.t:20` | `my $scalar = context_sensitive_function();` | the same with 3 values, a warning | perl says nothing |
+| `Devel/OverloadInfo.pm:82` | `stash_with_symbol($class, '&()')` | the same with 2 values, a warning | the sub is written to `return ($stash, $value_ref)`; perl says nothing |
+| `Net-SSLeay/t/local/11_read.t:46` | `next if skip_round($round);` | the same with 2 values, a warning | perl says nothing |
+| `examples/japh.pl:1` | `sin sort split \| not exp` | `call to sin: argument 1 expects Num, got Undef`, an error | perl warns of it, in a program made to look odd |
+
+`dereference_syntax.t:143` (13.14) is one that `infer` has too.
+
+### 17.2 Notes: 178, of which 90 tell of what cannot happen
+
+A note says that the program has a path that leaves an undef. The path is there in all 178. In 88 a run may take it. In 90
+something else in the program rules it out, and `flow` does not see that:
+
+| Why it cannot happen | Example | Notes |
+|---|---|---|
+| another variable or test tells the same | `$best_similarity < 0.7` and `die`, then `$best_match` | 65 |
+| the sub that ends the program is not read | `unless (defined $nm) { skip_all "..." }`, in `libperl.t` | 8 |
+| a loop that runs once at least, or a match that cannot fail | `while (defined ...)` over the file's own `__DATA__` | 16 |
+| a call creates the array | `f(@$u) or die "@$u"`, where `$u` is a parameter: `Encode/t/piconv.t:37` | 1 |
+
+So a new note of this kind is right about as often as not. On 22 more lines `flow` has a note where `infer` has a report today.
+**A question for perigrin:** whether such a note is said without an option, as he ruled for `my $x; $x = 1 if $c; $x + 1`, or with
+`--warn-possible-undef` only.
+
+### 17.3 Notes on an argument that a sub reads on one path of several
+
+14 of the notes of 17.2 say this at a call. In all 14 the argument is an undef or is missing; none is of a wrong kind of reference, so
+the common sub that asks `ref $x eq 'ARRAY'` gives none here. 5 can happen: `Porting/bench.pl:1859`, `CPAN/FirstTime.pm:2103`,
+`t/comp/multiline.t:86` and `:90`, `benchmark_memory.pl:164`. 9 cannot, as the sub tests another argument, or another variable made of
+this one, first: `run_ci_evidence.pl` (4), `ExtUtils/MakeMaker.pm` (2), `audit_regex_warn_mode_retirement.t` (2), `Encode/t/piconv.t` (1).
+
+Of the 8,183 files, 51 are not in these counts: the parser refuses 49 when it is given the whole file, as it is
+for `infer`, and `flow` gave up on 2, `generic.pl` of IO-Compress and `t/op/taint.t`.

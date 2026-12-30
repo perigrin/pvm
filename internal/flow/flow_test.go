@@ -84,7 +84,12 @@ func TestCodeInStrings(t *testing.T) {
 		"a pattern may write":             "my $x = 1;\n'a' =~ /a(?{ $x = [] })/;\n#: $x  Int | ArrayRef",
 		"an s///e may write":              "my ( $x, $s ) = ( 1, 'a' );\n$s =~ s/a/$x = []/e;\n#: $x  Int | ArrayRef",
 		"a quote in the code of a string": "my ( $x, $y ) = ( 1, 1 );\nmy $s = \"@{[ $x = qq(@{[ $y = {} ]}) ]}\";\n#: $x  Str\n#: $y  HashRef",
-		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Str",
+		"a list in a block is one text":   "sub f { wantarray ? [] : 1 }\nmy $r = \"@{[ f() ]}\";\n#: $r  Str\nmy $e = \"@{[ 1, '' ]}\";\n#: $e  Str\nmy $d = [1, 'a'];\nmy $s = \"@{$d}[0, 1]\";\n#: $s  Str",
+		"a postfix slice is a list":       "my $o = { l => ['', ''] };\nmy $x = \"$o->{l}->@[0, 1]\";\n#: $x  Str\nmy $y = $x ? [] : {};\n#: $y  ArrayRef | HashRef",
+		"postfix slices of all kinds":     "my $r = { a => '', b => '' };\nmy $x = \"$r->@{qw(a b)}\";\n#: $x  Str\nmy $l = ['', ''];\nmy $y = \"$l->@[0, 1]\";\n#: $y  Str\nmy $z = \"$l->@*\";\n#: $z  Str",
+		"a postfix slice of objects":      "package O;\nuse overload '\"\"' => sub { '' };\npackage main;\nmy $l = [bless([], 'O'), bless([], 'O')];\nmy $x = \"$l->@[0, 1]\";\n#: $x  Str",
+		"an element is no list":           "my $r = { l => ['a', 'b'] };\nmy $s = \"$r->{l}[0]\";\n#: $s  Str\nmy $h = { a => 1 };\nmy $n = \"$h->{a}\";\n#: $n  Clean",
+		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Clean",
 	})
 }
 
@@ -125,7 +130,7 @@ func TestConstants(t *testing.T) {
 
 // TestReadings: where nothing says which reading perl takes, what follows holds for each.
 func TestReadings(t *testing.T) {
-	src := "my ( $x, $y ) = ( 1, 1 );\nuse feature 'indirect';\nmy $o = new Foo::Bar( [ $x = 'a' ] );\n#: $x  Str\n#: $y  Int"
+	src := "my ( $x, $y ) = ( 1, 1 );\nsub ok { 1 }\nsub f { 1 }\nmy $o = ok f [ $x = 'a' ];\n#: $x  Str\n#: $y  Int"
 	p, _, err := program("program.pl", []byte(src), cache, load.INC{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -296,6 +301,7 @@ func TestLeft(t *testing.T) {
 		"a return of nothing":   start + "my $f = sub { defer { $x = [] } $x = 'a'; return };\n$f->();\n#: $x  Str | ArrayRef",
 		"a finally":             start + "my @log;\nsub f { try { return 1 } catch ($e) { } finally { push @log, 'done' } }\nf();\n#: $log[0]  Undef | Str",
 		"a return in a loop":    start + "sub f { defer { $x = [] } for ( 1, 2 ) { return } }\nf();" + runs,
+		"a name, by strict":     "use strict; my $m = \"f\"; my $x = exists &$m;\n#: $m  Str\nsub f { 1 } sub g { goto &$m } eval { g() };\n#: $m  Str",
 		"a goto to a sub":       start + "my $y;\nsub g { $y = $x }\nsub f { defer { $x = [] } goto &g }\nf();\n#: $x  Scalar\n#: $y  Scalar",
 		"what a goto passes on": start + "sub g { $_[0] }\nsub f { defer { $x = [] } goto &g }\nmy $y = f($x);\n#: $y  Scalar",
 		"an exit":               start + "sub f { defer { $x = [] } exit }\nf() if $ARGV[0];\nEND {\n#: $x  Undef | Int | ArrayRef\n}",
@@ -583,7 +589,7 @@ func TestConstantSubs(t *testing.T) {
 		"one that writes":   "my $why;\nsub check :prototype() { $why = 'bad'; 0 }\nif ( !check() ) { my $w = $why;\n#: $w  Undef | Str\n}",
 		"one with more":     "sub A :prototype() { no warnings; 'x'; 3 }\nmy $x = 1;\n$x = [] if !A;\n#: $x  Int",
 		"a my of a test":    "my $x = 'a' if @ARGV;\n@ARGV && ( my $y = 1 );\nmy $f = sub {\n#: $x  Undef | Str\n#: $y  Undef | Int\n};",
-		"a my for a list":   "my $x = 1;\nmy $x = 'a' for @ARGV;\n#: $x  Undef | Str\nmy $f = sub {\n#: $x  Undef | Str\n};",
+		"a my for a list":   "my $x = 1;\nmy $x = 'a' for @ARGV;\n#: $x  Undef\nmy $f = sub {\n#: $x  Undef | Str\n};",
 		"a my in a closure": "my $x = 'a' if 0;\n1 || ( my $y = 1 );\nmy $z = 1 if 1;\nmy $f = sub {\n#: $x  Undef\n#: $y  Undef\n#: $z  Undef | Int\n};",
 		"a my left out":     "my $x if 0;\n#: $x  Undef",
 		"left out, a loop":  "my $x = 1;\nwhile (0) { $x = [] }\n#: $x  Int",
@@ -702,6 +708,9 @@ func TestProofs(t *testing.T) {
 		"value, a list":   "my $y = do { [] if ( my ($x) = @_ ) };\n#: $y  Int | ArrayRef",
 		"value, its own":  "my $x = $_[0] ? {} : 0;\nmy $y = do { ( $x ||= 1 ) unless ref $x };\n#: $y  Scalar",
 		"value, constant": "my $y = do { if (0) { [] } };\n#: $y  Int",
+		"an operand":      any + "my $y = defined $x && !ref $x && $x;\n#: $y  Str | False | DualVar | Glob | Blessed[Ref]\nmy $z = defined $x || $x;\n#: $z  Undef | True",
+		"operands":        "my ( $x, $y ) = ( $_[0] ? [] : undef, $_[1] ? {} : undef );\nmy $z = ( defined $x || defined $y ) && ( $x || $y );\n#: $z  Undef | False | ArrayRef | HashRef",
+		"what ref gives":  "my $x = $_[0] ? [] : 'C';\nmy $y = ref $x || $x;\n#: $y  Str",
 	})
 }
 
@@ -724,6 +733,8 @@ func TestDeclared(t *testing.T) {
 		"keys of a hash":      "my %h;\nmy ($x) = keys %h;\nmy $n = keys %h;\n#: $x  Undef | Str\n#: $n  Int",
 		"keys of an array":    "my @a;\nmy ($x) = keys @a;\n#: $x  Undef | Int",
 		"fields":              "my ($x) = split /,/, 'a';\nmy $n = split /,/, 'a';\n#: $x  Undef | Str\n#: $n  Int",
+		"fields' groups":      "my ( undef, $x ) = map { $_ } split /,/, 'a,b';\nmy @l = split /,/, 'a,b';\npush @l, 1;\nfor my $y (@l) {\n#: $y  Str\n}\nfor my $z ( split /(,)|b/, 'abc' ) {\n#: $z  Undef | Str\n}",
+		"shifts":              "no feature 'bitwise';\nmy $x = '8';\nmy $y = $x >> 1;\nmy $z = $x & 10;\nmy $w = $x & $x;\n#: $y  Int\n#: $z  Int\n#: $w  Str",
 		"a part of a text":    "my $x = substr 'ab', 5;\n#: $x  Undef | Str",
 		"keys of a tied one":  "tie my %h, 'T';\nmy ($x) = keys %h;\nmy $y = each %h;\nmy ($z) = each %h;\nmy $n = %h;\n#: $x  Scalar\n#: $y  Scalar\n#: $z  Scalar\n#: $n  Scalar",
 		"nothing, many times": "my @x = () x 4;\nmy ($y) = ( qw(a b) x 2, 1 );\n#: $x[0]  Undef\n#: $y  Str",
@@ -932,9 +943,11 @@ func TestEveryWay(t *testing.T) {
 		"a sub by another name":                                                   "sub f { [] }\nno warnings;\n*g = \\&f;\nmy $x = g();\n#: $x  ArrayRef\n*h = sub { $_[0] };\n$x = h('a');\n#: $x  Str",
 		"a sub that the package makes up":                                         "no warnings;\nsub AUTOLOAD { [] }\nmy $x = f();\n#: $x  ArrayRef",
 		"a refalias of an element":                                                "use experimental 'refaliasing';\nmy ( @a, %h );\nmy $x = 1;\n\\$a[1] = \\$x;\n\\$h{k} = \\$a[1];\n$h{k} = [];\n#: $x  Int | ArrayRef\n$x = 'a';\n#: $a[1]  Undef | Str | ArrayRef",
+		"a my under a loop's modifier is cleared":                                 "no strict;\nmy $i = 0;\nmy $a = 1 for 1;\nmy $b = 1 while $i++ < 1;\nmy ( $c, @d ) = ( 1, 2 ) for 1;\nmy $e = 1 until $i++;\n1 while ( my $f = $i++ ) < 3;\ndo { 1 } while ( my $g = $i++ ) < 3;\nmy $h = 1 if $i;\n1 for ( my $j = 5 );\nour $k = 1 for 1;\nmy @r;\npush @r, \\( my $l = 1 ) for 1;\n#: $a  Undef\n#: $b  Undef\n#: $c  Undef\n#: $d[0]  Undef\n#: $e  Undef\n#: $f  Undef\n#: $g  Undef\n#: $h  Undef | Int\n#: $j  Int\n#: $k  Int\n#: $l  Undef\n#: ${ $r[0] }  Scalar",
+		"a name that a module may bring takes what follows":                       "no strict;\nuse UnR qw(bar);\nmy $a = !bar - 1;\nmy $b = bar - 1;\nmy $c = 2 + bar + 1 . 'x';\nmy @d = ( bar - 1, 2 );\nmy @e = ( 2, (bar - 1), 3 );\nmy $f = 1 if bar - 1 && 2;\nmy $g = !bar;\nmy $h = !bar() - 1;\nmy $i = 1 ? bar - 1 : 2;\nmy $j = !foo2 == 1;\nmy $k = [ bar *2, 1 ];\n#: $a  Scalar\n#: $b  Scalar\n#: $c  Scalar\n#: $d[1]  Scalar\n#: $e[0]  Int\n#: $f  Undef | Int\n#: $g  True | False\n#: $h  Int | Inf\n#: $i  Scalar\n#: $j  True | False\n#: $k->[1]  Scalar",
 		"a refalias of a variable":                                                "use experimental 'refaliasing';\nmy @a = 1;\n\\my $x = \\$a[0];\n$x = [];\n#: $a[0]  Undef | Int | ArrayRef | HashRef\n\\my @b = \\@a;\n$b[0] = {};\n#: $a[0]  Undef | Int | ArrayRef | HashRef",
 		"an argument that has a name of its own":                                  "my ( $x, @a ) = ( 1, 1 );\nsub f {\n$x = 1;\n$_[0] = [];\n#: $x  Int | ArrayRef\n}\nsub g {\n$a[0] = 1;\n$_[0] = [];\n#: $a[0]  Int | ArrayRef\n}\nf($x);\ng( $a[0] );",
-		"a module's number that is a string":                                      "use POSIX ();\nmy $x = POSIX::access('/', 0);\n#: $x  Undef | Str",
+		"a module's number that is a string":                                      "use POSIX ();\nmy $x = POSIX::access('/', 0);\n#: $x  Undef | Clean",
 		"a dualvar of two that are the same":                                      "use Scalar::Util 'dualvar';\nmy $x = dualvar 5, '5';\n#: $x  Str | DualVar",
 		"an address by the sub of builtin":                                        "use Scalar::Util 'refaddr';\nmy ($r, $u) = ([], undef);\nmy $at = refaddr($r);\nmy $no = refaddr($u);\n#: $at  Int\n#: $no  Undef | Int",
 		"what a module declares that its sub gives":                               "use Scalar::Util ();\nuse List::Util 'uniq';\nmy ( $r, $u, @a ) = ( [], undef );\nmy $at = Scalar::Util::refaddr($r);\nmy $no = Scalar::Util::refaddr($u);\nmy $of = Scalar::Util::refaddr(@a);\nmy $b = Scalar::Util::blessed $r;\nmy $n = uniq 1, 2;\n#: $at  Int\n#: $no  Undef | Int\n#: $of  Undef | Int\n#: $b  Undef | Str\n#: $n  Int",
@@ -945,6 +958,8 @@ func TestEveryWay(t *testing.T) {
 		"a test before a STORE":                                                   "package S { sub TIESCALAR { return bless [] } sub FETCH { return 1 } sub STORE { ${$_[1]} = [] if ref $_[1]; return } }\nmy $s = 0;\nif (!ref $s) {\n\ttie my $t, 'S';\n\t$t = \\$s;\n\t#: $s  Int | ArrayRef\n}",
 		"a loop variable over what no tie reaches":                                "my $s = 1;\nfor my $p ($s) {\n\t$p = {};\n\t#: $p  HashRef\n}",
 		"a reference that may be to a part":                                       "my $x = 'abc';\nmy $r = $ARGV[0] ? \\substr($x, 0, 1) : $main::r;\n$$r = 1;\n#: $$r  Str",
+		"an overload writes what it is asked about":                               "package O { use overload bool => sub { $_[0] = undef; 1 }, fallback => 1 }\nmy $o = bless [], 'O';\nif ($o) {\n#: $o  Undef | Blessed[Ref[Array]]\n1 }",
+		"and not where it is asked whether it is there":                           "package O { use overload bool => sub { $_[0] = undef; 1 }, fallback => 1 }\nmy $o = $ARGV[0] ? bless [], 'O' : undef;\nif (defined $o) {\n#: $o  Blessed[Ref[Array]]\n1 }",
 		"what an overload dereferences to":                                        "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Undef | Int | ArrayRef",
 	})
 }

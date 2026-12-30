@@ -220,7 +220,7 @@ func TestCleanNumbers(t *testing.T) {
 		"a copy":                    "if (looks_like_number($x)) {\nmy $y = $x;\n#: $y  Clean\nmy @l = ($x);\n#: $l[0]  Clean\n$x .= 'a';\n#: $x  Str\n}",
 		"where paths meet":          "if (@ARGV) { die if !looks_like_number($x) } else { die if $x !~ /^[0-9]+$/ }\n#: $x  Clean\nif (@ARGV) { $x = 'a' }\n#: $x  Str",
 		"a sub of the program":      "sub P::looks_like_number { 1 }\npackage P;\nif (P::looks_like_number($x)) {\n#: $x  Str\n1;\n}",
-		"what a number makes of it": "die if !looks_like_number($x);\nmy $y = $x * 2;\nmy $z = -$x;\nmy $s = \"$x\";\n#: $y  Num | Inf | NaN\n#: $s  Str",
+		"what a number makes of it": "die if !looks_like_number($x);\nmy $y = $x * 2;\nmy $z = -$x;\nmy $s = \"$x\";\n#: $y  Num | Inf | NaN\n#: $s  Clean",
 		"the groups of a list":      "for my $line ('h=2;w=3', 'h=007;w=4') {\nmy ($h, $w) = $line =~ /h=(\\d+);w=(\\d+)/a or next;\n#: $h  Clean\n#: $w  Clean\n}",
 	} {
 		tests[name] = start + src

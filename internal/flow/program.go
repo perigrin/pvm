@@ -71,7 +71,10 @@ type Op struct {
 	Type       Type // what the source alone says of its result
 	Index      int
 	Step       int
-	// Keep is, for a test, what is left of its operand's members where it holds and where it fails; an arm has the one.
+	// Of an operator, Step is 1 where it assigns to its first operand too, which may be undef then.
+	//
+	// Keep is, for a test, what is left of its operand's members where it holds and where it fails; an arm has the one, and so
+	// has a grep that keeps no undef.
 	Keep [2]Members
 
 	block blockID
@@ -92,10 +95,13 @@ type Op struct {
 	// shaped is whether the operands of a call are what the prototype of the sub makes of them, and compares what a sort
 	// calls: with its two values as arguments only one that has the prototype `$$`.
 	shaped   bool
+	asCode   bool // a call through its first operand, that takes no name under `strict refs`
 	compares comparing
 	// declares is what the module of the called sub says of it, and plain whether it has one argument, of one value.
 	declares []types.Signature
-	plain    bool
+	// wants is, for a builtin, what CORE.tpm says that each of its operands is.
+	wants []types.Type
+	plain bool
 	// copied stands in for Args, where the module says that the sub writes none of them.
 	copied []Operand
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
@@ -213,8 +219,10 @@ type edge struct {
 	arm  uint8
 }
 
-// strays is the arm by which a call leaves a loop around it.
-const strays = 2
+const (
+	strays   = 2 // the arm by which a call leaves a loop around it
+	survives = 3 // and by which a `die` comes back, where code that is not read may have put another sub in its place
+)
 
 // body is the program's file or one sub. named is whether it may be called before the code around it has run.
 type body struct {
@@ -233,6 +241,12 @@ type body struct {
 	// a signature.
 	takes, taken int
 	signed       bool
+	// byPlace is whether each parameter has the argument at its position: nothing else names @_.
+	byPlace bool
+	// asks is what its signature asks of a call, or nil where it has none, or one that is not known.
+	asks *signature
+	// ofClass is whether it is a method of a `class`, which perl gives its $self before its arguments.
+	ofClass bool
 	// mine stands for the class of what it is called on, while a call of it runs.
 	mine varID
 }
@@ -320,6 +334,8 @@ type Program struct {
 	ops []Op
 	// values is what the expressions of the file give, for who asks by position. No rule reads it.
 	values []valueAt
+	forks  map[node][]Operand // what each reading of a node of several gives
+	copies [][2]copied        // each statement that was lowered for each context: for a list, and for one value
 	blocks []block
 	bodies []body
 	vars   []cell // the first two stand for what is not known
@@ -828,8 +844,24 @@ func (p *Program) lent(v varID, at OpID) bool {
 	if p.gotos || x.early || x.state || first <= at || p.blocks[p.ops[at].block].body != x.body {
 		return true
 	}
+	end, ok := p.loopOf(at)
+	return ok && first < end
+}
+
+// loopOf is where the outermost loop with operation at in it ends.
+func (p *Program) loopOf(at OpID) (end OpID, ok bool) {
 	i := sort.Search(len(p.loops), func(i int) bool { return p.loops[i].end > at })
-	return i < len(p.loops) && p.loops[i].start <= at && first < p.loops[i].end
+	if i < len(p.loops) && p.loops[i].start <= at {
+		return p.loops[i].end, true
+	}
+	return 0, false
+}
+
+// mayRepeat is whether operation at, of v's own body, may run a second time with the same v.
+func (p *Program) mayRepeat(v varID, at OpID) bool {
+	x := &p.vars[v]
+	_, ok := p.loopOf(at)
+	return ok || p.gotos || x.early || x.state || p.blocks[p.ops[at].block].body != x.body
 }
 
 // reaches is whether operation id, or any before it in its block, may write v without naming it. It costs less than to ask

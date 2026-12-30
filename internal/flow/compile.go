@@ -41,15 +41,22 @@ type compiler struct {
 	decls   map[string][]load.Decl // what the imports bring, by the full name, or "&" and the name where it is lexical
 	defined map[string][]load.Decl // the subs that modules have, by the full name
 	blocks  map[int]int            // where each block walked so far ends, by where it starts
-	quiets  map[int]quiet          // the warnings that are off from a byte on, where they change
+	quiets  map[int]quiet          // what is quiet from a byte on, where it changes
+	other   map[int]*load.Unread   // what may give the call at a byte another sub than the one it seems to call, as rests says it
 
-	quoted map[node]bool    // the words that perl takes for strings or names, and what `defined &f` asks of
-	alone  map[node]bool    // the words that braces hold alone
-	globs  map[node]bool    // the words that name a glob or a handle, which strict allows
-	whole  map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
-	kept   map[node][]int   // the readings that are left, where there are several
-	brings map[int][]string // what the import lists of the statement that ends at a byte name
-	xs     map[string]bool  // the packages that load C code
+	quoted   map[node]bool    // the words that perl takes for strings or names, and what `defined &f` asks of
+	alone    map[node]bool    // the words that braces hold alone
+	globs    map[node]bool    // the words that name a glob or a handle, which strict allows
+	whole    map[node]string  // the sigil of what `$x[0]` and `@x{a}` are of, by the `$x`
+	kept     map[node][]int   // the readings that are left, where there are several
+	open     map[int]bool     // the bytes of the words that take what follows for arguments, if a module that was not read has a sub of the name
+	class    map[int]bool     // the bytes of the words CORE that perl reads as a class
+	packages map[string]bool  // those that the file declared so far
+	brings   map[int][]string // what the import lists of the statement that ends at a byte name
+	partly   map[int]bool     // whether more is in them, which is worked out as it runs
+	passed   map[node]bool    // the nodes that are nested in too many readings
+	forked   map[node]weighed // what the readings that are left of a node differ in
+	xs       map[string]bool  // the packages that load C code
 
 	named    map[node]naming // what each name means, and declares what a declaration declares
 	declares map[node]Symbol
@@ -78,8 +85,16 @@ type lexical struct {
 	next      *lexical
 }
 
-// quiet is the warnings that a `no warnings` in force turned off. The reports are of no others.
-type quiet struct{ uninitialized, numeric bool }
+// quiet is the warnings that a `no warnings` in force turned off, the reports are of no others, and whether `strict refs`
+// is on, and named, as strictness has it.
+type quiet struct{ uninitialized, numeric, misc, refs, refsNamed bool }
+
+// setRefs turns `strict refs` on or off where the words name it, or nothing.
+func (q *quiet) setRefs(on bool, words []string) {
+	if len(words) == 0 || slices.Contains(words, "refs") {
+		q.refs, q.refsNamed = on, true
+	}
+}
 
 // set turns the categories words off or on. No word, or FATAL or NONFATAL alone, is all of them, and `use warnings
 // "-numeric"` turns one off.
@@ -92,6 +107,7 @@ func (q *quiet) set(off bool, words []string) {
 		off := off || other
 		q.uninitialized = off && (w == "all" || w == "uninitialized") || q.uninitialized && w != "all" && w != "uninitialized"
 		q.numeric = off && (w == "all" || w == "numeric") || q.numeric && w != "all" && w != "numeric"
+		q.misc = off && (w == "all" || w == "misc") || q.misc && w != "all" && w != "misc"
 	}
 }
 
@@ -106,6 +122,10 @@ type frame struct {
 	// object is the package and Foo where it has a call and perl may take `new Foo`. Then no word is certainly bare, and that
 	// nothing declares Foo is said where it is not spelled as classes are.
 	object string
+	// either is whether nothing says which reading perl takes, and unlikely whether it is not this one if what was not read
+	// brings no more than its lists name. alone is whether it is a call then for want of a package
+	// alone, and bare whether nothing in the file brings a package.
+	either, unlikely, alone, bare bool
 	// unsure is the errors that only some readings of a node below have, of which perl may take another.
 	unsure map[source.Diagnostic]bool
 }
@@ -114,8 +134,8 @@ type frame struct {
 func compile(root node, src []byte, loaded *load.Result, facts func(module string) *load.Facts, h *halt) *compiler {
 	c := &compiler{src: src, root: root, loaded: loaded, facts: facts, core: coreSubs(), halt: h, product: 1,
 		compiling: compiling{pkg: "main", subs: map[string][]declaration{}}, said: map[source.Diagnostic]bool{},
-		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{},
-		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, brings: map[int][]string{},
+		decls: map[string][]load.Decl{}, defined: map[string][]load.Decl{}, blocks: map[int]int{}, quiets: map[int]quiet{}, other: map[int]*load.Unread{},
+		quoted: map[node]bool{}, alone: map[node]bool{}, globs: map[node]bool{}, whole: map[node]string{}, kept: map[node][]int{}, open: map[int]bool{}, class: map[int]bool{}, packages: map[string]bool{}, brings: map[int][]string{}, partly: map[int]bool{}, passed: map[node]bool{}, forked: map[node]weighed{},
 		xs: map[string]bool{}, named: map[node]naming{}, declares: map[node]Symbol{}, never: map[node]bool{}}
 	for _, d := range loaded.Decls {
 		name := "&" + d.Name
@@ -155,12 +175,17 @@ func (c *compiler) report(d source.Diagnostic) {
 		c.strictly = append(c.strictly, d)
 		return
 	}
+	c.diagnostics = append(c.diagnostics, resting(d))
+}
+
+// resting is d, as a note where it rests on an import that was not read.
+func resting(d source.Diagnostic) source.Diagnostic {
 	if u := d.Unread; u.Module != "" {
 		d.Severity = source.Info
 		d.Kept = d.Message + ", unless " + load.WithoutLine(u.Cause()) + ", changes that"
 		d.Message += ", unless " + u.Cause() + ", changes that"
 	}
-	c.diagnostics = append(c.diagnostics, d)
+	return d
 }
 
 // refuse reports n as what perl refuses, and rules out the reading that has it, unless that rests on something that was
@@ -209,9 +234,17 @@ func (c *compiler) walk(n node) {
 	if k == 1 {
 		// `f foo, 1` has a reading of `(f foo), 1`, whose call is no node of several
 		if op, word, next, ok := c.slot(n, 0); ok && len(c.weighing) > 0 {
-			if takes, known := c.takesHandle(op, word, next); known && !takes {
-				c.contradict()
+			f := c.weighing[len(c.weighing)-1]
+			if takes, known := c.takesHandle(op, word, next); known {
+				f.contradicts = f.contradicts || !takes || c.beyond(op, word)
+			} else if call, sure := c.likely(op, word); call && sure {
+				f.unlikely, f.alone, f.bare = true, true, c.bare(word)
+			} else {
+				f.contradicts = f.contradicts || c.beyond(op, word)
 			}
+		}
+		if len(c.weighing) > 0 && rule(n, 0) == "term ::= NOAMP optlistexpr" && c.classIn(c.text(n.Child(0, 0)), n.Child(0, 1)) {
+			c.contradict() // `my $r = f Foo, 1` in a list
 		}
 		c.visit(n, 0)
 		return
@@ -305,6 +338,12 @@ func (c *compiler) visit(n node, r int) {
 		c.call(n, r, text)
 	case aMethod:
 		c.children(n, r)
+		if strings.HasPrefix(text, "listop ::= METHCALL") && c.maybeSub(n.Child(r, 0), n.Child(r, 1)) {
+			c.open[n.Span().Start] = true
+		}
+		if is(n.Child(r, 1), "indirob ::= block") {
+			c.classOfBlock(n.Child(r, 0))
+		}
 		if slices.ContainsFunc(kids(n, r), func(m node) bool { return xsLoaders[c.text(m)] }) {
 			c.xs[c.pkg] = true
 		}
@@ -329,6 +368,9 @@ func (c *compiler) visit(n node, r int) {
 		c.children(n, r)
 		c.nameInToken(n)
 		if text == "term ::= BAREWORD" {
+			if s := c.text(n); startsArgument(c.src[n.Span().End:]) && !startsWith[s] && c.gap(s, -1, n.Span().Start) {
+				c.open[n.Span().Start] = true
+			}
 			c.bareWord(n)
 		}
 	}
@@ -379,12 +421,14 @@ func (c *compiler) packageIn(n node, r int) {
 	if slices.ContainsFunc(kids(n, r), func(k node) bool { return k.Symbol() == "stmtseq" }) {
 		c.within(n, func() {
 			c.pkg = name
+			c.packages[name] = c.packages[name] || len(c.weighing) == 0
 			c.children(n, r)
 		})
 		return
 	}
 	c.children(n, r)
 	c.pkg = name
+	c.packages[name] = c.packages[name] || len(c.weighing) == 0
 }
 
 // use does what a `use` or a `no` does to the file; what it imports is the loader's. perl runs it, so nothing is
@@ -435,9 +479,13 @@ func (c *compiler) pragma(n node, r int) {
 		c.quiet.set(!use, words)
 	case module == "strict" && read:
 		c.strict.set(use, words)
+		c.quiet.setRefs(use, words)
+	case module == "strict" && !use: // which ones is not known
+		c.quiet.setRefs(false, nil)
 	case use && versionAtLeast(module, 11):
 		c.strict.subs = c.strict.subs || !c.strict.subsNamed
 		c.strict.vars = c.strict.vars || !c.strict.varsNamed
+		c.quiet.refs = c.quiet.refs || !c.quiet.refsNamed
 		if versionAtLeast(module, 35) {
 			c.quiet.set(false, nil)
 		}
@@ -460,11 +508,14 @@ func (c *compiler) hints(n node) {
 	for _, h := range c.loaded.Hints {
 		switch {
 		case h.Pos != n.Span().End:
+			continue
 		case h.Pragma == "warnings":
 			c.quiet.set(!h.On, h.Args)
 		case h.Pragma == "strict":
 			c.strict.set(h.On, h.Args)
+			c.quiet.setRefs(h.On, h.Args)
 		}
+		c.quiets[h.Pos] = c.quiet
 	}
 }
 
@@ -533,6 +584,7 @@ func (c *compiler) readings(n node, k int) {
 			live = append(live, r)
 		}
 	}
+	c.kept[n] = live
 	if len(live) > 1 && c.product*len(live) > maxCombinations {
 		c.cut(n)
 		return
@@ -579,6 +631,9 @@ func (c *compiler) readings(n node, k int) {
 	}
 	if contradicted {
 		c.contradict()
+	}
+	if len(kept) > 1 {
+		c.forked[n] = weigh(n, live, kept, frames, left, before)
 	}
 	c.compiling = joined(left, before, n.Span().End)
 }
@@ -666,6 +721,7 @@ func both(a, b, before *lexical) *lexical {
 // cut passes over n, which is nested in too many readings. Each sub declared in it is declared, in any of the packages
 // that it may be in.
 func (c *compiler) cut(n node) {
+	c.passed[n] = true
 	pkgs := []string{c.pkg}
 	var subs []declaration
 	c.each(n, func(k node) {
@@ -711,4 +767,12 @@ func (c *compiler) each(n node, f func(node)) {
 		}
 	}
 	visit(n, false)
+}
+
+func allReadings(n node) []int {
+	out := make([]int, n.Readings())
+	for r := range out {
+		out[r] = r
+	}
+	return out
 }
