@@ -5,6 +5,10 @@ package flow
 
 import (
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -226,6 +230,49 @@ func TestNumericStrings(t *testing.T) {
 		tests[name] = start + src
 	}
 	holds(t, tests)
+}
+
+// TestKindsOfStrings: a string is empty, or one that perl makes a number of without a warning, or another. A type says which,
+// all that it may be and no more, and with PVM_FLOW_PERL set, perl has one of those there.
+func TestKindsOfStrings(t *testing.T) {
+	const start = "no warnings;\nmy ($word, $zeros, $none, $no, $undef) = ('7a', '007', '', !!0);\nmy $any = join '', @ARGV;\n"
+	kinds := map[string]Members{}
+	for kind, exprs := range map[Members][]string{
+		emptyLeaf: {"''", `""`, "$none", "''.''", `"$undef"`, `"$no"`, "$none && $word"},
+		numericLeaf: {"'007'", "' 3'", "'3 '", `"3\n"`, "'+5'", "'5.'", "'.5'", "'1e5'", "'0 but true'", "'nan'", "'infinity'", "'1.50'", "'-0'", "'1e+16'", "$zeros", `"$zeros"`,
+			"$none || $zeros", "$zeros && $zeros"},
+		strLeaf:                           {"'7a'", "' '", "'0x10'", "'1_000'", "'-'", "'.'", "'e5'", `"\0"`, "$word", `"$word"`, "$word || $none", "$none || $word"},
+		0:                                 {"'12'", "'-1.5'", "'0'", "'1e+20'", "$undef", "$no", "ref $word"},
+		strLeaf | numericLeaf:             {"$any || $word", "$any ? $word : $zeros", "'nano'"},
+		strLeaf | emptyLeaf:               {"$any ? $word : $none"},
+		numericLeaf | emptyLeaf:           {"$any ? $zeros : $none", "$any ? \"$undef\" : $zeros"},
+		strLeaf | numericLeaf | emptyLeaf: {"$any", "$zeros . $word", "$zeros . ''", "$none . $none", "$word x 0", "lc $zeros", "uc $none", "sprintf('%03d', 7)", "chr 65", "substr($zeros, 0, 2)", "join('', 0, 7)"},
+	} {
+		for _, e := range exprs {
+			kinds[e] = kind
+		}
+	}
+	src := start
+	for _, e := range slices.Sorted(maps.Keys(kinds)) {
+		src += "#? " + e + "\n1;\n"
+	}
+	questions := probesOf(src)
+	a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, q := range questions {
+		if got := a.Type(i).Members & (strLeaf | numericLeaf | emptyLeaf); got != kinds[q.Expr] {
+			t.Errorf("%s: other %v, numeric %v, empty %v", q.Expr, got&strLeaf != 0, got&numericLeaf != 0, got&emptyLeaf != 0)
+		}
+	}
+	for _, perl := range filepath.SplitList(os.Getenv("PVM_FLOW_PERL")) {
+		for _, args := range [][]string{nil, {"b"}, {"007"}} {
+			if narrow, ran := against(t, perl, src, args...); len(narrow) > 0 || ran != len(questions) {
+				t.Errorf("%s %v: %d answers to %d\n%s", perl, args, ran, len(questions), strings.Join(narrow, "\n"))
+			}
+		}
+	}
 }
 
 // TestGroupsOfModule: a file that other code loads starts with what that code has matched.
