@@ -284,6 +284,9 @@ func (l *lowerer) parts(n node, s string, at int) Operand {
 	for _, p := range pieces {
 		x = l.operator(n, ".", x, p)
 	}
+	if l.overloads && len(pieces) > 1 { // `$x = "a$o-b"` makes a string of what the last `.` gives, where `my $x = "a$o-b"` does not
+		x = l.choice(n, []Operand{x, l.made(n, one(Str))}, ScalarContext)
+	}
 	return x
 }
 
