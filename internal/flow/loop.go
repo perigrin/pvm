@@ -785,7 +785,7 @@ func (r *run) entry(b blockID, v varID) Type {
 			continue
 		}
 		t := r.before(e.from, r.blocks[e.from].end, v)
-		if e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) {
+		if r.says(e, v) {
 			keep := r.ops[e.test].Keep[e.arm]
 			if t.list == nil {
 				t.value = r.proved(t.value, keep).or(r.between(x.body, v)) // which a test proves nothing of

@@ -951,6 +951,8 @@ func TestEveryWay(t *testing.T) {
 		"a test before a STORE":                                                   "package S { sub TIESCALAR { return bless [] } sub FETCH { return 1 } sub STORE { ${$_[1]} = [] if ref $_[1]; return } }\nmy $s = 0;\nif (!ref $s) {\n\ttie my $t, 'S';\n\t$t = \\$s;\n\t#: $s  Scalar\n}",
 		"a loop variable over what no tie reaches":                                "my $s = 1;\nfor my $p ($s) {\n\t$p = {};\n\t#: $p  HashRef\n}",
 		"a reference that may be to a part":                                       "my $x = 'abc';\nmy $r = $ARGV[0] ? \\substr($x, 0, 1) : $main::r;\n$$r = 1;\n#: $$r  Str",
+		"an overload writes what it is asked about":                               "package O { use overload bool => sub { $_[0] = undef; 1 }, fallback => 1 }\nmy $o = bless [], 'O';\nif ($o) {\n#: $o  Scalar\n1 }",
+		"and not where it is asked whether it is there":                           "package O { use overload bool => sub { $_[0] = undef; 1 }, fallback => 1 }\nmy $o = $ARGV[0] ? bless [], 'O' : undef;\nif (defined $o) {\n#: $o  Blessed[Ref[Array]]\n1 }",
 		"what an overload dereferences to":                                        "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Scalar",
 	})
 }

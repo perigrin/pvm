@@ -265,9 +265,10 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 	return cause{}, false
 }
 
-// says is whether the test of e, if it has one, says something of v.
+// says is whether the test of e, if it has one, says something of v. That of an object with an overload does not: the
+// sub of it is given the variable, and may write it.
 func (r *run) says(e edge, v varID) bool {
-	return e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v)
+	return e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) && !(r.ops[e.test].hands && r.runsCode(e.test, &r.ops[e.test]))
 }
 
 // wasRuledOut is whether a test is why v lacks the members in block b where the next operation is at.

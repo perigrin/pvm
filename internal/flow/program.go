@@ -382,7 +382,7 @@ func (p *Program) cellOf(o Operand) varID {
 
 // tested are the places that the test op says something of: an element is a position of its array too.
 func (p *Program) tested(op *Op, id OpID) []varID {
-	if op.Kind != opTest || op.hands {
+	if op.Kind != opTest {
 		return nil
 	}
 	v := p.cellOf(op.Args[0])

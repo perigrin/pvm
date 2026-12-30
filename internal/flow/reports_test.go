@@ -134,6 +134,9 @@ func TestReports(t *testing.T) {
 		{`our $l; sub f { my $x = $l . "a" } f(); my $m; sub g { my $x = $m . "a" } g();`,
 			"info $l: left operand of \".\": expected Str, got Undef, unless other code gives $l a value\nerror $m: left operand of \".\": expected Str, got Undef", plain},
 		{`sub f { my ($s) = @_; if (ref $s eq "HASH") { $s->{a} } } f(qr/a/);`, ``, plain},
+		// a guard holds in a file that has overloads too: no plain value runs one, and `defined` runs none at all
+		{`use overload (); my $u = @ARGV ? 1 : undef; my $x = "a$u" if defined $u; if ($u) { $x = 1 + $u } $x = 1 + $u;`,
+			`info $u: right operand of "+": expected Num, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{"use strict; \"f\\x{1ed9}b\"->(); lc(\"F\")->(); my $s = \"f\"; \"f$s\"->();",
 			"error \"f$s\": Can't use a string as a subroutine ref while \"strict refs\" in use: this is a Str", plain},
 		// calls that a signature refuses

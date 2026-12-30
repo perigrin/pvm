@@ -1116,7 +1116,11 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 			} else if name == "" || name == "defined" {
 				l.note(n, valueAt{is: Boolean})
 			}
-			l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject}), yes, no)
+			runs := runsObject
+			if keep == isDefined { // asks no overload
+				runs = runsNothing
+			}
+			l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runs}), yes, no)
 			return
 		}
 	}
