@@ -675,7 +675,19 @@ Of these no verdict was reached: `coreamp.t` 352, 353, 475 and 488 (the chart re
 Over the same files `flow` has 352 reports on lines where `infer` has none: 167 errors, 7 warnings and 178 notes. All were read
 by hand, the notes with their source.
 
-### 17.1 Errors and warnings: 174, none false
+### 17.1 Errors and warnings: 174, none false in these files
+
+That holds for the files that were read, and is no proof for others. `aggregate.pl`, one of `psc`'s own tests, had a false error that
+none of these files showed:
+
+```perl
+sub d { my $k = shift; if ($k eq 'A') { my @d = @{ shift() } } }
+d('H', {});    # perl says nothing; flow said: error: Not an ARRAY reference: this is a HashRef
+```
+
+What a call gives, read where that call may not come, is no error since: it is a note, "on one path of several". One place in the code
+(`byCall`) sees to it for every way to read an argument, and for a sub or a closure that the branch calls. No report of these files
+changed by it.
 
 Most stand in tests that ask for the very fault: `avhv.t`, `range.t`, `hashwarn.t`, `lvref.t`, `array_autovivification.t`. The ones that
 can be argued about, one by one:
@@ -705,3 +717,12 @@ something else in the program rules it out, and `flow` does not see that:
 So a new note of this kind is right about as often as not. On 22 more lines `flow` has a note where `infer` has a report today.
 **A question for perigrin:** whether such a note is said without an option, as he ruled for `my $x; $x = 1 if $c; $x + 1`, or with
 `--warn-possible-undef` only.
+
+### 17.3 Notes on an argument that a sub reads on one path of several
+
+14 of the notes of 17.2 say this at a call. In all 14 the argument is an undef or is missing; none is of a wrong kind of reference, so
+the common sub that asks `ref $x eq 'ARRAY'` gives none here. 5 can happen: `Porting/bench.pl:1859`, `CPAN/FirstTime.pm:2103`,
+`t/comp/multiline.t:86` and `:90`, `benchmark_memory.pl:164`. 9 cannot, as the sub tests another argument, or another variable made of
+this one, first: `run_ci_evidence.pl` (4), `ExtUtils/MakeMaker.pm` (2), `audit_regex_warn_mode_retirement.t` (2), `Encode/t/piconv.t` (1).
+
+Of the 8,183 files, 51 are not in these counts: `flow` gave no answer for 49 within 30 seconds, and gave up on 2.
