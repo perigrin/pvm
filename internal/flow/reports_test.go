@@ -413,6 +413,7 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $v; if (!defined $v) { exec("true") or die } my $z = $v + 1;`,
 		`{ exec "true" }; print STDERR "never";`,
 		`my $u; sub has { defined $_[0] } my $ok = has($u); $ok = 0 if $0 eq "no"; if ($ok) { $u->foo }`,
+		`use strict; use feature 'switch'; no warnings 'deprecated', 'experimental'; sub it { my $c = wantarray ? "list" : defined(wantarray) ? "scalar" : undef; my $s = "called in $c context"; 1 } sub f { my @q = @_; my $k; do { $k = shift @q; given ($k) { when (1) { it() } } } while (@q); return $k } my $r = f(1);`,
 		`my $u; if (!$u) { if (has($u)) { print $u . "1" } } sub has { defined $_[0] } `,
 		`my $u; if (!$u) { my $d = defined $u; if ($d) { print $u . "1" } }`,
 		`my $u; for my $n (0, 1) { if (!$u) { print $u . "1" if $n } last unless has($u) } sub has { defined $_[0] }`,

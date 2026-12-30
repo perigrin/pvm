@@ -1,5 +1,5 @@
-types 436 of 464
-widest 40 of 755
+types 438 of 466
+widest 40 of 765
 reports 33 of 37
 
 a write replaces what its own name held
@@ -438,6 +438,8 @@ a match with a pattern sets the groups
 the last call in a `when` is asked for what the `given` is
 a `when` of a `given` that something follows is asked for what the sub is
 a match with a string or a number proves that there is a value
+a `when` that nothing is around dies once its block has run
+a `given` in a `do` that nobody has the value of is asked for what the sub is
 reports: undef on every path is certain
 reports: undef on one path is possible
 reports: an error found through a sub that calls itself is certain
