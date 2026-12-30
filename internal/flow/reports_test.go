@@ -366,6 +366,7 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub f { my $k = shift; my %d = (A => sub { my @d = @{ $_[0] } }, H => sub { 1 }); $d{$k}->() } f('H');`,
 		`sub mk { my ($p) = @_; my $on = sub { $p->foo }; return { on => $on, has => defined $p } } my $r = mk(undef); $r->{on}->() if $r->{has};`,
 		`sub e { my @a = @_; my @d = @{ $a[0] }; 1 } sub d { my ($k, $x) = @_; e($x) if $k; 1 } d(0, {});`,
+		`sub f { if ($_[0]) { my $z = $_[1] * 2 } 1 } f(0, "abc");`,
 	}
 	speaks := []string{
 		`my $u; sub show { $u->foo } show();`,
@@ -391,6 +392,8 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub a1 { my $v = shift; my @d = @$v; 1 } my %d = (x => \&a1); $d{x}->({});`,
 		`sub g { my $v = shift; $v + 1 } sub f { my $v = shift; g($v) } f(undef);`,
 		`sub r { my ($c) = @_; $c->(); 1 } sub d { my ($x) = @_; r(sub { my @d = @$x; 1 }); 1 } d({});`,
+		`sub trim { my $m = shift; $m =~ s/^\s+|\s+$//g; return $m } sub f { my ($v) = @_; my $x = trim("m"); return $v + 1 } f(undef);`,
+		`sub f { my $z = $_[1] * 2; 1 } f(0, "abc");`,
 	}
 	for i, src := range slices.Concat(silent, speaks) {
 		src, faulty := "no warnings 'void';\n"+src+"\n", i >= len(silent)

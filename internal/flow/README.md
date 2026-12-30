@@ -255,7 +255,8 @@ gives a hash. `byCall` sees to it once for all: for each way to read an argument
 or a closure that is called there, and where a sub of the file that is called before may `exit` or `die`.
 
 A known false error: a sub that tests its argument for the caller is not followed, so `my $u; if (has($u)) { $u->foo }` has the error of
-the undef. So has code after a call of a module, or an `exec`, that ends the program.
+the undef. So has code after a call of a module, or an `exec`, that ends the program, and after a sub of the file that checks its
+argument and ends with `croak` or `confess`: `sub check { croak "bad" unless ref $_[0]; 1 }`.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has

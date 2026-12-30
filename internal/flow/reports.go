@@ -505,11 +505,11 @@ func (a *Analysis) report(o Options, all []finding) {
 		}
 		return
 	}
+	at := make([]OpID, len(all))
+	for i, x := range all {
+		at[i] = x.at
+	}
 	if refused != 0 && f.certain && lost == 0 {
-		at := make([]OpID, len(all))
-		for i, x := range all {
-			at[i] = x.at
-		}
 		f.unsure = r.byCall(f.Operand, refused, at...)
 		a.say(f, refused, 0, "")
 		return
@@ -530,6 +530,7 @@ func (a *Analysis) report(o Options, all []finding) {
 			}
 		}
 		if m == unsure && f.got&^dirty == 0 && !f.open {
+			f.unsure = r.byCall(f.Operand, m, at...)
 			a.say(f, m, 0, "")
 			return
 		}

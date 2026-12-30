@@ -372,7 +372,7 @@ func (r *run) mayEnd(id OpID) bool {
 			r.ending[bodyID(b)] = false // while it is looked at
 			for i := range r.ops {
 				if x := &r.ops[i]; r.blocks[x.block].body == bodyID(b) && r.reached(x.block) &&
-					(x.Kind == opBuiltin && (x.Name == "exit" || x.Name == "die") || r.mayEnd(OpID(i))) {
+					(x.Kind == opBuiltin && x.loses && (x.Name == "exit" || x.Name == "die") || r.mayEnd(OpID(i))) {
 					r.ending[bodyID(b)] = true
 					break
 				}
