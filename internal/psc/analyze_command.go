@@ -18,7 +18,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 func newAnalyzeCommand() *cobra.Command {
@@ -33,7 +33,7 @@ func newAnalyzeCommand() *cobra.Command {
 			w, errW := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 			// Each file is parsed as psc check parses it.
-			c, _ := newChartChecker(target, include, infer.Options{})
+			c, _ := newChartChecker(target, include, Options{})
 
 			refused := false
 			err := perlFiles(target, func(path string) error {
@@ -96,7 +96,7 @@ func analyzeFile(w, errW io.Writer, c *chartChecker, path string) error {
 	}
 	var deps []string
 	res, err := c.analyze(path, source)
-	var refused *infer.NodeRefusal
+	var refused *reports.Refusal
 	switch {
 	case err == nil:
 		deps = collectDependencies(res.SPPF.Root(), source)

@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"tamarou.com/pvm/internal/infer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 const untitledURI = "untitled:Untitled-1"
@@ -133,12 +133,12 @@ func TestTypeDiagnosticsGatedOnParseErrors(t *testing.T) {
 		want      []string
 	}{
 		{"operand missing after a mistyped operand", undef + "my $y = $u + 1 + ;\n", []string{CodeSyntax}},
-		{"elsewhere is still checked", undef + typeErr + "my $y = 1 + ;\n", []string{infer.CodeCoercionMismatch, CodeSyntax}},
+		{"elsewhere is still checked", undef + typeErr + "my $y = 1 + ;\n", []string{reports.CodeCoercionMismatch, CodeSyntax}},
 		{"what the broken statement names is not", undef + typeErr + "my $y = $u + 1 + ;\n", []string{CodeSyntax}},
 		// The indentation says that the sub ends on its first line, so the two statements are outside it.
-		{"after a sub with an unclosed brace", "package P {\n  sub a {\n" + undef + typeErr + "\n" + tenSubs("  ") + "}\n", []string{infer.CodeCoercionMismatch, CodeSyntax}},
+		{"after a sub with an unclosed brace", "package P {\n  sub a {\n" + undef + typeErr + "\n" + tenSubs("  ") + "}\n", []string{reports.CodeCoercionMismatch, CodeSyntax}},
 		{"inside a sub with an unclosed brace", "package P {\n  sub a {\n    " + undef + "    " + typeErr + "\n" + tenSubs("  ") + "}\n", []string{CodeSyntax}},
-		{"control: no parse error", undef + typeErr, []string{infer.CodeCoercionMismatch}},
+		{"control: no parse error", undef + typeErr, []string{reports.CodeCoercionMismatch}},
 	} {
 		assert.Equal(t, c.want, codes(publishedFor(t, c.src)), c.name)
 	}
@@ -148,7 +148,7 @@ func TestTypeDiagnosticsGatedAtSpanEdges(t *testing.T) {
 	// Through the LSP: the type error ends at the `;` before the broken
 	// statement, which starts right after it, and is kept.
 	got := publishedFor(t, "my $u = undef; my $w = $u + 1;my $y = ;\n")
-	assert.Equal(t, []string{infer.CodeCoercionMismatch, CodeSyntax}, codes(got))
+	assert.Equal(t, []string{reports.CodeCoercionMismatch, CodeSyntax}, codes(got))
 }
 
 // TestParseDiagnosticsMissingOperandOneDiagnostic: a missing operand is one error, at the place psc check prints, which is
@@ -165,11 +165,11 @@ func TestParseDiagnosticsMissingOperandOneDiagnostic(t *testing.T) {
 		assert.Equal(t, CodeSyntax, got[0].Code, src)
 		assert.Equal(t, lspRange{Start: lspPosition{Character: place.at}, End: lspPosition{Character: place.at + 1}}, got[0].Range, src)
 
-		c, _ := newChartChecker("x.pl", nil, infer.Options{})
+		c, _ := newChartChecker("x.pl", nil, Options{})
 		checked, err := c.check("x.pl", []byte(src))
 		require.NoError(t, err)
 		require.Len(t, checked, 1, src)
-		assert.Contains(t, infer.FormatDiagnostic("x.pl", []byte(src), checked[0]), fmt.Sprintf("x.pl:1:%d: ", place.column), src)
+		assert.Contains(t, reports.FormatDiagnostic("x.pl", []byte(src), checked[0]), fmt.Sprintf("x.pl:1:%d: ", place.column), src)
 	}
 }
 

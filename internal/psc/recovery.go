@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/lexer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // The limits of one recovery: the repairs tried, and the time after which psc check and the editor end it, in a read too.
@@ -59,13 +59,13 @@ func (f repair) end() int   { return f.blanked[0].end }
 // recovered is a file with a syntax error as it is read once repaired: its analysis and what check reports of that,
 // less what rests on the blanked text, and a note for each later syntax error.
 type recovered struct {
-	analysis *infer.NodeFileAnalysis
-	diags    []infer.Diagnostic
-	all      []infer.Diagnostic // what was reported before any of it was withheld
+	analysis *analysis
+	diags    []reports.Diagnostic
+	all      []reports.Diagnostic // what was reported before any of it was withheld
 	repairs  []repair
 	out      *blanked
-	first    infer.Diagnostic // the first syntax error, which says what was not read
-	part     bool             // it is only what part reads
+	first    reports.Diagnostic // the first syntax error, which says what was not read
+	part     bool               // it is only what part reads
 }
 
 // in is whether byte at of the file was blanked.
@@ -97,7 +97,7 @@ var blockWords = map[string]bool{
 
 // recover repairs source, which the chart refuses as r says, until it can be read. It is nil where maxRepairs do not do
 // it. The error is errTooLong once deadline has passed, and otherwise what c.stop ended a read with.
-func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal, deadline time.Time) (*recovered, error) {
+func (c *chartChecker) recover(path string, source []byte, r *reports.Refusal, deadline time.Time) (*recovered, error) {
 	was := c.stop
 	defer func() { c.stop = was }()
 	c.stop = func() error {
@@ -112,16 +112,16 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 		return nil
 	}
 	rec := &recovered{}
-	var later []infer.Diagnostic
+	var later []reports.Diagnostic
 	text, wide, tried, own := source, false, map[int]bool{}, codeTokens(r)
 	var narrow []byte // the text the narrow repair of this refusal gave, and the refusal of that
-	var after *infer.NodeRefusal
-	note := func(b *blanked, fix repair) []infer.Diagnostic { // of r, where it is not the first refusal and no repair's doing
+	var after *reports.Refusal
+	note := func(b *blanked, fix repair) []reports.Diagnostic { // of r, where it is not the first refusal and no repair's doing
 		if len(rec.repairs) == 0 || b.caused(source, text, r, rec.repairs, fix) {
 			return nil
 		}
 		why, _ := refusedAt(r, text)
-		return []infer.Diagnostic{{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Info, Code: CodeSyntax,
+		return []reports.Diagnostic{{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: reports.Info, Code: CodeSyntax,
 			Message: "this may be another syntax error: " + why}}
 	}
 	for range maxRepairs {
@@ -160,7 +160,7 @@ func (c *chartChecker) recover(path string, source []byte, r *infer.NodeRefusal,
 // part is what can be read of source before the byte r refuses it at, for the editor where recover fails, nil for
 // nothing. The text from an open block's current statement on is blanked, and the blocks open there are closed: the
 // innermost one's, and where that cannot be read, as in a `try` without its `catch`, the next one's.
-func (c *chartChecker) part(path string, source []byte, r *infer.NodeRefusal) (*recovered, error) {
+func (c *chartChecker) part(path string, source []byte, r *reports.Refusal) (*recovered, error) {
 	toks := codeTokens(r)
 	frames := openFrames(source, toks, tokenAt(toks, r.Byte)).frames
 	for i, f := range slices.Backward(frames) {
@@ -192,7 +192,7 @@ func (c *chartChecker) part(path string, source []byte, r *infer.NodeRefusal) (*
 
 // past is whether fix got the text past r, the refusal it was made for. The text is refused again at toks[at], in the
 // statement that starts at toks[from], and that is no longer what fix left of the broken one.
-func past(toks []lexer.Token, at, from int, again, r *infer.NodeRefusal, fix repair) bool {
+func past(toks []lexer.Token, at, from int, again, r *reports.Refusal, fix repair) bool {
 	if from < 0 {
 		from = at
 	}
@@ -200,7 +200,7 @@ func past(toks []lexer.Token, at, from int, again, r *infer.NodeRefusal, fix rep
 }
 
 // codeTokens are the tokens of the text r refuses that are code, nil where their bytes are not the file's.
-func codeTokens(r *infer.NodeRefusal) []lexer.Token {
+func codeTokens(r *reports.Refusal) []lexer.Token {
 	f := r.Loaded.File
 	if f == nil || f.Stream == nil || f.Pos != nil {
 		return nil
@@ -333,7 +333,7 @@ func nextLine(src []byte, at int) int {
 // mend is src, which the chart refuses as r says, with one repair. A statement is blanked to the next line indented no
 // deeper than it, or, with wide, to its `;` or the `}` around it. own are the tokens of the file
 // before any repair, and tried the `{` a `}` was written for before.
-func mend(src []byte, r *infer.NodeRefusal, own []lexer.Token, wide bool, tried map[int]bool) (text []byte, fix repair, ok bool) {
+func mend(src []byte, r *reports.Refusal, own []lexer.Token, wide bool, tried map[int]bool) (text []byte, fix repair, ok bool) {
 	toks := codeTokens(r)
 	if len(toks) == 0 {
 		return nil, fix, false
@@ -621,7 +621,7 @@ func blockStart(src []byte, at int) int {
 // closeBlock is src, whose code ends with the last of frames, a block, open, with a `}` written where the indentation
 // says one is missing: before the first statement on a line indented no deeper than that of its `{` that does not close it. Where no
 // line says so, it is where the code ends.
-func closeBlock(src []byte, r *infer.NodeRefusal, toks []lexer.Token, frames []openFrame, tried map[int]bool) ([]byte, repair, bool) {
+func closeBlock(src []byte, r *reports.Refusal, toks []lexer.Token, frames []openFrame, tried map[int]bool) ([]byte, repair, bool) {
 	var lines []int // the token each line of code starts with
 	for i, t := range toks {
 		if i == 0 || lineStart(src, t.Start) >= toks[i-1].End {
@@ -689,7 +689,7 @@ func closedOnLine(src []byte, toks []lexer.Token, open int) bool {
 // room is the byte after the token prev, and before the next, that a `}` may be written over: a space or a line end, but
 // not one that a comment, a here-document or a pod needs, or else prev itself where that is a `;`, which a `}` makes
 // needless. ok is false where there is none.
-func room(src []byte, r *infer.NodeRefusal, prev lexer.Token) (at int, ok bool) {
+func room(src []byte, r *reports.Refusal, prev lexer.Token) (at int, ok bool) {
 	raw := r.Loaded.File.Stream.Raw
 	i, _ := slices.BinarySearchFunc(raw, prev.End, func(t lexer.Token, at int) int { return cmp.Compare(t.Start, at) })
 	for ; i < len(raw); i++ {
@@ -854,7 +854,7 @@ func (b *blanked) add(text []byte, keywords bool) {
 // caused is whether a repair made before fix, which mends r's refusal of text, may be why text is refused: a bracket or a
 // statement had its other part blanked, or what is refused is what that repair left. A bracket without its other part
 // always counts as caused, since any repair before it may have taken that.
-func (b *blanked) caused(source, text []byte, r *infer.NodeRefusal, before []repair, fix repair) bool {
+func (b *blanked) caused(source, text []byte, r *reports.Refusal, before []repair, fix repair) bool {
 	at := r.Byte
 	if slices.ContainsFunc(r.Undeclared, func(name string) bool { return b.imports < at || b.holds(name) }) {
 		return true
@@ -888,24 +888,23 @@ func (b *blanked) holds(text string) bool {
 	return slices.ContainsFunc(namesIn([]byte(text)), func(m [][]byte) bool { return b.names[string(m[2])] })
 }
 
-// without is res less what it says of names that b holds or an import in b may bring.
-func (b *blanked) without(res *infer.NodeFileAnalysis) *infer.NodeFileAnalysis {
-	out, nodes, loaded := *res, *res.NodeAnalysis, *res.Loaded
-	nodes.Undeclared = slices.DeleteFunc(slices.Clone(nodes.Undeclared), func(u infer.Undeclared) bool {
+// without is what res has undeclared and loaded, less the names that b holds and what an import in b may bring.
+func (b *blanked) without(res *analysis) ([]reports.Undeclared, *load.Result) {
+	loaded := *res.Loaded
+	undeclared := slices.DeleteFunc(slices.Clone(res.Undeclared), func(u reports.Undeclared) bool {
 		return b.holds(u.Name) || slices.ContainsFunc(u.From, func(g load.Unread) bool { return g.Reason == reasonBlanked })
 	})
 	loaded.Unread = slices.DeleteFunc(slices.Clone(loaded.Unread), func(u load.Unread) bool {
 		return u.Reason == reasonBlanked || u.Supplied && (b.holds(u.Name) ||
 			slices.ContainsFunc(b.unread, func(g load.Unread) bool { return g.Module == u.Module && g.Pos <= u.Pos }))
 	})
-	out.NodeAnalysis, out.Loaded = &nodes, &loaded
-	return &out
+	return undeclared, &loaded
 }
 
 // trusted is diags, of source repaired, less those that involve a name b holds or something else the blanked text may
 // have changed.
-func (b *blanked) trusted(source []byte, diags []infer.Diagnostic) []infer.Diagnostic {
-	var out []infer.Diagnostic
+func (b *blanked) trusted(source []byte, diags []reports.Diagnostic) []reports.Diagnostic {
+	var out []reports.Diagnostic
 	for _, d := range diags {
 		at := int(d.StartByte)
 		if at >= b.from {

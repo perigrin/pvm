@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"tamarou.com/pvm/internal/infer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // openBroken opens text and is what is published for it, last.
@@ -219,7 +219,7 @@ func TestBlankedTextKeepsAnswers(t *testing.T) {
 
 	k.replace("my $num", "# more\n\nmy $num")
 	assert.Equal(t, outline, k.outline(), "%all is still listed")
-	assert.True(t, slices.IsSortedFunc(k.h.server.Outline(keptURI), func(a, b infer.Symbol) int { return int(a.StartByte) - int(b.StartByte) }), "in its place")
+	assert.True(t, slices.IsSortedFunc(k.h.server.Outline(keptURI), func(a, b Symbol) int { return int(a.StartByte) - int(b.StartByte) }), "in its place")
 	assert.Equal(t, "Int", k.hover("$num,"))
 	assert.Equal(t, "$num", k.definition("$num,"))
 	assert.Equal(t, "Str", k.hover("$str;"), "control: past the statement the version that is broken answers")
@@ -465,9 +465,9 @@ func slowRest(t *testing.T, rest func(ctx context.Context) (*document, error)) *
 	whole := r.s.compute
 	r.s.compute = func(ctx context.Context, uri string, text []byte) (*document, error) {
 		if text[0] == '!' {
-			return nil, &refusedError{[]infer.Diagnostic{{Message: "broken"}}, func(*document) (*document, error) { return rest(ctx) },
+			return nil, &refusedError{[]reports.Diagnostic{{Message: "broken"}}, func(*document) (*document, error) { return rest(ctx) },
 				func() (*document, error) {
-					return &document{analysis: &infer.NodeFileAnalysis{}, rec: &recovered{part: true}}, nil
+					return &document{analysis: &analysis{}, rec: &recovered{part: true}}, nil
 				}}
 		}
 		return whole(ctx, uri, text)
@@ -515,7 +515,7 @@ func TestFirstErrorWaitsForThePause(t *testing.T) {
 	r := slowRest(t, func(context.Context) (*document, error) {
 		close(reading)
 		<-proceed
-		return &document{analysis: &infer.NodeFileAnalysis{}}, nil
+		return &document{analysis: &analysis{}}, nil
 	})
 	r.s.open(ownedURI, 1, []byte("v1"))
 	assert.Equal(t, 1, r.next(t).version)
@@ -652,7 +652,7 @@ func TestRequestWaitsForTheParse(t *testing.T) {
 // TestLatePartIsNotServed: the part before the error that is read after the recovery ended changes nothing.
 func TestLatePartIsNotServed(t *testing.T) {
 	r := slowRest(t, func(context.Context) (*document, error) {
-		return &document{analysis: &infer.NodeFileAnalysis{}, rec: &recovered{}}, nil
+		return &document{analysis: &analysis{}, rec: &recovered{}}, nil
 	})
 	r.s.open(ownedURI, 1, []byte("!1"))
 	require.False(t, r.s.snapshot(ownedURI).rec.part)
@@ -707,7 +707,7 @@ func TestOneRecoveryAtATime(t *testing.T) {
 		reading <- struct{}{}
 		<-proceed
 		running.Add(-1)
-		return &document{analysis: &infer.NodeFileAnalysis{}}, nil
+		return &document{analysis: &analysis{}}, nil
 	})
 	n := cap(parseSlots) + 2
 	for i := range n {

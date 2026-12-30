@@ -16,8 +16,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"tamarou.com/pvm/internal/infer"
 )
 
 // fakeClock fires its timers only when a test advances it. A fired timer's
@@ -109,7 +107,7 @@ func newRig(t *testing.T, compute func(ctx context.Context, text string) error) 
 				return nil, err
 			}
 		}
-		return &document{analysis: &infer.NodeFileAnalysis{}}, nil
+		return &document{analysis: &analysis{}}, nil
 	}
 	r.s.publish = func(doc *document, err error) { r.pub <- publication{doc.version, err} }
 	t.Cleanup(r.s.Shutdown)
@@ -486,7 +484,7 @@ func TestShutdownWithParseInFlight(t *testing.T) {
 		defer close(left)
 		close(entered)
 		<-gate // never polls ctx, the worst case
-		return &document{analysis: &infer.NodeFileAnalysis{}}, nil
+		return &document{analysis: &analysis{}}, nil
 	}
 	h.server.open(ownedURI, 1, []byte("my $x;\n"))
 	await(t, entered, "the parse starts")
@@ -522,7 +520,7 @@ func TestReopenPublishesNoStaleDiagnostics(t *testing.T) {
 		if string(text) == "v1" {
 			<-gate
 		}
-		return &document{analysis: &infer.NodeFileAnalysis{}}, nil
+		return &document{analysis: &analysis{}}, nil
 	}
 	var mu sync.Mutex
 	var order []int

@@ -12,8 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/types"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // handler dispatches incoming JSON-RPC messages to the appropriate LSP method
@@ -170,7 +169,7 @@ func (h *handler) published(doc *document, err error) {
 		case refused.rest == nil: // otherwise what is read of the rest is published next
 			first.Message += uncheckedRest
 		}
-		diags := byPlace(append([]infer.Diagnostic{first}, merged(refused.diags[:last], doc.diagnostics())...))
+		diags := byPlace(append([]reports.Diagnostic{first}, merged(refused.diags[:last], doc.diagnostics())...))
 		h.publishDiagnostics(doc, lspDiagnostics(doc, diags))
 		return
 	case err != nil:
@@ -185,7 +184,7 @@ func (h *handler) published(doc *document, err error) {
 	h.logINCNote(doc)
 	diags := doc.diagnostics()
 	if doc.rec != nil {
-		diags = byPlace(append([]infer.Diagnostic{doc.rec.first}, diags...))
+		diags = byPlace(append([]reports.Diagnostic{doc.rec.first}, diags...))
 	}
 	h.publishDiagnostics(doc, lspDiagnostics(doc, diags))
 }
@@ -268,17 +267,17 @@ func (h *handler) publishDiagnostics(doc *document, diags []lspDiagnostic) {
 }
 
 // lspDiagnostics is diags, placed in doc's text, as the client reads them.
-func lspDiagnostics(doc *document, diags []infer.Diagnostic) []lspDiagnostic {
+func lspDiagnostics(doc *document, diags []reports.Diagnostic) []lspDiagnostic {
 	text := doc.text
 	lspDiags := make([]lspDiagnostic, 0, len(diags))
 	for _, d := range diags {
 		var severity int
 		switch d.Severity {
-		case infer.Error:
+		case reports.Error:
 			severity = lspSeverityError
-		case infer.Warning:
+		case reports.Warning:
 			severity = lspSeverityWarning
-		case infer.Info:
+		case reports.Info:
 			severity = lspSeverityInformation
 		default:
 			severity = lspSeverityError
@@ -343,7 +342,7 @@ func (h *handler) handleHover(msg *jsonRPCMessage) error {
 	}
 
 	typ, ok := doc.typeAt(doc.text.PositionToByte(params.Position))
-	if !ok || typ == types.Unknown {
+	if !ok || typ == noType {
 		h.transport.sendResponse(msg.ID, nil)
 		return nil
 	}
@@ -351,7 +350,7 @@ func (h *handler) handleHover(msg *jsonRPCMessage) error {
 	h.transport.sendResponse(msg.ID, lspHover{
 		Contents: lspMarkupContent{
 			Kind:  "markdown",
-			Value: fmt.Sprintf("**Type:** `%s`", typ.String()),
+			Value: fmt.Sprintf("**Type:** `%s`", typ),
 		},
 	})
 	return nil
@@ -425,18 +424,16 @@ func (h *handler) handleDocumentSymbol(msg *jsonRPCMessage) error {
 	return nil
 }
 
-// symbolKindForInfer maps an infer.SymbolKind to the corresponding LSP symbol
+// symbolKindForInfer maps an symbolKind to the corresponding LSP symbol
 // kind constant. Unknown kinds fall back to symbolKindVariable.
-func symbolKindForInfer(kind infer.SymbolKind) int {
+func symbolKindForInfer(kind symbolKind) int {
 	switch kind {
-	case infer.SymVariable:
+	case symVariable:
 		return symbolKindVariable
-	case infer.SymSubroutine:
+	case symSubroutine:
 		return symbolKindFunction
-	case infer.SymPackage:
+	case symPackage:
 		return symbolKindModule
-	case infer.SymMethod:
-		return symbolKindMethod
 	default:
 		return symbolKindVariable
 	}

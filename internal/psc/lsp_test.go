@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/psc"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 func TestNewLSPServer(t *testing.T) {
@@ -87,7 +87,7 @@ func blockDiagnosed(t *testing.T, s *psc.LSPServer, dir string) bool {
 	require.NoError(t, s.OpenDocument(uri, []byte(importSource)))
 	body := uint32(strings.Index(importSource, "block 'inner'"))
 	for _, d := range s.Diagnostics(uri) {
-		if d.StartByte >= body && d.Code == infer.CodeTypeMismatch {
+		if d.StartByte >= body && d.Code == reports.CodeTypeMismatch {
 			return true
 		}
 	}
@@ -100,7 +100,7 @@ func blockUnread(t *testing.T, s *psc.LSPServer, dir string) bool {
 	t.Helper()
 	uri := psc.FileURI(filepath.Join(dir, "t.pl"))
 	require.NoError(t, s.OpenDocument(uri, []byte(importSource)))
-	return slices.ContainsFunc(s.Diagnostics(uri), func(d infer.Diagnostic) bool { return d.Code == psc.CodeUnreadImport })
+	return slices.ContainsFunc(s.Diagnostics(uri), func(d reports.Diagnostic) bool { return d.Code == psc.CodeUnreadImport })
 }
 
 // writeBlockModule writes source as My/Block.pm under dir.

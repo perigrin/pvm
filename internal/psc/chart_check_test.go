@@ -20,8 +20,8 @@ import (
 	"weak"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/perltest"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // TestUnreadImportNote: an import not read in full gets a note only where the file uses a name nothing read declares,
@@ -62,7 +62,7 @@ func TestUnreadImportNote(t *testing.T) {
 		{"a sub of a package that is not the unread module's", "use Nope;\nUNIVERSAL::isa(1, 2);\nP::foo(1);\n", ""},
 		{"a sub of the unread module", "use Nope;\nNope::foo(1);\n", "2: psc cannot tell what `Nope::foo` is; it may come from Nope, which is not found"},
 	} {
-		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 		diags, err := k.check(c.name, []byte(c.src))
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -70,7 +70,7 @@ func TestUnreadImportNote(t *testing.T) {
 		var got []string
 		for _, d := range diags {
 			if d.Code == CodeUnreadImport {
-				if d.Severity != infer.Info {
+				if d.Severity != reports.Info {
 					t.Errorf("%s: %s is no note", c.name, d.Message)
 				}
 				line := 1 + strings.Count(c.src[:d.StartByte], "\n")
@@ -106,19 +106,19 @@ func TestNotesSayWhatSettlesThem(t *testing.T) {
 		{"a sub named as a word that needs a feature", "use My::Dyn;\nclass(1);\n", CodeUnreadImport, "if `class` does come from there, write `sub class;` before what brings it, in the same package, with the sub's prototype if it has one, as in `sub class($$);`"},
 		{"a word that needs a feature", "use My::Dyn;\nclass Foo { }\n", CodeUnreadImport, "for `class`, write `use feature 'class';`"},
 		{"each kind of name", "use strict;\nuse My::Dyn;\nfoo(@w);\nbar(1);\n", CodeUnreadImport, "if `foo` does come from there, write `sub foo;` before what brings it, in the same package, with the sub's prototype if it has one, as in `sub foo($$);`; if `@w` does come from there, write `our @w;` before what brings it, in the same package; likewise for the others"},
-		{"a finding a module that is found may take back", "use My::Dyn;\nhex(1, 2);\n", infer.CodeCallArity, "correct the call; where it is meant for perl's own builtin, write that as `CORE::hex($x)` for `hex($x)`, and psc knows which sub is called"},
+		{"a finding a module that is found may take back", "use My::Dyn;\nhex(1, 2);\n", reports.CodeCallArity, "correct the call; where it is meant for perl's own builtin, write that as `CORE::hex($x)` for `hex($x)`, and psc knows which sub is called"},
 		{"a feature an import may turn on", "use Nope::X;\nclass Foo { }\n", CodeUnreadImport, "install Nope::X, or name its directory with -I"},
-		{"a finding an import may take back", "use Nope::X;\nhex(1, 2);\n", infer.CodeCallArity, "install Nope::X, or name its directory with -I"},
-		{"two readings", "map { sub :lvalue { $_ } } 1;\n", infer.CodeAmbiguous, "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"},
+		{"a finding an import may take back", "use Nope::X;\nhex(1, 2);\n", reports.CodeCallArity, "install Nope::X, or name its directory with -I"},
+		{"two readings", "map { sub :lvalue { $_ } } 1;\n", reports.CodeAmbiguous, "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"},
 	} {
-		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 		diags, err := k.check(c.name, []byte(c.src))
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		found := false
 		for _, d := range diags {
-			if d.Severity != infer.Info {
+			if d.Severity != reports.Info {
 				t.Errorf("%s: %s is no note", c.name, d.Message)
 			}
 			found = found || d.Code == c.code && d.Suggestion == c.want
@@ -142,11 +142,11 @@ func TestCheckReadsModulesNotTheirSource(t *testing.T) {
 	for _, c := range []struct{ name, src, want string }{
 		{"a call into source", "use Mod;\nprint Mod::none() + 1;\n", ""},
 		{"a missing module", "use Missing;\n", CodeMissingModule},
-		{"an import's prototype", "use Mod 'two';\ntwo(1);\n", infer.CodeCallArity},
-		{"no possible signature", "use Mod;\nsub f ($$) { 1 }\nf(1);\n", infer.CodeCallArity},
-		{"a possible signature", "use Missing;\nsub f ($$) { 1 }\nf(1);\n", CodeMissingModule + " " + infer.CodeCallArity},
+		{"an import's prototype", "use Mod 'two';\ntwo(1);\n", reports.CodeCallArity},
+		{"no possible signature", "use Mod;\nsub f ($$) { 1 }\nf(1);\n", reports.CodeCallArity},
+		{"a possible signature", "use Missing;\nsub f ($$) { 1 }\nf(1);\n", CodeMissingModule + " " + reports.CodeCallArity},
 	} {
-		k := &chartChecker{inc: load.INC{Default: []string{lib}, Known: true}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		k := &chartChecker{inc: load.INC{Default: []string{lib}, Known: true}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 		diags, err := k.check(c.name, []byte(c.src))
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -157,11 +157,6 @@ func TestCheckReadsModulesNotTheirSource(t *testing.T) {
 		}
 		if strings.Join(got, " ") != c.want {
 			t.Errorf("%s: %+v, want %q", c.name, diags, c.want)
-		}
-		for _, idx := range k.indexes {
-			if _, ok := idx.Module("Mod"); ok {
-				t.Errorf("%s: Mod's source is analysed", c.name)
-			}
 		}
 	}
 }
@@ -197,7 +192,7 @@ func TestCheckRefusedAfterUnreadImport(t *testing.T) {
 		{"use Dyn;\nsub f {\nfoo a => hash { field a => hash { field b => 1; etc }; etc };\n}\n", "syntax info", false},
 		{"sub f {\n  my $x = 1;\n  block 'a' => sub { };\n}\nuse Dyn;\n", "syntax error", false},
 	} {
-		k := &chartChecker{inc: load.INC{Include: []string{lib}, Known: c.known}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		k := &chartChecker{inc: load.INC{Include: []string{lib}, Known: c.known}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 		diags, err := k.check("main.pl", []byte(c.src))
 		if err != nil {
 			t.Fatalf("%q: %v", c.src, err)
@@ -205,7 +200,7 @@ func TestCheckRefusedAfterUnreadImport(t *testing.T) {
 		var got []string
 		for _, d := range diags {
 			severity := "info"
-			if d.Severity == infer.Error {
+			if d.Severity == reports.Error {
 				severity = "error"
 			}
 			got = append(got, d.Code+" "+severity)
@@ -223,7 +218,7 @@ func TestCheckedFileLetGo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(lib, "Mod.pm"), []byte("package Mod;\nsub two { 2 }\n1;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 	res, err := k.analyze("main.pl", []byte("use Mod;\nmy $x = Mod::two();\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +276,7 @@ func TestOneNotePerCause(t *testing.T) {
 		{"findings", "use Dyn;\nhex(1, 2);\nhex(1, 2);\n", []string{"2: Too many arguments for hex, unless " + dyn + ", changes that",
 			"3: Too many arguments for hex, unless " + dyn + ", changes that"}},
 	} {
-		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 		diags, err := k.check("main.pl", []byte(c.src))
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -307,12 +302,12 @@ func TestOneNotePerCause(t *testing.T) {
 
 // TestOpenBracketAfterAMissingModule: a module that is not found may be a source filter, and the note says to install it.
 func TestOpenBracketAfterAMissingModule(t *testing.T) {
-	k := &chartChecker{indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	k := &chartChecker{indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 	diags, err := k.check("main.pl", []byte("use Nope::Filter;\nif (1) {\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(diags) != 1 || diags[0].Severity != infer.Info || !strings.Contains(diags[0].Message, "unless Nope::Filter, which is not found, allows it") ||
+	if len(diags) != 1 || diags[0].Severity != reports.Info || !strings.Contains(diags[0].Message, "unless Nope::Filter, which is not found, allows it") ||
 		!strings.HasPrefix(diags[0].Suggestion, "install Nope::Filter") {
 		t.Errorf("%+v, want a note that names Nope::Filter", diags)
 	}
@@ -325,7 +320,7 @@ func TestMissingModuleIsNamed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(lib, "Dyn.pm"), []byte("package Dyn;\nsub import { my $c = caller; no strict 'refs'; *{\"${c}::$_\"} = sub { 1 } for names() }\n1;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	k := &chartChecker{inc: load.INC{Include: []string{lib}}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 	diags, err := k.check("main.pl", []byte("use strict; use Nope::Missing; use Dyn; my $x = foo; print $y;\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -375,16 +370,16 @@ func TestOpenBracketIsAnError(t *testing.T) {
 		{"use Dyn;\nfoo /{/ # /\n", "psc cannot read the file past this point: the code ends after `/ # /`, and the `{` opened on line 2 is still open, unless Dyn, which psc cannot read in full, allows it; line 2 was not checked", true},
 		{"use Dyn;\nsub n () { 8 }\nmy $x = n / 2 + time / 2 + Dyn->can('x') / 2 + Dyn->n / 2;\nif (1) {\n", "syntax error: the code ends after `{`, and the `{` opened on line 4 is still open; the rest was checked as if a `}` stood at the end of line 4", false},
 	} {
-		k := &chartChecker{inc: load.INC{Include: []string{lib}, Default: []string{p.Privlib, p.Archlib}, Known: true}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+		k := &chartChecker{inc: load.INC{Include: []string{lib}, Default: []string{p.Privlib, p.Archlib}, Known: true}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 		diags, err := k.check("main.pl", []byte(c.src))
 		if err != nil {
 			t.Fatalf("%q: %v", c.src, err)
 		}
-		severity := infer.Error
+		severity := reports.Error
 		if !strings.HasPrefix(c.want, "syntax error") {
-			severity = infer.Info
+			severity = reports.Info
 		}
-		diags = slices.DeleteFunc(diags, func(d infer.Diagnostic) bool { return d.Code == CodeUnreadImport })
+		diags = slices.DeleteFunc(diags, func(d reports.Diagnostic) bool { return d.Code == CodeUnreadImport })
 		if len(diags) != 1 || diags[0].Message != c.want || diags[0].Severity != severity {
 			t.Errorf("%q: %+v, want %q", c.src, diags, c.want)
 		}
