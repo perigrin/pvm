@@ -180,7 +180,7 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 func (op *Op) finds() string {
 	if op.Kind == opTest && op.proves.how == mayCall {
 		return op.proves.name
-	} else if op.Kind == opCall && op.method && op.Index == 0 && op.Name != "->DESTROY" { // which perl calls itself, where there is one
+	} else if op.Kind == opCall && op.method && op.pkg != 0 && op.Index == 0 && op.Name != "->DESTROY" { // that and the `isa` of the operator, which has no package, perl calls itself, where there is one
 		return strings.TrimPrefix(op.Name, "->")
 	}
 	return ""
@@ -329,7 +329,7 @@ func (a *Analysis) judge(o Options) {
 			found[p] = append(found[p], f)
 		}
 		for _, w := range wants {
-			if a.atCalls(w, id) {
+			if a.atCalls(w, id) || a.noValue(w.Operand) {
 				continue
 			}
 			f, ok := r.meets(w, id)
@@ -352,6 +352,21 @@ func (a *Analysis) judge(o Options) {
 			told[at] = len(a.Diagnostics) > n
 		}
 	}
+}
+
+// noValue is whether o is an element of what surely has none, as `$r->{a}` of an array: perl dies there, which is all to say.
+// An object of a `class` has none either.
+func (a *Analysis) noValue(o Operand) bool {
+	if o.kind != resultOf || a.run.ops[o.op].Kind != opPlace {
+		return false
+	}
+	op := &a.run.ops[o.op]
+	wants := a.wantsOfPlace(op)
+	if op.in != 0 || len(wants) == 0 {
+		return false
+	}
+	f, ok := a.run.meets(wants[0], o.op)
+	return ok && (f.certain || f.got&^Object == 0) || a.noValue(op.Args[0])
 }
 
 // leftOut is whether op is in a reading that perl does not take, or in one of several that nothing settles.
@@ -385,7 +400,11 @@ func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 		f = w.judge(t.list.all().Members)
 		f.certain = false
 	} else {
-		f = w.judge(r.scalar(t).Members)
+		got := r.scalar(t).Members
+		if w.kind == resultOf && r.ops[w.op].Kind == opNew && r.ops[w.op].Type.Members&Blessed == 0 { // no code has it yet to bless it
+			got &^= Blessed
+		}
+		f = w.judge(got)
 	}
 	f.at = at
 	return f, f.got != 0

@@ -1009,7 +1009,7 @@ var (
 	readers = strings.Split("X + 1;2 - X;X * 2;X / 2;X % 3;X ** 2;-X;X . 'a';'a' . X;\"a X\";X x 2;'' x X;X == 1;1 < X;X <=> 2;X eq 'a';'b' lt X;X cmp 'a';"+
 		"X =~ /a/;lc(X);uc X;length(X);ord(X);chr(X);abs(X);int(X);sqrt(X);substr(X, 0, 1);substr('abc', X);index(X, 'a');index('a', X);join(X, 1, 2);sprintf('%s', 1), X . '';"+
 		"sprintf('%d', X);$h{X};$a[X];X->[0];X->{a};X->();@{X};%{X};${X};scalar(@{X});my @m = X .. -9e18;my @m = @{X};my %m = %{X};hex(X);oct(X);ucfirst(X);quotemeta(X);"+
-		"reverse(X) . '';X ? 1 : 2;!X;defined(X);ref(X);X // 1;X || 1;X & 1;X << 1;~X;my $y = X;X + 0;'' . X;0 + X;X . '';sin(X);pack('N', X);unpack('a', X);vec(X, 0, 1);splice(@a, X);exists &{X};defined &{X};my %y = (X, 1);my $y = {1, 2, X, 1};my %y = ($h{z} ? (1, 2) : (), X, 1);my %y = (1, X);bless([])->X;X->foo;X->isa('A');bless([], 'A')->foo(X)", ";")
+		"reverse(X) . '';X ? 1 : 2;!X;defined(X);ref(X);X // 1;X || 1;X & 1;X << 1;~X;my $y = X;X + 0;'' . X;0 + X;X . '';sin(X);pack('N', X);unpack('a', X);vec(X, 0, 1);splice(@a, X);exists &{X};defined &{X};my %y = (X, 1);my $y = {1, 2, X, 1};my %y = ($h{z} ? (1, 2) : (), X, 1);my %y = (1, X);bless([])->X;X->foo;X->isa('A');bless([], 'A')->foo(X);X isa A", ";")
 	callForms = []string{
 		"my $x = V; R{$x};",
 		"R{V};",
@@ -1082,7 +1082,7 @@ func TestReportsAgainstPerl(t *testing.T) {
 	}
 	missed := map[string]int{}
 	for from := 0; from < len(lines); from += 100 {
-		src := "use strict; use warnings; no warnings qw(once void recursion);\n" + strings.Join(lines[from:min(from+100, len(lines))], "\n") + "\n"
+		src := "use strict; use warnings; use feature 'isa'; no warnings qw(once void recursion);\n" + strings.Join(lines[from:min(from+100, len(lines))], "\n") + "\n"
 		a, err := Analyze("program.pl", []byte(src), cache, load.INC{})
 		if err != nil || a.GaveUp() {
 			t.Errorf("%v, gave up %v:\n%s", err, a != nil, src)

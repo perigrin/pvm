@@ -79,6 +79,7 @@ type lowerer struct {
 	between     bool             // a FETCH or a DESTROY may run right after a write
 	followsTies bool             // each `tie` in the file is of a scalar by its name
 	destroys    bool             // whether the file may have a sub that perl calls as an object goes
+	entered     map[string]bool  // of these, those whose code is met, and not only their names in a string
 	wideIn      map[string]bool  // and those that code which is not read may put subs in
 	subIn       string           // the full name of the sub around, or ""
 	callsIn     []packageCall    // of functions by their names
@@ -159,7 +160,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l := &lowerer{Program: &Program{halt: h, most: maxPlaces, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, maybeSubs: map[varID]bool{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, entered: map[string]bool{}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, maybeSubs: map[varID]bool{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
@@ -301,8 +302,15 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
 	l.unseen = l.unseen || l.strangers || l.globs || len(untrusted) > 0 // that text may have classes
 	for _, c := range l.callsIn {                                       // a module's function that is called for nothing but what it does, by the package itself, may give it subs
-		if op := &l.ops[c.op]; len(l.Program.vars[op.code].codes) == 0 && (op.declares == nil || op.Context == VoidContext && c.itself) {
+		if op := &l.ops[c.op]; l.foreign(op) && (op.declares == nil && !op.method || op.Context == VoidContext && c.itself) {
 			l.wideIn[c.pkg] = true
+		}
+	}
+	for i := range l.ops { // what is called with the name of a class may give it subs, as a mock does
+		if op := &l.ops[i]; op.Kind == opCall && op.declares == nil && l.foreign(op) {
+			for _, a := range op.Args[btoi(op.method):] {
+				l.handsClass(a)
+			}
 		}
 	}
 	for name := range l.wideIn {
@@ -311,6 +319,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.wide = l.wide || l.anyClass
 	for _, v := range l.classes {
 		c := l.Program.vars[v].class
+		c.here = c.here && (l.entered[c.name] || c.name == "main")
 		l.wide = l.wide || c.asked && !c.here && c.isa == 0
 	}
 	for _, d := range l.loaded.Decls {
@@ -375,9 +384,9 @@ var (
 	// aClass, after `import`, is what `import My::Module "floor"` imports from as the program runs.
 	aClass = regexp.MustCompile(`^\s+[\w:]*[A-Z]`)
 	// subHead has what may be the prototype of a sub. A comment in it makes it another.
-	subHead = regexp.MustCompile(`^\s+[\w:]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
+	subHead = regexp.MustCompile(`^\s+[\w:\p{L}\p{N}]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
 	blank   = regexp.MustCompile(`\s+`)
-	subName = regexp.MustCompile(`^\s+([\w:]+)`)
+	subName = regexp.MustCompile(`^\s+([\w:\p{L}\p{N}]+)`)
 	// callsAny is the call of a method whose name is worked out, and may be that of an import.
 	callsAny = regexp.MustCompile(`->(?:\s|#.*\n)*\$[\w{$]`)
 	// arrowBefore is the arrow of a method call, with what may stand before the name.
@@ -1162,11 +1171,11 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		}
 	case "bare_statement_null":
 	case "bare_statement_package_declaration", "bare_statement_class_declaration":
-		l.pkg = l.text(k[1])
+		l.enter(l.text(k[1]))
 		l.byKeyword(n)
 	case "bare_statement_package_definition", "bare_statement_class_definition":
 		scope, pkg := l.scope, l.pkg
-		l.pkg = l.text(k[1])
+		l.enter(l.text(k[1]))
 		l.byKeyword(n)
 		in := k[len(k)-2]
 		l.scoped(n, func() Operand { return l.statements(in, k[len(k)-4].Span().End, k[len(k)-1].Span().Start, ctx, value) })
@@ -1771,6 +1780,10 @@ func (l *lowerer) sub(n node, named bool) varID {
 			} else {
 				code = l.codeNamed(name)
 			}
+			if code == 0 { // the name is not followed, and the class has it
+				full := qualify(colons(name), l.pkg)
+				l.wideIn[full[:strings.LastIndex(full, "::")]] = true
+			}
 			l.met = append(l.met, name[strings.LastIndex(name, ":")+1:])
 			break
 		}
@@ -2108,6 +2121,34 @@ func leaves(n node) []node {
 		out = append(out, leaves(c)...)
 	}
 	return out
+}
+
+// enter is that the text goes on in package pkg.
+func (l *lowerer) enter(pkg string) {
+	l.pkg = pkg
+	l.entered[pkg] = true
+}
+
+// foreign is whether op calls code that is not in the file, or may.
+func (l *lowerer) foreign(op *Op) bool {
+	if name := bareName(strings.TrimPrefix(op.Name, "->")); op.method {
+		return op.Index == 0 && !l.subs[name] && (perlsMethods[name] == 0 || name == "import" && l.otherClass(op.Args[0]))
+	}
+	return op.Index == 0 && len(l.Program.vars[op.code].codes) == 0
+}
+
+// otherClass is whether o is the name of a class that is not in the file.
+func (l *lowerer) otherClass(o Operand) bool { return o.kind == literal && !l.packages[o.fixed.text] }
+
+// handsClass notes that o, which code that is not in the file is given, may be the name of a class of the file, or lead to it.
+func (l *lowerer) handsClass(o Operand) {
+	if o.kind == literal && l.packages[o.fixed.text] {
+		l.wideIn[o.fixed.text] = true
+	} else if o.kind == resultOf && slices.Contains([]Kind{opList, opNew, opFill}, l.ops[o.op].Kind) {
+		for _, a := range l.ops[o.op].Args {
+			l.handsClass(a)
+		}
+	}
 }
 
 // packageCall is a call op of a function in pkg; itself is whether that is outside of any sub.

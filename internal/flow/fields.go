@@ -30,8 +30,8 @@ type field struct {
 
 var (
 	isAdjust  = regexp.MustCompile(`^ADJUST\b`)
-	isaOf     = regexp.MustCompile(`\bisa\(\s*([\w:]+)`)
-	asksField = regexp.MustCompile(`\b(param|reader|writer)\b(?:\(\s*(\w*)\s*\))?`)
+	isaOf     = regexp.MustCompile(`\bisa\(\s*([\w:\p{L}\p{N}]+)`)
+	asksField = regexp.MustCompile(`\b(param|reader|writer)\b(?:\(\s*([\w\p{L}\p{N}]*)\s*\))?`)
 	useClass  = regexp.MustCompile(`^\s+(?:feature|experimental)\b[^;]*\bclass\b`)
 )
 

@@ -860,6 +860,8 @@ func (l *lowerer) callee(n node) (code varID, x Operand) {
 	return 0, l.expr(at, ScalarContext)
 }
 
+var followedName = regexp.MustCompile(`^[\w:]+$`)
+
 // ampersand lowers a call of what of, `&f`, names.
 func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
 	jump := is(n, "term ::= LOOPEX term")
@@ -875,7 +877,11 @@ func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
 		}
 	}
 	y := l.run(n, code, x, args, ctx)
-	l.ops[y.op].shaped, l.ops[y.op].asCode = true, !jump // it passes the prototype by
+	op := &l.ops[y.op]
+	op.shaped, op.asCode = true, !jump // it passes the prototype by
+	if at := followedName.FindString(strings.TrimPrefix(l.text(of), "&")); code != 0 && at != "" && !jump && !l.quiet {
+		op.Name, op.declares = at, l.declares(at, ctx)
+	}
 	return y
 }
 
@@ -2406,7 +2412,8 @@ func (l *lowerer) call(n node, args []Operand, ctx Context, name string) Operand
 		pkg := l.newClass(l.pkg)
 		op.Name, op.method, op.pkg, op.within, op.declares = name, true, pkg, l.subIn, l.ofHandles(name[len("->"):], ctx)
 		l.comesBack(x.op)
-	} else if code != 0 && !l.quiet {
+	}
+	if (code != 0 || method && l.otherClass(args[0])) && !l.quiet {
 		l.callsIn = append(l.callsIn, packageCall{x.op, l.pkg, l.subIn == ""})
 	}
 	return x
