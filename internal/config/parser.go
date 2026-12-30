@@ -5,6 +5,7 @@ package config
 
 import (
 	"bytes"
+	stderrors "errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -125,7 +126,14 @@ func ParseBytesWithAdvancedOptions(data []byte, source string, options ParseOpti
 				warnings = append(warnings, fmt.Sprintf("Unknown fields detected: %s", err.Error()))
 			}
 		} else {
-			// All other parsing errors are still fatal
+			// All other parsing errors are still fatal, and its line names the setting
+			var decode *toml.DecodeError
+			if stderrors.As(err, &decode) {
+				row, _ := decode.Position()
+				if lines := strings.Split(string(data), "\n"); row > 0 && row <= len(lines) {
+					err = fmt.Errorf("line %d, `%s`: %w", row, strings.TrimSpace(lines[row-1]), err)
+				}
+			}
 			return nil, errors.NewConfigError("003",
 				"Failed to parse TOML configuration", err).
 				WithLocation(source)
@@ -358,6 +366,10 @@ func mergePSCConfig(target, source *PSCConfig) {
 			target.LSP = &PSCLSPConfig{}
 		}
 		mergePSCLSPConfig(target.LSP, source.LSP)
+	}
+
+	if source.Fmt != nil && source.Fmt.LineLength != nil {
+		target.Fmt = source.Fmt
 	}
 }
 
