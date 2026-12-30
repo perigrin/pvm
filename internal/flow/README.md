@@ -297,7 +297,8 @@ or a module, and runs the tests. It takes some dozens of files of `T1_CORPUS` an
 `PVM_FLOW_FILES` lists. The corpora are their tests' own, so run it where they may write and start what they like.
 
 `TestLessCertainIsNotNarrower` needs no perl: it changes a program so that it may do one thing more, and no type may
-get narrower by that. It finds rules that are not monotone.
+get narrower by that. It finds rules that are not monotone. Only where the change has a sub called that nothing called
+before, which is given anything then, may the types be narrower.
 
 ## Not done yet
 
@@ -335,7 +336,8 @@ These are lowered, and have a wide type:
 - where the file calls `overload->import` in any form, each class may have any overload;
 - in a file with a `BEGIN` block, a sub may stand in the place of any builtin that gives way to one, and of any constant
   sub, if the file anywhere writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
-  if it calls a method by such a name (`M->$m`), asks `can` for one, or names an `import`. A glob with its name in the text
+  if it calls a method by such a name (`M->$m`), asks `can` for one, takes a sub by one (`\&{"M::$n"}`), or names an `import`
+  or an `export`; and if it evaluates a text that is not known, or that has a `use`. A glob with its name in the text
   (`*main::time`, `*{"main::time"}`) opens that one name. Which sub `BEGIN` calls, and how, is not asked: there are too many
   ways to come to code. A glob that is only read (`${*$fh}{x}`, `*$fh{IO}`) is none of these. After a glob by a worked-out
   name, a class that is named by a bare word (`F->new`) may be a call of a sub with that name;
@@ -409,15 +411,18 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. The same
   holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
 - a builtin is taken for perl's own where code that runs as the file is compiled, but in no `BEGIN` block, puts a sub in its
-  place by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`, or in a
+  place by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`; in the
+  `import` of a package of the same file, as in `use lib do { $INC{'Own.pm'} = 1; () }; use Own;`; or in a
   handler of attributes (`MODIFY_CODE_ATTRIBUTES`). To count each `use` whose arguments may call a sub of the file as a
   `BEGIN` block made some 3,650 more operations of perl's library the widest type;
 - nor is it seen where the reference to the glob comes from a module (`my $r = Symbol::qualify_to_ref('time', 'main');
   $$r = sub {...}`), or where the entry of a package is given a glob that has an import
-  (`BEGIN { $main::{time} = *Z::foo }`): to look for each use of such an entry cost some 370 operations;
+  (`BEGIN { $main::{time} = *Z::foo }`) or, in the place of a sub of the file, a sub (`BEGIN { $main::{c} = \&Z::zz }`): to look for each use of such an entry cost some 370 operations;
 - a sub of the file that is replaced through another name for its glob, as in `$_ = sub { [] } for *main::c;`, in a `map`, or
   by `$_[0]` in a sub that is given `*main::c`, keeps its own body. To take each glob that is used as a value for one that
   is written loses what `my $g = *f; $g->()` gives;
+- where a `BEGIN` block calls a sub by a name in a variable without `strict` (`my $n = "M::im" . "port"; $n->('M', 'time')`):
+  it looks like the call of any code. Nor is a text seen that a substitution with `ee` runs there;
 - a warning that perl gives of itself, as of `1 + undef`, is not seen to write to the variable that STDERR was opened to;
 - `$p += 1` where `$p` is a sub that was blessed, with a `nomethod` that writes to `$_[0]`: perl copies the object by it
   first, and what that writes is not seen;

@@ -325,8 +325,12 @@ gets to that code. Counted over 1,454 files of perl's library, with 570,647 oper
 | rule | operations that became the widest type | files |
 |---|---|---|
 | for the builtins alone, by the few spellings of a glob that were known before | 725 | 9 |
-| as it is: every spelling, a glob by its plain name, the constant subs and an `import` in any form | 1,270, and 39 fewer in 2 files | 32 |
+| every spelling, a glob by its plain name, the constant subs and an `import` in any form | 1,270, and 39 fewer in 2 files | 32 |
+| as it is: also an `eval` of a text that is not known or has a `use`, and an `export` | 2,120 more, and 4 fewer in one file | 33 |
 
 The globs by their plain names are 8 of these. `Pod/Simple.pm` has the most, 203, then `ExtUtils/MakeMaker.pm`, 179, and
 `Pod/Simple/Search.pm`, 152. In the seven files that were read for this, the `BEGIN` block does not get to the glob, so the
 types lost there could come back with a rule that follows what the block calls.
+
+Of the 2,120, some 1,920 come from a text that is not known, and of these some 350 from `$VERSION = eval $VERSION`, which many
+modules have. A rule that knows what is in the variable could give those back.

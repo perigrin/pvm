@@ -346,6 +346,9 @@ func TestLimitIsNotNarrower(t *testing.T) {
 			return // of random ones some do not parse
 		}
 		wider := func(i, at int, how string, a *Analysis) {
+			if len(a.run.uncalled) < len(free.run.uncalled) {
+				return // a sub that nothing calls is given anything, and here something may call it
+			}
 			if want, got := free.Type(i), a.Type(at); !within(want, got) {
 				t.Errorf("%s, %s, no more than %d places: %s is %s, and %s without the limit\n%s", name, how, most, questions[i].Expr, got, want, src)
 			}
@@ -419,6 +422,9 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 			made++
 			if !maps.EqualFunc(a.run.twice, b.run.twice, func(x, y []span) bool { return len(x) == len(y) }) {
 				continue // where a test splits a statement that changes a variable twice, the order of the changes is known
+			}
+			if len(b.run.uncalled) < len(a.run.uncalled) {
+				continue // a sub that nothing calls is given anything, and now something may call it
 			}
 			for k, q := range questions {
 				if !within(a.Type(k), b.Type(k)) {
