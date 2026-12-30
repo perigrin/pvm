@@ -219,8 +219,10 @@ type edge struct {
 	arm  uint8
 }
 
-// strays is the arm by which a call leaves a loop around it.
-const strays = 2
+const (
+	strays   = 2 // the arm by which a call leaves a loop around it
+	survives = 3 // and by which a `die` comes back, where code that is not read may have put another sub in its place
+)
 
 // body is the program's file or one sub. named is whether it may be called before the code around it has run.
 type body struct {

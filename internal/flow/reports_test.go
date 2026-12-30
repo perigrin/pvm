@@ -208,6 +208,11 @@ func TestReports(t *testing.T) {
 		{`my $h = {a => undef}; $h->{a} = 1 if @ARGV; my $x = "$h->{a}";`, `info $h->{a}: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, "", plain}, // a match that ran before says which group it has, mostly
 		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, `info $2: part of a string: expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, Options{WarnPossibleUndef: true}},
+		// nor is what only code that is not read may bring about
+		{`BEGIN { use_ok('X') } my $c = shift; my $x; if ($c) { $x = 1 } else { die 'no' } my $y = "$x";`, "", plain},
+		{`BEGIN { use_ok('X') } my $c = shift; my $x; if ($c) { $x = 1 } my $y = "$x";`, `info $x: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
+		{`my $f; { g(); $f = sub { 1 } } $f->();`, "", plain},
+		{`use Test::More; my $f; SKIP: { skip "a", 1 if @ARGV; $f = "x" } my $y = "$f";`, `info $f: part of a string: expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, plain},
 		{`use constant PI => 4 * atan2(1, 1); my $x = 1 + PI;`, "", plain},
 		{`my $x = @ARGV ? undef : 'a'; my $n = ord chop($x .= 'ab');`, "", plain},
 		{`use Not::There; my $c = shift; my $x; $x = Not::There::f() if $c; my $y = $x + 1;`, "", plain}, // nothing is known of the rest

@@ -2748,6 +2748,11 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 		op := &l.ops[called.op]
 		op.names.part = name == "substr" || name == "vec" || name == "pos"
 		op.Name, op.wants = name, wantedOf(coreSubs().Signatures[name], len(x))
+		if slices.ContainsFunc(coreSubs().Signatures[name], ends) {
+			on := l.newBlock()
+			l.edge(on, called.op, survives)
+			l.start(on)
+		}
 		return called
 	}
 	name = strings.TrimPrefix(name, "CORE::")

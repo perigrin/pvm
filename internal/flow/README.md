@@ -214,7 +214,10 @@ given it a value. A string that is proven to be no number is told of where a num
 known with `--warn-possible-mismatch` only, also at a call. That is the orchestrator's call of 2026-12-30, not perigrin's,
 and departs from the specification, by which a call is told without being asked: perl warns by the text, of which the type
 has no proof, and over 8,183 files all 4 such reports were false. No program in `testdata/programs.md` asks for one without
-the option. Of an undef on one path a note is made where the rest of the type is known. What a
+the option. Of an undef on one path a note is made where the rest of the type is known, and only by a way that the program
+itself shows (`told` in `why.go`): not by an element that is one of several, not by `$1`, and not by what only code that is
+not read may do, as a `last` out of the block or another sub in the place of `die`. With `--warn-possible-undef` all are
+said. What a
 method is called on is no argument: what is wrong with it is said where the sub reads it, and the arguments are counted
 after it. `lacking` in `arity.go` has the calls of a method that no class of the object has, or not each. Four of the 37
 programs in `testdata/programs.md` that ask for a report do not have it. Three wait for the new reports of the plan: `a
@@ -237,6 +240,9 @@ Known gaps, where perl complains, or a value goes astray, and nothing is said:
 - a method called on `""` or on a false value, by a name in a variable (`$o->$m`), or on the name of a class that is not in the file;
 - a `method` of a `class` that is given another number of arguments is told in the words of perl 5.42, which does not count
   the object. perl 5.44 does: "got 1; expected 2" for "got 0; expected 1";
+- `$1` after a match that may have failed, or a group that it may pass over, without `--warn-possible-undef`: 97 such
+  notes over perl's files and PerlOnJava's were looked into, and close to half were false, as what the program did since
+  tells which group matched;
 - `$_` that no `for`, `map` or `grep` gives its value, as in `while (<STDIN>) { f($_) }`: it has any value, even right after
   the write, and so nothing is said of it (`internal/infer` says nothing there either);
 - an operator after a bare name that nothing declares, `is +$x`: perl may read an argument there.
@@ -487,6 +493,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   is written loses what `my $g = *f; $g->()` gives;
 - where a `BEGIN` block calls a sub by a name in a variable without `strict` (`my $n = "M::im" . "port"; $n->('M', 'time')`):
   it looks like the call of any code. Nor is a text seen that a substitution with `ee` runs there;
+- nor is an `import` seen that a `BEGIN` block finds by a name that is put together
+  (`BEGIN { UNIVERSAL::can('Time::HiRes', 'im' . 'port')->(...) }`), nor a sub that a text puts into the entry of a package
+  (`BEGIN { eval q($main::{c} = sub { [] }) }`);
 - a warning that perl gives of itself, as of `1 + undef`, is not seen to write to the variable that STDERR was opened to;
 - `$p += 1` where `$p` is a sub that was blessed, with a `nomethod` that writes to `$_[0]`: perl copies the object by it
   first, and what that writes is not seen;

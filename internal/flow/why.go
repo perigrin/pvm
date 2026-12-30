@@ -41,7 +41,8 @@ type position struct {
 // trace is a position, and the members that are looked for there.
 type trace struct {
 	position
-	of Members
+	of   Members
+	told bool
 }
 
 // traced is where these came from: causes, and what else is to be looked at. Many reports ask for the same.
@@ -69,6 +70,7 @@ type lookBack struct {
 	to    factID
 	given Type
 	tells func(factID) // called with each fact that is given anything
+	told  bool         // see why
 }
 
 func (b *lookBack) has(m Members) bool { return m&b.of != 0 }
@@ -125,7 +127,8 @@ const maxCauses = 2000
 
 // why is where the members of that operand o has for operation at came from, in the order of the file. If told, only what
 // a program that takes that path is sure to read: no element that is one of several, of which another may be read, and no
-// group, whose match is mostly known to have been made by what the program did since.
+// group, whose match is mostly known to have been made by what the program did since; and nothing by a way that is there
+// only because code that is not read may leave a loop or have replaced `die`.
 func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
@@ -136,7 +139,7 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 	r.typeOf(o, at) // so that what it reads is worked out
 	steps := r.steps
 	r.steps = 0
-	b := &lookBack{of: of, to: none}
+	b := &lookBack{of: of, to: none, told: told}
 	r.back = b
 	defer func() { r.back, r.now, r.steps = nil, none, steps }()
 	if r.givers == nil {
@@ -160,7 +163,7 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 		if q := r.facts[p.fact].question; told && (q.about == heldFact && q.a <= int32(anyKey) || r.vars[q.v].group > 0) {
 			continue
 		}
-		x, ok := r.traced[trace{p, of}]
+		x, ok := r.traced[trace{p, of, told}]
 		if !ok {
 			r.halt.step()
 			for _, f := range append([]factID{p.fact}, r.givers[p.fact]...) {
@@ -174,7 +177,7 @@ func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
 				}
 				x.from = append(x.from, from...)
 			}
-			r.traced[trace{p, of}] = x
+			r.traced[trace{p, of, told}] = x
 		}
 		out, todo = append(out, x.causes...), append(todo, x.from...)
 	}

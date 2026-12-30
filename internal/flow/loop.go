@@ -442,6 +442,20 @@ func (r *run) taken(e edge) bool {
 	if !r.reached(e.from) {
 		return false
 	}
+	told := r.back != nil && r.back.told
+	if told {
+		for at := e; ; at = r.blocks[at.from].preds[0] { // it was reached, so this comes to an end
+			if at.arm == survives || at.arm == strays && at.test == none {
+				return false
+			}
+			if len(r.blocks[at.from].preds) != 1 {
+				break
+			}
+		}
+	}
+	if e.arm == survives {
+		return true
+	}
 	if e.test == none {
 		return true
 	}
@@ -449,7 +463,7 @@ func (r *run) taken(e edge) bool {
 	switch op.Kind {
 	case opCall:
 		if e.arm == strays {
-			return r.Program.strays || op.ends() || r.ranBy(e.test, op).has(0)
+			return op.ends() || !told && (r.Program.strays || r.ranBy(e.test, op).has(0))
 		}
 		return !r.result(e.test).none()
 	case opFailed:
