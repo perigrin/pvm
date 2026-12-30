@@ -1570,7 +1570,7 @@ func newPVXCommand() *cobra.Command {
 	// Customize as shell alias
 	pvxCmd.Use = "pvx"
 	pvxCmd.Short = "Perl Version eXecutor (shell alias for 'pvm run')"
-	pvxCmd.Long = "Executes Perl code in isolated environments. This is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
+	pvxCmd.Long += "\n\nThis is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
 
 	// Add version subcommand
 	pvxCmd.AddCommand(newComponentVersionCommand("pvx"))
@@ -2629,7 +2629,6 @@ func newRunCommand() *cobra.Command {
 	// Customize for integration with PVM
 	pvxCmd.Use = "run"
 	pvxCmd.Short = "Execute Perl code"
-	pvxCmd.Long = "Execute Perl code in isolated environments"
 
 	return pvxCmd
 }
@@ -3801,7 +3800,7 @@ func newHelpOnlyPVXCommand() *cobra.Command {
 	pvxCmd.Use = "pvx"
 	pvxCmd.Hidden = true
 	pvxCmd.Short = "Perl Version eXecutor (shell alias for 'pvm run')"
-	pvxCmd.Long = "Executes Perl code in isolated environments. This is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
+	pvxCmd.Long += "\n\nThis is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
 
 	// Add custom help function with Fang styling
 	setupStyledHelp(pvxCmd, "PVX")
