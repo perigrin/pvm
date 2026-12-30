@@ -451,19 +451,19 @@ asked at each part of the path, of the part before it, and more than once. These
 about fifty constructs, and fails where the work grows by a factor for each time.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
-5.42.0's library that parse (29 December 2026, commit 25a7477e9, one CPU, the fastest of three passes and of 45 for a
+5.42.0's library that parse (30 December 2026, commit 9ee9a34ec, one CPU, the fastest of three passes and of 45 for a
 file that takes less than 2 ms; other work ran on the machine):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|
-| all files | 11.8 s | 11.3 s | 1.04 |
-| median file | 0.128 ms | 0.117 ms | 1.09 |
-| slowest file of each | 772 ms (`Pod/Simple/BlackBox.pm`) | 1,432 ms (`unicore/TestNorm.pl`) | 0.54 |
-| `Pod/Simple/BlackBox.pm` | 772 ms | 83 ms | 9.3 |
-| `ExtUtils/MM_Unix.pm` | 488 ms | 105 ms | 4.6 |
+| all files | 9.7 s | 9.1 s | 1.07 |
+| median file | 0.123 ms | 0.090 ms | 1.36 |
+| slowest file of each | 530 ms (`Pod/Simple/BlackBox.pm`) | 1,407 ms (`unicore/TestNorm.pl`) | 0.38 |
+| `Pod/Simple/BlackBox.pm` | 530 ms | 81 ms | 6.5 |
+| `ExtUtils/MM_Unix.pm` | 437 ms | 101 ms | 4.3 |
 
 The first three are to be at most 1.5, as [the design](../../docs/plans/2026-12-28-flow-analysis-design.md) has it: in
-total, for the median file and for the slowest. The median is the one that is near: shorter runs gave 1.35 and 1.45.
+total, for the median file and for the slowest. The median is the one that is near: other runs gave between 1.09 and 1.45.
 
 Single files are over it against themselves, the last two by far. That is a known limit: in `BlackBox.pm` each fact is
 worked out about five times, because the places that a value may lead to arrive a few at a time, and each time all that
