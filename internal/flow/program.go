@@ -469,7 +469,7 @@ func (p *Program) finish() {
 		op := &p.ops[i]
 		calledEarly = calledEarly || op.Kind == opCall && p.bodies[p.blocks[op.block].body].early
 		if op.Kind != opTurn { // a turn gives its variable another place, and writes nothing to that
-			op.writes = p.aliases(op.writes)
+			op.writes, _ = p.aliases(op.writes)
 		}
 		if op.writesTo() {
 			for _, ref := range p.operand(op.Args[0]).refs {
@@ -758,13 +758,14 @@ func (p *Program) mayBeAny(s stands) bool {
 
 // allNames is s with what the loop variables in it stand for.
 func (p *Program) allNames(s stands) stands {
-	s.vars, s.taken, s.refs = p.aliases(s.vars), slices.Clip(s.taken), slices.Clip(s.refs)
+	vars, through := p.aliases(s.vars)
+	s.vars, s.taken, s.refs = vars, slices.Clip(s.taken), slices.Clip(s.refs)
 	own := len(s.refs)
-	for _, v := range s.vars {
+	for i, v := range s.vars {
 		f := p.vars[v].standsFor
 		s.taken = append(s.taken, f.taken...)
 		s.refs = append(s.refs, f.refs...)
-		s.other, s.part = s.other || f.other, s.part || f.part
+		s.other, s.part = s.other || f.other, s.part || f.part && i < through // a write of the whole is none of a part
 		p.halt.step()
 		if p.work += len(f.refs) + len(f.taken); p.work > maxSteps {
 			break
@@ -783,14 +784,15 @@ func (p *Program) aliased(s stands) bool {
 		slices.ContainsFunc(s.refs, func(ref OpID) bool { return p.vars[p.ops[ref].in].aliased })
 }
 
-// aliases is vs and every variable that shares a place with one of them, vs first.
-func (p *Program) aliases(vs []varID) []varID {
+// aliases is vs and every variable that shares a place with one of them: vs first, then what those stand for, which
+// ends at the number given.
+func (p *Program) aliases(vs []varID) ([]varID, int) {
 	plain := true
 	for _, v := range vs {
 		plain = plain && len(p.vars[v].standsFor.vars) == 0 && len(p.vars[v].namedBy) == 0
 	}
 	if plain {
-		return vs
+		return vs, len(vs)
 	}
 	out, seen := []varID(nil), map[varID]bool{}
 	add := func(more []varID) {
@@ -806,10 +808,11 @@ func (p *Program) aliases(vs []varID) []varID {
 	for i := 0; i < len(out); i++ {
 		add(p.vars[out[i]].standsFor.vars)
 	}
+	through := len(out)
 	for i := 0; i < len(out); i++ {
 		add(p.vars[out[i]].namedBy)
 	}
-	return out
+	return out, through
 }
 
 // lent is whether v may have been lent to other code when at runs, an operation of v's own body or of another.

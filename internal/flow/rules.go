@@ -907,9 +907,11 @@ func givesItself(r *run, id OpID, op *Op) Type {
 	}
 	if len(op.Name) == 2 && op.Name[0] == '-' {
 		t := one(op.Type.Members | r.overloaded(x, 0))
-		if a := op.Args[0]; a.kind == resultOf && r.ops[a.op].Kind == opBuiltin && r.ops[a.op].Name[0] == '-' { // `-d -r $o` gives what `-r` does
-			t = join(t, r.typeOf(a, id))
+		// `-d -r $o` gives what `-r` does, and so does `-d (0 || -r $o)`, which perl makes the same of
+		if r.comesFrom(op.Args[0], func(of *Op) bool { return of.Kind == opBuiltin && of.Name[0] == '-' }) {
+			t = join(t, r.typeOf(op.Args[0], id))
 		}
+
 		return t
 	}
 	switch op.Name {
