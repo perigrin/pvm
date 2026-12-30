@@ -15,7 +15,7 @@ import (
 )
 
 // holds analyses each program and compares its types with its comments. A string that is known to convert to a number
-// without a warning is Clean there.
+// without a warning is Str (numeric) there.
 func holds(t *testing.T, tests map[string]string) {
 	t.Helper()
 	for name, src := range tests {
@@ -50,8 +50,8 @@ func holds(t *testing.T, tests map[string]string) {
 			}
 			for i, w := range want {
 				got := a.Type(i).String()
-				if a.Type(i).Members&(strLeaf|cleanLeaf) == cleanLeaf {
-					got = strings.Replace(got, "Str", "Clean", 1)
+				if a.Type(i).Members&(strLeaf|numericLeaf) == numericLeaf {
+					got = strings.Replace(got, "Str", "Str (numeric)", 1)
 				}
 				if got != w {
 					t.Errorf("%d: %s is %s, want %s", i, questions[i].Expr, got, w)
@@ -74,6 +74,19 @@ func TestSteps(t *testing.T) {
 	})
 }
 
+// TestSliceAssigned: a slice with keys that are known takes a value for each, and what follows it the next ones.
+func TestSliceAssigned(t *testing.T) {
+	holds(t, map[string]string{
+		"of a hash":               "my %h = ( a => 'x', b => 'x' );\n@h{qw(a b)} = ( 1, [] );\nmy ( $x, $y ) = ( $h{a}, $h{b} );\n#: $x  Int\n#: $y  ArrayRef",
+		"of an array, swapped":    "my @a = ( 5, [] );\n@a[0, 1] = @a[1, 0];\nmy ( $x, $y ) = ( $a[0], $a[1] );\n#: $x  ArrayRef\n#: $y  Int",
+		"too few values":          "my %h = ( a => 1, b => 1 );\n@h{qw(a b)} = ('x');\nmy ( $x, $y ) = ( $h{a}, $h{b} );\n#: $x  Str\n#: $y  Undef",
+		"before others":           "my ( %h, $x, @r );\n( @h{qw(a b)}, $x, @r ) = ( 1, 'x', [], {} );\nmy ( $y, $z ) = ( $h{b}, $r[0] );\n#: $x  ArrayRef\n#: $y  Str\n#: $z  HashRef",
+		"of a reference":          "my $r = {};\n@$r{qw(a b)} = ( 1, [] );\nmy $x = $r->{b};\n#: $x  ArrayRef",
+		"one key twice":           "my %h;\n@h{qw(a a)} = ( 1, [] );\nmy $x = $h{a};\n#: $x  ArrayRef",
+		"keys that are not known": "my ( %h, $k );\n$k = shift;\n@h{ $k, 'b' } = ( 1, [] );\nmy $x = $h{b};\n#: $x  Undef | Int | ArrayRef",
+	})
+}
+
 func TestCodeInStrings(t *testing.T) {
 	holds(t, map[string]string{
 		"a block in a string writes":      "my $x = 1;\nmy $s = \"a @{[ $x = [] ]}\";\n#: $x  ArrayRef\n#: $s  Str",
@@ -88,8 +101,8 @@ func TestCodeInStrings(t *testing.T) {
 		"a postfix slice is a list":       "my $o = { l => ['', ''] };\nmy $x = \"$o->{l}->@[0, 1]\";\n#: $x  Str\nmy $y = $x ? [] : {};\n#: $y  ArrayRef | HashRef",
 		"postfix slices of all kinds":     "my $r = { a => '', b => '' };\nmy $x = \"$r->@{qw(a b)}\";\n#: $x  Str\nmy $l = ['', ''];\nmy $y = \"$l->@[0, 1]\";\n#: $y  Str\nmy $z = \"$l->@*\";\n#: $z  Str",
 		"a postfix slice of objects":      "package O;\nuse overload '\"\"' => sub { '' };\npackage main;\nmy $l = [bless([], 'O'), bless([], 'O')];\nmy $x = \"$l->@[0, 1]\";\n#: $x  Str",
-		"an element is no list":           "my $r = { l => ['a', 'b'] };\nmy $s = \"$r->{l}[0]\";\n#: $s  Str\nmy $h = { a => 1 };\nmy $n = \"$h->{a}\";\n#: $n  Clean",
-		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Clean",
+		"an element is no list":           "my $r = { l => ['a', 'b'] };\nmy $s = \"$r->{l}[0]\";\n#: $s  Str\nmy $h = { a => 1 };\nmy $n = \"$h->{a}\";\n#: $n  Str (numeric)",
+		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Str (numeric)",
 	})
 }
 
@@ -372,7 +385,7 @@ func TestPositions(t *testing.T) {
 		"a slice in a scalar":       "my @a = ( 1, [], 'abc' );\nmy $x = @a[ 0, 1 ];\n#: $x  ArrayRef",
 		"a slice of a hash":         "my %h = ( a => 1, b => [] );\nmy ( $x, $y ) = @h{ 'b', 'c' };\n#: $x  Undef | ArrayRef\n#: $y  Undef",
 		"a slice by a reference":    "my $r = { a => 1, b => [] };\nmy ( $x, $y ) = ( @$r{qw(b a)}, 1 );\n#: $x  Undef | ArrayRef\n#: $y  Undef | Int",
-		"a slice that is written":   "my @a = ( 1, 2, 3 );\n@a[ 0, 1 ] = ( [], {} );\n#: $a[0]  Undef | Int | ArrayRef | HashRef\n#: $a[2]  Undef | Int | ArrayRef | HashRef",
+		"a slice that is written":   "my @a = ( 1, 2, 3 );\n@a[ 0, 1 ] = ( [], {} );\n#: $a[0]  ArrayRef\n#: $a[2]  Int",
 		"a slice with a sub's key":  "my @a = ( 1, [] );\nmy ( $x, $y ) = @a[ 0, $ARGV[0] ];\n#: $x  Undef | Int | ArrayRef",
 		"of a list":                 "my ( $x, $y, $z ) = ( 1, [], 'a' )[ 1, 0, 7 ];\n#: $x  ArrayRef\n#: $y  Int\n#: $z  Undef",
 		"of a list, twice the same": "sub f { my $t = \"a$ARGV[0]\"; $t }\nmy ( $x, $y ) = ( f() )[ 0, 0 ];\n#: $x  Undef | Str\n#: $y  Undef | Str",
@@ -783,7 +796,7 @@ func TestValues(t *testing.T) {
 	holds(t, map[string]string{
 		"an import may bless":                  "use Unread qw(f);\nmy $x = [];\nmy $y = $x;\nf($y);\n#: $x  ArrayRef | Blessed[Ref[Array]]",
 		"the old of a string":                  "my $s = 'abc';\nmy $id = $s++;\n#: $id  Str",
-		"a slice takes what it has keys for":   "my ( %h, $x );\n( @h{'k', 'l'}, $x ) = ( [], 1, {} );\n#: $x  Undef | Int | ArrayRef | HashRef\n#: $h{k}  Undef | Int | ArrayRef | HashRef",
+		"a slice takes what it has keys for":   "my ( %h, $x );\n( @h{'k', 'l'}, $x ) = ( [], 1, {} );\n#: $x  HashRef\n#: $h{k}  ArrayRef",
 		"parentheses in a list of targets":     "my ( $x, $y, $z, @l );\n( ($x), ( $y, @l ), $z ) = ( 'a', [], {} );\n#: $x  Str\n#: $y  ArrayRef\n#: $l[0]  HashRef\n#: $z  Undef",
 		"local on two":                         "our ( $x, $y );\nlocal ( $x, $y ) = ( 'a', [] );\n#: $x  Undef | Str | ArrayRef",
 		"undef of an array":                    "my @l = 1;\nundef @l;\n#: $l[0]  Undef\npush @l, 'a';\n#: $l[1]  Undef\n#: $l[0]  Str",
@@ -947,7 +960,7 @@ func TestEveryWay(t *testing.T) {
 		"a name that a module may bring takes what follows":                       "no strict;\nuse UnR qw(bar);\nmy $a = !bar - 1;\nmy $b = bar - 1;\nmy $c = 2 + bar + 1 . 'x';\nmy @d = ( bar - 1, 2 );\nmy @e = ( 2, (bar - 1), 3 );\nmy $f = 1 if bar - 1 && 2;\nmy $g = !bar;\nmy $h = !bar() - 1;\nmy $i = 1 ? bar - 1 : 2;\nmy $j = !foo2 == 1;\nmy $k = [ bar *2, 1 ];\n#: $a  Scalar\n#: $b  Scalar\n#: $c  Scalar\n#: $d[1]  Scalar\n#: $e[0]  Int\n#: $f  Undef | Int\n#: $g  True | False\n#: $h  Int | Inf\n#: $i  Scalar\n#: $j  True | False\n#: $k->[1]  Scalar",
 		"a refalias of a variable":                                                "use experimental 'refaliasing';\nmy @a = 1;\n\\my $x = \\$a[0];\n$x = [];\n#: $a[0]  Undef | Int | ArrayRef | HashRef\n\\my @b = \\@a;\n$b[0] = {};\n#: $a[0]  Undef | Int | ArrayRef | HashRef",
 		"an argument that has a name of its own":                                  "my ( $x, @a ) = ( 1, 1 );\nsub f {\n$x = 1;\n$_[0] = [];\n#: $x  Int | ArrayRef\n}\nsub g {\n$a[0] = 1;\n$_[0] = [];\n#: $a[0]  Int | ArrayRef\n}\nf($x);\ng( $a[0] );",
-		"a module's number that is a string":                                      "use POSIX ();\nmy $x = POSIX::access('/', 0);\n#: $x  Undef | Clean",
+		"a module's number that is a string":                                      "use POSIX ();\nmy $x = POSIX::access('/', 0);\n#: $x  Undef | Str (numeric)",
 		"a dualvar of two that are the same":                                      "use Scalar::Util 'dualvar';\nmy $x = dualvar 5, '5';\n#: $x  Str | DualVar",
 		"an address by the sub of builtin":                                        "use Scalar::Util 'refaddr';\nmy ($r, $u) = ([], undef);\nmy $at = refaddr($r);\nmy $no = refaddr($u);\n#: $at  Int\n#: $no  Undef | Int",
 		"what a module declares that its sub gives":                               "use Scalar::Util ();\nuse List::Util 'uniq';\nmy ( $r, $u, @a ) = ( [], undef );\nmy $at = Scalar::Util::refaddr($r);\nmy $no = Scalar::Util::refaddr($u);\nmy $of = Scalar::Util::refaddr(@a);\nmy $b = Scalar::Util::blessed $r;\nmy $n = uniq 1, 2;\n#: $at  Int\n#: $no  Undef | Int\n#: $of  Undef | Int\n#: $b  Undef | Str\n#: $n  Int",

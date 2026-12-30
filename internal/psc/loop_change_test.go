@@ -16,7 +16,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -24,7 +23,7 @@ import (
 func loopReports(t *testing.T, src string) []string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "x.pl")
-	c, _ := newChartChecker(path, nil, infer.Options{})
+	c, _ := newChartChecker(path, nil, Options{})
 	diags, err := c.check(path, []byte(src))
 	require.NoError(t, err)
 	var out []string
@@ -73,7 +72,7 @@ func TestChangeInLoopHint(t *testing.T) {
 		"for (reverse 11111111111111111111, 22222222222222222222, 33333333333333333333, @a) { shift @a }": "loop over a copy, `for my $x (my @copy = (...))`",
 	} {
 		path := filepath.Join(t.TempDir(), "x.pl")
-		c, _ := newChartChecker(path, nil, infer.Options{})
+		c, _ := newChartChecker(path, nil, Options{})
 		diags, err := c.check(path, []byte("my (@a, @b, $i);\n"+src+"\n"))
 		require.NoError(t, err)
 		require.NotEmpty(t, diags, src)
@@ -174,7 +173,7 @@ const loopPerlHits = 65
 // followWhile is src with its `for` loop rewritten as the `while` hint says, "" where psc gives no such hint.
 func followWhile(t *testing.T, src string) string {
 	path := filepath.Join(t.TempDir(), "x.pl")
-	c, _ := newChartChecker(path, nil, infer.Options{})
+	c, _ := newChartChecker(path, nil, Options{})
 	diags, err := c.check(path, []byte(src))
 	require.NoError(t, err)
 	for _, d := range diags {

@@ -36,12 +36,12 @@ func shipped(t *testing.T) map[string][]byte {
 	return files
 }
 
-// TestTPMRecognisesShippedFiles: decision §4.1 and §5.1, every one of the 57 shipped files is recognized on the
+// TestTPMRecognisesShippedFiles: decision §4.1 and §5.1, every one of the 58 shipped files is recognized on the
 // chart's engine and its forest built.
 func TestTPMRecognisesShippedFiles(t *testing.T) {
 	files := shipped(t)
-	if len(files) != 57 {
-		t.Fatalf("%d shipped .tpm files, want 57", len(files))
+	if len(files) != 58 {
+		t.Fatalf("%d shipped .tpm files, want 58", len(files))
 	}
 	for name, src := range files {
 		f, err := Read(src)
@@ -64,7 +64,7 @@ func TestTPMRecognisesShippedFiles(t *testing.T) {
 // multi sub to 414. readline forks on context, which takes sub to 2940 and multi sub to 416. builtin.tpm's
 // refaddr has two forms, which takes multi sub to 418.
 // File::Find forks on context and qualify of Symbol.tpm gives a glob back, which takes sub to 2925 and multi sub to 454.
-// utf8.tpm has is_utf8 alone, which takes sub to 2926 and package to 57.
+// utf8.tpm has is_utf8 alone, which takes sub to 2926 and package to 57, and Pod/Usage.tpm pod2usage alone: 2927 and 58.
 func TestTPMStatementCounts(t *testing.T) {
 	got := map[string]int{}
 	for name, src := range shipped(t) {
@@ -76,7 +76,7 @@ func TestTPMStatementCounts(t *testing.T) {
 			got[s.Form]++
 		}
 	}
-	want := map[string]int{"sub": 2926, "multi sub": 454, "package": 57, "our": 27}
+	want := map[string]int{"sub": 2927, "multi sub": 454, "package": 58, "our": 27}
 	if !maps.Equal(got, want) {
 		t.Errorf("statement counts %v, want %v", got, want)
 	}

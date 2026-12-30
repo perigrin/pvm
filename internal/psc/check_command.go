@@ -15,8 +15,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/perl"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 func newCheckCommand() *cobra.Command {
@@ -35,7 +35,7 @@ func newCheckCommand() *cobra.Command {
 			target := args[0]
 			errW := cmd.ErrOrStderr()
 
-			opts := infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
+			opts := Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
 			c, why := newChartChecker(target, include, opts)
 			c.verbose, _ = cmd.Flags().GetBool("verbose") // the root command's
 			if why != "" {
@@ -111,7 +111,7 @@ func targetPerl(target string) (perlPath, why string) {
 }
 
 // checkFile analyses the file at path with c and prints its diagnostics to w. It returns true if any fails the check: a
-// note, whose severity is infer.Info, does not.
+// note, whose severity is reports.Info, does not.
 func checkFile(w interface{ Write([]byte) (int, error) }, c *chartChecker, path string) (bool, error) {
 	source, err := load.ReadSource(path)
 	if err != nil {
@@ -123,8 +123,8 @@ func checkFile(w interface{ Write([]byte) (int, error) }, c *chartChecker, path 
 	}
 	failed := false
 	for _, d := range diags {
-		fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, d))
-		failed = failed || d.Severity != infer.Info
+		fmt.Fprintln(w, reports.FormatDiagnostic(printable(path), source, d))
+		failed = failed || d.Severity != reports.Info
 	}
 	return failed, nil
 }

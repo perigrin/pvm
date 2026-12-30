@@ -148,11 +148,9 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			subs["CORE::GLOBAL::"+d.Name] = true
 		}
 	}
-	for _, module := range loaded.Loaded {
-		for _, glob := range facts(module).Globs { // every builtin's sub for all packages, of whichever file
-			if strings.HasPrefix(glob, "CORE::GLOBAL::") {
-				subs[glob] = true
-			}
+	for _, glob := range loaded.Globs { // every builtin's sub for all packages, of whichever file
+		if strings.HasPrefix(glob, "CORE::GLOBAL::") {
+			subs[glob] = true
 		}
 	}
 	unnamed, index := false, wordsOf(src)
@@ -170,6 +168,9 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		src: src, file: src, index: index, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, entered: map[string]bool{}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, maybeSubs: map[varID]bool{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
+	if loaded.File != nil && loaded.File.Stream != nil { // most files come to two operations for three tokens
+		l.ops = make([]Op, 0, 64+len(loaded.File.Stream.Tokens)*2/3)
+	}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
 	})
@@ -183,7 +184,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.followsTies = !has("tied") && !has("TIEHANDLE") && !slices.ContainsFunc(ties, func(at int) bool { return !tiesScalar.Match(src[at:]) })
 	l.tying = !l.followsTies || has("dbmopen")
 	l.keyed = l.tying
-	l.ties = has("tie") && tiesOld.Match(src)
+	l.ties = slices.ContainsFunc(ties, func(at int) bool { return tiesOld.Match(src[at:]) })
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
 	uses := l.index.after("use")
@@ -433,7 +434,7 @@ var (
 	aConstant = regexp.MustCompile(`^\s*\(?\s*(?:'\w+'|"\w+")\s*[^.\sx]`)
 	// arrowBefore is the arrow of a method call, with what may stand before the name.
 	arrowBefore = regexp.MustCompile(`->(?:\s|#.*\n)*$`)
-	tiesOld     = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	tiesOld     = regexp.MustCompile(`^\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // words finds the words of a text, each a run of ASCII letters, digits and `_`, by a hash of them. One pass over the text
@@ -706,6 +707,9 @@ func (l *lowerer) add(op Op) OpID {
 		}
 	}
 	l.halt.step()
+	if len(l.ops) == cap(l.ops) { // append adds a quarter each time, and an operation is large
+		l.ops = slices.Grow(l.ops, len(l.ops)+64)
+	}
 	l.ops = append(l.ops, op)
 	return OpID(len(l.ops) - 1)
 }
@@ -730,6 +734,8 @@ func rule(n node, r int) string {
 
 func empty(n node) bool { return n.Span().Start == n.Span().End }
 
+const inBrackets = "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE"
+
 // down is n, or what stands alone in it: the node below it that has a rule of more than one symbol, a leaf in it, or
 // several readings. Parentheses are gone through where parens says so.
 func down(n node, parens bool) node {
@@ -737,7 +743,7 @@ func down(n node, parens bool) node {
 		switch {
 		case n.Children(0) == 1 && n.Child(0, 0).Readings() > 0:
 			n = n.Child(0, 0)
-		case parens && rule(n, 0) == "term ::= PERLY_PAREN_OPEN expr PERLY_PAREN_CLOSE":
+		case parens && rule(n, 0) == inBrackets:
 			n = n.Child(0, 1)
 		default:
 			return n
@@ -819,11 +825,13 @@ func (l *lowerer) declare(text string, at int) varID {
 var (
 	mentioned = regexp.MustCompile(`[$@%&][#\s$]*\{?\s*([\w\p{L}\p{N}]+)`)
 	codeIn    = regexp.MustCompile(`[@$]\{|\((?:\?\??|\*)\{`)
-	putsSubs  = regexp.MustCompile(`\*|ee|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
-	evals     = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
-	globWrite = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
-	aName     = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
-	inputs    = regexp.MustCompile(`\b(?:ARGV|ENV)\b`)
+	// requiresOnly is a text that loads one module. With a variable in it, it may have any code.
+	requiresOnly = regexp.MustCompile(`^\s*require\s+[\w:]+\s*(?:;\s*(?:1\s*;?\s*)?)?$`)
+	putsSubs     = regexp.MustCompile(`\*|ee|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
+	evals        = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
+	globWrite    = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
+	aName        = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
+	inputs       = regexp.MustCompile(`\b(?:ARGV|ENV)\b`)
 )
 
 // mention is what a piece of code that is not lowered names.

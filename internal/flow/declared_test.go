@@ -41,7 +41,7 @@ var notSafe = strings.Fields(`
 	POSIX::sigaction POSIX::write POSIX::read POSIX::chdir POSIX::sleep POSIX::alarm POSIX::wait POSIX::waitpid POSIX::exec POSIX::umask POSIX::fcntl
 	POSIX::tcsendbreak POSIX::tcdrain POSIX::tcflow POSIX::tcflush POSIX::execl POSIX::printf POSIX::perror Cwd::chdir Test::More::BAIL_OUT Test::More::skip
 	Test::More::todo_skip Time::HiRes::sleep Time::HiRes::usleep Time::HiRes::nanosleep Time::HiRes::clock_nanosleep Time::HiRes::alarm Time::HiRes::ualarm
-	Time::HiRes::setitimer Time::HiRes::utime Getopt::Long::HelpMessage Getopt::Long::VersionMessage Socket::getaddrinfo Socket::getnameinfo
+	Time::HiRes::setitimer Time::HiRes::utime Getopt::Long::HelpMessage Getopt::Long::VersionMessage Pod::Usage::pod2usage Socket::getaddrinfo Socket::getnameinfo
 	Socket::inet_aton Config::config_vars DynaLoader::bootstrap DynaLoader::bootstrap_inherit DynaLoader::dl_load_file DynaLoader::dl_find_symbol
 	DynaLoader::dl_install_xsub DynaLoader::dl_unload_file Storable::store Storable::nstore Storable::lock_store Storable::lock_nstore Storable::store_fd
 	Storable::nstore_fd Storable::retrieve Storable::lock_retrieve Storable::retrieve_fd Storable::fd_retrieve Storable::file_magic`)

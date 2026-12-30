@@ -925,6 +925,26 @@ func TestCORETainted(t *testing.T) {
 	}
 }
 
+// TestMayExit: `:may_exit` marks a sub that may end the program, as its arguments say. It changes no signature, and is
+// refused on a sub that gives None, which says already that no call comes back.
+func TestMayExit(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"exec": true}; !reflect.DeepEqual(core.MayExit, want) {
+		t.Errorf("MayExit %v, want %v", core.MayExit, want)
+	}
+	sameSignatures(t, "sub f :may_exit (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	bad, err := ReadFacts([]byte("package P;\nsub f :may_exit (Scalar $x) None;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].MayExit) != 0 {
+		t.Errorf(":may_exit with None: errors %v, may exit %v; want one error and none read", bad.Errors, bad.Packages["P"].MayExit)
+	}
+}
+
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
 // marks to perl. The mark changes nothing else: the signature is the same with it as without.

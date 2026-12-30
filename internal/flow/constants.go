@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"bytes"
 	"math"
 	"regexp"
 	"slices"
@@ -16,7 +17,8 @@ type constant struct {
 	text   string
 	number float64
 	kind   constantKind
-	class  places // that it names
+	class  places  // that it names
+	is     Members // once it is asked, as it is again and again
 }
 
 type constantKind uint8
@@ -67,6 +69,13 @@ func (c *constant) truth() bool {
 }
 
 func (c *constant) members() Members {
+	if c.is == 0 {
+		c.is = c.findMembers()
+	}
+	return c.is
+}
+
+func (c *constant) findMembers() Members {
 	n := c.number
 	switch c.kind {
 	case anUndef:
@@ -82,16 +91,16 @@ func (c *constant) members() Members {
 			return emptyLeaf
 		case looksNumeric.MatchString(t):
 		case strings.Contains(t, "nan") || strings.Contains(t, "inf"): // perl reads some more of those
-			return strLeaf | cleanLeaf
+			return strLeaf | numericLeaf
 		default:
 			return strLeaf
 		}
 		if strings.Trim(c.text, "-+.e0123456789") != "" {
-			return cleanLeaf
+			return numericLeaf
 		}
 		var err error
 		if n, err = strconv.ParseFloat(c.text, 64); err != nil || printed(n) != c.text || strings.Contains(c.text, "e") && math.Abs(n) >= 1 && math.Abs(n) < 1<<64 {
-			return Clean // "1e+16" is a whole number of 64 bits for perl, and is printed as one
+			return numeric // "1e+16" is a whole number of 64 bits for perl, and is printed as one
 		}
 	}
 	switch {
@@ -306,6 +315,13 @@ func (l *lowerer) constants(n node) (ok bool) {
 		}
 		parts = l.split(first.Child(0, 1))
 	}
+	if all {
+		defer func() {
+			if ok {
+				l.note(first, valueAt{is: HashRef})
+			}
+		}()
+	}
 	of := map[string][]node{}
 	var names []string
 	for i := 0; i < len(parts); i += 2 {
@@ -388,16 +404,29 @@ func (l *lowerer) lookAt(n node) *constant {
 	return x.fixed
 }
 
-// gives is each place that gives a sub a body.
-var gives = regexp.MustCompile(`\bsub\s+(?:\w+::)*(\w+)|\*(?:\w+::)*(\w+)\s*=[^=~]`)
+// gives is a place that gives a sub a body, at the start of a text.
+var gives = regexp.MustCompile(`^(?:sub\s+(?:\w+::)*(\w+)|\*(?:\w+::)*(\w+)\s*=[^=~])`)
+
+// bodiesIn is how many places in src give each name a body. It looks for `sub` and `*` itself, as the expression does at
+// each byte, which took a third of the time that lowering a long file does.
+func bodiesIn(src []byte) map[string]int {
+	out := map[string]int{}
+	for i := 0; i < len(src); i++ {
+		if src[i] != '*' && (src[i] != 's' || !bytes.HasPrefix(src[i:], []byte("sub")) || i > 0 && (ascii(src[i-1]) || src[i-1] >= '0' && src[i-1] <= '9')) {
+			continue
+		}
+		if m := gives.FindSubmatch(src[i:]); m != nil {
+			out[string(m[1])+string(m[2])]++
+			i += len(m[0]) - 1
+		}
+	}
+	return out
+}
 
 // fix notes that sub name gives c. mine is how many of the places in gives are this one: a sub with another is not known.
 func (l *lowerer) fix(name string, c *constant, mine int) {
 	if l.bodied == nil {
-		l.bodied = map[string]int{}
-		for _, m := range gives.FindAllSubmatch(l.file, -1) {
-			l.bodied[string(m[1])+string(m[2])]++
-		}
+		l.bodied = bodiesIn(l.file)
 	}
 	name = l.full(name)
 	if _, ok := l.fixed[name]; ok || l.early.has(name) || l.bodied[name[strings.LastIndex(name, ":")+1:]] != mine {

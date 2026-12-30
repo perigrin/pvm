@@ -167,6 +167,11 @@ func (s *session) loadFile(b *File) *Result {
 	for _, sk := range c.skipped {
 		s.res.Skipped = append(s.res.Skipped, sk.Skipped)
 	}
+	for _, name := range s.res.Loaded {
+		if e := s.read[name]; e != nil && e.facts != nil {
+			s.res.Globs = append(s.res.Globs, e.facts.Globs...)
+		}
+	}
 	s.res.File, s.res.decisions = c.b, c.decisions
 	b.fileOffsets(s.res)
 	return s.res

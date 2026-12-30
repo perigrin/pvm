@@ -229,7 +229,7 @@ func TestNothingTooNarrow(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", p.name, err)
 			}
-			got, err := parseType(a.Type(i).String()) // as it is written, which says nothing of a clean number
+			got, err := parseType(a.Type(i).String()) // as it is written, which says nothing of the mark `numeric`
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -662,8 +662,8 @@ func parseType(s string) (Type, error) {
 		switch p {
 		case "Scalar":
 			m, found = m|Scalar, true
-		case "Clean", "Dirty", "Empty": // no type is written so: the tests see by it what perl makes of a string as a number
-			m, found = m|map[string]Members{"Clean": cleanLeaf, "Dirty": strLeaf, "Empty": emptyLeaf}[p], true
+		case "Numeric", "Dirty", "Empty": // no type is written so: the tests see by it what perl makes of a string as a number
+			m, found = m|map[string]Members{"Numeric": numericLeaf, "Dirty": strLeaf, "Empty": emptyLeaf}[p], true
 		}
 		for _, n := range names {
 			if n.name == p {

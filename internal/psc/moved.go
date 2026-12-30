@@ -11,8 +11,7 @@ import (
 	"unicode/utf8"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/types"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // textEdit is one change of a text: its bytes [start, oldEnd) became newLen others.
@@ -179,31 +178,31 @@ func wordAt(text []byte, off int) byteSpan {
 }
 
 // typeAt is the type of what is written over byte off of d.text, false where none is known.
-func (d *document) typeAt(off uint32) (types.Type, bool) {
+func (d *document) typeAt(off uint32) (Type, bool) {
 	at, w, ok := d.was(int(off))
 	switch {
 	case !ok:
-		return types.Unknown, false
+		return noType, false
 	case d.rec == nil:
 	case d.rec.in(at):
 		if d.old == nil {
-			return types.Unknown, false
+			return noType, false
 		}
 		return d.old.typeAt(off)
 	case d.rec.out.holds(string(d.of[w.start:w.end])):
-		return types.Unknown, false
+		return noType, false
 	}
 	// A variable keeps its type while the line changes around it; the value of any other word is the line's to say.
 	if len(d.edits) > 0 && !isSigil(d.of[w.start]) {
 		if _, ok := d.moved(w, untouchedLines); !ok {
-			return types.Unknown, false
+			return noType, false
 		}
 	}
 	return d.analysis.TypeAt(at)
 }
 
 // definitionAt is the declaration of the variable or sub named over byte off of d.text, placed in d.text.
-func (d *document) definitionAt(off uint32) (*infer.Symbol, bool) {
+func (d *document) definitionAt(off uint32) (*Symbol, bool) {
 	at, w, ok := d.was(int(off))
 	switch {
 	case !ok:
@@ -225,8 +224,8 @@ func (d *document) definitionAt(off uint32) (*infer.Symbol, bool) {
 }
 
 // symbols is each symbol of d's analysis that d.text still declares, placed there.
-func (d *document) symbols() []infer.Symbol {
-	syms := []infer.Symbol{}
+func (d *document) symbols() []Symbol {
+	syms := []Symbol{}
 	if d.analysis == nil {
 		return syms
 	}
@@ -235,7 +234,7 @@ func (d *document) symbols() []infer.Symbol {
 			syms = append(syms, *s)
 		}
 	}
-	slices.SortStableFunc(syms, func(a, b infer.Symbol) int { return cmp.Compare(a.StartByte, b.StartByte) })
+	slices.SortStableFunc(syms, func(a, b Symbol) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return syms
 }
 
@@ -257,7 +256,7 @@ func (d *document) keep(old *document, source []byte) {
 	}
 	e, _ := newTextEdit(old.of, source)
 	same := d.rec.only(source, e)
-	var notes, still []infer.Diagnostic
+	var notes, still []reports.Diagnostic
 	for _, g := range old.diagnostics() {
 		if at := g.Unread; g.Code == CodeUnreadImport {
 			if d.rec.in(at.Pos-1) || slices.ContainsFunc(d.analysis.Loaded.Unread, func(u load.Unread) bool {
@@ -267,15 +266,15 @@ func (d *document) keep(old *document, source []byte) {
 			}
 			continue
 		}
-		withheld := d.rec.in(int(g.StartByte)) || len(d.rec.out.trusted(source, []infer.Diagnostic{g})) == 0
-		if same && withheld || slices.ContainsFunc(d.rec.all, func(a infer.Diagnostic) bool {
+		withheld := d.rec.in(int(g.StartByte)) || len(d.rec.out.trusted(source, []reports.Diagnostic{g})) == 0
+		if same && withheld || slices.ContainsFunc(d.rec.all, func(a reports.Diagnostic) bool {
 			return a.StartByte == g.StartByte && a.Code == g.Code && cmp.Or(a.Kept, a.Message) == cmp.Or(g.Kept, g.Message)
 		}) {
 			still = append(still, g)
 		}
 	}
-	now := slices.DeleteFunc(slices.Clone(d.diags), func(g infer.Diagnostic) bool {
-		return g.Code == CodeUnreadImport && slices.ContainsFunc(notes, func(n infer.Diagnostic) bool {
+	now := slices.DeleteFunc(slices.Clone(d.diags), func(g reports.Diagnostic) bool {
+		return g.Code == CodeUnreadImport && slices.ContainsFunc(notes, func(n reports.Diagnostic) bool {
 			return n.Unread.Pos == g.Unread.Pos || slices.ContainsFunc(namesOf(g), func(name string) bool { return slices.Contains(namesOf(n), name) })
 		})
 	})
@@ -283,12 +282,12 @@ func (d *document) keep(old *document, source []byte) {
 }
 
 // namesOf are the names g, the note on an import, is about.
-func namesOf(g infer.Diagnostic) []string {
+func namesOf(g reports.Diagnostic) []string {
 	return strings.FieldsFunc(g.Names, func(c rune) bool { return c == '`' })
 }
 
 // place is sym where its declaration is in d.text, false if an edit deleted the declaration or touched its name.
-func (d *document) place(sym infer.Symbol) (*infer.Symbol, bool) {
+func (d *document) place(sym Symbol) (*Symbol, bool) {
 	if len(d.edits) == 0 {
 		return &sym, true
 	}
@@ -311,7 +310,7 @@ func (d *document) place(sym infer.Symbol) (*infer.Symbol, bool) {
 }
 
 // nameIn is where the declaration at sp of text writes sym's name, or sp if it writes it another way.
-func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
+func nameIn(text []byte, sp byteSpan, sym Symbol) byteSpan {
 	bare := strings.TrimLeft(sym.Name, sigils)
 	for at := sp.start; bare != "" && at < sp.end; {
 		i := bytes.Index(text[at:sp.end], []byte(bare))
@@ -321,7 +320,7 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 		w := wordAt(text, at+i)
 		word := string(text[w.start:w.end])
 		// `my $my` writes the name second, and so does `my ($x, @x)` that of @x.
-		if word == sym.Name || sym.Kind != infer.SymVariable && strings.TrimLeft(word, sigils) == bare {
+		if word == sym.Name || sym.Kind != symVariable && strings.TrimLeft(word, sigils) == bare {
 			return w
 		}
 		at += i + len(bare)
@@ -332,12 +331,12 @@ func nameIn(text []byte, sp byteSpan, sym infer.Symbol) byteSpan {
 // diagnostics is what d's analysis reported, placed in d.text, less what is on a line changed since. A message that names
 // a line says so only while that is its number. The note on an import goes with the line of the import alone: it stands
 // at the first name it lists, or, once that is gone, at the import.
-func (d *document) diagnostics() []infer.Diagnostic {
+func (d *document) diagnostics() []reports.Diagnostic {
 	if len(d.edits) == 0 {
 		return slices.Clone(d.diags)
 	}
 	anywhere := func(textEdit, byteSpan) bool { return true }
-	var diags []infer.Diagnostic
+	var diags []reports.Diagnostic
 	for _, g := range d.diags {
 		at := byteSpan{int(g.StartByte), int(g.EndByte)}
 		sp, ok := d.moved(at, untouchedLines)

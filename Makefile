@@ -19,6 +19,7 @@ psc:
 	go build -o psc ./cmd/psc/
 
 test:
+	go vet -tags flow ./internal/psc ./cmd/psc
 	go test ./... -count=1
 	$(MAKE) chart-absence-reference
 

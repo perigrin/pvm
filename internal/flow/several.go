@@ -75,10 +75,15 @@ func weigh(n node, live, kept []int, frames []*frame, left []compiling, before c
 // of the source where the readings that are left differ.
 func (a *Analysis) settle() {
 	a.settled = map[node]int{}
+	var forks []int // where the nodes with several readings start: what has none in it has nothing to settle
+	for n := range a.names.kept {
+		forks = append(forks, n.Span().Start)
+	}
+	slices.Sort(forks)
 	noted, seen := map[cst.Span]bool{}, map[node]bool{}
 	var visit func(n node)
 	visit = func(n node) {
-		if seen[n] {
+		if at, _ := slices.BinarySearch(forks, n.Span().Start); at == len(forks) || forks[at] > n.Span().End || seen[n] {
 			return
 		}
 		seen[n] = true

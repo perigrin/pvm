@@ -4,6 +4,8 @@
 package flow
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -102,6 +104,34 @@ func TestManyClasses(t *testing.T) {
 	}
 }
 
+// TestDemandsOfManySubs: what the subs ask of their parameters is found with work that grows with the program, however
+// long the way from a call to the read is, or the way through a sub.
+func TestDemandsOfManySubs(t *testing.T) {
+	for name, src := range map[string]string{
+		"a chain of subs":        "«sub f# { my $x = shift; g($x) } »sub g { my $x = shift; $x + 1 } f0(1);",
+		"a sub of many branches": "sub f { my ($x, $y) = @_; my $r = 0; if ($x eq 'k') { $r = $y } «elsif ($x eq 'k#') { $r = $y + # } »$r } f('a', 1);",
+	} {
+		t.Run(name, func(t *testing.T) {
+			walked := func(n int) int {
+				program := repeated(t, src, n)
+				if name == "a chain of subs" { // each calls the next
+					for i := range n - 1 {
+						program = strings.Replace(program, "g($x)", "f"+strconv.Itoa(i+1)+"($x)", 1)
+					}
+				}
+				a, err := Analyze("program.pl", []byte(program), cache, load.INC{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return a.run.walked
+			}
+			if one, two := walked(100), walked(200); one < 100 || two > 5*one/2 {
+				t.Errorf("%d for 100 and %d for 200", one, two)
+			}
+		})
+	}
+}
+
 // repeated is src with what it repeats standing there n times.
 func repeated(t *testing.T, src string, n int) string {
 	var out strings.Builder
@@ -128,5 +158,24 @@ func repeated(t *testing.T, src string, n int) string {
 		}
 		cut := strings.LastIndex(part, "|") // `||` may stand before it
 		out.WriteString(strings.Repeat(part[:cut], n) + inner + strings.Repeat(part[cut+1:], n))
+	}
+}
+
+// TestModuleReadOnce: a module is read once for a file, and not for each call of its subs.
+func TestModuleReadOnce(t *testing.T) {
+	dir := t.TempDir()
+	module := "package Mod;\nuse Exporter 'import'; our @EXPORT = 'f';\nsub f { 1 }\n" + strings.Repeat("BEGIN { $x .= 'a' }\n", 300) + "1;\n"
+	if err := os.WriteFile(filepath.Join(dir, "Mod.pm"), []byte(module), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	work := func(calls int) (asked int) {
+		o := Options{Stop: func() error { asked++; return nil }}
+		if _, err := o.Analyze("a.pl", []byte("use Mod;\n"+strings.Repeat("f();\n", calls)), load.NewModuleCache(), load.INC{Include: []string{dir}}); err != nil {
+			t.Fatal(err)
+		}
+		return asked
+	}
+	if one, many := work(1), work(100); many > one*3/2 {
+		t.Errorf("asked %d times for one call, %d for a hundred", one, many)
 	}
 }

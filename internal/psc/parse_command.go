@@ -12,7 +12,6 @@ import (
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
 )
 
 func newParseCommand() *cobra.Command {
@@ -39,12 +38,12 @@ func newParseCommand() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("read %s: %w", filename, err)
 			}
-			c, _ := newChartChecker(filename, include, infer.Options{})
+			c, _ := newChartChecker(filename, include, Options{})
 			res, err := c.analyze(filename, source)
 			if err != nil {
 				return refusalError(cmd.ErrOrStderr(), filename, source, err)
 			}
-			root, err := res.CST(res.SPPF)
+			root, err := parseTree(res)
 			if err != nil {
 				return fmt.Errorf("%s: %w", filename, err)
 			}

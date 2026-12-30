@@ -185,5 +185,9 @@ const (
 	textArguments  = "argument %d of %s is %d values here: the arguments after it move"
 	textNoArgument = "argument %d of %s is an empty list here: the arguments after it move"
 	textNoMethod   = "Can't locate object method %q via package %q"
+	textForbidden  = "Experimental %s on scalar is now forbidden"
+	textSlot       = "Type of arg %d to %s must be %s (not %s)"
+	textDefined    = "Can't use 'defined(%s)' (Maybe you should just omit the defined()?)"
+	textLength     = "length() used on %s (did you mean \"scalar(%s)\"?)"
 	textLast       = "this keeps the last of %d values"
 )

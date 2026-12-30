@@ -53,6 +53,7 @@ type Analysis struct {
 	methods  map[bodyID]bool     // the subs that are called as methods, with what they are called on first
 	reported map[said][]blockID  // the faults that were reported, each with the blocks that it was reported in
 	settled  map[node]int
+	live     []OpID // the operations that a report may be of, see operations
 	run      *run
 	asked    [][]OpID
 	list     []bool
@@ -86,13 +87,15 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	if a.SPPF, err = source.Parse(path, src, a.Loaded, h.asked); err != nil {
 		return nil, err
 	}
+	known := map[string]*load.Facts{} // cache works them out again each time
 	facts := func(module string) *load.Facts {
-		if f, _, err := cache.FactsUntil(module, inc, h.asked); err != nil {
-			panic(h)
-		} else if f != nil {
+		if f := known[module]; f != nil {
 			return f
 		}
-		return &load.Facts{}
+		// what is asked here only a declaration says, so with no @INC the source of a module that has none is not read
+		f, _, _ := cache.ModuleFacts(module, load.INC{Version: inc.Version})
+		known[module] = cmp.Or(f, &load.Facts{})
+		return known[module]
 	}
 	c := compile(a.SPPF.Root(), src, a.Loaded, facts, h)
 	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()

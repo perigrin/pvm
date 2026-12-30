@@ -32,6 +32,9 @@ func TestReports(t *testing.T) {
 		{`my $u; my $x = $u == 1;`, `warning $u: left operand of "==": expected Num, got Undef`, plain},
 		{`my $u; my @x = 1 .. $u;`, `error $u: end of the range: expected Int, got Undef`, plain},
 		{`my $u; $u =~ /x/;`, `error $u: left operand of "=~": expected Str, got Undef`, plain},
+		{`my $re = undef; my $m = "x" =~ $re;`, `error $re: right operand of "=~": expected Str, got Undef`, plain},
+		{`my $re; my $m = "x" =~ /a$re/;`, ``, plain}, // perl warns; the parts of a pattern are not judged yet
+		{`my $re = qr/x/; my $m = "x" =~ $re; $m = "x" !~ "y"; my $s = "z"; $m = "x" =~ $s;`, ``, all},
 		{`my $x = "abc"; my $y = $x + 1;`, `warning $x: left operand of "+": expected Num, got Str`, plain},
 		{`my $x = "abc" * 2;`, `warning "abc": left operand of "*": expected Num, got Str`, plain},
 		{`my @l = (1, 2); my $x = "a" . $l[5];`, `error $l[5]: right operand of ".": expected Str, got Undef`, plain},
@@ -225,6 +228,13 @@ func TestReports(t *testing.T) {
 		{`my $c = @ARGV; my $x; $x = 1 if $c; my $y = $x + 1;`, `info $x: left operand of "+": expected Num, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{`my $r = [1, undef, 'a']; my ($p, $q, $n) = @$r; my $x = "$n";`, "", plain}, // which element it is, is not told apart
 		{`my @r = (undef, 2); my $i = 1 + @ARGV; my $x = "$r[$i]";`, "", plain},
+		{`use strict; my (%h, @x); push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} if exists $h{a};`, ``, plain},
+		{`use strict; my (%h, @x); $h{a} = undef; push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} if exists $h{a};`,
+			`info {$h{a}}: Can't use an undefined value as an ARRAY reference; line 1 gives the undef, on one path of several`, plain},
+		{`use strict; my (%h, @x); push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} if exists $h{b};`,
+			`info {$h{a}}: Can't use an undefined value as an ARRAY reference; line 1 gives the undef, on one path of several`, plain},
+		{`use strict; my (%h, @x); push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} unless exists $h{a};`,
+			`info {$h{a}}: Can't use an undefined value as an ARRAY reference; line 1 gives the undef, on one path of several`, plain},
 		{`my $h = {a => undef}; $h->{a} = 1 if @ARGV; my $x = "$h->{a}";`, `info $h->{a}: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, "", plain}, // a match that ran before says which group it has, mostly
 		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, `info $2: part of a string: expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, Options{WarnPossibleUndef: true}},
@@ -370,7 +380,39 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub f { my $k = shift; my %d = (A => sub { my @d = @{ $_[0] } }, H => sub { 1 }); $d{$k}->() } f('H');`,
 		`sub mk { my ($p) = @_; my $on = sub { $p->foo }; return { on => $on, has => defined $p } } my $r = mk(undef); $r->{on}->() if $r->{has};`,
 		`sub e { my @a = @_; my @d = @{ $a[0] }; 1 } sub d { my ($k, $x) = @_; e($x) if $k; 1 } d(0, {});`,
+		`my $u; sub has { defined $_[0] } if (has($u)) { $u->foo }`,
+		`my $u; sub has { defined $_[0] } has($u) and $u->foo;`,
+		`my $u; sub has { defined $_[0] } $u->foo if !has($u) ? 0 : 1;`,
+		`my $u; sub has { my ($x) = @_; return defined $x ? 'yes' : 'no' } if (has($u) eq 'yes') { my @a = @$u }`,
+		`my $u; sub has { defined $_[0] } unless (has($u)) { exit 0 } my $z = $u + 1;`,
+		`my $u; sub has { defined $_[0] } my $ok = has($u); if ($ok) { $u->foo }`,
+		`my $u; sub has { defined $_[0] } my $ok; $ok = has($u); exit 0 unless $ok; my $z = $u + 1;`,
+		`my $u; sub has { defined $_[0] } my $no = !has($u); $u->foo if !$no;`,
+		`my $h = {}; my $ok = exists $h->{x}; if ($ok) { my $z = $h->{x} + 1 }`,
+		`my $u; my $ok = defined $u; if ($ok) { $u->foo }`,
+		`my $u; my $ok = ref $u; $u->foo if $ok;`,
+		`sub has { defined $_[0] } sub f { my ($v) = @_; my $ok = has($v); return 0 unless $ok; $v + 1 } f(undef);`,
+		`my $u; sub ck { die "no\n" unless defined $_[0] } eval { ck($u); my $z = $u + 1; 1 };`,
+		`my $u; sub ck { exit 0 unless defined $_[0] } ck($u); my $z = $u + 1;`,
+		`my %h = (a => 1); delete $h{a}; my $z = exists $h{a} ? $h{a} + 1 : 0;`,
+		`my $h = {}; sub has { exists $_[0]{x} } if (has($h)) { my $z = $h->{x} + 1 }`,
+		`sub f { my $u; $u = undef; if (has($u)) { $u->foo } 1 } sub has { defined $_[0] } f();`,
+		`my $u; sub has { defined $_[0] } while (has($u)) { $u->foo; last }`,
 		`sub f { if ($_[0]) { my $z = $_[1] * 2 } 1 } f(0, "abc");`,
+		`use Carp; sub ck { croak "bad" unless ref $_[0]; 1 } sub f { my ($v) = @_; eval { ck($v); my $z = $v + 1; 1 } } f(undef);`,
+		`use Carp; my $v; sub ck { confess "bad" unless ref $_[0]; 1 } eval { ck($v); my @a = @$v; 1 };`,
+		`my $v; sub usage { exit 0 } my $u = \&usage; $u->() unless defined $v; my $z = $v + 1;`,
+		`my $v; main->can("done")->() unless defined $v; sub done { exit 0 } my $z = $v + 1;`,
+		`use Test::More; my $v; plan skip_all => "x" unless defined $v; my $z = $v + 1;`,
+		`use Test::More; sub f { my ($v) = @_; plan(skip_all => "x") unless defined $v; $v + 1 } f(undef);`,
+		`use Pod::Usage; my $v; pod2usage(0) unless defined $v; my $z = $v + 1;`,
+		`use Pod::Usage; my %o; $o{f} or pod2usage(-exitval => 0); my $z = "a$o{f}";`,
+		`use Getopt::Long qw(HelpMessage); my $v; HelpMessage(0) unless defined $v; my $z = $v + 1;`,
+		`use Getopt::Long qw(VersionMessage); my $v; VersionMessage(0) unless defined $v; my $z = $v + 1;`,
+		`my $v; { no warnings 'exec'; exec "true" unless defined $v; } my $z = $v + 1;`,
+		`my $v; if (!defined $v) { exec("true") or die } my $z = $v + 1;`,
+		`{ exec "true" }; print STDERR "never";`,
+		`my $m = q(strict; $v = 5); my $v; eval "require $m"; my $z = $v + 1;`,
 	}
 	speaks := []string{
 		`my $u; sub show { $u->foo } show();`,
@@ -396,8 +438,22 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`sub a1 { my $v = shift; my @d = @$v; 1 } my %d = (x => \&a1); $d{x}->({});`,
 		`sub g { my $v = shift; $v + 1 } sub f { my $v = shift; g($v) } f(undef);`,
 		`sub r { my ($c) = @_; $c->(); 1 } sub d { my ($x) = @_; r(sub { my @d = @$x; 1 }); 1 } d({});`,
+		`my $u; sub has { defined $_[0] } if (has($u)) { 1 } $u->foo;`,
+		`my $u; sub has { defined $_[0] } $u->foo; if (has($u)) { 1 }`,
+		`my $u; sub show { my $x = @_; 1 } show($u); $u->foo;`,
+		`my $u; sub has { defined $_[0] } my $ok = has($u); if ($0) { $u->foo }`,
+		`my $u; sub has { defined $_[0] } my $ok = has($u); $u->foo; if ($ok) { 1 }`,
+		`my $u; sub show { my $x = @_; 1 } my $c = $$; show($u); if ($c) { $u->foo }`,
+		`my %h = (a => 1); delete $h{a}; my $z = $h{a} + 1; $z = 1 if exists $h{a};`,
+		`my ($u, $v); sub has { defined $_[0] } $v = 1; if (has($v)) { $u->foo }`,
 		`sub trim { my $m = shift; $m =~ s/^\s+|\s+$//g; return $m } sub f { my ($v) = @_; my $x = trim("m"); return $v + 1 } f(undef);`,
 		`sub f { my $z = $_[1] * 2; 1 } f(0, "abc");`,
+		`use Carp; sub ck { croak "bad" if ref $_[0]; 1 } my ($v, $w) = (undef, 1); ck($w); my $z = $v + 1;`,
+		`my $v; if (defined $v) { 1 } my $z = $v + 1;`,
+		`use Test::More; my $v; plan(tests => 1); ok(1); my $z = $v + 1;`,
+		`my $v; eval "require Socket; 1" or die; my $z = $v + 1;`,
+		`my $v; { no warnings; exec {"/no/such"} "x"; } my $z = $v + 1;`,
+		`use strict; no warnings 'exec'; my $r = exec {"/no/such"} "x"; my @a = @$r;`,
 	}
 	for i, src := range slices.Concat(silent, speaks) {
 		src, faulty := "no warnings 'void';\n"+src+"\n", i >= len(silent)
@@ -413,8 +469,10 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		for _, perl := range filepath.SplitList(os.Getenv("PVM_FLOW_PERL")) {
 			cmd := exec.CommandContext(t.Context(), perl, "-w", "-")
 			cmd.Stdin = strings.NewReader(src)
-			if out, err := cmd.CombinedOutput(); faulty != (err != nil || len(out) > 0) {
-				t.Errorf("%s: %v\n%s\t%s", perl, err, src, out)
+			var said strings.Builder
+			cmd.Stderr = &said
+			if err := cmd.Run(); faulty != (err != nil || said.Len() > 0) {
+				t.Errorf("%s: %v\n%s\t%s", perl, err, src, said.String())
 			}
 		}
 	}

@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/perltest"
 )
 
@@ -285,7 +284,7 @@ func checkLib(t *testing.T, p perltest.Perl) string {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c, _ := newChartChecker(p.Privlib, []string{p.Privlib, p.Archlib}, infer.Options{})
+			c, _ := newChartChecker(p.Privlib, []string{p.Privlib, p.Archlib}, Options{})
 			c.cache = cache
 			for path := range next {
 				if _, err := checkFile(&outs[i], c, path); err != nil {

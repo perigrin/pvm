@@ -37,6 +37,10 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   no name for one. Without it, a call may write what it is given. Put it only
   on a sub whose source you read; `TestDeclaredAgainstPerl` compares each
   argument before and after a call.
+- `:may_exit` says that a call may end the program, or leave the caller's code
+  for good, as its arguments say. It is no type: the code after the call is
+  reached. Put it only on a sub that you saw do so on perl, not on one that dies
+  of a bad argument. A sub that returns `None` cannot have it.
 - `:prototype(...)` gives the prototype perl reports.
 - The signature gives each parameter's type, and the type after it is the
   return type. `None` means the sub never returns.

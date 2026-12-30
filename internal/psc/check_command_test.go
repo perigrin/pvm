@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/infer/knownmiss"
 	"tamarou.com/pvm/internal/psc"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 func TestCheckCommandExists(t *testing.T) {
@@ -185,7 +185,7 @@ func TestCheckStrictReportsUnknown(t *testing.T) {
 }
 
 // TestCheckWarnLossyCoercionFlag verifies that psc check takes
-// --warn-lossy-coercion, which sets infer.Options.WarnLossyCoercion: the
+// --warn-lossy-coercion, which sets Options.WarnLossyCoercion: the
 // opt-in for a coercion perl makes silently but that loses the value, such
 // as `print $hashref`. A clean file stays clean under it.
 func TestCheckWarnLossyCoercionFlag(t *testing.T) {
@@ -202,7 +202,7 @@ func TestCheckWarnLossyCoercionFlag(t *testing.T) {
 }
 
 // TestCheckWarnPossibleUndefFlag verifies that psc check takes
-// --warn-possible-undef, which sets infer.Options.WarnPossibleUndef: the
+// --warn-possible-undef, which sets Options.WarnPossibleUndef: the
 // opt-in for an undef that reaches a value only through a multi call's own
 // Undecided join of candidate returns. A clean file stays clean under it.
 func TestCheckWarnPossibleUndefFlag(t *testing.T) {
@@ -219,7 +219,7 @@ func TestCheckWarnPossibleUndefFlag(t *testing.T) {
 }
 
 // TestCheckWarnPossibleMismatchFlag verifies that psc check takes
-// --warn-possible-mismatch, which sets infer.Options.WarnPossibleMismatch:
+// --warn-possible-mismatch, which sets Options.WarnPossibleMismatch:
 // the opt-in for a union argument with a member that fits the parameter
 // beside one that does not. A clean file stays clean under it.
 func TestCheckWarnPossibleMismatchFlag(t *testing.T) {
@@ -237,7 +237,7 @@ func TestCheckWarnPossibleMismatchFlag(t *testing.T) {
 
 // TestCheckCommandOnLoweredTree runs psc check over every golden fixture
 // internal/infer holds and asserts it prints exactly the fixture's golden
-// diagnostics, each formatted by infer.FormatDiagnostic. A golden line is
+// diagnostics, each formatted by reports.FormatDiagnostic. A golden line is
 // "diag <start> <end> <code> <message>" and records no severity, so a
 // printed line matches a golden diagnostic at either severity;
 // TestCheckGoldensUseResolvedParse holds check's severities to the LSP's.
@@ -276,11 +276,11 @@ func checkDiffers(t *testing.T) func(fx string, source []byte, golden string) st
 			require.NoError(t, err)
 			end, err := strconv.ParseUint(fields[2], 10, 32)
 			require.NoError(t, err)
-			d := infer.Diagnostic{StartByte: uint32(start), EndByte: uint32(end), Code: fields[3], Message: fields[4]}
+			d := reports.Diagnostic{StartByte: uint32(start), EndByte: uint32(end), Code: fields[3], Message: fields[4]}
 			found := false
-			for _, sev := range []infer.Severity{infer.Error, infer.Warning} {
+			for _, sev := range []reports.Severity{reports.Error, reports.Warning} {
 				d.Severity = sev
-				if i := indexOf(got, infer.FormatDiagnostic(fx, source, d)); i >= 0 {
+				if i := indexOf(got, reports.FormatDiagnostic(fx, source, d)); i >= 0 {
 					got = append(got[:i], got[i+1:]...)
 					found = true
 					break
@@ -591,7 +591,7 @@ func TestCheckGoldensUseResolvedParse(t *testing.T) {
 		require.NoError(t, s.OpenDocument(uri, source))
 		var reported strings.Builder
 		for _, d := range s.Diagnostics(uri) {
-			reported.WriteString(infer.FormatDiagnostic(fx, source, d) + "\n")
+			reported.WriteString(reports.FormatDiagnostic(fx, source, d) + "\n")
 		}
 		if _, listed := misses[fixtureName(fx)]; !listed {
 			assert.Equal(t, reported.String(), printed, "%s: psc check and the LSP report alike", fx)

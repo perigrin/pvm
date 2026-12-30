@@ -13,8 +13,7 @@ import (
 	"unicode"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/types"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // document is one parse of an open Perl source file and its analysis: the
@@ -26,8 +25,8 @@ type document struct {
 	uri      string
 	version  int
 	text     *Document
-	analysis *infer.NodeFileAnalysis // nil until a version has parsed
-	diags    []infer.Diagnostic
+	analysis *analysis // nil until a version has parsed
+	diags    []reports.Diagnostic
 	// of is the text analysis was made of, and edits each change since, in
 	// order.
 	of    []byte
@@ -36,7 +35,7 @@ type document struct {
 	// which answers for the blanked text, nil for none, and kept is what that declares there, placed in of.
 	rec  *recovered
 	old  *document
-	kept []infer.Symbol
+	kept []Symbol
 
 	// dir is the directory of a file: uri's path, and why is incRoots'
 	// note on it: why a perl its project names was not resolved.
@@ -48,7 +47,7 @@ type document struct {
 type LSPServer struct {
 	// Options is how each open is checked, as psc check's flags set it.
 	// Set it before the first OpenDocument.
-	Options infer.Options
+	Options Options
 
 	// Include is the invocation's -I, as psc lsp -I sets it, searched in
 	// the order given ahead of PERL5LIB. Set it before the first
@@ -150,7 +149,7 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 	if refused != nil {
 		left := s.recoverLimit - c.time().Sub(began)
 		alone := *c // part may run beside rest
-		alone.indexes = map[string]*infer.NodeProjectIndex{}
+		alone.indexes = map[string]*analyzer{}
 		read := func(rec *recovered, err error) (*document, error) {
 			if rec == nil {
 				return nil, cmp.Or(err, error(&refusedError{diags: diags}))
@@ -182,7 +181,7 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 // checker is what psc check and psc fmt read the document at uri with, its path, "" where it has none, and incRoots'
 // note. It ends with ctx.
 func (s *LSPServer) checker(ctx context.Context, uri string) (c *chartChecker, path, why string) {
-	c = &chartChecker{opts: s.Options, indexes: map[string]*infer.NodeProjectIndex{}}
+	c = &chartChecker{opts: s.Options, indexes: map[string]*analyzer{}}
 	path, ok := uriPath(uri)
 	if ok {
 		// ponytail: @INC is resolved on every parse; cache it per directory
@@ -197,7 +196,7 @@ func (s *LSPServer) checker(ctx context.Context, uri string) (c *chartChecker, p
 // the text past the refusal; old is the last version read without one, with the text as it is now, nil for none. part
 // reads only what stands before the refusal, once however often it is asked, and beside rest.
 type refusedError struct {
-	diags []infer.Diagnostic
+	diags []reports.Diagnostic
 	rest  func(old *document) (*document, error)
 	part  func() (*document, error)
 }
@@ -268,7 +267,7 @@ func (s *LSPServer) Text(uri string) *Document {
 
 // Diagnostics returns the slice of inference diagnostics for the document at
 // uri, or nil if the uri is not currently open.
-func (s *LSPServer) Diagnostics(uri string) []infer.Diagnostic {
+func (s *LSPServer) Diagnostics(uri string) []reports.Diagnostic {
 	if doc := s.snapshot(uri); doc != nil {
 		return doc.diagnostics()
 	}
@@ -276,7 +275,7 @@ func (s *LSPServer) Diagnostics(uri string) []infer.Diagnostic {
 }
 
 // Outline is each symbol the document at uri declares, or nil if uri is not open.
-func (s *LSPServer) Outline(uri string) []infer.Symbol {
+func (s *LSPServer) Outline(uri string) []Symbol {
 	if doc := s.snapshot(uri); doc != nil {
 		return doc.symbols()
 	}
@@ -285,16 +284,16 @@ func (s *LSPServer) Outline(uri string) []infer.Symbol {
 
 // TypeAtByte is the type of what is written over byte offset of the document
 // at uri, false if uri is not open or none is known there.
-func (s *LSPServer) TypeAtByte(uri string, offset uint32) (types.Type, bool) {
+func (s *LSPServer) TypeAtByte(uri string, offset uint32) (Type, bool) {
 	if doc := s.snapshot(uri); doc != nil {
 		return doc.typeAt(offset)
 	}
-	return types.Unknown, false
+	return noType, false
 }
 
 // DefinitionAtByte is the declaration of the variable or sub named over byte
 // offset of the document at uri, false if uri is not open or it declares none.
-func (s *LSPServer) DefinitionAtByte(uri string, offset uint32) (*infer.Symbol, bool) {
+func (s *LSPServer) DefinitionAtByte(uri string, offset uint32) (*Symbol, bool) {
 	if doc := s.snapshot(uri); doc != nil {
 		return doc.definitionAt(offset)
 	}

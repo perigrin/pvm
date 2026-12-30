@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // recoveryChecker is a checker with the modules in lib on an @INC that is not known in full.
@@ -26,7 +26,7 @@ func recoveryChecker(t *testing.T, lib map[string]string) *chartChecker {
 	for name, src := range lib {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644))
 	}
-	return &chartChecker{inc: load.INC{Include: []string{dir}}, indexes: map[string]*infer.NodeProjectIndex{}, cache: load.NewModuleCache()}
+	return &chartChecker{inc: load.INC{Include: []string{dir}}, indexes: map[string]*analyzer{}, cache: load.NewModuleCache()}
 }
 
 // reported is what check reports of src, a line each.
@@ -36,7 +36,7 @@ func reported(t *testing.T, k *chartChecker, src string) []string {
 	require.NoError(t, err, "%q", src)
 	var out []string
 	for _, d := range diags {
-		out = append(out, strings.TrimSpace(strings.SplitN(infer.FormatDiagnostic("main.pl", []byte(src), d), "\n", 2)[0]))
+		out = append(out, strings.TrimSpace(strings.SplitN(reports.FormatDiagnostic("main.pl", []byte(src), d), "\n", 2)[0]))
 	}
 	return out
 }
