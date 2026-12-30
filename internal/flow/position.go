@@ -281,7 +281,7 @@ func (a *Analysis) WritesLoopVar(n cst.SPPFNode) bool {
 	}
 	names := func(v varID) bool { return slices.Contains(own, v) }
 	return len(own) == 0 || a.GaveUp() || slices.ContainsFunc(a.run.ops, func(op Op) bool {
-		return in(&op) && op.Kind != opTurn && !op.hands && slices.ContainsFunc(op.writes, func(v varID) bool {
+		return in(&op) && op.Kind != opTurn && slices.ContainsFunc(op.writes, func(v varID) bool {
 			return names(v) || slices.ContainsFunc(a.run.vars[v].standsFor.vars, names)
 		})
 	})

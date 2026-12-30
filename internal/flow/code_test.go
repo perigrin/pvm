@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,19 +45,23 @@ func TestCodeAgainstPerl(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.inc = strings.Split(string(out), "\n")
-		ran, silent := 0, 0
+		ran, silent := 0, map[string][]string{}
 		for _, file := range files {
-			narrow, n := c.against(file)
-			ran += n
-			if n == 0 {
-				silent++
+			narrow, n, why := c.against(file)
+			if ran += n; n == 0 {
+				silent[why] = append(silent[why], file)
 			}
 			if len(narrow) > 0 {
 				t.Errorf("%s, %s:\n%s", file, perl, strings.Join(narrow, "\n"))
 			}
 		}
-		t.Logf("%s: %d answers over %d files; %d gave none", perl, ran, len(files), silent)
-		if 2*silent > len(files) {
+		none := 0
+		for _, why := range slices.Sorted(maps.Keys(silent)) {
+			none += len(silent[why])
+			t.Logf("%d gave no answer: %s\n%s", len(silent[why]), why, strings.Join(silent[why], "\n"))
+		}
+		t.Logf("%s: %d answers over %d files; %d gave none", perl, ran, len(files), none)
+		if 2*none > len(files) {
 			t.Error("too few files run")
 		}
 	}
@@ -96,17 +102,19 @@ type checkout struct {
 	top, dir string // of the copy, and in it of the distribution
 }
 
-// against puts probes into a copy of the file at path, runs it or the tests of it, and says what against does.
-func (c *checkout) against(path string) (narrow []string, ran int) {
+// against puts probes into a copy of the file at path, runs it or the tests of it, and says what against does, and why
+// where there was no answer.
+func (c *checkout) against(path string) (narrow []string, ran int, why string) {
 	t := c.t
 	root := distribution(path)
 	rel, _ := filepath.Rel(root, path)
 	name, isModule := strings.CutPrefix(rel, "lib/")
+	isModule = isModule && !strings.HasSuffix(rel, ".t")
 	readAt := path
 	if isModule { // the perl has its own
 		i := slices.IndexFunc(c.inc, func(dir string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil })
 		if i < 0 {
-			return nil, 0
+			return nil, 0, "this perl does not have the module"
 		}
 		readAt = filepath.Join(c.inc[i], name)
 	}
@@ -117,21 +125,20 @@ func (c *checkout) against(path string) (narrow []string, ran int) {
 	inc := load.INC{Default: c.inc}
 	s, err := source.Parse(readAt, src, cache.LoadINC(src, inc), nil)
 	if err != nil {
-		return nil, 0
+		return nil, 0, "it does not parse here"
 	}
 	var ask []Question
 	scalarsAround(s.Root(), string(src), &ask)
 	if len(ask) == 0 {
-		return nil, 0
+		return nil, 0, "it has nothing to ask for"
 	}
 	a, err := Analyze(readAt, src, cache, inc, ask...)
 	if err != nil {
 		t.Errorf("%s: %v", path, err)
-		return nil, 0
+		return nil, 0, "an error"
 	}
 	if a.GaveUp() {
-		t.Logf("%s was given up", path)
-		return nil, 0
+		return nil, 0, "it was given up"
 	}
 	c.enter(root)
 	copied := filepath.Join(c.dir, rel)
@@ -139,8 +146,7 @@ func (c *checkout) against(path string) (narrow []string, ran int) {
 	if isModule {
 		copied = filepath.Join(c.dir, "probed", name)
 		defer func() { _ = os.RemoveAll(filepath.Join(c.dir, "probed")) }()
-		runs, _ = filepath.Glob(filepath.Join(c.dir, "t", "*.t"))
-		runs = runs[:min(len(runs), 12)]
+		runs = c.testsOf(strings.ReplaceAll(strings.TrimSuffix(name, ".pm"), "/", "::"))
 		if err := os.MkdirAll(filepath.Dir(copied), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -148,15 +154,38 @@ func (c *checkout) against(path string) (narrow []string, ran int) {
 		defer func() { _ = os.WriteFile(copied, src, 0o600) }()
 	}
 	if !c.probed(copied, string(src), ask) {
-		return nil, 0
+		return nil, 0, "perl does not take it with the probes"
 	}
 	out := filepath.Join(c.dir, "probes.txt")
 	_ = os.Remove(out)
+	last := ""
 	for _, file := range runs {
-		c.run(file, out)
+		last = c.run(file, out)
 	}
 	said, _ := os.ReadFile(out)
-	return leftOut(t, a, string(src), ask, string(said))
+	narrow, ran = leftOut(t, a, string(src), ask, string(said))
+	if len(runs) == 0 {
+		return narrow, ran, "it has no tests"
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(last), "\n")
+	return narrow, ran, "no probe was reached: " + strings.ReplaceAll(first[:min(len(first), 120)], c.top, "")
+}
+
+// testsOf is some tests of the distribution, first of all those that name module.
+func (c *checkout) testsOf(module string) []string {
+	var naming, others []string
+	_ = filepath.WalkDir(filepath.Join(c.dir, "t"), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".t") {
+			if src, _ := os.ReadFile(path); bytes.Contains(src, []byte(module)) {
+				naming = append(naming, path)
+			} else {
+				others = append(others, path)
+			}
+		}
+		return nil
+	})
+	naming = append(naming, others...)
+	return naming[:min(len(naming), 12)]
 }
 
 // distribution is the directory that a test expects to be run in.
@@ -165,6 +194,8 @@ func distribution(path string) string {
 		if up := filepath.Base(filepath.Dir(dir)); up == "cpan" || up == "dist" || up == "ext" {
 			return dir
 		} else if filepath.Base(dir) == "t" {
+			return filepath.Dir(dir)
+		} else if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "t", "test.pl")); err == nil && filepath.Base(dir) == "lib" { // perl's own
 			return filepath.Dir(dir)
 		}
 	}
@@ -203,18 +234,21 @@ func (c *checkout) enter(root string) {
 			}
 		}
 	}
-	if err := os.WriteFile(filepath.Join(c.dir, "Probe.pm"), []byte(probes+"1;\n"), 0o600); err != nil {
+	if err := os.Mkdir(filepath.Join(c.top, "probe"), 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.top, "probe", "Probe.pm"), []byte(probes+"1;\n"), 0o600); err != nil {
 		c.t.Fatal(err)
 	}
 }
 
-var refused = regexp.MustCompile(`(?:Global symbol|syntax error|Can't redeclare|not allowed).*? at \S+ line (\d+)`)
+var refused = regexp.MustCompile(`(?:Global symbol|syntax error|Can't redeclare|not allowed|Field \S+ is not accessible).*? at \S+ line (\d+)`)
 
 // probed writes src to the file at path with a probe for each question, but for those on lines that perl refuses then.
 func (c *checkout) probed(path, src string, ask []Question) bool {
 	line := func(q Question) int { return 1 + strings.Count(src[:q.Byte], "\n") }
 	out := map[int]bool{}
-	for range 40 {
+	for range 400 {
 		var b strings.Builder
 		at := 0
 		for i, q := range ask {
@@ -232,7 +266,7 @@ func (c *checkout) probed(path, src string, ask []Question) bool {
 			out[at] = true
 		}
 		if len(out) == n {
-			return true
+			return len(out) < len(ask)
 		}
 	}
 	return false
@@ -246,8 +280,11 @@ func (c *checkout) run(file, out string, args ...string) string {
 		args = append(args, "-T")
 	}
 	var said bytes.Buffer
-	cmd := exec.CommandContext(ctx, c.perl, append(args, "-I"+filepath.Join(c.dir, "probed"), "-I"+c.dir, "-MProbe", file)...)
+	cmd := exec.CommandContext(ctx, c.perl, append(args, "-I"+filepath.Join(c.dir, "probed"), "-I"+filepath.Join(c.top, "probe"), "-MProbe", file)...)
 	cmd.Dir, cmd.Env = c.dir, append(os.Environ(), "PROBES="+out)
+	if _, err := os.Stat(filepath.Join(c.dir, "t", "test.pl")); err == nil && c.dir == c.top { // perl's own are run in there
+		cmd.Dir = filepath.Join(c.dir, "t")
+	}
 	cmd.Stderr = &said
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	end := func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // it, and what it started
@@ -274,6 +311,7 @@ func must(b []byte, err error) []byte {
 // scalarOf finds what is asked for. A look through a reference would make what it leads to.
 var (
 	scalarOf   = regexp.MustCompile(`(?:^|[^\\$@%&\w>:])(\$[A-Za-z_]\w*(?:\[-?\d+\]|\{\w+\})?)([\[{]?)`)
+	ofClass    = regexp.MustCompile(`^(?:class|field|method|ADJUST)\b|^\{(?s:.*)\bclass [A-Z]`)
 	declaresIn = regexp.MustCompile(`\b(?:my|our|state|local)\b[^;=]*`)
 )
 
@@ -295,6 +333,11 @@ func scalarsAround(n cst.SPPFNode, src string, ask *[]Question) {
 	before := ""
 	for i, s := range slices.Backward(all) {
 		text := src[s.Span().Start:s.Span().End]
+		if ofClass.MatchString(text) { // a name that perl does not know there may crash it
+			before = ""
+			scalarsAround(s, src, ask)
+			continue
+		}
 		if text != "" && (i < len(all)-1 || text[0] != '{') { // or it may be a hash after a statement
 			var names []string
 			for k, from := range []string{before, declaresIn.ReplaceAllString(text, "")} {

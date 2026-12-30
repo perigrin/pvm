@@ -1,0 +1,38 @@
+// ABOUTME: Tests of what perl calls by itself: DESTROY, AUTOLOAD, the handlers in %SIG, and the class of a tied scalar.
+// ABOUTME: With PVM_FLOW_PERL set, each program runs on perl too.
+
+package flow
+
+import "testing"
+
+func TestCallsOfPerl(t *testing.T) {
+	holds(t, map[string]string{
+		"DESTROY has the object":                   "my $x = 1;\npackage Q { sub DESTROY { $x = $_[0] } }\n{ my $q = bless [], \"Q\"; }\n#: $x  Undef | Int | Blessed[Ref[Array]]",
+		"what DESTROY writes is seen after a test": "our $g = [];\nsub Q::DESTROY { $g = 1.5 }\nmy $o = bless [], \"Q\";\nmy $x = 1;\nif (ref $g) { $o = 1; $x = $g }\n#: $x  Num | ArrayRef",
+		"the DESTROY of a class above":             "my $x = 1;\nsub R::DESTROY { $x = $_[0] }\n{ my $q = bless [], \"Q\"; @Q::ISA = \"R\"; }\n#: $x  Undef | Int | Blessed[Ref[Array]]",
+		"the DESTROY of a qr":                      "my $x = 1;\nsub Regexp::DESTROY { $x = $_[0] }\n{ my $q = qr/a$$/; }\n#: $x  Undef | Int | Blessed[Ref]",
+		"the DESTROY of UNIVERSAL":                 "my $x = 1;\nsub UNIVERSAL::DESTROY { $x = $_[0] }\n{ my $q = qr/a$$/; }\n#: $x  Scalar",
+		"the DESTROY of a handle":                  "my $x = 1;\nsub IO::File::DESTROY { $x = $_[0] }\n{ open my $f, \"<\", \"/dev/null\"; }\n#: $x  Scalar",
+		"a class that perl has":                    "my $x = 1;\npackage version { sub DESTROY { $x = $_[0] } }\nmy $y = 1;\n{ my $q = version->new(\"1.2\"); $y = \"$q\"; }\n#: $x  Scalar\n#: $y  Str",
+		"AUTOLOAD in place of DESTROY":             "my $x = 1;\npackage Q { sub AUTOLOAD { $x = $_[0] } }\n{ my $q = bless [], \"Q\"; }\n#: $x  Undef | Int | Blessed[Ref[Array]]",
+		"the DESTROY of a class":                   "my $x = 1;\nuse feature \"class\"; no warnings;\nclass Q { method DESTROY { $x = $self } }\n{ my $q = Q->new; }\n#: $x  Int | Object",
+		"a warn handler has the message":           "my $x = 1;\n$SIG{__WARN__} = sub { $x = $_[0] };\nwarn \"a\";\n#: $x  Undef | Str",
+		"a warn handler has the object":            "my $x = 1;\n$SIG{__WARN__} = sub { $x = $_[0] };\nwarn {};\n#: $x  Undef | Str | HashRef",
+		"a warn of $@":                             "my $x = 1;\n$SIG{__WARN__} = sub { $x = $_[0] };\neval { die [] };\nwarn;\n#: $x  Scalar",
+		"a die handler has the object":             "my $x = 1;\n$SIG{__DIE__} = sub { $x = $_[0] };\neval { die [] };\n#: $x  Undef | Str | ArrayRef",
+		"a die handler has the message of perl":    "my $x = 1;\n$SIG{__DIE__} = sub { $x = [$_[0]] };\nmy $z = 0;\neval { $z = 1 % $z };\n$x = $x->[0];\n#: $x  Undef | Str | ArrayRef",
+		"a signal handler has the name":            "my $x = 1.5;\n$SIG{USR1} = sub { $x = [@_] };\nkill USR1 => $$;\nmy $y = ref $x ? $x->[0] : 1;\n#: $x  Num | ArrayRef\n#: $y  Undef | Str",
+		"a handler by its name":                    "my $x = 1;\nsub on { $x = $_[0] }\n$SIG{__WARN__} = \"main::on\";\nwarn \"a\";\n#: $x  Scalar",
+		"handlers in a list":                       "my $x = 1;\n%SIG = (%SIG, __WARN__ => sub { $x = {} });\nwarn \"a\";\n#: $x  Int | HashRef",
+		"a tied scalar":                            "package S { sub TIESCALAR { my ($c, $v) = @_; bless [], $c } sub FETCH { return @ARGV ? 1.5 : [] } sub STORE { } }\ntie my $t, \"S\", 1;\nmy $x = $t;\n#: $x  Undef | Num | ArrayRef | Blessed[Ref[Array]]",
+		"STORE has the value":                      "my $x = 1;\npackage S { sub TIESCALAR { bless [] } sub FETCH { return 1 } sub STORE { $x = $_[1] } }\ntie my $t, \"S\";\n$t = {};\n#: $x  Undef | Int | HashRef | Blessed[Ref[Array]]",
+		"UNTIE is called":                          "my $x = [];\npackage S { sub TIESCALAR { bless [] } sub FETCH { return 1 } sub UNTIE { $x = $_[1] } }\ntie my $t, \"S\";\nuntie $t;\n#: $x  Undef | Int | ArrayRef | Blessed[Ref[Array]]",
+		"a tied scalar after a test":               "my $n = 0;\npackage S { sub TIESCALAR { bless [] } sub FETCH { return $n++ % 2 ? {} : 1.5 } }\ntie my $t, \"S\";\nmy $x = \"a\";\n$x = $t unless ref $t;\n$x = $t || 1;\n#: $x  Num | HashRef",
+		"a tied scalar that is undef after a test": "my $n = 0;\npackage S { sub TIESCALAR { bless [] } sub FETCH { return $n++ % 2 ? undef : [] } }\ntie my $t, \"S\";\nmy $x = $t || 1;\n#: $x  Undef | Int | ArrayRef",
+		"what is written by tied":                  "package S { sub TIESCALAR { bless [1] } sub FETCH { return $_[0][0] } }\ntie my $t, \"S\";\n(tied $t)->[0] = {};\nmy $x = $t;\n#: $x  Scalar",
+		"a tied element":                           "package S { sub TIESCALAR { bless [] } sub FETCH { return [] } }\nmy @a = (1);\nfor my $e (@a) { tie $e, \"S\"; }\nmy $x = $a[0];\n#: $x  Scalar",
+		"another name of a tied scalar":            "package S { sub TIESCALAR { bless [] } sub FETCH { return [] } }\nmy $s = 1;\nmy $x = 1;\nfor my $e ($s) { tie $s, \"S\"; $x = $e; }\n#: $x  Scalar",
+		"a scalar that is a handle":                "package S { sub TIEHANDLE { bless [] } sub READLINE { return [] } }\nmy $h = *STDIN;\ntie $h, \"S\";\nmy $x = <$h>;\n#: $x  Scalar",
+		"the object of a tied scalar":              "my $x = 1;\npackage S { sub TIESCALAR { bless [] } sub FETCH { return [] } }\ntie my $t, \"S\";\n$x = tied $t;\n(tied $t)->[0] = {};\nmy $y = (tied $t)->[0];\n#: $x  Scalar\n#: $y  Scalar",
+	})
+}

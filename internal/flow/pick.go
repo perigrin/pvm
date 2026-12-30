@@ -112,7 +112,7 @@ func (l *lowerer) unknownPlace(n node, args []Operand, ctx Context) Operand {
 var (
 	followed = regexp.MustCompile(`^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$`)
 	sortName = regexp.MustCompile(`(?:^|::)[ab]$`)
-	special  = regexp.MustCompile(`(?:^|::)(?:_|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|ISA|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
+	special  = regexp.MustCompile(`(?:^|::)(?:_|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
 )
 
 // global is the package variable that text, with its sigil, names here, or 0 where it is one that is not followed. ours
@@ -129,16 +129,20 @@ func (l *lowerer) global(text string, ours bool) varID {
 		}
 		return v
 	}
+	if sigil == '%' && name == "SIG" {
+		return l.handlers
+	}
 	l.globs = l.globs || strings.HasSuffix(text, "::") && !l.quiet // the names of a package, each with its glob
 	if !followed.MatchString(name) || special.MatchString(name) || sigil == '$' && sortName.MatchString(name) {
 		return 0
 	}
+	above := sigil == '@' && (name == "ISA" || strings.HasSuffix(name, "::ISA"))
 	if i := strings.LastIndex(name, "::"); i >= 0 {
-		if !l.packages[name[:i]] { // of a module, which writes it as it likes
+		if !l.packages[name[:i]] && !above { // of a module, which writes it as it likes
 			return 0
 		}
 	} else if text[1:] == name {
-		if !ours && l.exports { // a module may have put it here
+		if !ours && l.exports && !above { // a module may have put it here
 			return 0
 		}
 		if l.pkg != "main" {
@@ -148,8 +152,12 @@ func (l *lowerer) global(text string, ours bool) varID {
 	name = text[:1] + name
 	v, ok := l.globals[name]
 	if !ok {
-		v = l.newCell(cell{name: name, sigil: sigil, body: none, global: true})
+		v = l.newCell(cell{name: name, sigil: sigil, body: none, global: true, above: above})
 		l.globals[name] = v
+		if above {
+			in, _ := strings.CutSuffix(strings.TrimSuffix(name[1:], "ISA"), "::")
+			l.class(in).isa = v
+		}
 	}
 	return v
 }
@@ -182,13 +190,23 @@ func (l *lowerer) codeNamed(name string) varID {
 		return max(v, 0)
 	}
 	name = strings.ReplaceAll(name, "'", "::")
+	if strings.HasPrefix(name, "::") {
+		name = "main" + name
+	}
 	if !followed.MatchString(name) {
 		return 0
 	}
-	full := strings.TrimPrefix(name, "::")
-	if !strings.Contains(full, "::") {
-		full = l.pkg + "::" + full
+	if !strings.Contains(name, "::") {
+		name = l.pkg + "::" + name
 	}
+	if in, ok := strings.CutPrefix(name, "main::"); ok && strings.Contains(in, "::") {
+		name = in
+	}
+	return l.codeIn(name)
+}
+
+// codeIn is the sub whose full name that is.
+func (l *lowerer) codeIn(full string) varID {
 	v, ok := l.globals["&"+full]
 	if !ok {
 		v = l.newCell(cell{name: full, sigil: '&', body: none})
@@ -234,13 +252,21 @@ func (l *lowerer) settleSubs() {
 	}
 	for name, v := range l.globals {
 		x := &l.Program.vars[v]
+		given := len(l.nicknames[v]) > 0 || l.maybeSubs[v] || x.empty && l.anyName != "" // under that name, and not only under one that is worked out
+		if name[0] == '&' {
+			for _, w := range l.anyName.all() {
+				if w != v {
+					l.nicknames[v] = append(l.nicknames[v], w)
+				}
+			}
+		}
 		if name[0] != '&' {
 			many := l.globs || l.globbed[strings.TrimLeft(name[strings.LastIndex(name, ":")+1:], "$@%")]
 			x.any, x.aliased = x.any || many, x.aliased || many // two names may be one variable
 			continue
 		}
 		short := name[strings.LastIndex(name, ":")+1:]
-		x.unknown = x.unknown || l.globs || len(x.codes) == 0 && (l.exports || len(l.nicknames[v]) == 0) || l.said[short] > count[short]
+		x.unknown = x.unknown || l.globs || len(x.codes) == 0 && (l.exports || !given) || l.said[short] > count[short]
 		if a, ok := l.globals[name[:len(name)-len(short)]+"AUTOLOAD"]; ok && len(x.codes) == 0 && !l.exports && !l.globs && l.said[short] == 0 && v != a {
 			l.nicknames[v] = append(l.nicknames[v], a) // that is called until a glob gives it one
 			x.unknown = false
@@ -295,7 +321,11 @@ func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 			l.emit(n, Op{Kind: opBuiltin, Name: "return", Args: []Operand{x}, loses: true})
 			return
 		}
-		l.emit(n, Op{Kind: opReturn, Args: []Operand{x}, Context: ctx, Index: int(l.body)})
+		op := Op{Kind: opReturn, Args: []Operand{x}, Context: ctx, Index: int(l.body)}
+		if l.overloads && x.kind == variable && !l.bodies[l.body].named { // the C code of a module that calls it, as that of List::Util, may make a truth of the variable itself
+			op.lends, op.loses = []varID{x.v}, true
+		}
+		l.emit(n, op)
 	}
 	if once || l.quiet || l.twofold >= maxArms {
 		x := lower(ListContext)

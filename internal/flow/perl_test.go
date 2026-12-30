@@ -71,6 +71,12 @@ func against(t *testing.T, perl, src string, args ...string) (narrow []string, r
 	if err != nil {
 		return nil, 0 // the chart refuses some that perl takes; its own tests are about those
 	}
+	return leftOut(t, a, src, questions, said(t, perl, src, questions, args...))
+}
+
+// said is what perl prints of src with a Probe::p for each of questions.
+func said(t *testing.T, perl, src string, questions []Question, args ...string) string {
+	t.Helper()
 	n := -1
 	instrumented := probes + probe.ReplaceAllStringFunc(src, func(s string) string {
 		n++
@@ -87,7 +93,22 @@ func against(t *testing.T, perl, src string, args ...string) (narrow []string, r
 	cmd := exec.CommandContext(ctx, perl, append([]string{"-Itestdata", file}, args...)...)
 	cmd.Stderr = &out
 	_ = cmd.Run() // a program may die: what it had until then counts
-	return leftOut(t, a, src, questions, out.String())
+	return out.String()
+}
+
+// knownIn is how many types src asks for, and how many of them are not the widest: those that nothing tests are.
+func knownIn(src string) (asked, known int) {
+	questions := probesOf(src)
+	a, err := Analyze("program.pl", []byte(src), cache, readFrom, questions...)
+	if err != nil {
+		return 0, 0
+	}
+	for i := range questions {
+		if a.Type(i).Members != Scalar {
+			known++
+		}
+	}
+	return len(questions), known
 }
 
 // leftOut is at which questions the type leaves out what perl had, as out, which Probe::p wrote, says it. ran is how many
@@ -136,15 +157,22 @@ func TestProgramsAgainstPerl(t *testing.T) {
 	t.Logf("%d answers of perl", ran)
 }
 
-// TestAgainstPerl makes PVM_FLOW_PROGRAMS random programs, 200 where it is not set, from PVM_FLOW_SEED on.
+// TestAgainstPerl makes PVM_FLOW_PROGRAMS random programs, 200 where it is not set, from PVM_FLOW_SEED on. Each has the
+// groups of parts with the text PVM_FLOW_PART in them, where that is set, and few of the others.
 func TestAgainstPerl(t *testing.T) {
 	perls := os.Getenv("PVM_FLOW_PERL")
 	if perls == "" {
 		t.Skip("PVM_FLOW_PERL names no perl")
 	}
 	seed, runs, ran, silent := setting("PVM_FLOW_SEED", 1), 0, 0, 0
+	asked, known, objects, ofObjects := 0, 0, 0, 0
 	for i := range setting("PVM_FLOW_PROGRAMS", 200) {
 		src := randomProgram(rand.New(rand.NewSource(seed + i)))
+		n, narrow := knownIn(src)
+		asked, known = asked+n, known+narrow
+		if manyClasses.MatchString(src) {
+			objects, ofObjects = objects+n, ofObjects+narrow
+		}
 		for _, perl := range strings.Split(perls, ":") {
 			narrow, n := against(t, perl, src)
 			ran += n
@@ -157,10 +185,52 @@ func TestAgainstPerl(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d answers of perl; %d runs gave none", ran, silent)
+	t.Logf("%d answers of perl; %d runs gave none; %d of %d types are not the widest, and %d of %d where there are methods", ran, silent, known, asked, ofObjects, objects)
 	if silent*6 > runs {
 		t.Error("too many programs say nothing: a part of the generator may be wrong")
 	}
+}
+
+// TestEachPart: perl gets to the end of each part of the random programs in one of some tries, or it shows nothing.
+func TestEachPart(t *testing.T) {
+	perls := os.Getenv("PVM_FLOW_PERL")
+	if perls == "" {
+		t.Skip("PVM_FLOW_PERL names no perl")
+	}
+	parts, groups := 0, slices.Clone(statements)
+	for _, g := range expressions {
+		var used []string
+		for _, e := range g {
+			used = append(used, "V = "+e+";")
+		}
+		groups = append(groups, used)
+	}
+	for _, g := range groups {
+		for _, s := range g {
+			parts++
+			heard := "the parser refuses it"
+			ends := func(seed int64) bool {
+				m := &maker{Rand: rand.New(rand.NewSource(seed)), fresh: 3, exprs: expressions[0], stmts: statements[0]}
+				src := m.program(m.fill(s, 2) + "\n#? 'end'\n")
+				questions := probesOf(src)
+				if _, err := Analyze("program.pl", []byte(src), cache, readFrom, questions...); err != nil {
+					return false
+				}
+				last := fmt.Sprintf("PROBE %d ", len(questions)-1)
+				return slices.ContainsFunc(strings.Split(perls, ":"), func(perl string) bool { // the older one may not know it
+					heard = said(t, perl, src, questions)
+					return strings.Contains(heard, last)
+				})
+			}
+			seed := setting("PVM_FLOW_SEED", 1)
+			for end := seed + 40; seed < end && !ends(seed); {
+				if seed++; seed == end {
+					t.Errorf("no try ends:\n%s\n%s", s, heard)
+				}
+			}
+		}
+	}
+	t.Logf("%d parts", parts)
 }
 
 // calls is each builtin as it succeeds, as it fails, and with the rarer operands. $o is an object, %h has a key, @a two
@@ -397,6 +467,15 @@ var (
 		// what a match leaves
 		{"$1", "$2", "$1", "$2", "(V =~ /(a)|(.)/ ? $1 : $2)", "do { V =~ /(a)?(.)/; $1 }", "(V =~ /(.)(b)?/)[1]", "(V =~ /(.)/g)[0]", "(map { /(a)|(.)/; $1 } V, V)[1]", "(grep { /(a)|(.)/ && C } V, V)[0]", "id($1)", "sub { V =~ /(a)|(.)/; $2 }->()",
 			"(V =~ s{(a)|(.)}{$1 // 'q'}er)", "(V =~ /(.)/ && $1)", "(V !~ /(a)|b/ || $1)", "scalar(my ($x, $y) = V =~ /(.)(b)?/)", "eval { V =~ /(a)|(.)/; die if C; $2 }", "\"$1\"", "(V =~ /a/)[0]", "${\\$1}", "('ab' =~ //)", "rem(V)"},
+		// methods of classes with others over them
+		{"M1->new(E)", "M3->new(V)", "M1->new(E)->m", "M3->new(V)->m(E)", "eval { V->m }", "eval { V->n(E) }", "eval { V->get }", "eval { V->new(E) }", "eval { V->$mm(V) }", "(M1->both(V))[0]", "scalar(M2->both(V))", "(C ? 'M1' : 'M2')->new(E)", "M2->KR", "scalar(M1->KL)", "(M1->KL)[1]",
+			"M1->can('n')", "eval { V->can('m') }", "eval { V->isa('M0') }", "(M1->can('m') || E)", "eval { V->SUPER::new }", "eval { V->M0::m }", "eval { (map { $_->m } V, V)[1] }", "eval { M3->nope(E) }", "(V isa M1 ? V : E)", "M1->$sub(E)"},
+		// objects of the keyword `class`
+		{"F0->new(v => E)", "F0->new(v => E, u => V)", "F1->new(v => E, v1 => E)", "F1->new(C ? (v => E) : (v1 => V))", "eval { F0->new(E) }", "eval { F2->new }", "F2->new(z => E)", "F1->new->m", "F1->new(v => E)->m(V)", "(F0->new->l)[0]",
+			"scalar(F0->new->l)", "(F0->new->g)[1]", "F0->new(v => E)->set(V)", "F0->make(E)", "eval { V->m }", "eval { V->set(E) }", "eval { V->w }", "eval { V->set_x(E) }", "eval { V->get }", "(V isa F0 ? V->w : E)", "F1->new(v1 => E)->me",
+			"(F0->new->sig(E))[0]", "F0->new(v => 1, v => E)->m", "eval { F0::m(V) }", "eval { F1::m(F0->new) }", "eval { bless V, 'F0' }", "F0->can('new')->(V, v => E)", "${ F0->new(v => E)->at }", "eval { V->new(v => E) }", "F1->new(v => E)->inner"},
+		// operators on objects
+		{"Q1->new(E)", "Q2->new(E)", "Q3->new(E)", "Q4->new(E)", "Q5->new(E)", "Q6->new(E)", "(Q1->new(E) + V)", "(V + Q1->new(E))", "(Q4->new(E) - V)", "eval { V + E }", "eval { V - V }", "eval { E * V }", "eval { \"V\" }", "eval { \"aV\" }", "eval { \"VV\" }", "eval { V . V }", "eval { E . V }", "eval { V x 2 }", "eval { V == E }", "eval { V < V }", "eval { V <=> E }", "eval { V lt V }", "eval { V eq E }", "eval { V cmp E }", "eval { !V }", "eval { -V }", "eval { abs(V) }", "eval { int(V) }", "eval { sqrt(V) }", "eval { atan2(V, E) }", "eval { atan2(1, V) }", "(eval { -e V })", "eval { V->[0] }", "eval { V->{v} }", "eval { (@{V})[1] }", "eval { V->(E) }", "eval { ${V} }", "eval { (%{V})[1] }", "eval { $h{V} }", "eval { $a[V] }", "eval { join(V, V, V) }", "eval { V ? E : E }", "eval { V && E }", "eval { V || E }", "eval { (map { \"$_\" } V, V)[0] }", "eval { (sort { $a <=> $b } V, V)[0] }", "eval { (sort V, V)[0] }", "eval { 'ab' =~ V }", "eval { +{ V => E }->{E} }", "eval { V | V }", "eval { ~V }", "eval { V & E }", "eval { sprintf('%s', V) }", "eval { lc(V) }", "eval { length(V) }", "eval { V += E }", "eval { V -= V }", "eval { V++ }", "eval { ++V }", "eval { V-- }", "eval { V .= V }", "eval { V x= 2 }", "eval { P += E }", "eval { P . V }", "eval { ++P }", "eval { my $i = V; <$i> }", "eval { my $i = V; (<$i>)[0] }", "Q1->can('(+')", "eval { Q3->can('(\"\"')->(V) }", "overload::StrVal(V)", "eval { overload::Method(V, '+')->(V, E) }", "$main::ov", "(V isa Q1 ? V + 1 : E)", "eval { V->plain }"},
 	}
 	statements = [][]string{
 		{"V = E;", "V = E;", "V = E if C;", "V = E unless C;", "(V, V) = (E, E);", "(C ? V : V) = E;", "(V ||= V) = E;", "E;", "my V = E;",
@@ -462,8 +541,8 @@ var (
 		{"sub ok# :prototype() { return E if C; 1 }\nif (ok#) {\nV = E\n} else {\nV = E\n}", "sub ok# :prototype() { V = E; 0 }\nif (!ok#) {\n? W\nB}", "sub ok# :prototype() { eval { die if C; 1 } or return 0; 1 }\nV = E if !ok#;",
 			"sub ok# :prototype() { for my $d (1, 2) { return 0 if C } 1 }\nV = E if !ok#();", "sub ok# :prototype() { if (C) { return E } 1 }\nV = ok#;", "sub ok# :prototype() { do { return E if C }; 1 }\nV = ok#;", "sub ok# :prototype() { while (C) { return E } 'a' }\nV = ok#;",
 			"sub ok# :prototype() { C or return E; 1 }\nV = ok#;", "sub ok# :prototype() { no warnings; 'x'; 0 }\nV = E if ok#;\nV = ok#;", "sub ok# :prototype() { { return E if C } 1 }\nV = ok#;", "sub ok# :prototype() { 1 ? 0 : 1 }\nV = E if ok#;"},
-		{"my ($k#) = sort { s/\\d//g for $a, $b; $a cmp $b } V, V;\n? $k#", "my ($k#) = sort { for ($a, $b) { $_ .= 'q' } 1 } map { $_ } 1, 26;\n? $k#", "my ($k#) = sort { map { $_ = [] } $a, $b; 1 } 1, V;\n? $k#", "my ($k#) = sort { ($a, $b) = map { \"$_ \" } $a, $b; 1 } 1, 2;\n? $k#",
-			"sub app# { $_ .= 'x' for $a, $b; $a cmp $b }\nmy ($k#) = sort app# 1, V;\n? $k#", "sub app# { $_[0] .= 'x'; 1 }\nmy ($k#) = sort { app#($a) } 1, V;\n? $k#"},
+		{"my ($k#) = sort { s/\\d//g for $a, $b; $a cmp $b } V, V;\n? $k#", "my ($k#) = sort { for ($a, $b) { $_ .= 'q' } 1 } map { $_ } 1, 26;\n? $k#", "my ($k#) = sort { map { $_ = [] } $a, $b; 1 } V, V;\n? $k#", "my ($k#) = sort { ($a, $b) = map { \"$_ \" } $a, $b; 1 } V, V;\n? $k#",
+			"sub app# { $_ .= 'x' for $a, $b; $a cmp $b }\nmy ($k#) = sort app# V, V;\n? $k#", "sub app# { $_[0] .= 'x'; 1 }\nmy ($k#) = sort { app#($a) } V, V;\n? $k#"},
 		{"formline('^<< @<<', V, V);\n? W", "formline('^<<', V);", "formline('^##', V);", "$re = '^*';\nformline($re, V);", "formline('@<<', V);", "tie *F#, 'T';\nread F#, V, 1;", "V = do { use integer; bless([], 'O') <=> E };"},
 		// lists with nothing in them, and texts that nothing is changed in
 		{"if (grep { E } values %main::h) {\nB} else {\nB}", "my @e# = sort { $a cmp $b } map { E } none();\nV = $e#[0];", "sub e# { return grep { E } @_[1 .. $#_], none() }\nV = e#(V);\nmy ($k#) = e#(V, E);\n? $k#", "V = E if !grep { $_ = E } none();"},
@@ -479,6 +558,44 @@ var (
 		{"P =~ s/zz//;", "chomp(P);", "P =~ tr/~//d;", "P = E;\nP =~ s/zz//;\nV = P;", "$h{k} = E;\nchomp $h{k};\nV = $h{k};", "$a[0] = E;\n$a[0] =~ s/zz//;\nV = $a[0];", "@h{'k', 'l'} = (E, E);\nchomp(@h{'k', 'l'});\nV = $h{l};",
 			"my $r# = { k => [E], l => E };\n$r#->{k}[0] =~ s/zz//;\nchomp $r#->{l};\nV = $r#->{k}[0];\nV = $r#->{l};", "V = E;\nmy $r# = \\V;\n$$r# =~ s/zz//;\nV = $$r#;", "sub { $_[0] =~ s/zz// }->(P);", "P &&= E;", "$h{k} = E;\n$h{k} ||= E;\nV = $h{k};",
 			"for my $e# (P) { chomp $e# }", "$a[0] = E;\nopen my $f#, '<', '/';\nread($f#, $a[0], 1);\nV = $a[0];"},
+		// objects of classes with others over them, that a test, a bless or a new method changes
+		{"V = C ? M1->new(E) : M2->new(E);\n? W\nV = eval { W->m };\n? W", "V = C ? M1->new(E) : E;\nif (W isa M1) {\n? W\nV = W->get;\n? W\n} else {\n? W\nB}", "V = C ? M2->new(E) : [];\nif (ref W && builtin::blessed(W) && W->isa('M0')) {\n? W\nV = W->m;\n? W\n} else {\n? W\n}",
+			"V = C ? M2->new(E) : M1->new(E);\nif (W->can('n')) {\n? W\nV = W->n;\n? W\n} else {\nV = W->m;\n? W\n}", "V = C ? M2->new(E) : M3->new(E);\nif (ref W eq 'M2') {\nV = W->m;\n? W\n} else {\nV = W->m;\n? W\n}",
+			"my $o# = M3->new(E);\nV = $o#->m;\n? W\nbless $o#, 'M2' if C;\nV = $o#->m;\n? W\n? $o#", "my $o# = M1->new(V);\n$o#->set(V);\n? W\nV = $o#->get;\n? W\n? $o#", "M1->both(V);\n? W\nmy @l# = M3->both(V);\n? W\n? $l#[0]\nV = M2->both(V);\n? W",
+			"@M1::ISA = ('M2') if C;\nV = eval { M1->new(E)->m };\n? W", "{\nlocal @M3::ISA = 'M2';\nV = eval { M3->new(E)->m };\n? W\nB}\nV = eval { M3->new(E)->m };\n? W", "my $i# = \\@M1::ISA;\n$i#->[0] = 'M2' if C;\nV = eval { M1->new(E)->m };\n? W", "no strict 'refs';\npush @{'M2::ISA'}, 'M4' if C;\nV = eval { M2->far(E) };\n? W", "@N#::ISA = 'M2' if C;\npush @N#::ISA, 'M1';\nV = eval { N#->new(E)->m };\n? W", "use feature 'refaliasing';\n\\@M1::ISA = ['M2'] if C;\nV = eval { M1->new(E)->m };\n? W", "use feature 'refaliasing';\n\\$M1::ISA[0] = \\(my $i# = 'M2') if C;\nV = eval { M1->new(E)->m };\n? W", "local *M3::ISA = ['M2'];\nV = eval { M3->new(E)->m };\n? W", "push @M2::ISA, 'M4' if C;\nV = eval { M2->far(V) };\n? W\nV = eval { M2->m };\n? W", "@N#::ISA = 'M1';\nsub N#::w# { $_[0]{v} = E if C; $_[1] = E; $_[0]{v} }\nmy $o# = N#->new(E);\nV = $o#->w#(V);\n? W\nV = $o#->m;\n? W",
+			"no warnings;\n*M2::m = sub { $_[0] = E if C; E };\nV = eval { M2->new(V)->m };\n? W\nV = eval { M3->m };\n? W", "no strict 'refs';\nfor my $n# ('x#', 'y#') { *{\"M0::$n#\"} = sub { $_[1] = E; $_[0]{v} } }\nmy $o# = M1->new(E);\nV = $o#->x#(V);\n? W", "no strict 'refs';\n*{'M0::' . (C ? 'x#' : 'y#')} = \\&two;\nV = eval { M1->x#(E) };\n? W", "eval q{sub M1::z# { [] }};\nV = eval { M3->z# };\n? W",
+			"my $n# = C ? 'm' : 'n';\nV = eval { M1->$n#(V) };\n? W", "my $c# = eval { V->can('m') };\nV = $c# ? $c#->(V) : E;\n? W", "sub UNIVERSAL::u# { $_[0] = E if C; E }\nV = eval { V->u# };\n? W", "V = eval { V->m; 1 } ? V : E;\n? W", "my $o# = E;\neval { $o#->m; $o#->n;\n? $o#\n};\n? $o#",
+			"package N# { our @ISA = 'M1'; sub new { my ($c, $v) = @_; my $s = $c->SUPER::new($v); $s->{w} = $v; return $s } sub w { my $s = shift; $s->{w} = {} if ::c(); return $s->{w} } sub m { my $x = shift->SUPER::m(@_); $_[0] = [] if ::c(); $x } }\nmy $o# = N#->new(E);\nV = $o#->w;\n? W\nV = $o#->m(V);\n? W\nV = $o#->n;\n? W",
+			"package N# { use mro 'c3'; use parent -norequire, C ? 'M1' : 'M2'; sub m { my $s = shift; $s->maybe::next::method(@_) } }\nV = eval { N#->new(E)->m(V) };\n? W", "my $k# = 'M1';\n$k# = 'M2' if C;\nmy $o# = $k#->new(V);\nV = $o#->m;\n? W\n? $o#\nV = ref $o#;\nV = W->new(E)->m;\n? W", "V = M1->new(E);\nwhile (my $x# = shift @{ [ W->sons ] }) {\n? $x#\nV = $x#->get;\n? W\nlast }"},
+		{"V = C ? F0->new(v => E) : F1->new(v1 => E);\n? W\nV = eval { W->m };\n? W", "V = F0->new(v => V);\nV = eval { W->set(V)->w };\n? W", "my $o# = F1->new(v1 => V);\n$o#->set(V);\n? W\nV = $o#->m;\n? W\n$o#->set_x(E);\nV = $o#->x;\n? W\n? $o#",
+			"my %o# = (v => E, u => E);\nV = F0->new(%o#)->w;\n? W\nV = F0->new(%o#)->m;\n? W", "my @o# = ('v', E);\npush @o#, 'u', E if C;\nV = eval { F0->new(@o#)->m };\n? W", "my $o# = F0->new(v => E);\n${ $o#->at } = E;\nV = $o#->m;\n? W",
+			"my $o# = F1->new;\nfor my $e# ($o#->l) {\n? $e#\n}\npush @{ $o#->both }, E;\nV = ($o#->l)[-1];\n? W\nV = ($o#->g)[-1];\n? W", "V = C ? F0->new : E;\nif (ref W eq 'F0') {\n? W\nV = W->me;\n? W\n} else {\n? W\n}", "V = C ? F2->new(z => E) : F0->new;\nV = W->can('z') ? W->z : W->w;\n? W",
+			"class N# { field $a1 :param(q) = E; field $b1 = V; ADJUST { V = $a1; $b1 = $self if C;\nB\n} method g# {\n? $a1\n? $b1\nB\nreturn $b1 } }\nmy $o# = N#->new(C ? (q => V) : ());\n? W\nV = $o#->g#;\n? W",
+			"class N# :isa(F0) { field $a1 :param //= E; field @b1 = (E, V); field $c1 = sub { $a1 = E if C; @b1 }; method g#($x, $y = V) {\n? $x\n? $y\n? $self\npush @b1, $x;\nreturn $a1, $c1->() } method m { V = $self if C; $self->SUPER::m } }\nmy $o# = N#->new(a1 => E, C ? (v => E) : ());\nV = ($o#->g#(E))[C ? 0 : 1];\n? W\nV = $o#->m;\n? W",
+			"class N# { field $a1 = E; my $l1; ADJUST { $l1 = [$self, V] } my method h# ($x) { $a1 = $x; V } method g# { $self->&h#(E);\n? $a1\nreturn $l1 } sub last# { $l1 } }\nV = N#->new->g#;\n? W\nV = N#->last#;\n? W", "V = eval { F1->new(v => E, v1 => V) } // E;\n? W\nV = eval { F1::x(W) };\n? W"},
+		{"V = Q2->new(E) || E;\n? W", "V = Q2->new(E) && E;\n? W", "V = Q2->new(E);\nmy $t# = (V &&= E);\n? W\n? $t#", "V = Q2->new(E);\nV = V && E;\n? W", "$h{k} = Q2->new(E);\nV = $h{k} && E;\n? W\n? $h{k}", "sub t#($x ||= E) { $x }\nV = t#(Q2->new(E));\n? W", "V = Q2->new(E);\nmy $t# = do { if (V) { E } };\n? $t#\n? W", "V = (C ? Q2->new(E) : E) || (V ? V : E);\n? W", "my $z# = E;\nmy $h# = { Q3->new(E), E, ($z# = E) => $z# };\n? $z#", "my $o# = Q4->new(E);\nmy $c# = $o#;\neval { $o#++ };\n? $o#\n? $c#\nV = eval { $o#->{v} };\n? W", "my $o# = Q4->new(E);\nmy $c# = $o#;\neval { $c# += E };\n? $o#\n? $c#\nV = eval { ++$c# };\n? W\n? $c#", "V = C ? Q2->new(E) : E;\nif (W) {\n? W\n} else {\n? W\n}\n? $main::ov", "V = C ? Q2->new(E) : E;\nwhile (!W) {\n? W\nV = E;\nlast }\n? W", "my $o# = Q2->new(E);\nV = E if eval { $o# > V };\n? $o#\n? $main::ov\nV = $main::ov;\n? W", "V = Q3->new(E);\nV = eval { V . V };\n? W\n? $p\n? $q\n? $r\n? $s\n? $main::ov", "V =~ /(.)/;\nV = eval { V . V };\nV = $1;\n? W", "my $z# = E;\npackage N# { use overload '+' => sub { $z# = E if ::c(); $_[1] = E if ::c(); $z# }, '\"\"' => 'str'; sub str { $_[0] = E if ::c(); 't' } }\nmy $o# = bless [], 'N#';\nV = $o# + V;\n? W\n? $z#\n? $p\n? $q\nV = \"$o#\";\n? $o#\n? W", "package N# { use parent -norequire, 'Q1', 'Q2'; use overload '-' => sub { [@_] }, 'x' => sub { $_[2] ? E : V } }\nmy $o# = N#->new(E);\nV = eval { $o# - V };\n? W\nV = eval { $o# + E };\n? W\nV = eval { $o# <=> E };\n? W\nV = eval { $o# x 3 };\n? W", "my $o# = bless [], C ? 'Q1' : 'Q6';\nV = eval { $o# + E };\n? W\nbless $o#, 'Q4' if C;\nV = eval { $o# * E };\n? W\nV = eval { \"$o#\" };\n? W", "my $r# = [E];\nV = eval { $r# + 0 };\n? W\nbless $r#, 'Q1' if C;\nV = eval { $r# + 0 };\n? W", "my $o# = Q5->new(E);\nV = $o#->[1];\n? W\n$o#->[0] = E;\nV = $o#->[0];\n? W\npush @$o#, E;\nfor my $e# (@$o#) {\n? $e#\n$e# = E;\n}\n? $o#\nV = $o#->(E);\n? W\n$$o# = E;\n? $o#", "my $o# = Q5->new(E);\nV = eval { local $_ = $o#; $_->[0] };\n? W\nif ('ab' =~ $o#) {\nV = $1;\n? W\n}\nwhile (defined(my $l# = <$o#>)) {\n? $l#\nlast }", "my %o# = (Q3->new(E), E);\nV = (keys %o#)[0];\n? W\n? $main::ov\nmy $k# = Q6->new(E);\n$o#{$k#} = E;\nV = $o#{$k#};\n? W\n? $k#", "sub o# { my ($x, $y) = @_; return $x + $y }\nV = eval { o#(V, Q1->new(E)) };\n? W\nV = eval { o#('3.0', E) };\n? W", "sub o# { my $x = shift || E; $x }\nV = eval { o#(Q2->new(E)) };\n? W\nV = Q2->new(E);\neval { o#(W) };\n? W", "no strict 'refs';\n*{'Q1::(-'} = sub { E };\nV = eval { Q1->new(E) - 1 };\n? W", "package N#;\noverload->import('+' => sub { E });\npackage main;\nV = eval { bless([], 'N#') + 1 };\n? W", "@Q6::ISA = 'Q1' if C;\nV = eval { Q6->new(E) + E };\n? W"},
+		{"package H# { sub new { bless [$_[1], V], $_[0] } sub DESTROY { V = $_[0][0];\n? $_[0][0]\n$_[0] = E if ::c(); } }\n{ my $o# = H#->new(E); }\n? W",
+			"package H# { sub new { bless { k => $_[1] }, $_[0] } sub DESTROY { my $s# = shift;\n? $s#->{k}\nV = $s#; $s#->{k} = E } }\n$h{k} = H#->new(E);\ndelete $h{k};\n? W\nV = [H#->new(E)];\nV = E;\n? W",
+			"sub H#::DESTROY { V = E; $h{k} = E }\nV = C ? bless([E], \"H#\") : E;\n? $h{k}\nmy $o# = V;\nundef V;\n? W\n$o# = 1;\n? W\n? $h{k}",
+			"sub H#::DESTROY { my ($x) = @_;\n? $x\npush @a, $x if ::c(); V = E }\nsub m# { my $o# = bless {}, \"H#\"; my $l# = V; return $l# }\nmy $r# = m#();\n? $r#\n? W",
+			"sub H#::DESTROY { V = $_[0] }\n@H#b::ISA = \"H#\";\nmy $o# = bless [E], \"H#b\";\nbless $o#, \"Z#\" if C;\n$o# = E;\n? W",
+			"our $g# = E;\nsub H#::DESTROY { $g# = E }\nmy $o# = bless [], \"H#\";\nif (ref $g#) {\n$o# = 1;\n? $g#\n}\nmy $t# = $g# // E;\n? $t#",
+			"sub Regexp::DESTROY { V = $_[0] }\n{ my $q# = qr/a$p/; }\n? W",
+			"class N# { field $a1 = E; method DESTROY { V = $a1;\n? $self\n? $a1\n} }\n{ my $o# = N#->new; }\n? W",
+			"{ local $SIG{__WARN__} = sub { V = $_[0];\n? $_[0]\n};\nwarn +E;\n? W\nwarn +E, V;\nwarn \"x\" }\n? W",
+			"$SIG{__WARN__} = sub ($m) { V = [$m, E] };\nmy $o# = V;\nwarn C ? E : V;\n? W\n? $o#",
+			"{ local $SIG{__DIE__} = sub { V = $_[0];\n? $_[0]\n};\neval { die +E };\n? W\neval { my $z# = 0; my $y# = 1 % $z# };\n? W\neval { die +E, \"x\" } }\n? W",
+			"$SIG{__DIE__} = sub { V = E };\neval { die [V] };\n? $@\n? W",
+			"$SIG{USR1} = sub { V = E; $h{k} = $_[0] };\nkill USR1 => $$ if C;\n? W\n? $h{k}\nmy $t# = V // E;\n? $t#",
+			"sub n# { V = $_[0];\n? $_[0]\n}\n$SIG{USR2} = \"main::n#\";\nkill USR2 => $$;\n? W",
+			"%SIG = (%SIG, USR1 => sub { V = E });\nif (defined V) {\nkill USR1 => $$;\n? W\n}\n$SIG{USR1} = \"IGNORE\";",
+			"package H# { our $AUTOLOAD; sub AUTOLOAD { my ($s, @r) = @_;\n? $s\n? $r[0]\nV = $s; return $r[0] } }\nmy $r# = (bless [E], \"H#\")->zip(E);\n? $r#\n? W",
+			"package H# { sub TIESCALAR { my ($c, $x) = @_;\n? $x\nbless [$x], $c } sub FETCH { V = $_[0][0];\nreturn ::c() ? E : $_[0][0] } sub STORE {\n? $_[1]\n$_[0][0] = $_[1]; V = E } sub UNTIE {\n? $_[1]\n} }\ntie my $t#, \"H#\", E;\nmy $x# = $t#;\n? $x#\n$x# = ($t# = E);\n? $x#\n$x# = $t# // E;\n? $x#\nif (ref $t#) {\n$x# = $t#;\n? $x#\n}\n? W\nuntie $t# if C;\n$x# = $t#;\n? $x#",
+			"package H# { sub TIESCALAR { bless [] } sub FETCH { ::c() ? E : V } sub STORE { V = $_[1] } }\ntie my $t#, \"H#\";\nmy $x# = ($t# .= E);\n? $x#\n$x# = $t#++;\n? $x#\nmy @l# = ($t#, E);\n? $l#[0]\nmy $r# = \\$t#;\n$x# = $$r#;\n? $x#\n$$r# = E;\n? W\n$x# = $t# && E;\n? $x#\n$x# = m#($t#);\nsub m# { my $y = $_[0]; $_[0] = E; $y }\n? $x#\n? $t#",
+			"package H# { sub TIESCALAR { bless [] } sub FETCH { E } sub STORE { V = $_[1] } }\nour $t# = E;\nmy $x# = $t#;\ntie $t#, \"H#\" if C;\n? $x#\n$x# = $t#;\n? $x#\n$t# ||= E;\n$x# = $t#;\n? $x#\n? W",
+			"package H# { sub TIEHASH { bless {}, $_[0] } sub FETCH { E } sub STORE { V = $_[2] } sub EXISTS { 1 } sub DELETE { E } }\ntie my %t#, \"H#\";\n$t#{a} = E;\nmy $x# = $t#{a};\n? $x#\n$x# = delete $t#{a};\n? $x#\n? W",
+			"package H# { sub TIEARRAY { bless [E], $_[0] } sub FETCH { $_[0][0] } sub STORE { V = $_[2] } sub FETCHSIZE { 2 } sub POP { E } sub EXTEND { } }\ntie my @t#, \"H#\";\n$t#[0] = E;\nmy $x# = $t#[0];\n? $x#\n$x# = pop @t#;\n? $x#\n? W",
+			"package H# { sub TIEHANDLE { bless [], $_[0] } sub PRINT { V = $_[1]; 1 } sub READLINE { E } }\ntie *T#, \"H#\";\nprint T# E;\n? W\nV = <T#>;\n? W"}, // what perl calls by itself
 		{"for my $k# (sort V, E) {\n? $k#\nB}", "for my $k# (sort keys %main::h) {\n? $k#\n}", "for (sort { $a cmp $b } V, E) {\nV = $_;\n}", "my ($k#) = sort(V, E);\n? $k#", "for my ($k#, $j#) (sort by V, E, V) {\n? $k#\n? $j#\n}",
 			"$main::h{E} = E;", "$_ = 'a' for sort V, V;", "my ($k#) = sort { $a .= 'x'; 0 } map { $_ + 1 } 1, V;\n? $k#", "sub app# { $b = [] if ::c(); 0 }\nmy ($k#) = sort app# map { $_ + 1 } 1, V;\n? $k#", "for my $k# (sort(lst(E))) {\n? $k#\n}"},
 		{"sub out# :prototype() { return E }\nV = out#();", "sub out# :prototype() { return E if C; V = E }\nV = out#() if C;", "sub out# :prototype() { die 'a' }\nV = eval { out#() };", "sub out# :prototype() { exit 1 }\nexit out#() if C && C;",
@@ -505,7 +622,7 @@ var (
 			"L#: {\n? $1\nV =~ /(a)|(.)/;\nredo if C && $main::n++ < 60;\nJ if C;\nB}\n? $1", "eval {\nV =~ /(a)|(.)/;\ndie if C;\nB};\n? $1\n? $2", "V =~ /(a)|(.)/ for V, E;\n? $1", "V =~ /(a)|(.)/ while C && $main::n++ < 60;\n? $1", "do {\n? $1\nV =~ /(a)|(.)/;\nB} while C && $main::n++ < 60 && V =~ /(.)/;\n? $1",
 			"my ($k#, $l#) = V =~ /(.)(b)?/ or V = E;\n? $k#\n? $l#", "if (my ($k#, @l#) = V =~ /(a)|(.)/) {\n? $k#\n? $l#[0]\n? $l#[1]\n} else {\n? $k#\n? $l#[0]\n}", "unless ((V, V) = V =~ /(.)(.)/) {\n? W\n} else {\n? W\n}", "V = 'xy';\nwhile (V =~ /(x)|(.)/g) {\n? $1\n? $2\nlast if $main::n++ > 60;\n}\n? $1",
 			"sub m# {\n? $1\nV =~ /(a)|(.)/;\nB\n? $1\n$1 }\nV = m#();\n? $1\nV =~ /(.)/;\nV = m#();\n? $1", "V = rem(V);\n? $1", "sub r# {\nmy ($x, $n) = @_;\nif ($x =~ /(a)|(.)/) {\nr#(V, $n - 1) if $n;\n? $1\n? $2\n}\n}\nr#(V, 2);", "sub r# {\nmy ($x, $n) = @_;\nif ($x =~ /(a)|(.)/) {\nst#($n - 1) if $n;\n? $1\n}\n}\nsub st# {\nif (defined $1) {\nr#(V, $_[0]) if C;\n? $1\n? $2\n}\n}\nr#(V, 2);", "sub r# { $_[0] =~ /(a|b)|(.)/ }\nsub D#::DESTROY { r#(V) }\nsub s# {\nmy $o = bless [], 'D#';\nif ($_[0] =~ /(a|1)|(.)/ && r#(V) && defined $1 && $1 =~ /^\\w/) {\nundef $o;\n? $1\n? $2\n}\n}\ns#(V);",
-			"sub r# {\nmy ($x, $n) = @_;\nmy $o = bless [], 'E#';\nif ($x =~ /(a|1)|(.)/ && defined $1) {\nundef $o if $n && C;\n? $1\n? $2\n}\n}\nsub E#::DESTROY { r#(V, 0) if $main::n++ < 60 }\nr#(V, 2);", "sub r# {\nmy ($x, $n) = @_;\nif ($x =~ /(a)|(.)/ && defined $1) {\nmain->can('r#')->(V, $n - 1) if $n;\n? $1\n? $2\n}\n}\nr#(V, 2);", "try {\nV =~ /(a)|(.)/;\ndie if C;\n} catch ($e) {\n? $1\nB}\n? $1",
+			"sub r# {\nmy ($x, $n) = @_;\nmy $o = bless [], 'Ed#';\nif ($x =~ /(a|1)|(.)/ && defined $1) {\nundef $o if $n && C;\n? $1\n? $2\n}\n}\nsub Ed#::DESTROY { r#(V, 0) if $main::n++ < 60 }\nr#(V, 2);", "sub r# {\nmy ($x, $n) = @_;\nif ($x =~ /(a)|(.)/ && defined $1) {\nmain->can('r#')->(V, $n - 1) if $n;\n? $1\n? $2\n}\n}\nr#(V, 2);", "try {\nV =~ /(a)|(.)/;\ndie if C;\n} catch ($e) {\n? $1\nB}\n? $1",
 			"for my $k# ($1, $2) {\n? $k#\nV =~ /(a)|(.)/;\n? $k#\n}", "my $k# = \\$1;\nV =~ /(a)|(.)/;\n? $$k#", "sub { V =~ /(a)|(.)/;\nV = $_[0];\n? $1\n}->($1);\n? $2", "V = 'ab';\nV =~ s{(a)|(.)}{B$2 // 'z'}e;\n? $1\n? $2", "V =~ $re;\n? $1", "V =~ //;\n? $1", "{\ndefer {\nV =~ /(a)|(.)/;\n? $1\n}\nV =~ /(.)/;\n? $1\n}\n? $1",
 			"my $k# = 'x1, y2';\nwhile ($k# =~ s/(\\w)(\\d)?//) {\n? $1\n? $2\n}\n? $1", "my @k# = map { /(a)|(.)/; $1 } V, V;\n? $k#[0]\n? $1", "my ($k#) = sort { V =~ /(a)|(.)/; $1 ? 1 : 0 } 1, 2;\n? $1", "eval q{V =~ /(a)|(.)/};\n? $1", "V .= 'b' if (V =~ /(a)|(.)/)[1];\n? $1\n? $2"},
 		{"goto M# if C;\nB\nM#: V = E;", "if (c()) { M#: V = E }\ngoto M# if c() && $main::n++ < 60;"},
@@ -547,16 +664,32 @@ var (
 		{"our $w#;\n*w# = \\V;\n$w# = E;", "our @w#;\n*w# = \\A;\npush @w#, E;\n$w#[0] = E;", "our %w#;\n*w# = \\%h;\n$w#{k} = E;", "our $w#;\n{\nlocal *w# = \\V;\n$w# = E;\nB}", "our $w#;\n*w# = \\V;\nV = E;\nV = $w#;", "our @w#;\n*w# = \\A;\n@w# = (E, E);\nV = $w#[1];",
 			"sub w# { 1 }\n*w# = sub { V = E };\nw#();", "our $w#;\n*w# = \\P;\nchop $w#;", "our $w#;\n*{'w#'} = \\V;\nfor $w# (V) { V = E }"},
 		{"no strict 'refs';\nmy $m# = 'main::a';\npush @$m#, E;\n$m#->[0] = E;\nV = $main::a[0];", "no strict 'refs';\n@{'main::a'} = (E, V);\nV = $main::a[1];", "no strict 'refs';\nmy $m# = 'main';\n${\"${m#}::h\"}{k} = E;\nV = $main::h{k};",
-			"push @{*main::a{ARRAY}}, E;\n*main::a{ARRAY}->[0] = E;", "no strict 'refs';\nV = ${'main::g'};\n${'main::g'} = E;\nV = $main::g;", "no strict 'refs';\n@main::a = (E, E);\nmy $m# = \\@{'main::a'};\nV = $m#->[0];\n$m#->[1] = E;"},
+			"@main::a = (E);\npush @{*main::a{ARRAY}}, E;\n*main::a{ARRAY}->[0] = E;", "no strict 'refs';\nV = ${'main::g'};\n${'main::g'} = E;\nV = $main::g;", "no strict 'refs';\n@main::a = (E, E);\nmy $m# = \\@{'main::a'};\nV = $m#->[0];\n$m#->[1] = E;"},
 		{"sub p# { push @_, E; $_[0] = E if C; }\nsub q# { &p#; $_[c() ? 0 : -1] }\nV = q#(V);", "sub p# { @_ = (E) }\nsub q# { &p#; my ($x) = @_; $x }\nV = q#(V);", "sub p# { unshift @_, E }\nsub q# { my $x = $_[0]; &p#; $_[0] }\nV = q#(E);", "sub q# { &$sub; $_[0] = E; @_ }\nV = (q#(V))[0];"},
 		{"sub u# :prototype(_) { $_[0] = E if C; my $x = shift; $x }\nfor (E, V) { V = u#; }", "sub u# :prototype($;_) { $_[1] }\n$_ = E;\nV = u#(V);", "sub u# :prototype(\\@) { $_[0][0] = E; $_[0] }\nV = u#(@a);"},
+		// a path through a hash and an array, one of which another name has replaced
+		{"my $x# = {};\nmy $y# = $x#;\n$y#->{k}[1] = E;\n$x#->{k} = [V, E];\n? $y#->{k}[1]\n? $x#->{k}[1]", "my $x# = {};\n$x#->{k} = [E];\n$x#->{C ? 'k' : 'l'} = [E];\n? $x#->{k}[0]\n? $x#->{k}", "my $x# = [];\nmy $y# = $x#;\n$y#->[1]{k} = E;\n$x#->[1] = {k => E, l => V};\n? $y#->[1]{k}\n? $x#->[1]{k}", "my $x# = [];\n$x#->[0]{k} = E;\n$x#->[C ? 0 : 1] = {k => E};\n? $x#->[0]{k}", "my %x# = (k => [E]);\nmy $y# = \\%x#;\n$y#->{k} = [E];\n? $x#{k}[0]\n%$y# = (k => [E]);\n? $x#{k}[0]", "my @x# = ({k => E});\nfor my $t# (@x#) {\n$t# = {k => E};\n? $x#[0]{k}\n}\n? $x#[0]{k}", "my $x# = {k => [{l => E}]};\nmy $y# = $x#;\n$y#->{k}[0]{l} = E;\n$x#->{k} = [{l => E}];\n? $y#->{k}[0]{l}\n$x#->{k}[0] = {l => E};\n? $y#->{k}[0]{l}", "my $x# = {k => [E]};\nmy $y# = $x#->{k};\n$x#->{k}[0] = E;\nmy $z# = $x#;\npoke($z#->{k}, V);\n? $x#->{k}[0]\ndelete $z#->{k};\n? $x#->{k}[0]\n? $y#->[0]", "my $x# = {k => [E]};\nmy $y# = $x#;\n$x#->{k}[0] = E;\n@$y#{'k', 'l'} = ([E], E);\n? $x#->{k}[0]\n? scalar(@{$x#->{k}})"},
+		// what a method call finds, and what perl looks for in an object
+		{"package U# { sub new { bless {}, shift } sub can { my ($s, $m) = @_; $s->SUPER::can($m) || sub { V = E } } }\nV = U#->new->can(C ? 'new' : 'zip');\n? W", "my $u# = E;\npackage U# { sub import { my $c = shift; $c->SUPER::import(@_); $u# = E } sub unimport { $_[0]->SUPER::unimport; $u# = E } }\nif (C) { U#->import(1) } else { U#->unimport }\n? $u#", "package U# { sub isa { my $s = shift; [$s->SUPER::isa(@_)] } sub VERSION { my $s = shift; [eval { $s->SUPER::VERSION(@_) }] } sub DOES { my $s = shift; $s->SUPER::DOES(@_) ? E : 1 } }\nV = C ? U#->isa('K') : C ? U#->VERSION : U#->DOES('U#');\n? W", "package U# { sub m { E } }\nV = U#->UNIVERSAL::can(C ? 'm' : 'n');\n? W\nV = U#->UNIVERSAL::isa('U#') ? E : 1;\n? W", "package U# { sub m { E } }\nV = O2->can('U#::m') ? E : 1;\n? W\nV = U#->can('main::id');\n? W", "V = eval { U#->m; 1 } ? 1 : E;\n? W", "use constant U# => 'U#a';\npackage U#a { sub m { E } sub n { my @l = @_; [scalar @l] } }\nV = U#->m;\n? W\nV = U#->n;\n? W\nV = U#->can('m');\n? W", "sub U# () { C ? 'U#a' : 'U#b' }\npackage U#a { sub m { 1 } }\npackage U#b { sub m { E } }\nV = U#->m;\n? W", "sub U# { bless [], 'U#a' }\npackage U#a { sub m { E } sub get { $_[1] = E; 1 } }\nV = U#->m;\n? W\nU#->get(V);\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\ns/a/b/ for @U#c::ISA;\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\n$_ = 'U#b' for @U#c::ISA;\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\ntr/a/b/ for @U#c::ISA;\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\nmy @t# = map { $_ = 'U#b' } @U#c::ISA;\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\nfor my $t# (@U#c::ISA) { substr($t#, -1) = 'b' if C }\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\nsub { $_[0] = 'U#b' }->(@U#c::ISA);\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\nmy $t# = \\$U#c::ISA[0];\n$$t# = 'U#b';\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U#b { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\nfor (sort @U#c::ISA) { s/a/b/ }\nV = U#c->m;\n? W", "package U#a { sub m { 1 } }\npackage U# { sub m { E } }\npackage U#c { our @ISA = 'U#a' }\nchop for @U#c::ISA;\nV = U#c->m;\n? W"},
+		// what perl makes a text, a number or a truth of, with a sub that writes what it is lent; and names of subs and classes
+		{"package U# { sub in { no strict 'refs'; my $n = shift; *{\"main::$n\"} = sub { E } } }\nBEGIN { U#->can('i' . 'n')->('oct') }\nV = oct('7');\n? W", "package U# { sub in { no strict 'refs'; my $n = shift; *{\"main::$n\"} = sub { E } } }\nBEGIN { (U#->can('in') || 1)->('hex') }\nV = hex('7');\n? W", "package U# { sub in { no strict 'refs'; my $n = shift; *{\"main::$n\"} = sub { E } } }\nBEGIN { my $t = 'in'; U#->can($t)->('lcfirst') }\nV = lcfirst('7');\n? W"},
+		{"package U# { sub TIESCALAR { no strict 'refs'; my $n = 'quotemeta'; *{\"main::$n\"} = sub { E }; bless [] } }\nmy $t#;\nBEGIN { tie $t#, 'U#' }\nV = quotemeta('a');\n? W", "package U# { sub TIEARRAY { no strict 'refs'; my $n = 'ucfirst'; *{\"main::$n\"} = sub { E }; bless [] } }\nmy @t#;\nBEGIN { tie @t#, 'U#' }\nV = ucfirst('a');\n? W", "package U# { sub TIEHASH { no strict 'refs'; my $n = 'lcfirst'; *{\"main::$n\"} = sub { E }; bless [] } }\nmy %t#;\nBEGIN { tie %t#, 'U#' }\nV = lcfirst('a');\n? W"},
+		{"package U# { use overload '\"\"' => sub { no strict 'refs'; my $n = 'quotemeta'; *{\"main::$n\"} = sub { E }; 'q' }, fallback => 1 }\nBEGIN { my $t = \"a\" . bless([], 'U#') }\nV = quotemeta('a');\n? W", "package U# { use overload 'bool' => sub { no strict 'refs'; my $n = 'ucfirst'; *{\"main::$n\"} = sub { E }; 'q' }, fallback => 1 }\nBEGIN { 1 if bless([], 'U#') }\nV = ucfirst('a');\n? W", "package U# { use overload '0+' => sub { no strict 'refs'; my $n = 'lcfirst'; *{\"main::$n\"} = sub { E }; 'q' }, fallback => 1 }\nBEGIN { my $t = 1 + bless([], 'U#') }\nV = lcfirst('a');\n? W"},
+		{"BEGIN { package U#; no strict 'refs'; *{\"main::$_\"} = sub { E } for qw(time lcfirst) }\nV = lcfirst('A');\n? W", "BEGIN { no strict 'refs'; no warnings; *{'CORE::GLOBAL::uc' . 'first'} = sub { E } }\nV = ucfirst('A');\n? W", "package U# { use overload '-X' => sub { E } }\nmy $o# = bless [], 'U#';\nV = -d -r $o#;\n? W", "package U# { use overload '*{}' => sub { $_[0]{v} = E; *STDERR{IO} } }\nmy $o# = bless { v => E }, 'U#';\neval { write $o# };\nmy $x# = $o#->{v};\n? $x#", "package U# { our @ISA = 'M0' }\npackage X# { sub new { bless [] } }\nmy $o# = X#->new;\nmy $x# = $o#->can('U#::m') ? E : 1;\n? $o#\n? $x#", "my $f#;\nV = exists &$f# ? 1 : E;\n? W\nV = defined &$f# ? 1 : E;\n? W", "our $w# = 1;\nsub m# { $w# = E; { k => 1 } }\nmy $x# = defined &m#->{k};\n? $w#\n? $x#", "our $w# = 1;\nsub m# { $w# = E; { k => 1 } }\nmy $x# = exists &m#->{no};\n? $w#\n? $x#", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = 'a' =~ $o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = qr/$o#/;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy %t# = ($o# => 1);\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = main->can($o#);\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = grep { $o# } 1, 2;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = \"@{[$o#]}\";\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\n$0 = $o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\n@ENV{'a', 'b'} = ($o#, 1);\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy ($t#, %t#) = (1, $o#, 2);\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nchomp($o#);\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy @t# = (1) x $o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = $h{$o#, 1};\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy @t# = @h{$o#, 'k'};\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy @t# = (E, V)[$o#];\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy @t# = splice(@{[1, 2]}, $o#);\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = 'a';\n$t# =~ s/a/$o#/e;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy @t# = sort { $o# } 1, 2;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\n$ENV{a} = $o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = eval { require $o# };\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nsubstr(my $t# = 'abc', 0, 1) = $o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = eval { U#->$o# };\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = List::Util::first { $o# } 1, 2;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = $o# || 1;\n? $t#\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = $o# && 1;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nlocal $| = $o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload '\"\"' => sub { $_[0] = E if ::c(); V = E; 'q' }, bool => sub { $_[0] = E; 1 }, '0+' => sub { $_[0] = E; 1 }, fallback => 1 }\nmy $o# = U#->new(E);\nmy $t# = !$o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload nomethod => sub { $_[0] = E if $_[3] ne '=' && ::c(); V = E; [] } }\nmy $o# = U#->new(E);\n$o#++;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload nomethod => sub { $_[0] = E if $_[3] ne '=' && ::c(); V = E; [] } }\nmy $o# = U#->new(E);\n--$o#;\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload nomethod => sub { $_[0] = E if $_[3] ne '=' && ::c(); V = E; [] } }\nmy $o# = U#->new(E);\nmy $t# = $o#--;\n? $t#\n? $o#\n? W", "package U# { sub new { bless [$_[1]], $_[0] } use overload nomethod => sub { $_[0] = E if $_[3] ne '=' && ::c(); V = E; [] } }\nmy $o# = U#->new(E);\nmy $t# = ++$o#;\n? $t#\n? $o#\n? W", "package U# { our $x; use overload '\"\"' => sub { $x = E; \"q\\n\" } }\n$U#::x = bless {}, 'U#';\nchomp($U#::x);\n? $U#::x", "package U# { sub new { bless [], $_[0] } use overload +(C ? 'bool' : 'other') => sub { $_[0] = E; 1 } }\nV = U#->new || 1;\n? W", "package U# { sub new { bless [], $_[0] } use overload '-X' => sub { E }, '*{}' => sub { $_[0] = E; \\*STDOUT } }\nmy $o# = U#->new;\nV = -d -r $o#;\n? W\nV = -f -e $o#;\n? W\neval { write $o# };\n? $o#", "package U# { sub m { E } }\nV = O2->can('U#::m') ? 'yes' : E;\n? W\nV = K->can('U#::zip') ? 'yes' : E;\n? W", "package U#a { sub U# { 'U#a' } sub m { E } }\npackage U# { sub m { 1 } }\nBEGIN { no strict 'refs'; *{'main::U#'} = \\&U#a::U# }\nV = U#->m;\n? W", "package U#a { sub m { E } }\npackage U# { sub m { 1 } }\nBEGIN { no strict 'refs'; my $n = 'main::U#'; *{$n} = sub { 'U#a' } }\nV = U#->m;\n? W", "package U# { sub AUTOLOAD { E } }\nmy $u#;\nV = U#->$u#;\n? W\nV = eval { U#->${\\ 5} };\n? W", "package U# { sub import { no strict 'refs'; *{'main::hex'} = sub { E } } }\nBEGIN { $INC{'U#.pm'} = 1; U#-> NOTE\n import }\nV = hex('a');\n? W", "open( NOTE\nSTDERR, '>', \\my $t#);\nprint STDERR 'a';\n? $t#", "my $u# = V;\nmy $t# = 'b';\n$t# =~ s{b}{my $u# = E; 'z'}e;\n? $u#\nV = $u#;", "use feature 'multidimensional';\n$h{k} = E;\n$h{C ? 1 : 2, 'k'} = E;\n? $h{k}\nV = $h{1, 'k'};\n? W", "my $u# = E;\neval { require($u# = 'strict.pm') };\n? $u#", "sub u# { E }\npackage U# {\nV = &::u#(V);\n? W\n@_ = (V);\nV = &::u#;\n? W\n(V) = map { &::u# } 1;\n? W\nV = &::u# || 1;\n? W\nV = sub { goto &::u# }->(V);\n? W\nV = &{'main::u#'}(1);\n? W\n}\nV = &{u#}(E);\n? W", "my $u# = C ? 5 : \\&id;\nV = eval { $u#->(V) };\n? W"},
+		// what one rule alone binds, read at once
+		{"my $x# = E;\nsub m# { $x# = E;\n? $_[0]\nmy ($y) = @_;\n? $y\n}\nm#($x#);", "my $x# = E;\nsub m# { my $r = \\@_; $x# = E; my $y = $r->[0];\n? $y\n}\nm#($x#);", "my $x# = E;\nsub n# { $x# = E }\nsub m# { n#(); my $y = shift;\n? $y\n}\nm#($x#);", "my $x# = E;\nsub m# { $_[0] = E; die if C; $_[0] = E; die }\neval { m#($x#) };\n? $x#", "my $x# = E;\nsub m# { $x# = E; die }\neval { m#(); $x# = E };\n? $x#", "my $x# = E;\nmy $f# = sub { $x# = E; die if C; $x# = E };\neval { $x# = E; $f#->(); $x# = 1 };\n? $x#", "my @a# = (E, 1);\nmy ($r#) = \\(@a#);\n$$r# = E;\n? $a#[0]", "my @a# = (E, E);\n$_ = E for (@a#)[1];\n? $a#[1]\n$_ = E for grep { 1 } @a#;\n? $a#[0]", "my @a# = (E);\nmy @b# = map { \\$_ } @a#;\n${$b#[0]} = E;\n? $a#[0]", "my $x# = E;\n$x# = E if ($x# = E) && C;\n? $x#\nmy $y# = ($x# = E) . ($x# = E);\n? $x#", "my $f#;\n{\nmy $v# = E;\n$f# = sub { my $w = $v#; $v# = $_[0]; $w };\n}\nV = $f#->(E);\n? W\nV = $f#->(E);\n? W", "'b' =~ /(z)?b/ or die;\nif (N1) { 'a' =~ /(a)/ or die }\n? $1\nfor (1) { 'a' =~ /(a)/ or die }\n? $1\nmy $z# = do { 'a' =~ /(a)/ or die; 1 };\n? $1", "'a' =~ /(a)/ or die;\nV = do { 'b' =~ /(z)?b/ or die; $1 };\n? W\nV = do { 'x' =~ /(x)/ or die; $1 };\n? W", "package U# { sub AUTOLOAD { E } sub DESTROY { } }\nV = U#->zip;\n? W\nV = eval { my $o = bless [], 'U#'; $o->zap(1) };\n? W", "package U# { sub new { bless {} } sub AUTOLOAD { our $AUTOLOAD; $_[1] = E; $AUTOLOAD } sub DESTROY { } sub m; }\npackage U#b { our @ISA = 'U#' }\nmy $x# = E;\nV = U#b->new->m($x#);\n? W\n? $x#", "open my $f#, '<', $0;\nmy $b# = E;\n$f#->read($b#, 3);\n? $b#\n$b# = E;\n$f#->sysread($b#, 3);\n? $b#", "package U#a { sub m { E } }\npackage U#b { our @ISA = 'U#a'; sub m { shift->next::method } }\npackage U#c { our @ISA = 'U#a'; BEGIN { *U#c::m = sub { E } if ::c() } }\npackage U#d { use mro 'c3'; our @ISA = ('U#b', 'U#c') }\nV = U#d->m;\n? W", "sub U#a::m { E }\nsub U#b::m { E }\nmy $o# = bless {}, 'U#a';\nmy $p# = $o#;\nif (ref $o# eq 'U#a') {\nbless $p#, 'U#b';\nV = $o#->m;\n? W\n}\nV = ref $o# eq 'U#b' ? E : 1;\n? W", "package U# { use overload '=' => sub { bless [E], 'U#b' }, '++' => sub { die if ::c() }, '+=' => sub { die } }\nmy $o# = bless {}, 'U#';\nmy $p# = $o#;\neval { $p#++ };\n? $p#\nV = ref $p# eq 'U#b' ? E : 1;\n? W\n$p# = $o#;\neval { $p# += 1 };\n? $p#", "package U# { use overload nomethod => sub { E } }\nmy $o# = bless {}, 'U#';\nV = $o# + 1;\n? W\nV = $o# x 3;\n? W\nV = -$o#;\n? W\nV = $o# lt 1;\n? W", "package U# { use overload '0+' => sub { 9**9**9 }, fallback => 1 }\nmy $o# = bless {}, 'U#';\nV = $o# + 1;\n? W\nV = abs $o#;\n? W", "package U# { use overload '\"\"' => sub { C ? '' : '3abc' }, fallback => 1 }\nmy $o# = bless {}, 'U#';\nV = $o# x 1;\n? W\nV = $o# || E;\n? W\nV = -$o#;\n? W", "my $x# = E;\nsub m# { $x# = E; $_ = E for splice @_, 0;\n? $x#\n}\nm#($x#);", "my ($x#, $y#) = (E, 1);\nfor my $e# ($x#, $y#) {\nmy @l# = (C && ($x#++, $x# = E), $e# = E);\n? $x#\n}", "my ($x#, $y#) = (E, 1);\nC && ($x#++ + ($x# = E)), (C ? $x# : $y#) = 'a';\n? $x#", "V = m#();\n? W\nmy $x# = E;\nsub m# { $x# }\nV = m#();\n? W", "my $x# = 1;\nmy $f# = sub { my $y# if 1; $x# = E; sub { $x# } };\nV = $f#->()->();\n? W", "package U#a { sub m { E } }\npackage U#b { our @ISA = 'U#a'; sub m { shift->next::method } }\npackage U#c { our @ISA = 'U#a' }\n{ no strict 'refs'; no warnings; *U#c::m = sub { E } if C; }\npackage U#d { use mro 'c3'; our @ISA = ('U#b', 'U#c') }\nV = U#d->m;\n? W", "my $r# = [E];\nif (defined builtin::blessed($r#)) { } else {\nmy $q# = $r#;\nmy $h# = [$r#];\nbless $r#, 'U#';\n? $q#\n? $h#->[0]\n? $r#\n}", "my $r# = C ? [] : {};\nmy $q# = $r#;\nif (defined builtin::blessed($r#)) { } else {\nbless $q#, 'U#';\n? $r#\n}", "{\nlocal $SIG{__WARN__} = sub { V = $_[0] };\nwarn E;\n? W\nwarn A;\n? W\nwarn none(), E;\n? W\n}", "{\nlocal $SIG{__DIE__} = sub { V = $_[0] };\neval { die none(), E };\n? W\nV = $@;\n? W\n}", "package U# { sub TIESCALAR { bless [] } sub FETCH { E } sub STORE { } }\nmy $t# = E;\ntie $t#, 'U#';\nV = $t#;\n? W\nuntie $t#;\n? $t#"},
+		{"my $o# = Q7->new(1);\nprint {$o#} '';\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nprint $o# '';\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nprintf {$o#} '';\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nsay $o# '' if C;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy $t# = eof($o#);\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy $t# = <$o#>;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy @t# = readline($o#);\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nclose $o#;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nbinmode($o#);\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy $t# = fileno $o#;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy $t# = tell $o#;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nseek $o#, 0, 0;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nread $o#, my $t#, 1;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy $t# = *$o#;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy $t# = *{$o#}{IO};\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nif (-e $o#) { }\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nmy @t# = stat $o#;\n? $o#->{o}\n? $o#", "my $o# = Q7->new(1);\nselect((select($o#))[0]);\n? $o#->{o}\n? $o#", "my $o# = E;\n$o# -= Q8->new(E);\n? $o#\n? $main::ov", "my $o# = E;\n$o# += Q8->new(E);\n? $o#\n? $main::ov", "my $o# = E;\n$o# .= Q8->new(E);\n? $o#\n? $main::ov", "my $o# = E;\n$o# *= Q8->new(E);\n? $o#\n? $main::ov", "my $o# = E;\n$o# x= Q8->new(E);\n? $o#\n? $main::ov", "my $o# = Q8->new(E);\n$o# -= E;\n? $o#\n? $main::ov", "my $o# = Q8->new(E);\n$o# += E;\n? $o#\n? $main::ov", "my $o# = Q8->new(E);\n$o# .= E;\n? $o#\n? $main::ov", "my @o# = (Q8->new(E), Q8->new(V));\nmy @t# = sort @o#;\n? $o#[0]\n? $main::ov", "my @o# = (Q8->new(E), Q8->new(V));\n@o# = sort @o#;\n? $o#[0]\n? $main::ov", "my @o# = (Q8->new(E), Q8->new(V));\nmy @t# = reverse sort(@o#);\n? $o#[0]\n? $main::ov", "my $o# = Q9->new(E);\n$o#++;\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nmy $t# = ++$o#;\n? $t#\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nmy $t# = $o#++;\n? $t#\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\n$o#--;\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nmy $t# = defined &$o#;\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nmy $t# = \\&$o#;\n? $t#\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nmy $t# = exists &$o#;\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nV = $o#->(V);\n? W\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nV = &$o#(E);\n? W\n? $o#\n? $main::ov", "my $o# = Q9->new(E);\nif (defined $o#->&*) { }\n? $o#\n? $main::ov"},
+		{"use overload ();\npackage U# { sub new { bless [], shift } }\n{ package U#; 'overload'->import('+' => sub { E }) }\nV = eval { U#->new + 1 };\n? W", "use overload ();\npackage U# { sub new { bless [], shift } }\n{ package U#; overload::->import('+' => sub { E }) }\nV = eval { U#->new + 1 };\n? W", "use overload ();\npackage U# { sub new { bless [], shift } }\n{ package U#; use feature 'indirect'; import overload '+' => sub { E } }\nV = eval { U#->new + 1 };\n? W"},
+		{"package U# { sub import { no strict 'refs'; *{'main::hex'} = sub { E } } }\nBEGIN { $INC{'U#.pm'} = 1; use feature 'indirect'; import U# }\nV = hex('a');\n? W", "package U# { sub import { no strict 'refs'; *{'main::hex'} = sub { E } } }\nBEGIN { my $m = 'import'; U#->$m }\nV = hex('a');\n? W"},
+		{"our $self = E;\nclass N# { field $x :reader = ref($self) || E; field $y :reader = $self; field $z :reader = defined $self ? E : 1 }\nV = N#->new->x;\n? W\nV = N#->new->y;\n? W\nV = N#->new->z;\n? W"},
+		{"package U# { sub TIESCALAR { bless [] } sub FETCH { E } sub STORE { $_[1] = E } }\nmy $t#;\ntie $t#, 'U#';\n$t# = V;\nuntie $t#;\n? $t#\n? W"},
 		{"tie $$ref, 'T' if ref $ref eq 'SCALAR';", "tie $_, 'T' for V;\nV = E;", "sub { tie $_[0], 'T' }->(V);\nV = E;", "tie $h{k}, 'T';", "my $r# = \\@a;\ntie $r#->[0], 'T';", "tie V, 'T';",
 			"for my $z# (V, P) {\n$z# = E;\nV = $z#;\nB\ntie V, 'T' if C;\n}", "for my $z# (A) {\n$z# = E;\nV = $z#;\nB\ntie P, 'T' if C;\n}"},
 		{"my ($x#) = \\(my @y#);\nV = $x#;", "my $x#;\nV = qq'$x#->[0][1]';\nV = $x#;", "sub z# { 1 }\nundef &z#;\nV = z#(V);", "$_ = C ? 0 : 2 for $#a;", "my $r# = \\$#a;\n$$r# = 0;\nV = $a[1];", "sub { $_[0] = 0 }->($#a);", "V = (sort { $a = E; 0 } A)[0];",
 			"use feature 'refaliasing';\n\\my $x# = \\V;\n$x# = E;", "use feature 'refaliasing';\nfor \\my $x# (\\(V, V)) { $x# = E }", "open my $o#, '>', \\V;\nprint $o# 'x';\nclose $o#;", "open my $o#, '<', \\'ab';\nwhile (<$o#>) { V = $_; }"},
 		{"$_ = E for sort A;", "A = sort A;", "V = (sort map { E } A)[0];", "sub { $_[0] = E }->(sort(A));", "sub a# { $a = E if C; 1 }\nmy @s# = sort a# A;\nV = $s#[0];", "sub a# :prototype($$) { $_[1] = E; 1 }\nmy @s# = sort a# A;",
 			"chop(A);", "chomp(%h);", "chop(my @s# = (E, E));\nV = $s#[1];"},
-		{"my $r# = \\vec(V, 0, 8);\nB\n$$r# = 65;", "my $r# = \\substr(P, 0, 1);\n$$r# = E;", "sub { ${$_[0]} = 66 }->(\\vec(P, 0, 8));", "$ENV{A} = E;\nV = $ENV{A};", "($ENV{A}, $ENV{B}) = (E, E);\nV = $ENV{B};"},
+		{"my $r# = \\vec(V, 0, 8);\nB\n$$r# = 65;", "my $r# = \\substr(P, 0, 1);\n$$r# = E;", "sub { ${$_[0]} = 66 }->(\\vec(P, 0, 8));", "$ENV{A} = E;\nV = $ENV{A};", "($ENV{x}, $ENV{y}) = (E, E);\nV = $ENV{y};"},
 		{"our $w# = E;\n${*w#} = E;\nV = $w#;", "our $w# = E;\nmy $m# = *w#;\n$$m# = E;\nV = $w#;", "our @w# = E;\npush @{*w#}, E;\nV = $w#[-1];", "our $w# = E;\n$main::{w#} = \\V;\n$w# = E;", "our $w# = E;\n${$main::{w#}} = E;\nV = $w#;"},
 		{"$p = bless [], 'D';\n$p->{k} = E;\n$h{l} = E;", "$q = bless sub { 1 }, 'D';\n$q->[0] = E;\n$q->[1] = E;", "my $o# = bless {}, 'D';\npush @$o#, E;\n$$o# = E;\nV = $o#->(V, E);"},
 	}
@@ -597,32 +730,43 @@ type maker struct {
 	*rand.Rand
 	exprs, stmts []string
 	labels       []string
-	fresh        int
+	fresh        int  // the last number that a name has; N0 to N3 are constants
 	borrowed     bool // elements are, by a part around this one
 }
 
 func randomProgram(r *rand.Rand) string {
-	m := &maker{Rand: r}
-	some := func(groups [][]string) (out []string) { // few at a time, or what one of them does hides the others
+	m, always, others := &maker{Rand: r, fresh: 3}, os.Getenv("PVM_FLOW_PART"), 3
+	if always != "" {
+		others = 9
+	}
+	alone := 0
+	if always == "" && m.Intn(2) == 0 { // one group and hardly another: what most programs have opens too much for some rules
+		alone, others = 1+m.Intn(len(statements)-1), 20
+	}
+	some := func(groups [][]string, alone int) (out []string) { // few at a time, or what one of them does hides the others
 		out = append(out, groups[0]...)
-		for _, g := range groups[1:] {
-			if m.Intn(3) == 0 {
+		for i, g := range groups[1:] {
+			if m.Intn(others) == 0 || always != "" && strings.Contains(strings.Join(g, " "), always) || i+1 == alone {
 				out = append(out, g...)
 			}
 		}
 		return out
 	}
-	m.exprs, m.stmts = some(expressions), some(statements)
-	src := "use v5.40; no warnings; " + m.pick([]string{"no strict 'refs'; ", ""}) + "use feature qw(try defer keyword_any keyword_all bareword_filehandles);\n" +
-		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
-		"sub id { $_[0] } sub none { return } sub poke { $_[0] = c() ? [] : 'k' if c() } sub by { $a cmp $b } sub lst { (c() ? {} : 'l', $_[0]) } sub rem { $_[0] =~ /(a)|(.)/; $1 } my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n" +
-		"sub two { ($_[1], $_[0]) } sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) } sub swap { @_[0, 1] = @_[1, 0]; $_[0] } sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }\n"
-	if m.Intn(3) == 0 {
-		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
-	}
+	m.exprs, m.stmts = some(expressions, 0), some(statements, alone)
 	body := m.fill("B", 3) + m.fill("B", 3)
 	for range m.Intn(3) {
 		body += m.fill("B", 1+m.Intn(2))
+	}
+	return m.program(body)
+}
+
+// program is body with what it needs before it.
+func (m *maker) program(body string) string {
+	src := "use v5.40; no warnings; " + m.pick([]string{"no strict 'refs'; ", ""}) + "use feature qw(try defer keyword_any keyword_all bareword_filehandles multidimensional);\n" +
+		"my $c = " + strconv.Itoa(m.Intn(1<<30)) + "; sub c { $c = ($c * 1103515245 + 12345) % 2147483648; return $c & 65536 }\n" +
+		"my $fn = sub { 1 }; my $re = 'a'; my $ref; my $sub = sub { $_[0] };\n"
+	if m.Intn(3) == 0 {
+		src += "use Unread " + m.pick([]string{"qw(time length)", "('time', 'lc')", "(qw(lc), 'length')", "1.0 qw(time lc)", "':all'", "'time', -as => ['x']", "map { $_ } 'length'"}) + ";\n"
 	}
 	all := m.Intn(4) == 0 // a module that is read may bless, or set a handler, so in most programs there is none
 	for _, module := range []string{"List::Util", "Scalar::Util", "POSIX"} {
@@ -633,8 +777,19 @@ func randomProgram(r *rand.Rand) string {
 	if strings.Contains(body, "block_it") {
 		src += "use Unread qw(block_it);\n"
 	}
+	if strings.Contains(body, "overload::StrVal") {
+		src += "use overload ();\n"
+	}
 	if strings.Contains(body, "KK->") {
 		src += "use constant KK => sub { $_[0] };\n"
+	}
+	if manyClasses.MatchString(body) {
+		src += "my $mm = c() ? 'm' : 'get';\n" +
+			"package M0 { use constant { KR => [], KL => 5 }; sub new { my $c = shift; my $s = bless { v => $_[0] }, ref($c) || $c; $s } sub m { 1 } sub get { $_[0]{v} } sub set { my $s = shift; $s->{v} = $_[0]; $_[0] = [] if ::c(); $s } sub both { wantarray ? ([], 1) : defined wantarray ? {} : ($_[1] = \\1) } sub sons { my $s = shift; map { ref($s)->new($_) } 'a', [] } }\n" +
+			"package M1 { our @ISA = 'M0'; sub m { my $s = shift; my $x = $s->SUPER::m(@_); ::c() ? [$x] : $x } sub n { my ($s, $x) = @_; $x // 'n' } }\n" +
+			"package M2 { use parent -norequire, 'M0'; sub m { {} } }\n" +
+			"package M3 { use mro 'c3'; our @ISA = ('M1', 'M2'); sub m { my $s = shift; $s->next::method(@_) } }\n" +
+			"package M4 { sub m { sub { 1 } } sub far { $_[1] = {}; 1.5 } }\n"
 	}
 	if strings.Contains(body, "'S'") {
 		src += "package S { sub TIEHASH { bless [] } sub TIESCALAR { bless [] } sub STORE { ${$_[-1]} = [] if ref $_[-1] eq 'SCALAR' } sub FETCH { ::c() ? [] : 'f' } sub FIRSTKEY { [] } sub NEXTKEY { } }\n"
@@ -652,16 +807,91 @@ func randomProgram(r *rand.Rand) string {
 		src += "package O { use overload map({ $_ => sub { ::c() ? [] : 'o' } } qw(-X sqrt sin cos exp log atan2 int abs neg + - * / % ** x . <=> cmp bool \"\" 0+)), fallback => 1 }\n"
 	}
 	start := m.start()
+	if manyOverloads.MatchString(body) {
+		for _, p := range strings.SplitAfter(`package Q1 { sub new { bless { v => $_[1] }, $_[0] } use overload '+' => sub { my ($s, $o, $w) = @_; $main::ov = $w; ::c() ? E : [$o] }, '""' => sub { 's' . (::c() ? 1 : 'x') }, '==' => sub { $_[1] }; sub plain { 1 } }
+package Q2 { sub new { bless [$_[1]], $_[0] } sub minus { $main::ov = $_[0]; E } use overload '<=>' => sub ($s, $o, $w) { $main::ov = $o; $w ? 1 : -1 }, cmp => 'compared', '-' => \&minus, '0+' => sub { 1.5 }, bool => sub { $_[0] = E if ::c(); $main::ov = E; ::c() }; sub compared { $main::ov = $_[1]; 0 } }
+package Q3 { our @ISA = 'Q1'; use overload '.' => sub { $_[1] = E if ::c(); 'ab' =~ /(b)/; [@_] }, '""' => 'name'; sub name { $main::ov = $_[1]; ::c() ? 'n' : 5 } }
+package Q4 { our @ISA = 'Q1'; use overload nomethod => sub { $main::ov = $_[3]; E }, '=' => sub { bless { v => E }, 'Q4' }, '+=' => sub { $_[0]{v} = $_[1]; $_[0] }, '++' => sub { $_[0]{v} = E; $_[0] = E if ::c() }, bool => sub { 1 }, fallback => 1 }
+package Q5 { sub new { my $x = $_[1]; bless \$x, $_[0] } my @in = (E, 1); use overload '@{}' => sub { ::c() ? \@in : [E, V] }, '&{}' => sub { my $s = shift; sub { $main::ov = \@_; $s } }, '<>' => sub { wantarray ? (E, 1) : ::c() ? E : undef }, '-X' => sub { $_[1] }, qr => sub { qr/a|(b)/ }, abs => sub { E }, atan2 => sub { [@_] }, fallback => 1 }
+package Q6 { sub new { bless [$_[1]], $_[0] } use overload '<=>' => sub { $_[0] }, '|' => sub { [@_] }, '~' => sub { E }, neg => sub { $_[0] }, '""' => sub { ::c() ? overload::StrVal($_[0]) : 7 }, '*' => sub { return } }
+package Q7 { sub new { open my $h, '<', '/dev/null'; bless { h => $h, o => $_[1] }, $_[0] } use overload '*{}' => sub { my $s = shift; $s->{o} = E; $s->{h} }, bool => sub { 1 }, '""' => sub { 'q' }, fallback => 1 }
+package Q8 { sub new { bless [$_[1]], $_[0] } use overload '-' => sub { $main::ov = $_[2]; ::c() ? E : [] }, '-=' => sub { $_[0][0] = $_[1]; 1 }, '+' => sub { {} }, '+=' => sub { $main::ov = E; 1 }, '.' => sub { [@_] }, '.=' => sub { 'a' }, cmp => sub { $main::ov = $_[1]; $_[0] = E if ::c(); 0 }, '*' => sub { E }, x => sub { E }, bool => sub { 1 } }
+package Q9 { sub new { bless [$_[1]], $_[0] } use overload '+=' => sub { $main::ov = E; $_[0] = E if ::c(); 1.5 }, '-=' => sub { $_[0][0] = E; $_[0] }, '=' => sub { bless [E], 'Q9' }, '&{}' => sub { $main::ov = E; $_[0] = E if ::c(); sub { $_[0] = E if ::c(); E } }, bool => sub { 1 }, '""' => sub { 'q' } }
+`, "\n") { // but for those it does not use, or what they do hides the others
+			if len(p) > 10 && strings.Contains(body, p[8:10]) || strings.HasPrefix(p, "package Q1") && basedOnQ1.MatchString(body) {
+				start += m.fill(p, 0)
+			}
+		}
+	}
+	if fieldClasses.MatchString(body) {
+		start += m.fill(`use feature 'class';
+class F0 { field $v :param = E; field $w :reader :param(u) //= E; field @l :reader = (E, V); field %g :reader = (k => E, l => V); field $e; my $n = E; ADJUST { $n = $v; $e = E if ::c(); $v = V if ::c();
+? $v
+? $w
+? $e
+? $self
+} method m { return ::c() ? $v : $e } method set { $v = shift; $_[0] = [] if ::c(); $w = $n if ::c(); return $self } method sig ($x, $y = E) { $e = $x if ::c(); return ($y, $v) } method me { return ::c() ? $self : __CLASS__ }
+method both { return wantarray ? @l : \@l } method at { return \$v } sub make { my $c = shift; return $c->new(v => @_) } }
+class F1 :isa(F0) { field $v :param(v1) :reader(get) ||= E; field $x :writer :reader = $v; field $c = sub { $x = E if ::c(); $v }; method m { my $r = $self->SUPER::m(@_); return ::c() ? $r : $c->() } ADJUST {
+? $x
+? $v
+$x = $self->w if ::c(); } method inner { my $m = method { return $x }; return $self->$m } }
+class F2 { field $z :param; field $k :reader = __CLASS__; field $s = \$z; method z { $$s = E if ::c();
+? $z
+return $z } }
+`, 0)
+	}
 	if strings.Contains(body, "'D'") {
 		start += "package D { use overload '@{}' => sub { \\@a }, '%{}' => sub { \\%h }, '${}' => sub { \\$r }, '&{}' => sub { sub { $_[0] = $_[1] } } }\n"
+	}
+	for _, sub := range strings.Split(`sub id { $_[0] }
+sub none { return }
+sub poke { $_[0] = c() ? [] : 'k' if c() }
+sub by { $a cmp $b }
+sub lst { (c() ? {} : 'l', $_[0]) }
+sub rem { $_[0] =~ /(a)|(.)/; $1 }
+sub two { ($_[1], $_[0]) }
+sub given :prototype(&@) { my $b = shift; local $_ = $_[0]; $b->(@_) }
+sub swap { @_[0, 1] = @_[1, 0]; $_[0] }
+sub rec { my ($x, $n) = @_; return $n > 0 ? rec($n > 1 ? $x : [], $n - 1) : $x }`, "\n") { // one that is there does something to all, @_ by another name
+		if name := strings.Fields(sub)[1]; regexp.MustCompile(`\b` + name + `\b`).MatchString(start + body) {
+			src += sub + "\n"
+		}
 	}
 	if strings.Contains(body, "'K'") || strings.Contains(body, "K->") {
 		src += "package K { sub new { bless { v => $_[1] }, $_[0] } sub get { ref $_[0] && builtin::reftype($_[0]) eq 'HASH' ? $_[0]{v} : 1 } sub set { $_[0]{v} = $_[1]; $_[1] = [] if ::c(); 1 } }\n" + start + body
 	} else {
 		src += start + body
 	}
-	return src
+	return qualified(src)
 }
+
+// qualified has the blocks of the packages of src call the frame's subs by their full names, as main has them.
+func qualified(src string) string {
+	var out strings.Builder
+	for {
+		at := inPackage.FindStringIndex(src)
+		if at == nil {
+			return out.String() + src
+		}
+		end, open := at[1], 1
+		for ; end < len(src) && open > 0; end++ {
+			switch src[end] {
+			case '{':
+				open++
+			case '}':
+				open--
+			}
+		}
+		out.WriteString(src[:at[0]] + ofFrame.ReplaceAllString(src[at[0]:end], "$1::$2"))
+		src = src[end:]
+	}
+}
+
+var (
+	inPackage = regexp.MustCompile(`(?m)^(?:package|class) \w+ (?::isa\(\w+\) )?\{`)
+	ofFrame   = regexp.MustCompile(`(^|[^\w:$@%&>*'\\-])((?:c|id|none|poke|lst|rem|two|swap|rec)\()`)
+)
 
 func (m *maker) start() string {
 	return "my ($p, $q, $r, $s) = (" + strings.Join([]string{m.pick(literals), m.pick(literals), m.pick(literals), m.pick(literals)}, ", ") + ");\n" +
@@ -679,7 +909,16 @@ func (m *maker) part(from []string) string {
 	}
 }
 
-var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|KX|WS|TW)\b|\$#a|#|(?m:^\? )`)
+// manyClasses is in a program that needs the classes M0 to M4, manyOverloads in one that needs Q1 to Q9, and
+// fieldClasses in one that needs F0 to F2.
+var (
+	manyOverloads = regexp.MustCompile(`\bQ\d\b`)
+	basedOnQ1     = regexp.MustCompile(`\bQ[34]\b`)
+	fieldClasses  = regexp.MustCompile(`\bF\d\b|\bclass N`)
+	manyClasses   = regexp.MustCompile(`\bM\d\b|\$mm\b`)
+)
+
+var part = regexp.MustCompile(`\b(?:[VWPAECJB]|OP|KX|WS|TW|NOTE)\b|\$#[a_]|#|(?m:^\? )`)
 
 // fill puts something in each place of s, nested up to depth deep.
 func (m *maker) fill(s string, depth int) string {
@@ -699,7 +938,7 @@ func (m *maker) fill(s string, depth int) string {
 			return last
 		case "? ":
 			return "#? "
-		case "$#a":
+		case "$#a", "$#_":
 			return p
 		case "P":
 			return m.pick([]string{"$a[0]", "$a[0]", "$a[1]", "$a[-1]", "$a[-2]", "$a[4]", "$a[c() ? 0 : 1]", "$b[0]", "$b[-1]", "$h{k}", "$h{k}", "$h{l}", "$h{c() ? 'k' : 'l'}", "$main::a[0]", "$main::h{k}"})
@@ -710,6 +949,8 @@ func (m *maker) fill(s string, depth int) string {
 				return m.pick(append([]string{"$p", "$q"}, literals...))
 			}
 			return m.fill(m.part(m.exprs), depth-1)
+		case "NOTE": // a comment
+			return "# c"
 		case "KX":
 			return m.pick([]string{"0", "1", "0", "1", "2", "-1", "7"})
 		case "WS":

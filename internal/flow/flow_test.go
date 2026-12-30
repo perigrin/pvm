@@ -277,7 +277,7 @@ func TestBlessedLater(t *testing.T) {
 	holds(t, map[string]string{
 		"a copy":              "my $r = sub { 1 };\n" + not + "my $q = $r;\nbless $r, 'K';\n#: $q  CodeRef | Blessed[Ref[Code]]\n}",
 		"what was tested":     "my $r = sub { 1 };\nmy $q = $r;\n" + not + "bless $q, 'K';\n#: $r  CodeRef | Blessed[Ref[Code]]\n}",
-		"an element":          "my $r = [];\n" + not + "my $h = [$r];\nbless $r, 'K';\n#: $h->[0]  Undef | ArrayRef | Blessed[Ref[Array]]\n}",
+		"an element":          "my $r = [];\n" + not + "my $h = [$r];\nbless $r, 'K';\n#: $h->[0]  ArrayRef | Blessed[Ref[Array]]\n}",
 		"by outside code":     "use Unread;\nmy $r = [];\nUnread->f( [$r] );\n" + not + "Unread->g;\n#: $r  ArrayRef | Blessed[Ref[Array]]\n}",
 		"one reference":       "my $x;\nmy $r = \\$x;\n" + not + "bless \\$x, 'K';\n#: $r  ScalarRef | Blessed[Ref[Scalar]] | Blessed[Ref[Glob]]\n}",
 		"where some are tied": "use Tie::Scalar;\nmy $r = $ARGV[0] ? 1 : [];\nmy $q = $r;\n" + not + "bless $q, 'K' if ref $q;\n#: $r  Int | Ref\n}\ntie $ARGV[1]->[0], 'Tie::StdScalar';",
@@ -431,7 +431,7 @@ func TestWritten(t *testing.T) {
 func TestNamed(t *testing.T) {
 	const f = "use v5.44;\nuse feature 'signatures';\nno warnings;\nmy ( $p, $q );\nsub f ( $x, :$a1, :$b1 = 'd' ) { $p = $a1; $q = $b1; 1 }\n"
 	holds(t, map[string]string{
-		"each by its own":      f + "f( {}, b1 => 1, a1 => [] );\n#: $p  Undef | ArrayRef\n#: $q  Undef | Str",
+		"each by its own":      f + "f( {}, b1 => 1, a1 => [] );\n#: $p  Undef | ArrayRef\n#: $q  Undef | Int",
 		"by a name in a value": f + "my $n = 'a1';\nf( {}, b1 => 1, $n => [] );\n#: $p  Undef | ArrayRef",
 		"from a list":          f + "my @l = ( {}, 'a1', [] );\nf(@l);\n#: $p  Undef | Str | ArrayRef | HashRef",
 		"from a hash":          f + "my %h = ( a1 => [] );\nf( 1, %h );\n#: $p  Undef | ArrayRef",
@@ -445,6 +445,8 @@ func TestNamed(t *testing.T) {
 // TestOtherNames: a write by another name for a variable, and by code that a call or a pattern runs.
 func TestOtherNames(t *testing.T) {
 	holds(t, map[string]string{
+		"a hash that has another array":    "my $x = {};\nmy $y = $x;\n$y->{a}[1] = 5;\n$x->{a} = [undef, [1.5]];\nmy $z = $y->{a}[1];\n#: $z  Undef | Int | ArrayRef",
+		"a key that may be the same":       "my $x = {};\nmy $k = 'a';\n$x->{a} = [1.5];\n$x->{$k} = ['s'];\nmy $z = $x->{a}[0];\n#: $z  Undef | Str",
 		"->$*":                             "my $x = 1;\nmy $r = \\$x;\n$r->$* = [];\n#: $x  Int | ArrayRef",
 		"foreach over ->$*":                "my $x = 1;\nmy $r = \\$x;\n$_ = [] for $r->$*;\n#: $x  Int | ArrayRef",
 		"foreach over reverse":             "my ( $x, $y ) = ( 1, 1 );\nfor ( reverse $x, $y ) { $_ = [] }\n#: $x  Int | ArrayRef",
@@ -692,7 +694,7 @@ func TestProofs(t *testing.T) {
 		"unless":          any + "unless ( defined $x ) {\n#: $x  Undef\n}",
 		"and, or":         any + "if ( !defined $x || $x isa C ) {\n#: $x  Undef | Blessed[Ref]\n} elsif ( defined $x and !ref $x ) {\n#: $x  Str | False | DualVar | Glob | Blessed[Ref]\n}",
 		"nothing":         any + "if ( $x == 1 and $x =~ /1/ and length $x ) {\n#: $x  Scalar\n}",
-		"isa of the file": "use v5.36;\nsub A::isa { $_[0] = 5; 1 }\nmy $x = bless [], 'A';\nif ( $x isa A ) {\n#: $x  Scalar\n}",
+		"isa of the file": "use v5.36;\nsub A::isa { $_[0] = 5; 1 }\nmy $x = bless [], 'A';\nif ( $x isa A ) {\n#: $x  Int | Blessed[Ref[Array]]\n}",
 		"value where not": "my $x = $_[0] ? [] : 0;\nmy $y = do { if ($x) { 'a' } };\n#: $y  Str",
 		"value of !":      "my $x = $_[0] ? [] : 0;\nmy $y = do { if ( !$x ) { [] } };\n#: $y  False | ArrayRef",
 		"value, unless":   "my $x = $_[0] ? [] : 0;\nmy $y = do { unless ($x) { 'a' } };\n#: $y  Str | ArrayRef",
@@ -789,13 +791,13 @@ func TestValues(t *testing.T) {
 		"references to an array's":             "my @q;\nmy ($a1) = \\(@q);\n#: $a1  Undef | ScalarRef",
 		"a big modulus":                        "my ( $x, $y ) = ( 1.5, $ARGV[0] );\nmy $z = $x % 3;\n#: $z  Int\n$z = $x % $y;\n#: $z  Num | Inf | NaN",
 		"a modulus past 64 bits":               "my ( $x, $y ) = ( 1.5, 1e20 );\nmy $z = $x % $y;\n#: $z  Num\n$z = $x % 1e20;\n#: $z  Num",
-		"overloads of functions":               "package I { use overload '-X' => sub { [] } }\nmy $o = $ARGV[0] ? bless [], 'I' : 1;\nmy ( $e, $q, $s, $c, $x, $l, $a, $b ) = ( -e $o, sqrt $o, sin $o, cos $o, exp $o, log $o, atan2( $o, 1 ), atan2( 1, $o ) );\n#: $e  Scalar\n#: $q  Scalar\n#: $s  Scalar\n#: $c  Scalar\n#: $x  Scalar\n#: $l  Scalar\n#: $a  Scalar\n#: $b  Scalar",
+		"overloads of functions":               "package I { use overload '-X' => sub { [] } }\nmy $o = $ARGV[0] ? bless [], 'I' : 1;\nmy ( $e, $q, $s, $c, $x, $l, $a, $b ) = ( -e $o, sqrt $o, sin $o, cos $o, exp $o, log $o, atan2( $o, 1 ), atan2( 1, $o ) );\n#: $e  Undef | Str | False | DualVar | Glob | ArrayRef\n#: $q  Num | Inf | NaN\n#: $s  Num | Inf | NaN\n#: $c  Num | Inf | NaN\n#: $x  Num | Inf | NaN\n#: $l  Num | Inf | NaN\n#: $a  Num | Inf | NaN\n#: $b  Num | Inf | NaN",
 		"exp":                                  "my $x = exp $ARGV[0];\n#: $x  Num | Inf | NaN",
 		"a pattern of file names":              "my $x = <*.c>;\n#: $x  Undef | Str",
 		"exec":                                 "my $x = exec 'none';\n#: $x  Int",
 		"bless of a pattern":                   "my $x = bless qr/x/, 'C';\n#: $x  Blessed[Ref]",
 		"chop of False":                        "my $x = !1;\nchop $x;\n#: $x  Str | False",
-		"a handle with an overload":            "package I { use overload '<>' => sub { [] } }\nmy $o = bless [], 'I';\nmy $x = <$o>;\n#: $x  Scalar",
+		"a handle with an overload":            "package I { use overload '<>' => sub { [] } }\nmy $o = bless [], 'I';\nmy $x = <$o>;\n#: $x  ArrayRef",
 		"bless of what perl made":              "my $x;\n$x->[0] = 1;\nmy $y = $x;\nbless $y, 'C';\n#: $x  ArrayRef | Blessed[Ref[Array]]",
 		"an array that a closure changes":      "my @l = ( 1, undef );\nmy $f = sub { push @l, 1 };\n$f->();\n#: $l[0]  Undef | Int",
 		"an array changed by a reference":      "my @l = ( 1, undef );\nf( \\@l );\nsub f { my $r = shift; shift @$r }\n#: $l[0]  Undef | Int",
@@ -868,7 +870,7 @@ func TestEveryWay(t *testing.T) {
 		"words before a fat comma":                                                "my @a;\nmy $x = 5;\npush @a => [];\n#: $a[0]  ArrayRef\nmy @b = ($x => [], foo => 1);\n#: $b[0]  Int\n#: $b[2]  Str\nmy $r = [];\nbless $r => 'K';\n#: $r  Blessed[Ref[Array]]\nmy %h = (-k => {});\n#: $h{-k}  Undef | HashRef",
 		"grep writes what its list made":                                          "my @m = grep { $_ = [$_]; 1 } split /,/, 'a,b';\n#: $m[0]  Undef | Str | ArrayRef\nmy @n = sort { $a = {}; 0 } split /,/, 'a,b';\n#: $n[0]  Undef | Str | HashRef\nmy @o = grep { ref } map { $_ } 1, [];\n#: $o[0]  Undef | Int | ArrayRef",
 		"code in a scalar as a method":                                            "package O { sub new { return bless {}, shift } sub m { return 7 } }\nmy (%s, $y);\nmy $m = sub { my ($o, $k, $v) = @_; $s{$k} = $v };\nmy $o = O->new;\n$o->$m('a', []);\n#: $s{a}  Undef | ArrayRef\n$o->${\\sub { $y = $_[1] }}({});\n#: $y  Undef | HashRef\nmy $name = 'm';\nmy $x = $o->$name;\n#: $x  Scalar",
-		"a constant holds code":                                                   "my ($x, $y);\nuse constant CB => sub { $x = $_[0] };\nCB->([]);\n#: $x  Scalar\nuse constant { CD => sub { $y = shift; 1 }, N => 2 };\nCD->({});\n#: $y  Scalar\nuse constant L => [1];\npush @{+L}, {};\nmy $z = L->[1];\n#: $z  Scalar",
+		"a constant holds code":                                                   "my ($x, $y);\nuse constant CB => sub { $x = $_[0] };\nCB->([]);\n#: $x  Undef | ArrayRef\nuse constant { CD => sub { $y = shift; 1 }, N => 2 };\nCD->({});\n#: $y  Undef | HashRef\nuse constant L => [1];\npush @{+L}, {};\nmy $z = L->[1];\n#: $z  Undef | Int | HashRef",
 		"a block for a sub that is not read":                                      "use Unread qw(block_it);\nmy $x = 1;\nmy $e = block_it { $x = []; die 'x' };\n#: $e  Scalar\n#: $x  Int | ArrayRef\nsub f { block_it { return 5 }; return {} }\nmy $z = f();\n#: $z  HashRef | Blessed[Ref[Hash]]\nmy @l = block_it { return [] if $_[0] > 1; 7 } 1;\n#: $l[0]  Scalar",
 		"a block that gives the object of a method":                               "package O { sub new { return bless {}, shift } sub mm { return [] } }\nmy $x = 1;\nmy $y = mm { $x = {}; O->new };\n#: $x  Int | HashRef\n#: $y  Scalar",
 		"a BEGIN writes elements":                                                 "my %l;\nmy (@m, @n, $s);\nBEGIN { $l{a} = []; $m[0] = {}; my $r = \\@n; $r->[1] = []; my $t = \\$s; $$t = [] }\n#: $l{a}  Undef | ArrayRef\n#: $m[0]  Undef | HashRef\n#: $n[1]  Undef | ArrayRef\n#: $s  Undef | ArrayRef\nmy %own = (a => 1);\nBEGIN { $own{a} = [] }\n#: $own{a}  Undef | Int | ArrayRef",
@@ -940,10 +942,10 @@ func TestEveryWay(t *testing.T) {
 		"what undef gives":                                                        "our $x = 3;\nmy $y = 4;\nmy $s = undef + $y;\nmy ( $t, $u ) = ( undef(*STDOUT), undef *x );\n#: $s  Undef\n#: $t  Undef\n#: $u  Undef",
 		"an array after an item that writes":                                      "my ( $p, $q, $s, @b ) = ( 'a', 'x' );\n( $s, @b ) = ( ( $q .= 2 ), $p, 1 );\n#: $b[0]  Str\n#: $b[1]  Str",
 		"a list assignment of what a part of it has just written":                 "my ($p, $q) = (5, 1);\n($q, $p) = ([], (undef $q));\n#: $p  Undef | ArrayRef\n($q, $p) = ({}, ($q = 1));\n#: $p  Int | HashRef\nmy @l;\n($q, @l) = ({}, 1, (undef $q));\n#: $l[1]  Undef | HashRef\n($q, my %h) = ([], 'a', (undef $q));\n#: $h{a}  Undef | Str | ArrayRef",
-		"a test before a STORE":                                                   "package S { sub TIESCALAR { return bless [] } sub FETCH { return 1 } sub STORE { ${$_[1]} = [] if ref $_[1]; return } }\nmy $s = 0;\nif (!ref $s) {\n\ttie my $t, 'S';\n\t$t = \\$s;\n\t#: $s  Scalar\n}",
+		"a test before a STORE":                                                   "package S { sub TIESCALAR { return bless [] } sub FETCH { return 1 } sub STORE { ${$_[1]} = [] if ref $_[1]; return } }\nmy $s = 0;\nif (!ref $s) {\n\ttie my $t, 'S';\n\t$t = \\$s;\n\t#: $s  Int | ArrayRef\n}",
 		"a loop variable over what no tie reaches":                                "my $s = 1;\nfor my $p ($s) {\n\t$p = {};\n\t#: $p  HashRef\n}",
 		"a reference that may be to a part":                                       "my $x = 'abc';\nmy $r = $ARGV[0] ? \\substr($x, 0, 1) : $main::r;\n$$r = 1;\n#: $$r  Str",
-		"what an overload dereferences to":                                        "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Scalar",
+		"what an overload dereferences to":                                        "my @l = (1);\nmy $o;\n{ package O; use overload '@{}' => sub { \\@l } }\n$o = bless {}, 'O';\n$o->[0] = [];\n#: $l[0]  Undef | Int | ArrayRef",
 	})
 }
 
