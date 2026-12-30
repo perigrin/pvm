@@ -222,6 +222,8 @@ func TestWhatIsFound(t *testing.T) {
 		"BEGIN calls an import by a name in two":                     "use Time::HiRes (); BEGIN { \\&{\"Time::HiRes::im\".\"port\"}->('Time::HiRes', 'time') } my $x = time;\n#: $x  Scalar",
 		"a sub in the place of exit comes back":                      "BEGIN { *CORE::GLOBAL::exit = sub { 1 } } use Test::More; my $x = 1; BAIL_OUT('a'); $x = [];\n#: $x  ArrayRef",
 		"a sub in the place of die comes back":                       "BEGIN { *CORE::GLOBAL::die = sub { 1 } } use Carp; my $x = 1; croak('a'); $x = [];\n#: $x  ArrayRef",
+		"an array made at an index leaves holes before it":           "my @r; my $i = @ARGV + 3; push @{$r[$i]}, 1; for my $c (@r) {\n#: $c  Undef | ArrayRef\n$c }",
+		"a read that makes no array leaves none":                     "my @r = ([1]); my $i = @ARGV; my @l = @{$r[$i]}; for my $c (@r) {\n#: $c  ArrayRef\n$c }",
 		"a croak ends the path":                                      "use Carp; my $x = 1; if (@ARGV) { $x = []; Carp::croak('a') } my $y = $x;\n#: $y  Int",
 		"the main part writes a glob after the builtins":             "BEGIN { 1 } { package Z; no strict 'refs'; my $n = 'main::time'; *$n = sub { [] } } for (1, 2) { my $x = time;\n#: $x  Int\npackage Z; no strict 'refs'; my $n = 'main::time'; (*$n) = sub { [] }; my $r = $n->*{GLOB}; $$r = sub { [] } }",
 		"the main part runs a text after the builtins":               "BEGIN { 1 } our $VERSION = '1.0'; $VERSION = eval $VERSION; package Foo { eval \"*main::time = sub { [] }; $_\" for 1 } my $x = time;\n#: $x  Int",
