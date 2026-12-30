@@ -262,10 +262,19 @@ So it is with a call that is handed the variable and may tell of it, `if (has($u
 A call that ends the program behind a test of the variable is one too, `$usage->() unless defined $v; $v + 1`.
 
 A builtin or a sub of a module that may end the program has `:may_exit` where it is declared, as `exec` and `pod2usage`. Only `mayEnd`
-reads it: what follows the call is reached. After one of a module that nothing says it of, the error is a known false one.
+reads it: what follows the call is reached.
 
 `eval "require Socket"` is taken as `require Socket` is. `eval "require $m"` is not, as `$m` may hold any code: after it nothing is said of
 the variables that it can name.
+
+Known false errors, each at a line that no run comes to, where nothing tells `flow` so. `internal/infer` says nothing at any of these:
+
+- after a call that ends the program where nothing declares it: `GetOptions` with `auto_help` or `auto_version`, `getopts` with
+  `$STANDARD_HELP_VERSION`, and a sub of a module without a `.tpm`;
+- after a call of a sub of the file that may call `POSIX::_exit`, as `sub leave { POSIX::_exit($_[0]) if $_[0] }` does. An
+  `exit` in its place is seen;
+- in a loop over a list that is empty, `my @k = grep { $_ eq 'b' } keys %h; for (@k) { ... }`, and behind a value that is 0 or `''`
+  each time: `my $debug = 0; if ($debug) { ... }`. Behind a constant, `if (0)` or `use constant`, nothing is said.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has
@@ -582,22 +591,23 @@ asked at each part of the path, of the part before it, and more than once. These
 `targetsFact`); without them each more key took 3.5 times the work, and 13 keys some 20 seconds. `TestDepth` repeats
 about fifty constructs, and fails where the work grows by a factor for each time.
 
-The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
-5.42.0's library that parse (30 December 2026, commit 9ee9a34ec, one CPU, the fastest of three passes and of 45 for a
-file that takes less than 2 ms; other work ran on the machine):
+The time of this analysis alone, without loading and parsing, which cost both the same, against `internal/infer`, over the 1,457
+files of perl 5.42.0's library that parse (30 December 2026, commit fdc1ea883, the time of one CPU, both in turns on each file,
+the fastest of several passes):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|
-| all files | 9.7 s | 9.1 s | 1.07 |
-| median file | 0.123 ms | 0.090 ms | 1.36 |
-| slowest file of each | 530 ms (`Pod/Simple/BlackBox.pm`) | 1,407 ms (`unicore/TestNorm.pl`) | 0.38 |
-| `Pod/Simple/BlackBox.pm` | 530 ms | 81 ms | 6.5 |
-| `ExtUtils/MM_Unix.pm` | 437 ms | 101 ms | 4.3 |
+| all files | 12.7 s | 9.6 s | 1.33 |
+| median file | 0.371 ms | 0.298 ms | 1.25 |
+| slowest file of each | 584 ms (`Pod/Simple/BlackBox.pm`) | 1,238 ms (`unicore/TestNorm.pl`) | 0.47 |
+| `Pod/Simple/BlackBox.pm` | 584 ms | 79 ms | 7.4 |
+| `ExtUtils/MM_Unix.pm` | 471 ms | 90 ms | 5.2 |
+| `perl5db.pl` | 522 ms | 185 ms | 2.8 |
 
 The first three are to be at most 1.5, as [the design](../../docs/plans/2026-12-28-flow-analysis-design.md) has it: in
-total, for the median file and for the slowest. The median is the one that is near: other runs gave between 1.09 and 1.45.
+total, for the median file and for the slowest.
 
-Single files are over it against themselves, the last two by far. That is a known limit: in `BlackBox.pm` each fact is
+Single files are over it against themselves, the last three by far. That is a known limit: in `BlackBox.pm` each fact is
 worked out about five times, because the places that a value may lead to arrive a few at a time, and each time all that
 reads them is worked out again. `MM_Unix.pm` spends its time in the same rules. To solve a sub before its callers may save
 some of that; nobody has built or measured it. Another order of the queue is no way out: near `maxPlaces` it may change

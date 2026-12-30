@@ -737,20 +737,102 @@ for `infer`, and `flow` gave up on 2, `generic.pl` of IO-Compress and `t/op/tain
 
 ## 18. The tests of `psc` in a build with `flow`
 
-`go test -tags flow ./internal/psc` fails in 12 tests. No test and no recorded text was changed for it. `aggregate.pl` and
-`Test.pm` need a decision, the rest is a text, a level or a rule that stands above.
+`go test -tags flow ./internal/psc` fails in 12 tests. No test and no recorded text was changed for it. Each row is one question:
+is the new answer right, and may the test say so? "perl" is what 5.42.0 and 5.44.0 both do.
 
-| Test | Today | With `flow` | perl 5.42.0 and 5.44.0 |
+| | Test, program | Today | With `flow` | perl | Proposal |
+|---|---|---|---|---|---|
+| 1 | `TestCheckCommandOnLoweredTree`: `length_array`, `my @a = (1, 2); my $l = length(@a);` | `call to length: argument 1 expects Undef\|Str, got Array`, an error | `length() used on @a (did you mean "scalar(@a)"?)`, a warning | warns, in the same words | take the new text and level |
+| | `imported_block`, `length(@ARGV)` in a block given to a sub of a module that is not found | the same error | the same warning | dies at the `use`; with the module it warns in these words | the same |
+| | `ternary_arg`, `length(1 ? @a : "x")` | `... got Str\|Array`, an error | the same warning | warns, in the same words | the same |
+| | `method_instance`, `my $obj; $obj->method();` | nothing | `Can't call method "method" on an undefined value`, an error | dies, in the same words | take the new report |
+| | `bare_arith`, `my $x; my $y = $x + 1;` | nothing | `left operand of "+": expected Num, got Undef`, an error | `Use of uninitialized value $x in addition (+)` | take the new report |
+| | `str_arith`, `my $s = "abc"; my $n = $s * 2;` | nothing | `left operand of "*": expected Num, got Str`, a warning | `Argument "abc" isn't numeric in multiplication (*)` | take the new report |
+| | `str_compare_num`, `my $s = "abc"; my $b = $s == 1;` | nothing | `left operand of "==": expected Num, got Str`, a warning | `Argument "abc" isn't numeric in numeric eq (==)` | take the new report |
+| 2 | `TestLSPDiagnosticsMatchGolden`: the same seven programs, in the editor | as in 1 | as in 1 | as in 1 | goes with 1: the recorded texts are the same files |
+| 3 | `TestReviewFixesAddNoFalsePositives`: `aggregate_control.pl`, `my @x = %h; print length(@x)` | an error at 8:14 | `length() used on @x ...`, a warning at 8:14 | warns there | the control looks for a warning |
+| | `aggregate.pl`: `if ($t eq 'HASH') { ... } elsif ($t eq 'ARRAY') { @d = @{ shift() } }`, called with `'HASH', {...}` too | nothing | a note: `Not an ARRAY reference: this is a HashRef, on one path of several` | says nothing: the two arguments go together | **to decide.** The note is false, of the kind in 17.3. Proposed: the test asks for no error and no warning, and the note stays |
+| 4 | `TestCheckOneRefusedOtherAnalysed`: `my $u = undef; my $x = $u + 1; my $y = $u + 2;` | two errors | one, at the first (13.8) | warns twice | the test asks for the first only: what it is about is that the file beside it is still checked |
+| 5 | `TestBlankedTextKeepsAnswers`: `two => $none + 2` and below it `print $none . 'a'` | two errors | one, at the first (13.8) | warns twice | give the second line an undef of its own, so that there are two again |
+| 6 | `TestKeptErrorGoesWithItsCause`: `print $x . 'a'` and below it `print $x + 1`; the first line is then broken | an error at each | one, in the line that is broken, so nothing is left to keep | warns twice | the same: the broken line reads another undef |
+| 7 | `TestCheckNoPerlMissIsGapNotRefusal` | looks for `info: call to length` | `info: length() used on @ARGV (did you mean "scalar(@ARGV)"?), unless My::Block, which is not found, changes that` | warns, with the module | take the new text |
+| 8 | `TestShebangInclude` | looks for `error: call to length`, to see that a module was found | `warning: length() used on @ARGV ...` | warns | take the new text |
+| 9 | `TestTouchedTextHasNoAnswer`: `die $foo; warn ${foo};` | the hover of `${foo}` says `Int` | says nothing (18.2) | never comes there | `warn` in the place of `die`: the test is about what an edit touched |
+| 10 | `TestCheckStrictReportsUnknown`: `print frobnicate();`, `--strict` | `... got Unknown` | nothing | dies: `Undefined subroutine &main::frobnicate called` | goes with the option at the switch |
+| 11 | `TestLSPHonoursOptions`: the same, in the editor | the same | nothing | the same | its part on `--strict` goes, that on `--warn-lossy-coercion` passes and stays |
+| 12 | `TestPSCCheckLibBaseline` | no error, 220 notes at most | the error `Test.pm:264` and 244 notes | see 18.1 | **to decide**, see 18.1 |
+
+### 18.1 The notes over perl's own library
+
+The error, `Test.pm:264`: `call to ord: argument 1 expects Str, got Undef`. It is true, as the pattern there has no group. The
+branch is for EBCDIC, so here perl never comes to it. Proposed: it goes into the list of true ones.
+
+The notes, all read:
+
+| | Today | With `flow` | Gone | New | New and true | New and false |
+|---|---|---|---|---|---|---|
+| of an import that is not read | 216 | 215 | 1 | 0 | | |
+| of an undef on one path | 4 | 29 | 4 | 29 | 11 | 18 |
+| together | 220 | 244 | 5 | 29 | 11 | 18 |
+
+The one import that is gone is one of two in `B/Terse.pm`, whose names now stand in one note, as both come from `B`. Nine others are
+the same note at another place or with another text. The four undefs that are gone are true, and stand in 16. "True" is
+that a run can do it, not that one often does.
+
+**True, 11.** `CPAN/FirstTime.pm:2103` and `CPAN/Index.pm:295`, with `$CPAN::DEBUG` only; `CPAN/Mirrors.pm` 522 and 523;
+`ExtUtils/CBuilder/Platform/VMS.pm:142` and `ExtUtils/Liblist/Kid.pm:477`, a group that may not take part;
+`ExtUtils/Install.pm:1249`, of an object that nothing was added to; `File/Fetch.pm:719`; `I18N/LangTags.pm:197`;
+`Unicode/Collate.pm` 406 and 433.
+
+**False, 18.** In each, two facts of the program go together, and `flow` knows them only one by one. The question for perigrin is
+whether such notes are worth having: each says that one line gives an undef that reaches another, and here the program sees to it
+by other means that it does not.
+
+| Kind | Places | Short | What the code makes sure of |
 |---|---|---|---|
-| `TestCheckCommandOnLoweredTree`, `TestLSPDiagnosticsMatchGolden`: `length_array`, `imported_block`; `aggregate_control.pl` | `call to length: argument 1 expects Undef\|Str, got Array`, an error | `length() used on @a (did you mean "scalar(@a)"?)`, a warning | warns, in the same words |
-| the same two: `ternary_arg`, `length(1 ? @a : "x")` | an error | nothing: **lost** | warns, as it drops the test of a constant before |
-| the same two: `method_instance`, `my $obj; $obj->method()` | nothing | `Can't call method "method" on an undefined value` | dies, in the same words |
-| the same two: `bare_arith`, `my $x; $x + 1` | nothing | `left operand of "+": expected Num, got Undef` | warns |
-| the same two: `str_arith`, `str_compare_num` | nothing | `expected Num, got Str`, a warning | warns |
-| `TestCheckOneRefusedOtherAnalysed`, `TestBlankedTextKeepsAnswers`, `TestKeptErrorGoesWithItsCause` | two reports of one undef | one, at the first (13.8) | warns twice |
-| `TestCheckNoPerlMissIsGapNotRefusal`, `TestShebangInclude` | they look for `call to length` | `length() used on @ARGV ...` | warns |
-| `TestTouchedTextHasNoAnswer` | a type for `${foo}` in the line after a `die` | none (10.1) | never comes there |
-| `TestCheckStrictReportsUnknown`, `TestLSPHonoursOptions` | `--strict` | the option has no effect; it goes at the switch | |
-| `TestReviewFixesAddNoFalsePositives`, `aggregate.pl` | nothing | a note: `Not an ARRAY reference: this is a HashRef, on one path of several` | says nothing: a false note of the kind in 17.3 |
-| `TestPSCCheckLibBaseline` | | a new error, `Test.pm:264`: `call to ord: argument 1 expects Str, got Undef` | true: the pattern there has no group. The branch is for EBCDIC, so here perl never comes to it |
-| the same | 220 notes at most | 246 | see 17.2 |
+| a number says how far the program is | `Pod/Simple/PullParser.pm` 376, 378, 402, 434, 436 | `if ($n == 0) { $t = ''; $n++ } elsif ($n == 1) { $t .= $x }` | `$n` is 1 only after `$t` was set |
+| a list is not empty | `ExtUtils/Constant/Base.pm:560`, `Math/BigInt/Calc.pm:991`, `Net/Netrc.pm` 66 and 70 | `$s += $_ for values %h; $s / keys %h` | the loop has run; and a `stat` that gives anything gives all 13 |
+| another value was tested | `Pod/Perldoc.pm:819`, `Sys/Syslog.pm:507`, `Math/BigInt/Calc.pm:1122` | `if ($p or $q) { my $n; $n++ if $p; $n++ if $q; $n > 1 }` | one of the two holds; two variables that are set together; an empty `$@` after the `eval` that assigns |
+| what a sub was given has been looked at | `I18N/LangTags.pm` 800 and 808, `ExtUtils/MM_VMS.pm:1036` twice | `for (grep ok($_), @_) { $h{code($_)} = 1 }` | `code` gives undef only for what `ok` keeps out; `split` gives a first part of each text but an empty one |
+| the data are known | `Unicode/Collate/CJK/Korean.pm:35` | `while (<DATA>) { if (/^A/) { $p = [1] } else { f(@$p) } }` | the first line of the data starts with `A` |
+| a sub may have been replaced | `Net/Ping.pm:1549` | `croak('no') unless defined $x; vec($w, $x, 1) = 1` | nothing puts another sub in the place of `croak`, but the file writes globs by names it works out |
+
+Two more stood here, `ExtUtils/CBuilder/Platform/VMS.pm:280` and `ExtUtils/Liblist/Kid.pm:635`, `@{$h{a}} if exists $h{a}`: the hash that
+`my` makes empty gives no undef to an element that is there. They are gone. Where the program puts an undef there, the note stays.
+
+Proposed: the limit goes to 244 at the switch, with the counts above beside it.
+
+### 18.2 The hover and the definition
+
+Asked of every place of 759 files of the library, all but the tables of `unicore` and `Unicode::Collate`. At commit 2543e1540
+2,275 places had lost their hover, and 150,818 had one that had none before. No definition was lost, and 254 were new.
+
+Most of the 2,275 were the brackets of a condition, `if (defined $host)`, the name of a sub that a condition asks, as `blessed`, and
+what stands in the braces of `use constant { ... }`. They have their type again.
+
+945 are left. There is no answer in the place of these but that of `infer`, which was a guess:
+
+| Places | Kind | Example |
+|---|---|---|
+| 718 | code that no run comes to, so nothing there has a value: below a `return`, `die` or `croak` | `return $self->SUPER::init_tools(@_); $self->{SHELL} \|\|= '/bin/sh';`, `ExtUtils/MM_Unix.pm:2003` |
+| | in a condition that is written so | `if (0) { ... $xml->serialize(2) }`, `CPAN/Shell.pm:1959` |
+| | behind a constant that is false | `warn "Flushed ..." if DEBUG;`, `CPAN/Locale.pm:151` |
+| | behind a variable that nothing gives a value that lets a run in | `$switch ? " $switch" : ""`, where `$switch` is only ever `""`, `CPAN/Distribution.pm:2007` |
+| 87 | the name in `goto &f`, which leaves the sub and gives nothing to it | `goto &Exporter::import;`, `List/Util.pm:39` |
+| 53 | a call without parentheses of a sub from a module that is not found. Perl reads it in one of two ways, by whether there is such a sub: `release($ctx, ...)` or `$ctx->release, ...` | `release $ctx, $self->ok(1);`, `Test/Builder.pm` |
+| 47 | the name of a glob that is worked out: a gap | `*{caller(1) . '::' . $_[1]}`, `FileCache.pm:137` |
+| 40 | `next` and `return` in the place of a value, the arm of `?:` that no run takes, and the parentheses of `foreach (@_)`, which are a gap | `$tag->{$n} \|\| next`, `Pod/Simple/HTML.pm:487` |
+
+`given` and what stands in it is not followed (README, "Not done yet"), so it has no hover, and no definition where it declares a
+variable. The library has none. In perl's own tree `simplehost.pl` of `Amiga-ARexx` loses 44 places by it, and `t/op/switch.t`
+2,061. 5.42.0 and 5.44.0 both run `given`, so this is a gap to
+close, and not an answer to accept.
+
+### 18.3 Two errors that the last changes brought
+
+Both are true, on 5.42.0 and 5.44.0:
+
+| Place | Report | perl |
+|---|---|---|
+| `demo.t:108`, `$count = ($first, $second, %lvalue_hash) = @array;` with five values | `Odd number of elements in hash assignment` | warns so, at that line |
+| `GameServer.pl:21`, `ServerSocket->new(2001)`, a package with nothing in it | `Can't locate object method "new" via package "ServerSocket"` | dies so |
