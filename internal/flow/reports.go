@@ -59,7 +59,7 @@ func takes(t types.Type) (w want, ok bool) {
 		w.fits |= Str | Boolean | Glob
 		w.may |= DualVar
 	case number:
-		w.fits |= Clean | Boolean
+		w.fits |= numeric | Boolean
 		w.may |= dirty | DualVar
 	}
 	if number || words {
@@ -429,7 +429,7 @@ func (w want) judge(got Members) finding {
 // widestOf is m without what is there only as a part of a wider member. A reference to a scalar keeps that it may be one to a glob.
 func widestOf(m Members) Members {
 	for _, f := range [...]struct{ leaf, family Members }{
-		{refLeaf, Ref}, {blessedLeaf, Blessed}, {strLeaf, Str}, {cleanLeaf, Clean}, {numLeaf, Num}, {intLeaf, Int},
+		{refLeaf, Ref}, {blessedLeaf, Blessed}, {strLeaf, Str}, {numericLeaf, numeric}, {numLeaf, Num}, {intLeaf, Int},
 	} {
 		if m&f.leaf != 0 {
 			m = m&^f.family | f.leaf
@@ -585,7 +585,7 @@ var memberNames = []struct {
 	of types.Type
 	is Members
 }{
-	{types.Undef, Undef}, {types.Boolean, False}, {types.Str, strLeaf}, {types.Str, cleanLeaf}, {types.Str, emptyLeaf}, {types.Num, numLeaf}, {types.Int, intLeaf},
+	{types.Undef, Undef}, {types.Boolean, False}, {types.Str, strLeaf}, {types.Str, numericLeaf}, {types.Str, emptyLeaf}, {types.Num, numLeaf}, {types.Int, intLeaf},
 	{types.Inf, Inf}, {types.NaN, NaN}, {types.DualVar, DualVar}, {types.Glob, Glob}, {types.Ref, refLeaf},
 	{types.ScalarRef, scalarRefLeaf}, {types.GlobRef, GlobRef}, {types.ArrayRef, ArrayRef}, {types.HashRef, HashRef}, {types.CodeRef, CodeRef},
 	{types.Regex, Regex}, {types.BlessedRef, BlessedScalar}, {types.BlessedRef, BlessedArray}, {types.BlessedRef, BlessedHash},

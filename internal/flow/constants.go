@@ -82,16 +82,16 @@ func (c *constant) members() Members {
 			return emptyLeaf
 		case looksNumeric.MatchString(t):
 		case strings.Contains(t, "nan") || strings.Contains(t, "inf"): // perl reads some more of those
-			return strLeaf | cleanLeaf
+			return strLeaf | numericLeaf
 		default:
 			return strLeaf
 		}
 		if strings.Trim(c.text, "-+.e0123456789") != "" {
-			return cleanLeaf
+			return numericLeaf
 		}
 		var err error
 		if n, err = strconv.ParseFloat(c.text, 64); err != nil || printed(n) != c.text || strings.Contains(c.text, "e") && math.Abs(n) >= 1 && math.Abs(n) < 1<<64 {
-			return Clean // "1e+16" is a whole number of 64 bits for perl, and is printed as one
+			return numeric // "1e+16" is a whole number of 64 bits for perl, and is printed as one
 		}
 	}
 	switch {

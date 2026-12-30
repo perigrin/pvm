@@ -147,7 +147,7 @@ func groupsOf(q quote) (groups []Members, known bool) {
 				return nil, false
 			}
 			if top.own > 0 && numberText(groupName.ReplaceAllString(s[top.at:i], ""), ascii, top.x) {
-				groups[top.first] = Clean
+				groups[top.first] = numeric
 			}
 			in = in[:len(in)-1]
 			i = skip(i + 1)

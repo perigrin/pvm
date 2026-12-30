@@ -15,7 +15,7 @@ import (
 )
 
 // holds analyses each program and compares its types with its comments. A string that is known to convert to a number
-// without a warning is Clean there.
+// without a warning is Str (numeric) there.
 func holds(t *testing.T, tests map[string]string) {
 	t.Helper()
 	for name, src := range tests {
@@ -50,8 +50,8 @@ func holds(t *testing.T, tests map[string]string) {
 			}
 			for i, w := range want {
 				got := a.Type(i).String()
-				if a.Type(i).Members&(strLeaf|cleanLeaf) == cleanLeaf {
-					got = strings.Replace(got, "Str", "Clean", 1)
+				if a.Type(i).Members&(strLeaf|numericLeaf) == numericLeaf {
+					got = strings.Replace(got, "Str", "Str (numeric)", 1)
 				}
 				if got != w {
 					t.Errorf("%d: %s is %s, want %s", i, questions[i].Expr, got, w)
@@ -85,7 +85,7 @@ func TestCodeInStrings(t *testing.T) {
 		"an s///e may write":              "my ( $x, $s ) = ( 1, 'a' );\n$s =~ s/a/$x = []/e;\n#: $x  Int | ArrayRef",
 		"a quote in the code of a string": "my ( $x, $y ) = ( 1, 1 );\nmy $s = \"@{[ $x = qq(@{[ $y = {} ]}) ]}\";\n#: $x  Str\n#: $y  HashRef",
 		"a list in a block is one text":   "sub f { wantarray ? [] : 1 }\nmy $r = \"@{[ f() ]}\";\n#: $r  Str\nmy $e = \"@{[ 1, '' ]}\";\n#: $e  Str\nmy $d = [1, 'a'];\nmy $s = \"@{$d}[0, 1]\";\n#: $s  Str",
-		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Clean",
+		"one variable is its text":        "my $x = 1;\nmy $s = \"$x\";\n#: $s  Str (numeric)",
 	})
 }
 
@@ -943,7 +943,7 @@ func TestEveryWay(t *testing.T) {
 		"a name that a module may bring takes what follows":                       "no strict;\nuse UnR qw(bar);\nmy $a = !bar - 1;\nmy $b = bar - 1;\nmy $c = 2 + bar + 1 . 'x';\nmy @d = ( bar - 1, 2 );\nmy @e = ( 2, (bar - 1), 3 );\nmy $f = 1 if bar - 1 && 2;\nmy $g = !bar;\nmy $h = !bar() - 1;\nmy $i = 1 ? bar - 1 : 2;\nmy $j = !foo2 == 1;\nmy $k = [ bar *2, 1 ];\n#: $a  Scalar\n#: $b  Scalar\n#: $c  Scalar\n#: $d[1]  Scalar\n#: $e[0]  Int\n#: $f  Undef | Int\n#: $g  True | False\n#: $h  Int | Inf\n#: $i  Scalar\n#: $j  True | False\n#: $k->[1]  Scalar",
 		"a refalias of a variable":                                                "use experimental 'refaliasing';\nmy @a = 1;\n\\my $x = \\$a[0];\n$x = [];\n#: $a[0]  Undef | Int | ArrayRef | HashRef\n\\my @b = \\@a;\n$b[0] = {};\n#: $a[0]  Undef | Int | ArrayRef | HashRef",
 		"an argument that has a name of its own":                                  "my ( $x, @a ) = ( 1, 1 );\nsub f {\n$x = 1;\n$_[0] = [];\n#: $x  Int | ArrayRef\n}\nsub g {\n$a[0] = 1;\n$_[0] = [];\n#: $a[0]  Int | ArrayRef\n}\nf($x);\ng( $a[0] );",
-		"a module's number that is a string":                                      "use POSIX ();\nmy $x = POSIX::access('/', 0);\n#: $x  Undef | Clean",
+		"a module's number that is a string":                                      "use POSIX ();\nmy $x = POSIX::access('/', 0);\n#: $x  Undef | Str (numeric)",
 		"a dualvar of two that are the same":                                      "use Scalar::Util 'dualvar';\nmy $x = dualvar 5, '5';\n#: $x  Str | DualVar",
 		"an address by the sub of builtin":                                        "use Scalar::Util 'refaddr';\nmy ($r, $u) = ([], undef);\nmy $at = refaddr($r);\nmy $no = refaddr($u);\n#: $at  Int\n#: $no  Undef | Int",
 		"what a module declares that its sub gives":                               "use Scalar::Util ();\nuse List::Util 'uniq';\nmy ( $r, $u, @a ) = ( [], undef );\nmy $at = Scalar::Util::refaddr($r);\nmy $no = Scalar::Util::refaddr($u);\nmy $of = Scalar::Util::refaddr(@a);\nmy $b = Scalar::Util::blessed $r;\nmy $n = uniq 1, 2;\n#: $at  Int\n#: $no  Undef | Int\n#: $of  Undef | Int\n#: $b  Undef | Str\n#: $n  Int",

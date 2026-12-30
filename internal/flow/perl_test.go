@@ -42,7 +42,7 @@ $k = !defined $c ? $plain{$t} // 'ScalarRef' : $c eq 'Regexp' && $t eq 'REGEXP' 
 else { my $s = "$_[0]"; my $number = builtin::created_as_number($_[0]);
 $k = $s =~ /\A-?Inf\z/ ? $number ? 'Inf' : 'Str' : $s eq 'NaN' ? $number ? 'NaN' : 'Str'
 : !$number && ($s !~ /\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+][0-9]+)?\z/ || $s + 0 ne $s) ? 'Str' : $s == int $s ? 'Int' : 'Num';
-if ($k eq 'Str') { $k = $s eq '' ? 'Empty' : 'Dirty'; use warnings FATAL => 'numeric'; $k = 'Clean' if eval { my $x = "$s"; my $y = $x + 0; 1 } } }
+if ($k eq 'Str') { $k = $s eq '' ? 'Empty' : 'Dirty'; use warnings FATAL => 'numeric'; $k = 'Numeric' if eval { my $x = "$s"; my $y = $x + 0; 1 } } }
 syswrite $out, "\nPROBE $n $k\n" unless $seen{"$n $k"}++ }
 package Unread; our $VERSION = 2; $INC{'Unread.pm'} = 1; my $calls = 0;
 sub import { my $to = caller; shift; for my $name (map { $_ eq ':all' ? qw(time length lc) : $_ } @_) {

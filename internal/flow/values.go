@@ -44,16 +44,16 @@ const (
 	blessedLeaf // an object made of what is not known
 	// Void is what a call in void context gives: it comes back, with nothing. No scalar has it.
 	Void
-	// cleanLeaf is a string that perl converts to a number without a warning, but none that perl itself prints for a
-	// number, and emptyLeaf is "". A type is written the same with any of them: they are there for the reports.
-	cleanLeaf
+	// numericLeaf is the mark of a string whose coercion to Num gives no warning, but none that perl itself prints for a
+	// number, and emptyLeaf is "". Neither is a type, and none is written with them: they are there for the reports.
+	numericLeaf
 	emptyLeaf
 
 	Int       = intLeaf | True
 	Num       = numLeaf | Int
-	Clean     = cleanLeaf | Num | Inf | NaN
+	numeric   = numericLeaf | Num | Inf | NaN
 	dirty     = strLeaf | emptyLeaf
-	Str       = dirty | Clean
+	Str       = dirty | numeric
 	Boolean   = True | False
 	ScalarRef = scalarRefLeaf | GlobRef
 	Blessed   = blessedLeaf | BlessedScalar | BlessedArray | BlessedHash | BlessedCode | BlessedGlob | Object | Regex
@@ -94,7 +94,7 @@ func (m Members) String() string {
 	if m&Scalar == Scalar {
 		return "Scalar"
 	}
-	if m&(dirty|cleanLeaf) != 0 {
+	if m&(dirty|numericLeaf) != 0 {
 		m |= Str
 	}
 	var out []string
@@ -119,7 +119,7 @@ type value struct {
 }
 
 // asNames is the members that have a class or may name one.
-const asNames = Blessed | strLeaf | cleanLeaf | DualVar
+const asNames = Blessed | strLeaf | numericLeaf | DualVar
 
 // Beside the classes of a value: noClass where nothing has said one yet, and numbers for a number, which a class may have
 // for a name.
