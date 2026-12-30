@@ -4,7 +4,6 @@
 package format
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -45,9 +44,11 @@ type token struct {
 	head   int     // of a block's {: the token its condition starts at, -1 for none
 	do     bool    // of a block's {: whether it is a do's
 	handle bool    // of a word: whether it takes a filehandle, or the like, with no comma; of a block's {: whether it is after one
-	table  bool    // of a ? or :, whether what it chooses from takes several lines
+	choice bool    // whether it is the ? or : of a choice
 	unsure bool    // of a word: whether a module psc has not read in full may give it a meaning
 	loose  bool    // of a .. or ...: whether a side of it is more than one token, or a pattern
+	hold   int     // of an operator: how deep in the tree it stands, 0 for none; the outermost holds weakest
+	deep   int     // of a map, grep or sort without brackets: how deep in the tree it stands, as hold; 0 for none
 	frozen int     // the piece with several readings that the gap before it lies in, 0 for none
 }
 
@@ -82,7 +83,11 @@ var handles = sync.OnceValue(func() map[string]bool {
 func (p *program) findTokens() error {
 	w := walker{p: p}
 	w.walk(p.tree.Root(), nil)
-	return cmp.Or(w.err, p.merge(w.spans))
+	if w.err != nil {
+		return w.err
+	}
+	p.findChains()
+	return p.merge(w.spans)
 }
 
 // merge sets p's lexemes to its tokens, at spans, and what the loader's stream has between them. The stream splits a
@@ -122,7 +127,33 @@ func (p *program) merge(spans []cst.Span) error {
 type place struct {
 	rule string
 	at   int
-	head int // the token of the rule's keyword, -1 for none so far
+	head int    // the token of the rule's keyword, -1 for none so far
+	op   string // the symbol of the rule's operator, "" for none
+	hold int    // the operator's hold
+}
+
+// operators are the rules with an operator in second place, that a line may be broken at.
+var operators = map[string]bool{"sideff": true, "expr": true, "listexpr": true, "termbinop": true, "termrelop": true, "relopchain": true,
+	"termeqop": true, "eqopchain": true, "fielddecl": true, "term": true}
+
+// operator is the operator of n's rule and its hold, where n stands below the place in. A chain of one operator, as in
+// $x . $y . $z, has one hold, however deep each stands.
+func operator(n cst.SPPFNode, in place, depth int) (string, int) {
+	if n.Children(0) == 1 {
+		return in.op, in.hold
+	}
+	for i := 1; i < n.Children(0) && operators[n.Symbol()]; i++ {
+		c := n.Child(0, i)
+		sym := c.Symbol()
+		switch {
+		case c.Readings() > 0, n.Symbol() == "term" && sym != "PERLY_QUESTION_MARK":
+		case sym == in.op:
+			return sym, in.hold
+		default:
+			return sym, depth
+		}
+	}
+	return "", 0
 }
 
 func (w *walker) walk(n cst.SPPFNode, above []place) {
@@ -135,8 +166,12 @@ func (w *walker) walk(n cst.SPPFNode, above []place) {
 		return
 	}
 	first, name := len(p.toks), n.Symbol()
-	above = append(above, place{rule: name, head: -1})
-	here, dots, choice := &above[len(above)-1], -1, []int(nil)
+	next := place{rule: name, head: -1}
+	if len(above) > 0 {
+		next.op, next.hold = operator(n, above[len(above)-1], len(above))
+	}
+	above = append(above, next)
+	here, dots := &above[len(above)-1], -1
 	for i := range n.Children(0) {
 		here.at = i
 		c, at := n.Child(0, i), len(p.toks)
@@ -147,12 +182,10 @@ func (w *walker) walk(n cst.SPPFNode, above []place) {
 		if sym := c.Symbol(); sym == "DOTDOT" {
 			dots = at
 		}
-		if sym := c.Symbol(); (sym == "PERLY_QUESTION_MARK" || sym == "PERLY_COLON") && name == "term" {
-			choice = append(choice, at)
-		}
 	}
-	for _, i := range choice {
-		p.toks[i].table = strings.Contains(string(p.src[w.spans[first].Start:w.spans[len(w.spans)-1].End]), "\n")
+	if in := above[max(0, len(above)-2)].op; here.op == "PERLY_QUESTION_MARK" && in != here.op &&
+		p.lineAt(w.spans[first].Start) < p.lineAt(w.spans[len(w.spans)-1].End) {
+		p.choices = append(p.choices, span{first, len(p.toks)})
 	}
 	if dots >= 0 {
 		p.toks[dots].loose = dots-first != 1 || len(p.toks)-dots != 2 || p.toks[first].sym == "PMFUNC" || p.toks[dots+1].sym == "PMFUNC"
@@ -207,7 +240,14 @@ func (w *walker) leaf(sym string, sp cst.Span, above []place) {
 	p, i := w.p, len(w.p.toks)
 	in := above[len(above)-1]
 	t := token{text: string(p.src[sp.Start:sp.End]), sym: sym, rule: in.rule, at: in.at, mate: -1, head: -1}
+	if in.at > 0 && (sym == in.op || in.op == "PERLY_QUESTION_MARK" && sym == "PERLY_COLON") {
+		t.hold = in.hold
+		t.choice = in.op == "PERLY_QUESTION_MARK"
+	}
 	t.handle = in.rule == "listop" && isWord(t.text) && handles()[t.text]
+	if sym == "LSTOP" && chained[t.text] {
+		t.deep = len(above) - 1
+	}
 	switch sym { // not the text: *( is a glob
 	case "PERLY_PAREN_OPEN", "PERLY_BRACKET_OPEN", "PERLY_BRACE_OPEN", "HASHBRACK":
 		t.kind = list
@@ -267,6 +307,20 @@ func (p *program) before(i int) []lexer.Token {
 		to = p.toks[i].raw
 	}
 	return p.raw[from:to]
+}
+
+// lineAt is the number of the line of p.src that the byte at stands on, from 0.
+func (p *program) lineAt(at int) int {
+	n, _ := slices.BinarySearch(p.ends, at)
+	return n
+}
+
+// lineStart is where that line starts.
+func (p *program) lineStart(at int) int {
+	if n := p.lineAt(at); n > 0 {
+		return p.ends[n-1] + 1
+	}
+	return 0
 }
 
 // textOf is the bytes of a lexeme.

@@ -236,6 +236,10 @@ func (m *AdvancedMerger) mergePSCConfigAdvanced(target, source *PSCConfig) *PSCC
 	// Merge arrays with advanced strategy
 	target.WatchExclude = m.mergeStringSlice(target.WatchExclude, source.WatchExclude)
 
+	if source.Fmt != nil && source.Fmt.LineLength != nil {
+		target.Fmt = source.Fmt
+	}
+
 	return target
 }
 

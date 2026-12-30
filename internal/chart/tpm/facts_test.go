@@ -887,12 +887,41 @@ func TestCOREWrites(t *testing.T) {
 		t.Errorf("Writes %v, want %v", core.Writes, want)
 	}
 	sameSignatures(t, "sub f :writes(x) (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	sameSignatures(t, "sub f :writes(none) (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	if none, err := ReadFacts([]byte("package P;\nsub f :writes(none) (Scalar $x) Int;\nsub g (Scalar $x) Int;\n")); err != nil {
+		t.Fatal(err)
+	} else if got := none.Packages["P"].Writes; len(got) != 1 || got["f"] == nil || len(got["f"]) != 0 {
+		t.Errorf(":writes(none): %v, want f with no slot", got)
+	}
 	bad, err := ReadFacts([]byte("package P;\nsub f :writes(z) (Scalar $x) Int;\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(bad.Errors) != 1 || len(bad.Packages["P"].Writes) != 0 {
 		t.Errorf(":writes(z): errors %v, writes %v; want one error and none read", bad.Errors, bad.Packages["P"].Writes)
+	}
+}
+
+// TestCORETainted: CORE.tpm marks `:tainted(...)` what perl 5.42.0 taints under -T, and the mark changes no signature.
+func TestCORETainted(t *testing.T) {
+	core, err := CORE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, list := []int{TaintedResult}, []int{TaintedList}
+	if want := map[string][]int{"readline": result, "readpipe": result, "readdir": result, "readlink": result, "getc": result,
+		"glob": result, "getpwent": list, "getpwnam": list, "getpwuid": list,
+		"read": {1}, "sysread": {1}, "recv": {1}, "shmread": {1}, "msgrcv": {1},
+	}; !reflect.DeepEqual(core.Tainted, want) {
+		t.Errorf("Tainted %v, want %v", core.Tainted, want)
+	}
+	sameSignatures(t, "sub f :tainted(x, result) (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	bad, err := ReadFacts([]byte("package P;\nsub f :tainted(z) (Scalar $x) Int;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bad.Errors) != 1 || len(bad.Packages["P"].Tainted) != 0 {
+		t.Errorf(":tainted(z): errors %v, tainted %v; want one error and none read", bad.Errors, bad.Packages["P"].Tainted)
 	}
 }
 

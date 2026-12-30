@@ -106,6 +106,19 @@ All four read a file as perl's grammar does. On a syntax error they
 say where it is and exit with a failure. `pvm help types` describes
 what `psc check` reports, and `pvm help workflows` how to use `psc fmt`.
 
+In an editor, `psc lsp` formats a file when the editor asks for it.
+
+`psc fmt` has one style, perlstyle's, and one setting. With it, longer
+lines are broken; without it, none is:
+
+```toml
+[psc.fmt]
+line_length = 78
+```
+
+A long line is broken at its loosest operator, and a call or a list that
+ends the statement at its brackets. The condition of an `if` stays closed.
+
 ## Configuration
 
 Configuration uses TOML files following the XDG Base Directory spec:

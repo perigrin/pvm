@@ -120,6 +120,34 @@ func LoadEffectiveConfigWithOptions(validate bool) (*Config, error) {
 	return result, nil
 }
 
+// FmtLineLength is the line_length of psc fmt for the files of dir, 0 where it is not set. It is looked for where
+// LoadEffectiveConfig looks, but from dir upwards, and a file that cannot be read is an error: without its setting, files would be formatted in another way.
+func FmtLineLength(dir string) (int, error) {
+	dirs, err := xdg.GetDirs()
+	if err != nil {
+		return 0, errors.NewConfigError("101",
+			"Failed to determine XDG directories", err)
+	}
+	if dir, err = filepath.Abs(dir); err != nil {
+		return 0, err
+	}
+	length := 0
+	for _, load := range []func() (*Config, error){
+		loadSystemConfig,
+		func() (*Config, error) { return loadUserConfig(dirs) },
+		func() (*Config, error) { return findProjectConfig(dir) },
+	} {
+		cfg, err := load()
+		if err != nil {
+			return 0, err
+		}
+		if cfg != nil && cfg.PSC != nil && cfg.PSC.Fmt != nil && cfg.PSC.Fmt.LineLength != nil {
+			length = *cfg.PSC.Fmt.LineLength
+		}
+	}
+	return length, nil
+}
+
 // defaultLoadSystemConfig loads the system-wide configuration
 func defaultLoadSystemConfig() (*Config, error) {
 	// Get system config path

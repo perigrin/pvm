@@ -64,7 +64,6 @@ func (l *lowerer) settleOverloads() {
 			continue
 		}
 		y := &l.Program.vars[o.code]
-		y.callee = true
 		x.codes, x.unknown = append(slices.Clip(x.codes), y.codes...), x.unknown || y.unknown
 	}
 }
@@ -228,6 +227,9 @@ func (r *run) loaded(v value, arg int, steps []step) (out []perlsCall, some, oth
 // loads is what perl may call for operation id. plain is whether the operation may do its own work, on what the calls of
 // itsValue give, and on an object as it is for each operand that bare says.
 func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare []bool) {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	bare = make([]bool, len(op.Args))
 	object := func(i int) value { return r.anyArg(op, id, i).keep(Blessed) }
 	add := func(i int, steps []step) bool {

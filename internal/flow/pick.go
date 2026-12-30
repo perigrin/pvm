@@ -234,6 +234,15 @@ func (l *lowerer) allOf(n node, text string, ctx Context) Operand {
 	return l.unknownPlace(n, nil, ctx)
 }
 
+// distrust lets the variables and the subs that names has, without sigil or package, be anything.
+func (l *lowerer) distrust(names map[string]bool) {
+	for v := range l.Program.vars {
+		if x := &l.Program.vars[v]; x.name != "" && names[bareName(strings.TrimLeft(x.name, "$@%&"))] {
+			x.any, x.unknown = x.any || x.sigil != '&', x.unknown || x.sigil == '&'
+		}
+	}
+}
+
 // lowered notes that a sub of that name has been lowered. One that is not lowered, as in a string or a gap, makes
 // nobody sure of what the name calls.
 func (l *lowerer) settleSubs() {
@@ -265,7 +274,10 @@ func (l *lowerer) settleSubs() {
 	}
 	for i := range l.ops {
 		if op := &l.ops[i]; op.declares != nil && (l.globs || op.code != 0 && (len(l.Program.vars[op.code].codes) > 0 || len(l.nicknames[op.code]) > 0)) {
-			op.declares = nil // it may be another sub's name by then
+			op.declares, op.copied = nil, nil // it may be another sub's name by then
+		}
+		if op := &l.ops[i]; op.copied != nil {
+			op.Args, op.lends = op.copied, l.lendsOf(l.union(op.copied))
 		}
 	}
 	for more := true; more; {
@@ -384,8 +396,13 @@ func (l *lowerer) inContext(n node, args []node, ctx Context) Operand {
 
 // returns lowers `return args`.
 func (l *lowerer) returns(n node, args []node) {
+	given := func(ctx Context) Operand {
+		x := l.inContext(n, args, ctx)
+		l.gave(n, x)
+		return x
+	}
 	if r := l.ret; r != nil {
-		x := l.arm(n, l.inContext(n, args, r.ctx), r.ctx, everything)
+		x := l.arm(n, given(r.ctx), r.ctx, everything)
 		r.arms = append(r.arms, x)
 		l.leaps++
 		l.leaves(n)
@@ -393,7 +410,7 @@ func (l *lowerer) returns(n node, args []node) {
 		l.start(l.newBlock())
 		return
 	}
-	l.giveBack(n, len(args) == 0 || len(args) == 1 && l.single(args[0]), func(ctx Context) Operand { return l.inContext(n, args, ctx) })
+	l.giveBack(n, len(args) == 0 || len(args) == 1 && l.single(args[0]), given)
 	l.leaves(n)
 	l.leave()
 }

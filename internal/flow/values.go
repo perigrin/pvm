@@ -112,12 +112,12 @@ type value struct {
 	Members
 	to places
 	// is has the classes of the objects among them and those that the strings name, as the places of cell.class. A value that
-	// has some of naming and says no class may be of any, or name any.
+	// has some of asNames and says no class may be of any, or name any.
 	is places
 }
 
-// naming is the members that have a class or may name one.
-const naming = Blessed | strLeaf | cleanLeaf | DualVar
+// asNames is the members that have a class or may name one.
+const asNames = Blessed | strLeaf | cleanLeaf | DualVar
 
 // Beside the classes of a value: noClass where nothing has said one yet, and numbers for a number, which a class may have
 // for a name.
@@ -166,14 +166,14 @@ func (v value) names(w value) places {
 		return ""
 	}
 	if a == "" {
-		if v.Members&naming != 0 {
+		if v.Members&asNames != 0 {
 			return ""
 		} else if v.Members&asNumbers != 0 {
 			a = placeOf(numbers)
 		}
 	}
 	if b == "" {
-		if w.Members&naming != 0 {
+		if w.Members&asNames != 0 {
 			return ""
 		} else if w.Members&asNumbers != 0 {
 			b = placeOf(numbers)
@@ -203,7 +203,7 @@ func (v value) of(m Members) value {
 	if m&leading != 0 {
 		out.to = v.to
 	}
-	if says := naming | asNumbers; m&says != 0 && v.Members&says != 0 { // of a number too, or a join would say that it may name any
+	if says := asNames | asNumbers; m&says != 0 && v.Members&says != 0 { // of a number too, or a join would say that it may name any
 		out.is = v.is
 	}
 	return out

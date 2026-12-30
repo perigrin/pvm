@@ -60,11 +60,21 @@ type Package struct {
 	Elements map[string]string
 	// Guards is what a true return of a sub proves of its argument, from `:guard(...)`, one of guardKinds.
 	Guards map[string]string
-	// Writes is the slots a sub writes, from the parameters `:writes(...)` names.
+	// Writes is the slots a sub writes, from the parameters `:writes(...)` names: empty for `:writes(none)`, and no entry
+	// where the file does not say.
 	Writes map[string][]int
+	// Tainted is where a sub gives what comes from outside the program, from `:tainted(...)`: the slots of the parameters
+	// that hold it afterwards, TaintedResult or TaintedList.
+	Tainted map[string][]int
 	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
 	Strong map[string]bool
 }
+
+// What a sub gives back that comes from outside, in Package.Tainted: its result, or its result in list context alone.
+const (
+	TaintedResult = -1
+	TaintedList   = -2
+)
 
 // Hint is one hint call an import makes on its caller's compiling scope (design §5.2a): Pragma (feature, strict or
 // warnings) imported (On) or unimported with Args as the call names them (nil for none), selected by the use list's
@@ -327,7 +337,7 @@ var subAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
-	"elements": true, "guard": true, "writes": true,
+	"elements": true, "guard": true, "writes": true, "tainted": true,
 }
 
 // guardKinds are what `:guard(...)` may say a true return proves of the sub's one argument: that it is a blessed
@@ -510,23 +520,39 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 		}
 		p.Guards[name] = a.args
 	}
-	if a, ok := attrNamed(attrs, "writes"); ok {
-		var slots []int
+	for _, mark := range []struct {
+		name string
+		in   *map[string][]int
+	}{{"writes", &p.Writes}, {"tainted", &p.Tainted}} {
+		a, ok := attrNamed(attrs, mark.name)
+		if !ok {
+			continue
+		}
+		slots := []int{}
 		for _, param := range strings.Split(a.args, ",") {
+			if param = strings.TrimSpace(param); mark.name == "writes" && a.args == "none" {
+				break
+			}
 			i := -1
 			if sig != nil {
-				i = slices.IndexFunc(sig.Params, func(q types.Param) bool { return q.Name == strings.TrimSpace(param) })
+				i = slices.IndexFunc(sig.Params, func(q types.Param) bool { return q.Name == param })
 			}
-			if i < 0 {
-				r.errorf("sub %s: :writes(%s) names no parameter %q", name, a.args, strings.TrimSpace(param))
+			switch {
+			case i >= 0:
+			case mark.name == "tainted" && param == "result":
+				i = TaintedResult
+			case mark.name == "tainted" && param == "list":
+				i = TaintedList
+			default:
+				r.errorf("sub %s: :%s(%s) names no parameter %q", name, mark.name, a.args, param)
 				return
 			}
 			slots = append(slots, i)
 		}
-		if p.Writes == nil {
-			p.Writes = map[string][]int{}
+		if *mark.in == nil {
+			*mark.in = map[string][]int{}
 		}
-		p.Writes[name] = slots
+		(*mark.in)[name] = slots
 	}
 	if _, ok := attrNamed(attrs, "strong"); ok {
 		if p.Strong == nil {

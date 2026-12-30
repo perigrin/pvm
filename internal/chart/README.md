@@ -1524,6 +1524,13 @@ words).
   `socket`, `socketpair`, `accept`, `pipe`, `select`, `read`, `sysread`, `recv`,
   `ioctl`, `fcntl` and `delete`.
 
+  `:tainted(...)` says where a sub gives what comes from outside the program:
+  `result`, `list` for its result in list context alone, or parameters that hold
+  it afterwards. The package lists it in `Tainted`, by slot, and any other name
+  is an error. CORE.tpm writes it on `readline`, `readpipe`, `readdir`,
+  `readlink`, `getc`, `glob`, `read`, `sysread`, `recv`, `shmread`, `msgrcv`,
+  `getpwent`, `getpwnam` and `getpwuid`, as perl marks them under `-T`.
+
   `:strong` marks a builtin that parses as itself whatever sub of its name
   there is, the ones `regen/keywords.pl` writes with a `+`. The package lists
   it in `Strong`, and `make chart-tables` puts it in the token table

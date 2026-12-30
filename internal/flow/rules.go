@@ -261,7 +261,7 @@ type handed struct {
 // `wantarray` says asked.
 func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to places, asked Members) (out Type) {
 	bodies, other := r.bodiesOf(c.code)
-	if op.method && !c.on.none() { // which is one value
+	if op.method && !c.on.none() && r.back == nil { // which is one value
 		l := *list.list
 		l.at = slices.Clone(l.at)
 		l.at[0] = c.on
@@ -289,8 +289,10 @@ func (r *run) calls(id OpID, op *Op, c callee, args []Operand, list Type, to pla
 	}
 	call, now := gift{id, op.Step, c.code.to, op.compares}, handed{bodies, r.settledList(list), to, asked}
 	last := r.gave[call]
-	news := !slices.Equal(last.bodies, bodies) || !same(last.list, now.list) || last.to != to || last.asked != asked
-	r.gave[call] = now // what is not news they have
+	news := r.back != nil || !slices.Equal(last.bodies, bodies) || !same(last.list, now.list) || last.to != to || last.asked != asked
+	if r.back == nil {
+		r.gave[call] = now // what is not news they have
+	}
 	ctx, on := op.Context, list.values().position(0)
 	if ctx == VoidContext {
 		ctx = ScalarContext
@@ -348,7 +350,7 @@ type setOf struct {
 // method that each class of the file has, each of these methods may make such a call: what they all give is joined once and
 // not by each.
 func (r *run) anyOf(bodies []bodyID, ctx Context, on value) Type {
-	key := setOf{&bodies[0], on.Members & (naming | asNumbers), on.is}
+	key := setOf{&bodies[0], on.Members & (asNames | asNumbers), on.is}
 	at, ok := r.setAt[key]
 	if !ok {
 		at = int32(len(r.sets))
@@ -583,7 +585,7 @@ func take(r *run, id OpID, op *Op) Type {
 	case op.Step == 1: // it is there
 		return single(l.position(op.Index))
 	}
-	return single(l.take(op.Index))
+	return single(r.pick(l, op.Index, l.take(op.Index)))
 }
 
 // turn is what variable op.Index of op.Step has in any turn over the list of op's operands. The variables among them are
@@ -696,6 +698,19 @@ func asNumber(m Members) (n Members, object bool) {
 	return whole(n), m&Blessed != 0
 }
 
+// anyObject is whether an operand of op may be an object.
+func (r *run) anyObject(id OpID, op *Op) bool {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
+	for i := range op.Args {
+		if r.arg(op, id, i).Members&Blessed != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // overloaded is what an operator may give besides its own result where an operand is an object. One whose class is not
 // known is taken to keep to what its operator promises, own, or to give an object. What those of the file give is said by
 // overload.
@@ -719,7 +734,7 @@ func operator(r *run, id OpID, op *Op) (out Type) {
 	if x == 0 {
 		return Type{}
 	}
-	if (x|y)&Blessed != 0 && r.overloads && !strings.HasPrefix(op.Name, "old") { // which copies the reference
+	if r.overloads && r.anyObject(id, op) && !strings.HasPrefix(op.Name, "old") { // which copies the reference
 		given, as, plain := r.overload(id, op)
 		if !plain {
 			return given
@@ -894,7 +909,7 @@ func givesItself(r *run, id OpID, op *Op) Type {
 		return one(op.Type.Members | r.overloaded(x, 0))
 	}
 	switch op.Name {
-	case "keys", "values", "each":
+	case "keys", "values", "each", "bless":
 		if len(op.Args) == 0 { // no program
 			return notKnown(r, id, op)
 		}
@@ -935,7 +950,7 @@ func givesItself(r *run, id OpID, op *Op) Type {
 		}
 		return one(m)
 	case "int", "abs":
-		if r.overloads && x&Blessed != 0 {
+		if r.overloads && r.anyObject(id, op) {
 			_, as, _ := r.overload(id, op)
 			x = as[0]
 		}
@@ -1018,7 +1033,7 @@ func givesItself(r *run, id OpID, op *Op) Type {
 			for i, a := range op.Args[1:] {
 				v := l.all().with(Undef)
 				if at, ok := a.fixed.numeric(); ok && at >= 0 && at < 1<<20 {
-					v = l.take(int(at))
+					v = r.pick(l, int(at), l.take(int(at)))
 					if j, twice := first[int(at)]; twice { // an assignment of one may take the string out of the other
 						v = v.with(Undef)
 						out.at[j] = v
@@ -1133,6 +1148,13 @@ func rangeOf(op *Op, m Members) Type {
 	return anyOf(value{Members: Str})
 }
 
+// ends is whether a sub never comes back. One without parameters may be a constant that this system lacks, as O_SHLOCK is
+// on Linux, and another has.
+func ends(sig types.Signature) bool { return sig.Returns == types.None && len(sig.Params) > 0 }
+
+// ends is whether op calls a declared sub that may not come back: by a die, or by a `last` as Test::More's skip does.
+func (op *Op) ends() bool { return slices.ContainsFunc(op.declares, ends) }
+
 // declared is what the module of the sub that op calls says that it gives for args: what the candidates do that take an
 // only argument, up to one that takes all it may be, or all of them where none takes some of that.
 func (r *run) declared(op *Op, args []Type) Type {
@@ -1144,6 +1166,9 @@ func (r *run) declared(op *Op, args []Type) Type {
 	left, covered := is, false
 	for _, sig := range op.declares {
 		t := declared(sig.Returns, sig.ReturnElement, op.Context)
+		if ends(sig) {
+			t = Type{}
+		}
 		all = join(all, t)
 		if covered {
 			continue
@@ -1161,7 +1186,7 @@ func (r *run) declared(op *Op, args []Type) Type {
 	if left != 0 || t.none() { // to say less of an argument that is taken by none would not be monotone
 		t = all
 	}
-	if t.none() {
+	if t.none() && len(op.declares) == 0 {
 		return notKnown(nil, 0, op)
 	}
 	// A module says Num too of a string that reads as a number, "0 but true", and a DualVar's parts may say the same.

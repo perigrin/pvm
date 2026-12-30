@@ -65,6 +65,7 @@ type lowerer struct {
 	packages    map[string]bool // those of the file
 	keywords    map[string]*keyword
 	handlers    varID            // %SIG, where the file names it
+	between     bool             // a FETCH or a DESTROY may run right after a write
 	followsTies bool             // each `tie` in the file is of a scalar by its name
 	destroys    bool             // whether the file may have a sub that perl calls as an object goes
 	wideIn      map[string]bool  // and those that code which is not read may put subs in
@@ -124,8 +125,9 @@ type lowerer struct {
 	jumped    map[int]bool     // where a goto stands, and whether it says where it goes
 }
 
-// lower writes down the program of root, the parse of src under loaded. facts is what is known of a module.
-func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts) (*Program, [][]OpID) {
+// lower writes down the program of root, the parse of src under loaded. facts is what is known of a module. h may stop it,
+// and what is done with the program.
+func lower(file string, root node, src []byte, questions []Question, loaded *load.Result, facts func(module string) *load.Facts, untrusted map[string]bool, h *halt) (*Program, [][]OpID) {
 	subs, unread := map[string]bool{}, map[string]bool{}
 	for _, d := range loaded.Decls {
 		if d.Overrides() {
@@ -140,10 +142,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		}
 	}
 	for _, u := range loaded.Unread {
-		unread[u.Module] = true
+		unread[u.Module] = unread[u.Module] || !u.Hints // else its names are known
 		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
-	l := &lowerer{Program: &Program{most: maxPlaces, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}},
+	l := &lowerer{Program: &Program{halt: h, most: maxPlaces, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, maybeSubs: map[varID]bool{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
@@ -154,6 +156,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.overloads = has("overload")
 	l.destroys = has("DESTROY") || has("AUTOLOAD")
 	other := has("PROPAGATE") || has("sigtrap")
+	l.between = l.destroys || has("tie")
 	l.anytime = other || l.destroys || has("SIG") || has("tie")
 	ties := after(src, "tie", -1)
 	l.followsTies = !has("tied") && !has("TIEHANDLE") && !slices.ContainsFunc(ties, func(at int) bool { return !tiesScalar.Match(src[at:]) })
@@ -274,11 +277,12 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
 	l.anyClass = l.globs || l.overloads && (overloadsLater.Match(src) || follows(nos, noOverload))
+	l.distrust(untrusted)
 	l.settleSubs()
 	l.settleOverloads()
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
-	l.unseen = l.unseen || l.strangers || l.globs
-	for _, c := range l.callsIn { // a module's function that is called for nothing but what it does, by the package itself, may give it subs
+	l.unseen = l.unseen || l.strangers || l.globs || len(untrusted) > 0 // that text may have classes
+	for _, c := range l.callsIn {                                       // a module's function that is called for nothing but what it does, by the package itself, may give it subs
 		if op := &l.ops[c.op]; len(l.Program.vars[op.code].codes) == 0 && (op.declares == nil || op.Context == VoidContext && c.itself) {
 			l.wideIn[c.pkg] = true
 		}
@@ -534,6 +538,7 @@ func (l *lowerer) add(op Op) OpID {
 			a.start, a.end = op.Start, op.End
 		}
 	}
+	l.halt.step()
 	l.ops = append(l.ops, op)
 	return OpID(len(l.ops) - 1)
 }
@@ -647,6 +652,7 @@ func (l *lowerer) declare(text string, at int) varID {
 var (
 	mentioned = regexp.MustCompile(`[$@%&][#\s$]*\{?\s*([\w\p{L}\p{N}]+)`)
 	codeIn    = regexp.MustCompile(`[@$]\{|\((?:\?\??|\*)\{`)
+	putsSubs  = regexp.MustCompile(`\*|ee|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
 	evals     = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
 	globWrite = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
 	aName     = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
@@ -789,7 +795,8 @@ func (l *lowerer) notDoneNode(n node, scoped bool, ctx Context) Operand {
 func (l *lowerer) evalString(n node, ctx Context, x ...Operand) Operand {
 	vs := l.inSight()
 	l.input = l.input || !l.quiet
-	l.globs = l.globs || !l.quiet
+	// a text that is known and has none of these words puts no sub anywhere
+	l.globs = l.globs || !l.quiet && (len(x) != 1 || x[0].kind != literal || putsSubs.MatchString(x[0].fixed.text))
 	l.topics = true
 	id := l.emit(n, Op{Kind: opNotDone, Name: "eval", Args: x, Context: ctx, writes: vs, lends: vs, runs: runsAny})
 	l.anyJump(none)
@@ -841,6 +848,7 @@ func (l *lowerer) inSight() []varID {
 	seen := map[string]bool{}
 	for x := l.scope; x != nil && l.work <= maxSteps; x = x.next { // past that nobody reads the types
 		l.work++
+		l.halt.step()
 		if !seen[x.text] && x.v > 0 && l.Program.vars[x.v].sigil != '&' {
 			vs = append(vs, x.v)
 		}
@@ -1534,6 +1542,9 @@ func (l *lowerer) foreach(n node, label string, names []loopName, items []Operan
 				op.lends = []varID{v}
 			}
 			l.emit(n, op)
+			if at, end := x.at-l.at, x.at-l.at+len(x.text); at >= 0 && end <= len(l.src) && string(l.src[at:end]) == x.text && !l.quiet { // as written
+				l.values = append(l.values, valueAt{Operand: Operand{kind: variable, v: v, start: x.at, end: x.at + len(x.text)}, block: l.cur, at: OpID(len(l.ops)), keep: everything})
+			}
 		}
 		l.jump(turn)
 		l.start(turn)

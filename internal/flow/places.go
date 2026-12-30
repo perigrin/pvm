@@ -9,6 +9,15 @@ func (r *run) give(q question, t Type) {
 		return
 	}
 	f := r.about(q)
+	if b := r.back; b != nil {
+		if b.tells != nil {
+			b.tells(f)
+		}
+		if f == b.to {
+			b.given = join(b.given, t)
+		}
+		return
+	}
 	if r.grow(f, t) && q.about == outFact {
 		r.push(f) // what it holds is out now
 	}
@@ -271,6 +280,9 @@ func (r *run) leadsTo(v value, elem byte) places {
 // leads is the places that the path v starts from: its array or hash, or what leads there, as block b has it where the
 // next operation is at.
 func (r *run) leads(v varID, b blockID, at OpID) places {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	x := &r.vars[v]
 	if r.vars[x.base].sigil != '$' {
 		return r.standing(x.base)
@@ -284,6 +296,9 @@ func (r *run) leads(v varID, b blockID, at OpID) places {
 
 // targets is the arrays and hashes, or for `$$x` the places, that p, the operation id, picks from.
 func (r *run) targets(p *Op, id OpID) places {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	switch {
 	case p.in != 0:
 		return r.standing(p.in)
@@ -309,23 +324,24 @@ func (r *run) targets(p *Op, id OpID) places {
 // elements is what the places to have under key, looked into as kind says.
 func (r *run) elements(to places, kind byte, key keyID) value {
 	var out value
-	if kind == '[' || kind == '{' {
+	bare := r.back != nil && r.back.bare
+	if (kind == '[' || kind == '{') && !bare {
 		out.Members = Undef
 	}
 	for i := range to.len() {
 		p := to.at(i)
 		x := &r.vars[p]
-		if p == 0 || r.ties && x.sigil != '$' { // and what the others have, which may lead to places that are not out
+		if (p == 0 || r.ties && x.sigil != '$') && !bare { // and what the others have, which may lead to places that are not out
 			out = out.with(Scalar)
-			if p == 0 {
-				continue
-			}
+		}
+		if p == 0 {
+			continue
 		}
 		array := kind == '[' || kind == '@'
 		switch {
 		case x.sigil == '&' || kind != '$' && (x.sigil == '$' || array != (x.sigil == '@')):
 			continue // it dies
-		case x.sigil == '$' && x.global:
+		case x.sigil == '$' && x.global && !bare:
 			out = out.with(Undef)
 		}
 		out = out.or(r.holds(p, key))
@@ -355,7 +371,7 @@ func (r *run) picked(p *Op, id, at OpID) Type {
 			if t.none() {
 				return t
 			}
-			return single(t.list.index(p.index))
+			return single(r.pick(*t.list, p.index, t.list.index(p.index)))
 		}
 	}
 	if p.cell != 0 {

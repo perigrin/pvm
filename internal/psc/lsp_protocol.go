@@ -1,7 +1,9 @@
 // ABOUTME: LSP protocol type definitions for the PSC language server.
-// ABOUTME: Minimal set of structs matching the LSP specification for diagnostics, hover, definition, and symbols.
+// ABOUTME: Minimal set of structs matching the LSP specification for diagnostics, hover, definition, symbols, and formatting.
 
 package psc
+
+import "encoding/json"
 
 // JSON-RPC and LSP error codes.
 const (
@@ -9,6 +11,8 @@ const (
 	codeMethodNotFound       = -32601
 	codeInvalidRequest       = -32600
 	codeInvalidParams        = -32602
+	codeRequestCancelled     = -32800
+	codeContentModified      = -32801
 )
 
 // LSP diagnostic severity constants.
@@ -34,10 +38,11 @@ type lspInitializeParams struct {
 
 // lspServerCapabilities declares what LSP features the server supports.
 type lspServerCapabilities struct {
-	TextDocumentSync       int  `json:"textDocumentSync"`
-	HoverProvider          bool `json:"hoverProvider"`
-	DefinitionProvider     bool `json:"definitionProvider"`
-	DocumentSymbolProvider bool `json:"documentSymbolProvider"`
+	TextDocumentSync           int  `json:"textDocumentSync"`
+	HoverProvider              bool `json:"hoverProvider"`
+	DefinitionProvider         bool `json:"definitionProvider"`
+	DocumentSymbolProvider     bool `json:"documentSymbolProvider"`
+	DocumentFormattingProvider bool `json:"documentFormattingProvider"`
 	// PositionEncoding is the unit of every Position.character (§6.6.3).
 	PositionEncoding string `json:"positionEncoding"`
 }
@@ -156,4 +161,21 @@ type lspDocumentSymbol struct {
 	Range          lspRange            `json:"range"`
 	SelectionRange lspRange            `json:"selectionRange"`
 	Children       []lspDocumentSymbol `json:"children,omitempty"`
+}
+
+// lspFormattingParams is the params payload for textDocument/formatting requests. The client's options, its tab size
+// among them, are not read: the style is psc fmt's.
+type lspFormattingParams struct {
+	TextDocument lspTextDocumentIdentifier `json:"textDocument"`
+}
+
+// lspTextEdit replaces what stands in Range by NewText.
+type lspTextEdit struct {
+	Range   lspRange `json:"range"`
+	NewText string   `json:"newText"`
+}
+
+// lspCancelParams names the request that $/cancelRequest is to stop.
+type lspCancelParams struct {
+	ID json.RawMessage `json:"id"`
 }

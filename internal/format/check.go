@@ -24,7 +24,24 @@ func same(a, b *program) error {
 	if len(x) != len(y) {
 		return fmt.Errorf("%d lexemes have become %d", len(x), len(y))
 	}
+	for i := 1; i < len(a.toks); i++ {
+		if a.touches(i) != b.touches(i) {
+			return fmt.Errorf("%q and %q may be read together with no blank between them", a.toks[i-1].text, a.toks[i].text)
+		}
+	}
 	return sameTree(a.tree.Root(), b.tree.Root(), map[cst.ID]bool{})
+}
+
+// touches is whether no blank stands before token i, where that alone may say what perl reads: `$$ x` is $$ and x, and `$$x`
+// what $x points to. psc's own reading is not asked, since the same mistake may be in both.
+func (p *program) touches(i int) bool {
+	a, b := p.toks[i-1], p.toks[i]
+	if len(p.before(i)) > 0 {
+		return false
+	}
+	variable := a.sym == "PERLY_DOLLAR" || a.sym == "PERLY_SNAIL" || a.sym == "PERLY_PERCENT_SIGN"
+	return variable && (strings.HasSuffix(a.text, "$") || strings.HasSuffix(a.text, "$#")) && (isWord(b.text) || b.text[0] == '$' || b.text[0] == '{') ||
+		strings.HasSuffix(a.text, "=") && b.text[0] == '~' || p.glued(i)
 }
 
 // lexeme is what must not change of a stretch of source.
@@ -46,7 +63,7 @@ func (p *program) lexemes() []lexeme {
 		l := lexeme{text: p.textOf(t)}
 		if t.Kind == lexer.Comment {
 			l.text = trimmed(l.text)
-			l.directive = directive.MatchString(l.text) && column(p.src, t.Start) == 0
+			l.directive = directive.MatchString(l.text) && p.column(t.Start) == 0
 		}
 		out = append(out, l)
 	}

@@ -33,6 +33,10 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   hints rather than reading them as none (perigrin's ruling "Hints a shipped
   `.tpm` cannot yet carry", 2026-12-14); a file declaring no `import` keeps
   Exporter's, which sets none.
+- `:writes(none)` says that a sub leaves each argument as it was, and keeps
+  no name for one. Without it, a call may write what it is given. Put it only
+  on a sub whose source you read; `TestDeclaredAgainstPerl` compares each
+  argument before and after a call.
 - `:prototype(...)` gives the prototype perl reports.
 - The signature gives each parameter's type, and the type after it is the
   return type. `None` means the sub never returns.

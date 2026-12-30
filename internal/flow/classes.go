@@ -77,7 +77,7 @@ func className(name string) string {
 // settled is v with the classes that its classes stand for, where one is that of whatever a sub was called on. That holds
 // while one call of the sub runs, and v may outlive it.
 func (r *run) settled(v value) value {
-	if v.Members&(naming|asNumbers) == 0 {
+	if v.Members&(asNames|asNumbers) == 0 {
 		v.is = ""
 		return v
 	}
@@ -116,9 +116,9 @@ func (p places) withoutAny(of *Program) places {
 // classesWith is the classes to with those of v, which stands for one of them.
 func classesWith(to places, v value) places {
 	switch {
-	case v.Members&naming == 0 && v.Members&asNumbers != 0 && v.is == "":
+	case v.Members&asNames == 0 && v.Members&asNumbers != 0 && v.is == "":
 		return allClasses(to, placeOf(numbers))
-	case v.Members&(naming|asNumbers) == 0:
+	case v.Members&(asNames|asNumbers) == 0:
 		return to
 	case v.is == "":
 		return ""
@@ -180,7 +180,7 @@ func (r *run) settledList(t Type) Type {
 
 // classOf is the classes that a bless into v gives.
 func (r *run) classOf(v value) places {
-	if v.is.has(numbers) || v.Members&naming == 0 && v.Members&asNumbers != 0 || v.Members&Glob != 0 || v.Members&Blessed != 0 && r.overloads {
+	if v.is.has(numbers) || v.Members&asNames == 0 && v.Members&asNumbers != 0 || v.Members&Glob != 0 || v.Members&Blessed != 0 && r.overloads {
 		return ""
 	}
 	to := placeOf(noClass)
@@ -249,7 +249,7 @@ func alone(v value) bool { return v.to.len() == 1 && v.to.at(0) != 0 }
 
 // classesOf is the classes that the objects of v may have and its strings name, and whether that may be any.
 func (r *run) classesOf(v value) (of places, any bool) {
-	if v.Members&naming == 0 {
+	if v.Members&asNames == 0 {
 		return "", false
 	}
 	if of = r.settled(v).is; of == "" {
@@ -294,8 +294,11 @@ func (r *run) ofPlace(p varID, of places) places {
 
 // among is what is left of v where only the classes stay that keep says.
 func (r *run) among(v value, keep func(varID) bool) value {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	of, any := r.classesOf(v)
-	if any || v.Members&naming == 0 {
+	if any || v.Members&asNames == 0 {
 		return v
 	}
 	stays := func(of places) bool {
@@ -307,7 +310,7 @@ func (r *run) among(v value, keep func(varID) bool) value {
 		return false
 	}
 	if !stays(of) {
-		return v.of(whole(v.Members &^ naming))
+		return v.of(whole(v.Members &^ asNames))
 	}
 	var is []varID // as v says them, that of what the sub is called on too
 	for i := range v.is.len() {
@@ -576,6 +579,9 @@ func (r *run) orElse(c varID, name string, calls, over bool, f found) found {
 // callees is the code that op, the opCall id, may call, and what perl gives itself where that is a method of its own.
 // handle is whether it may be one of a handle.
 func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
+	if r.back != nil {
+		defer r.back.whole()()
+	}
 	unknown := value{Members: CodeRef}
 	switch {
 	case op.code != 0:
@@ -652,7 +658,7 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 	if any {
 		f := r.inAny(name)
 		f.subs, f.gives, f.other = f.subs.and(r.methods["AUTOLOAD"]), perlsMethods[name], f.other && op.declares == nil || r.moreCode() // or it is a handle
-		add(f, on.keep(naming))
+		add(f, on.keep(asNames))
 		return all, gives, true
 	}
 	type group struct {
@@ -675,7 +681,7 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 		groups[at].of = append(groups[at].of, c)
 	}
 	for _, g := range groups {
-		add(g.found, r.among(on, func(c varID) bool { return slices.Contains(g.of, c) }).keep(naming))
+		add(g.found, r.among(on, func(c varID) bool { return slices.Contains(g.of, c) }).keep(asNames))
 	}
 	return all, gives, handle
 }
@@ -773,7 +779,7 @@ func (r *run) perls(id OpID, op *Op, name string, on value) Type {
 		}
 		return one(perlsMethods[name])
 	case "isa":
-		if on.Members&asNumbers != 0 && (on.Members&naming == 0 || on.is == "" || on.is.has(numbers)) {
+		if on.Members&asNumbers != 0 && (on.Members&asNames == 0 || on.is == "" || on.is.has(numbers)) {
 			return one(Boolean | Undef) // perl does not look a number up
 		}
 		return one(Boolean)
@@ -806,7 +812,7 @@ func (r *run) perls(id OpID, op *Op, name string, on value) Type {
 			out = out.or(value{Members: CodeRef, to: subs})
 		}
 	}
-	sure := !any && on.Members&naming != 0 && on.Members&^(naming|Str) == 0
+	sure := !any && on.Members&asNames != 0 && on.Members&^(asNames|Str) == 0
 	for i := range of.len() {
 		if of.at(i) <= numbers {
 			sure = false
@@ -843,13 +849,6 @@ func (p *Program) classify() {
 		if p.stubs[x.name[i+2:]] = p.stubs[x.name[i+2:]] || x.empty; len(x.codes)+len(x.calls) > 0 {
 			p.methods[x.name[i+2:]] = p.methods[x.name[i+2:]].and(placeOf(varID(v)))
 			p.allSubs = p.allSubs.and(placeOf(varID(v)))
-		}
-	}
-	for v := range p.vars {
-		for _, name := range p.vars[v].calls {
-			for _, w := range p.subsNamed(name).all() {
-				p.vars[w].callee = true
-			}
 		}
 	}
 	steps := map[varID][]OpID{} // that write each @ISA
@@ -949,20 +948,3 @@ func (p *Program) newClass(name string) varID {
 
 // subsNamed is each sub that some class may have by name.
 func (p *Program) subsNamed(name string) places { return p.methods[name].and(p.anyName) }
-
-// mayBeCalled notes the subs that the call op may find by a name.
-func (p *Program) mayBeCalled(op *Op) {
-	if !op.method {
-		return
-	}
-	name := op.Name[strings.LastIndexAny(op.Name, ">:")+1:]
-	subs := p.subsNamed(name).and(p.methods["AUTOLOAD"])
-	if op.Index == 1 {
-		subs = p.allSubs
-	} else if strings.HasSuffix(op.Name, "next::method") {
-		subs = p.subsNamed(op.within[strings.LastIndex(op.within, ":")+1:])
-	}
-	for i := range subs.len() {
-		p.vars[subs.at(i)].callee = true
-	}
-}

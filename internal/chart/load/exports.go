@@ -37,6 +37,7 @@ type Facts struct {
 	Signatures           map[string][]types.Signature
 	Variables            map[string]types.Param
 	Guards               map[string]string // what a true return of a sub proves of its argument, its .tpm's `:guard(...)`
+	Writes               map[string][]int  // the arguments that a sub writes, its .tpm's `:writes(...)`
 	Syntax               map[string]tpm.Syntax
 	Operators, Relations []tpm.Operator
 	Errors, Warnings     []string
@@ -157,6 +158,12 @@ func declarationFacts(f *tpm.Facts) *Facts {
 				out.Guards = map[string]string{}
 			}
 			maps.Copy(out.Guards, p.Guards)
+		}
+		if len(p.Writes) > 0 {
+			if out.Writes == nil {
+				out.Writes = map[string][]int{}
+			}
+			maps.Copy(out.Writes, p.Writes)
 		}
 		if len(p.Tags) > 0 {
 			if out.Tags == nil {

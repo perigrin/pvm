@@ -470,7 +470,9 @@ func (l *lowerer) tries(n node, ctx Context) (m matching, ok bool) {
 	}
 	switch {
 	case n.Symbol() == "PMFUNC":
-		return l.match(n, l.text(n), l.topic(n), ctx), true
+		m = l.match(n, l.text(n), l.topic(n), ctx)
+		l.gave(n, m.Operand)
+		return m, true
 	case is(n, "termbinop ::= term MATCHOP term"):
 		return l.bind(n, kids(n, 0), ctx), true
 	}
@@ -530,6 +532,12 @@ func (l *lowerer) bind(n node, k []node, ctx Context) (m matching) {
 		m.won, m.gives = l.sets(n, unknownGroups), unknownGroups
 	}
 	m.not = not
+	l.gave(k[2], m.Operand)
+	if not {
+		l.note(n, valueAt{is: Boolean})
+	} else {
+		l.gave(n, m.Operand)
+	}
 	return m
 }
 
