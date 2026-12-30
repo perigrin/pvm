@@ -19,10 +19,11 @@ var unknownGroups = anyOf(value{Members: maybeText})
 
 var (
 	aGroup = regexp.MustCompile(`\$\{?\s*([1-9]\d*)\b`)
-	// notAGroup gives the name `$1` to another place.
-	notAGroup = regexp.MustCompile(`\bfor(?:each)?\s*\$\d|\*\{?['"]?[1-9]\d*['"]?\}?\s*=[^=~]`)
+	// turnsGroup, after a `for`, and notAGroup give the name `$1` to another place.
+	turnsGroup = regexp.MustCompile(`^\s*\$\d`)
+	notAGroup  = regexp.MustCompile(`\*\{?['"]?[1-9]\d*['"]?\}?\s*=[^=~]`)
 	// flagsAsUsed changes the flags of the patterns after it.
-	flagsAsUsed = regexp.MustCompile(`\buse\s+re\b[^;]*/`)
+	flagsAsUsed = regexp.MustCompile(`^\s+re\b[^;]*/`)
 	// notRead is what turns the text of a pattern into another.
 	notRead   = regexp.MustCompile(`\\[QULFlu]`)
 	aRepeat   = regexp.MustCompile(`^\{\s*(\d*)\s*(?:,\s*\d*\s*)?\}`)
@@ -37,7 +38,8 @@ var (
 // groupNames is a place for each group that the file or a question names.
 func (l *lowerer) groupNames(src []byte, questions []Question) {
 	l.groups = map[string]varID{}
-	if notAGroup.Match(src) {
+	turns := func(at int) bool { return turnsGroup.Match(src[at:]) }
+	if slices.ContainsFunc(after(src, "for", -1), turns) || slices.ContainsFunc(after(src, "foreach", -1), turns) || notAGroup.Match(src) {
 		return
 	}
 	name := func(text []byte) {
@@ -348,40 +350,64 @@ func (p *Program) matchesRun() (groups []varID) {
 	if len(groups) == 0 {
 		return nil
 	}
+	var unknown []bodyID // which that may be; 0 stands for code that is not in the file
 	matches := make([]bool, len(p.bodies))
-	next := make([]map[bodyID]bool, len(p.bodies)) // what the code of each body calls
-	matches[0] = true                              // it stands for code that is not in the file too
+	matches[0] = true
 	for b := range p.bodies {
-		if next[b] = map[bodyID]bool{}; p.bodies[b].code != 0 {
-			next[0][bodyID(b)] = true
+		if p.bodies[b].code != 0 {
+			unknown = append(unknown, bodyID(b))
 		}
 	}
-	calls := func(op *Op) []bodyID {
+	calls := func(op *Op) (codes []bodyID, any bool) {
 		switch {
 		case op.runs == runsNothing || op.runs == runsObject && !p.overloads:
-			return nil
+			return nil, false
 		case op.Kind == opCall && op.code != 0 && !p.vars[op.code].unknown:
-			return p.vars[op.code].codes
+			return p.vars[op.code].codes, false
 		}
-		return []bodyID{0}
+		return nil, true
 	}
+	next := make([]map[bodyID]bool, len(p.bodies)) // what the code of each body calls
+	for b := range next {
+		next[b] = map[bodyID]bool{}
+	}
+	all := make([]bool, len(p.bodies)) // and whether that may be unknown
 	for i := range p.ops {
 		op := &p.ops[i]
 		b := p.blocks[op.block].body
 		matches[b] = matches[b] || op.Kind == opTook
-		for _, c := range calls(op) {
+		codes, any := calls(op)
+		all[b] = all[b] || any
+		for _, c := range codes {
 			next[b][c] = true
 		}
 	}
-	leads := make([]map[bodyID]bool, len(p.bodies)) // to which bodies a call of each may lead
-	may := make([]bool, len(p.bodies))              // and whether one of these has a match
-	var follow func(from, b bodyID)
-	follow = func(from, b bodyID) {
-		if !leads[from][b] {
-			leads[from][b] = true
-			may[from] = may[from] || matches[b]
-			for c := range next[b] {
-				follow(from, c)
+	var follow func(to map[bodyID]bool, b bodyID) // has to be what a call of b leads to as well
+	follow = func(to map[bodyID]bool, b bodyID) {
+		if to[b] {
+			return
+		}
+		to[b] = true
+		for c := range next[b] {
+			follow(to, c)
+		}
+		if all[b] {
+			follow(to, 0)
+		}
+		if b == 0 {
+			for _, c := range unknown {
+				follow(to, c)
+			}
+		}
+	}
+	leads := make([]map[bodyID]bool, len(p.bodies)) // to which bodies a call of each may lead, 0 being one that is unknown
+	some := make([]bool, len(p.bodies))             // and whether one of them has a match
+	called := func(c bodyID) {
+		if leads[c] == nil {
+			leads[c] = map[bodyID]bool{}
+			follow(leads[c], c)
+			for to := range leads[c] {
+				some[c] = some[c] || matches[to]
 			}
 		}
 	}
@@ -392,12 +418,12 @@ func (p *Program) matchesRun() (groups []varID) {
 		if op.Kind == opPutBack && p.gotos {
 			p.rematches[OpID(i)] = p.entered(op, OpID(i))
 		}
-		for _, c := range calls(op) {
-			if leads[c] == nil {
-				leads[c] = map[bodyID]bool{}
-				follow(c, c)
-			}
-			if may[c] {
+		codes, any := calls(op)
+		if any {
+			codes = append(slices.Clip(codes), 0)
+		}
+		for _, c := range codes {
+			if called(c); some[c] {
 				p.rematches[OpID(i)] = p.rematches[OpID(i)] || b != 0 && matches[b] && leads[c][b]
 			}
 		}

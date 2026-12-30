@@ -26,8 +26,8 @@ and no types, so the other files are still analysed.
 
 `values.go` has the types. A `Members` is a set of kinds of values, one bit each, so a union is `|` and a type that
 grows is a superset. The empty set is None: no value arrives. A `value` is what is known of one scalar, and goes with it
-wherever it is copied: its `Members`, and the places that a reference in it leads to. An object's class will join them
-there. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
+wherever it is copied: its `Members`, the places that a reference in it leads to, and the classes that an object has or a
+string names. A `Type` is a value or a list of them, with up to 8 positions of their own, the last of which may be absent, and
 a `rest`. One member is written like another: `Clean` is a `Str` that converts to a number without a warning, as
 `looks_like_number`, a pattern that only a number matches, or a group of digits has shown. It is lost where paths meet
 and one of them did not show it. Types do not say it; the reports are to ask for it. `constants.go` works constants out, and knows the subs that only give one: a test of such a constant takes one
@@ -78,7 +78,7 @@ A write is seen though nobody asks for it. The rule of every operation is worked
 elsewhere it hands over itself (`give`, `put`, `leak`). The one other fact that hands something over is `outFact`, by
 which all that a place leads to is out with it: the loop starts it for each place that outside code finds by name, and
 `leak` for the others. A new fact whose answer has an effect on others has to be started there too.
-`TestAskingDoesNotMatter` compares a question alone with all questions and all facts.
+`TestAskingDoesNotMatter` compares a question alone with all questions and all facts, and the program with and without them.
 
 A sub has one body for all of its calls: `argsFact` and `givenFact` join what they give, `returnFact` what it gives
 back in each context. So recursion needs no bound. `wantedFact` is what the calls want of it, by which `wantarray` is
@@ -91,6 +91,29 @@ and beside it only an object (`params.go`). `readOnly` finds them before the loo
 variable; one that it does not know takes the value as it is. **A question is a mention too**, so a type asked of such a
 parameter is that of the arguments, and what the sub does with it shows in its result only. In `TestAgainstPerl` a sub
 that is to have such a parameter must have no probe on it.
+
+A method call finds its subs in the loop (`callees` in `classes.go`): in the classes of what it is called on, and those over
+them. A class is a `cell` too. What is over one is what its `@ISA` holds, and in order only where the file says that once
+and before anything runs; else the subs of all are called. Where other code may give a class methods (a module that is not
+read, a glob, a sub with a name that is not known, called by the package itself) that is an unknown sub beside them. Each
+sub has a class of its own that stands for that of its first argument (`body.mine`), so that `bless {}, $class` gives each
+caller its own class though the sub has one body; `settled` puts all of the classes in its place where a value outlives the
+call.
+
+What the keyword `class` declares is lowered as the subs that perl makes for it (`fields.go`). `creates` writes the body of
+`new`: it makes the object, sets the fields of the classes over it and then its own, and calls their ADJUST blocks in the
+same order. A field is one variable for all objects (`cell.field`), as a parameter is one for all calls; a method finds in
+it what any object has. It has no Undef from before `new`, unless the file has a `DESTROY`, which a `new` that dies may
+leave an object to. What `new` is given goes by name, as named parameters do: `missedFact` has whether a call may leave a
+name out, and so whether the initialiser runs. A method takes its object off `@_`, and dies where that is none of its
+class. perl 5.44 leaves the object in the `@_` of a method with a signature and 5.42 does not, so both may be.
+
+What perl calls for an object by an overload is found in the loop too (`overloads.go`). The lowering makes each key of a
+`use overload` that the source says a method of the package, as perl does: `"(+"`. `looksFor` has the keys that perl
+tries for an operation, in order, `loads` finds their subs, and `overload` makes the calls, with the operands that perl
+gives them, and says what of the result is the operation's. `through` is where a dereference leads by an overload. An
+operand of the kind `runsObject` lends what it is given, in a file with an overload. Where a list of `use overload` is
+worked out, or `overload->import` is called, any method may be there.
 
 An operand is a variable, a constant, or the result of an operation, and has the bytes that say it. A variable
 has what it has when the operation runs: in `$x + ($x = [])` both reads come last. An element is picked first
@@ -112,7 +135,18 @@ A fact is the answer to one `question`: the result of an operation, whether a bl
 block is entered or after an operation, everything it ever has, whether it is out, and the like; `loop.go` lists them. A
 fact is worked out when it is first asked for. Whoever reads one is noted as its
 reader, and is worked out again when it has grown. Facts only grow, so the loop ends, and its order cannot show in the
-types; `TestOrderDoesNotMatter` shuffles it, for random programs too. The lowest number goes first, which only saves time.
+types; `TestOrderDoesNotMatter` shuffles it, for random programs too. The lowest number goes first, which saves time.
+
+**One limit does show.** A value that may lead to more than 30 places (`maxPlaces`) may lead anywhere, and has all of them
+out. When it gets there depends on the order of the work. Of the 1457 files of perl 5.42.0's library 69 reach it, and 3 of
+those have other printed types, of 5 to 11 operations each, in another order. No type is narrower than without the limit
+(`TestLimitIsNotNarrower`). `psc` has one order: by the number of the fact, and facts are numbered as they are asked for,
+places and operations as the source is lowered. **None of these may come from the order of a Go map**, or two runs of one
+file give different types; `TestTwoRunsAreTheSame` checks that.
+
+The questions come last: `loop` works the program out first, and what is only asked after it gives outside code nothing to
+reach. So a type is the same whoever asks for others. The exceptions are a question that itself calls a sub, one with `ref`
+beside a module that is not read, which may have brought another, and one about a parameter that is typed by its use, as above.
 
 So a rule must be a plain function of what it reads through `r.result`, `r.typeOf`, `r.variable` and `r.reached`, and
 give more when it reads more: also the places, which any value (`Scalar`) does not stand for, as they may not be out. A
@@ -216,7 +250,9 @@ Known gaps, each a program that perl refuses and of which nothing is said, by `i
 Known false ones, that `internal/infer` has too, both under `use strict` and both of what a `BEGIN` block puts into a glob: the
 bare word `C` after `BEGIN { no strict 'refs'; *{"::C"} = sub () { 1 } }`, whose name stands in a string, and `$x` after
 `BEGIN { package Q; *main::x = \my $y }`, which declares it as an import does. They are among those for which strict errors are
-held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl takes for a name.
+held back. So is a third, of `flow` alone: `FOO` in `*{do { FOO }}`, which perl takes for a name; and the constants that a
+module makes in its `import` by names that it is given, as `Test2::Util::HashBase` does: `use Test2::Util::HashBase qw(foo);`
+and `$self->{+FOO}`.
 
 `f CORE` is `CORE->f`, as perl always has that package; the parse has no such reading, so `flow` reads nothing of what
 is around it. `TestMethodWordsAgainstPerl` holds each sub, class and rest of a call against perl.
@@ -289,9 +325,17 @@ are right by saying nothing, so that number has to fall. `TestNothingTooNarrow` 
 
 `TestAgainstPerl` makes random programs, runs them, and holds each value that perl has at a probe against the type
 there. It needs a perl of 5.40 or later: `PVM_FLOW_PERL=/usr/bin/perl go test ./internal/flow -run AgainstPerl`, with
-`PVM_FLOW_PROGRAMS` for how many and `PVM_FLOW_SEED` for the first. Run some thousands after a change to the lowering,
-and add what you lower to its lists of parts. A part that binds a variable or proves something of it has to read it too
-(`W`), or nothing shows that it is wrong. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
+`PVM_FLOW_PROGRAMS` for how many, `PVM_FLOW_SEED` for the first, and `PVM_FLOW_PART` for a text whose group of parts each has. Run some thousands after a change to the lowering,
+and add what you lower to its lists of parts. See too that it notices: break the rule on purpose, and count the programs
+that fail. **What stands in the frame of every program may hide a fault from all of them.** It had a helper that lent `@_`,
+by which every array and hash was taken to have places of others, and the call `::c()` was not known inside a package, so
+that each program with a class had any value everywhere. The counts of programs that were run before that prove little for
+elements of elements and for objects. So the frame has only the helpers and classes that a program uses, and the test prints
+how many types are not the widest. A part that binds a variable or proves something of it has to read it too
+(`W`), or nothing shows that it is wrong. A part that dies on its way shows nothing either: some did for want of a feature or
+of a helper's full name. `TestEachPart` runs each alone until perl gets to its end once, and needs the same `PVM_FLOW_PERL`.
+Two rules are held by programs of their own only, as random ones do not notice when they are broken: that `next::method`
+goes on past a class which is not in the order of the object, and what a variable has that one statement writes twice. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
 fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
 
 `TestDeclaredAgainstPerl` calls the subs that the shipped `.tpm` files declare, with arguments good and bad, but for those
@@ -309,13 +353,44 @@ get narrower by that. It finds rules that are not monotone.
 
 `opNotDone` stands for code that is not lowered. It gives any value, may write and keep every variable that its tokens
 name (all in sight, where code is made from a string), run anything, and leave each loop around it. These are such gaps
-today: `eval` with a string, `given`, `class` fields, formats, and of the aliases that `\my $x = ...` makes those of a
+today: `eval` with a string, `given`, formats, and of the aliases that `\my $x = ...` makes those of a
 list, of a sub, in a `foreach` and of an element that is reached by a reference.
 
 These are lowered, and have a wide type:
 
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
-- methods, objects, overloads and tied variables: any value;
+- tied variables: any value, but for a scalar that is tied by its own name (`tie my $x, ...`) to a class of the file, where
+  no other kind of `tie`, no `tied` and no `TIEHANDLE` is in the file: that has what `FETCH` gives, at any time
+  (`perlcalls.go`). So these programs come out wider than they ask for: "a tied hash gives what FETCH gives", "a tied handle
+  calls its class", "a read before the tie" and "a STORE that dies ends the path";
+- what perl calls by itself (a `DESTROY`, an `AUTOLOAD` in its place, a handler in `%SIG`) may run between any two
+  operations, and what it writes is seen everywhere. It is given each object that the file makes, and each message or object
+  of a `warn` or a `die`. A `DESTROY` in a class whose objects perl makes itself (`UNIVERSAL`, those of a handle, and those
+  whose names start with a small letter), or in any class where code that is not in the file runs, is given any value.
+  "perl calls a warn handler" has an Undef that it does not ask for, as elements of `@_` are not followed in such a file;
+- a name as a handler (`$SIG{INT} = "main::f"`, and `"IGNORE"` too) may be that of any sub;
+- the body of `new` is one for all of its calls: "a field that is given runs no initialiser" has a call that gives the field
+  and one that does not, and what the initialiser writes is seen after the first too;
+- "the names given to new may not be known" asks for no Undef, and perl gives one: a name without a value only warns
+  (`Box->new('size')`), and the field is undef. The program is as it was, and does not come out right;
+- `use experimental 'class'` is known only as perl 5.42.0 has it (`load.INC.Version`), else it is a module that is not read;
+  `use feature 'class'` is known in any case;
+- what an operator gives for an object of a class that is not known: what the operator says, or an object;
+- an overload whose sub writes to an element of what it is given, as in `${ $_[0] } = 1`, has any of its arguments in each
+  element of `@_` from then on;
+- a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to, and
+  a method that no class of the file has, on an object or a name whose class is not known: code that is not known, which
+  gives any value. That a call dies for want of a method is said only of a class that is known, with all over it;
+- `can` with the full name of a sub (`A->can("B::m")`): a CodeRef or undef, and it says nothing of the object;
+- where the file calls `overload->import` in any form, each class may have any overload;
+- where a `BEGIN` block, or a sub that it may call, calls a method by a name that is worked out (`M->$m`), or assigns to a
+  glob by one, that may bring a sub in the place of any builtin that gives way to one; and after such a glob, a class that
+  is named by a bare word (`F->new`) may be a call of a sub with that name. In a file with a `tie` or a `use overload`, a
+  `BEGIN` block may call any sub (`early` in `lower.go`);
+- what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
+  may have a number for a name" and "a bless into a class that is not known";
+- a call that writes one element of what it is given writes each one of the same key: "an element is narrowed until a sub
+  that may write it runs";
 - a sub with a prototype takes any value where a call stands before the prototype, or the text has two of them for the
   name, or one with `*`; and so does a sub that outside code may call. In a file whose name does not end in `.pl` or `.t`, or that loads a module that cannot be read, all package
   variables and named subs are such;
@@ -331,7 +406,7 @@ These are lowered, and have a wide type:
   `x` that glob. Where it only uses `*x` as a value, that is so for the variables called `x`;
 - what is sorted by a sub with a name has any value from then on, and so has the result, as the sub reads it as `$a` and
   `$b`, unless it has the prototype `$$`;
-- what an overload gives to look into, and what `use` gives to a module, is out;
+- what `use` gives to a module is out;
 - `*x{ARRAY}` and the like: any value;
 - where the file ties by another name (`tie $$r`, `tie $_[0]`), all that is out has any value;
 - after `local` on an element, or with `weaken`, a tie or a handler in the file, paths are not followed;
@@ -356,7 +431,7 @@ These are lowered, and have a wide type:
   Perl gives its true value there, which is an `Int` too;
 - a slice keeps the positions of its keys where all are constants, and one that is deleted keeps none;
 - a string with `\N`, `\c`, `\U` and the like, or with an escape for a character that is not ASCII, is any string;
-- a value that may lead to more than 30 places may lead anywhere, and lists keep 8 positions.
+- a value that may lead to more than 30 places may lead anywhere (see "Facts"), and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
 
@@ -379,6 +454,11 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   in that name, as a mock does (`*{$name} = sub {...}`, or `*POSIX::floor = ...`). `Exporter`, `constant` and
   `Test::Builder` write to such names too, so to widen for each module that does would leave nothing declared. The same
   holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
+- a builtin is taken for perl's own where code that runs as the file is compiled, but in no `BEGIN` block, puts a sub in its
+  place by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`, or in a
+  handler of attributes (`MODIFY_CODE_ATTRIBUTES`);
+- `$p += 1` where `$p` is a sub that was blessed, with a `nomethod` that writes to `$_[0]`: perl copies the object by it
+  first, and what that writes is not seen;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;
 - `my ($x, $y) = (1, 2); my @l = ($x, \undef $y);`: perl 5.42.0 and 5.44.0 lose a value from a list that starts with
   variables declared side by side, where the last of them stands in an `undef` that is an operand, as in
@@ -392,13 +472,14 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   perlsyn, "Foreach Loops", and perldiag, "Use of freed value in iteration";
 - a sub that is called with `@x`, takes elements out of `@x` and reads `@_` after that: `$_[0]` may be such a scalar too.
   Perl does not count what `@_` and its stack refer to. This has no such warning in perl's documentation that we know
-  of. `TestAgainstPerl` makes no program that does either of the two.
+  of. `TestAgainstPerl` makes no program that does either of the two, and none whose `nomethod` writes to `$_[0]` where perl
+  has it copy the object (`=`): perl 5.42.0 frees something twice then.
 
 One more is an assumption. After a bare `use Unread;` of a module that could not be read, a builtin's name is taken for
 the builtin, as the parse does. After `use Unread qw(time)`, `time` is a call of unknown code, and where the list has a
 tag, an option or a name that is worked out, so is every builtin whose place a sub can take. The same holds after a
 bare `use` of a module that was found and whose list of exports is worked out, as that of `Math::Complex` is, after
-`use if`, and where a `BEGIN` may call an `import`. One that a sub of another file brings by such a call is missed.
+`use if`, and where the file has a `BEGIN` and calls an `import`, there or in a sub. One that a sub of another file brings by such a call is missed.
 What is reported as perl compiles is a note then; a report that needs types has to be one too.
 
 For the stages that follow:
@@ -410,20 +491,36 @@ For the stages that follow:
 ## Work and time
 
 `maxSteps` limits the work on one file, that of lowering too where it grows faster than the file. Past it
-`Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is about an
-eighth of it, and `TestCorpus` fails when one reaches it.
+`Analysis.GaveUp` says so, and every answer is any value. The most that a file of perl's library takes is 1.9 million of
+the 5 million, and `TestCorpus` fails when one reaches it. `run.step` counts it: a loop that may grow with the file asks
+it, and so does a function that leads back to itself.
+
+What an operation may write to a path like `$x->{a}{b}{c}`, and where a reference that was picked by another leads, is
+asked at each part of the path, of the part before it, and more than once. These are facts for that reason (`hitFact`,
+`targetsFact`); without them each more key took 3.5 times the work, and 13 keys some 20 seconds. `TestDepth` repeats
+about fifty constructs, and fails where the work grows by a factor for each time.
 
 The time of this analysis alone, without loading and parsing, against `internal/infer`, over the 1,457 files of perl
-5.42.0's library that parse (28 December 2026, commit 1f5da4b52, 4 CPUs of which 2 were used, nothing else running,
-fastest of three; much was added since, and it was not measured again):
+5.42.0's library that parse (30 December 2026, commit 9ee9a34ec, one CPU, the fastest of three passes and of 45 for a
+file that takes less than 2 ms; other work ran on the machine):
 
 | | flow | `internal/infer` | flow / infer |
 |---|---|---|---|
-| all files | 4.67 s | 8.68 s | 0.54 |
-| median file | 0.075 ms | 0.113 ms | 0.66 |
-| slowest file | 508 ms (`Pod/Simple/BlackBox.pm`) | 1,388 ms (`unicore/TestNorm.pl`) | 0.37 |
+| all files | 9.7 s | 9.1 s | 1.07 |
+| median file | 0.123 ms | 0.090 ms | 1.36 |
+| slowest file of each | 530 ms (`Pod/Simple/BlackBox.pm`) | 1,407 ms (`unicore/TestNorm.pl`) | 0.38 |
+| `Pod/Simple/BlackBox.pm` | 530 ms | 81 ms | 6.5 |
+| `ExtUtils/MM_Unix.pm` | 437 ms | 101 ms | 4.3 |
 
-The target is at most 1.5 for each. Single files may be over it: `BlackBox.pm` takes infer 72 ms. Lowering is about
-half of the time. A file with 4,000 variables and 4,000 blocks takes about a second, and `TestMuchWork` has one.
+The first three are to be at most 1.5, as [the design](../../docs/plans/2026-12-28-flow-analysis-design.md) has it: in
+total, for the median file and for the slowest. The median is the one that is near: other runs gave between 1.09 and 1.45.
+
+Single files are over it against themselves, the last two by far. That is a known limit: in `BlackBox.pm` each fact is
+worked out about five times, because the places that a value may lead to arrive a few at a time, and each time all that
+reads them is worked out again. `MM_Unix.pm` spends its time in the same rules. To solve a sub before its callers may save
+some of that; nobody has built or measured it. Another order of the queue is no way out: near `maxPlaces` it may change
+an answer.
+
+A file with 4,000 variables and 4,000 blocks takes about a second, and `TestMuchWork` has one.
 
 `grep -rn shortcut: internal/flow` lists the smaller ones.

@@ -1570,7 +1570,7 @@ func newPVXCommand() *cobra.Command {
 	// Customize as shell alias
 	pvxCmd.Use = "pvx"
 	pvxCmd.Short = "Perl Version eXecutor (shell alias for 'pvm run')"
-	pvxCmd.Long = "Executes Perl code in isolated environments. This is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
+	pvxCmd.Long += "\n\nThis is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
 
 	// Add version subcommand
 	pvxCmd.AddCommand(newComponentVersionCommand("pvx"))
@@ -2629,7 +2629,6 @@ func newRunCommand() *cobra.Command {
 	// Customize for integration with PVM
 	pvxCmd.Use = "run"
 	pvxCmd.Short = "Execute Perl code"
-	pvxCmd.Long = "Execute Perl code in isolated environments"
 
 	return pvxCmd
 }
@@ -3001,15 +3000,9 @@ func newToolCommand() *cobra.Command {
 		},
 	}
 
-	runCmd := &cobra.Command{
-		Use:   "run [tool] [args...]",
-		Short: "Run a tool",
-		Long:  "Run a Perl tool without installing it permanently. Automatically detects global tools.",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTool(cmd, args[0], args[1:])
-		},
-	}
+	runCmd := pvx.NewCommand()
+	runCmd.Use = "run [options] tool [args...]"
+	runCmd.Short = "Run a tool (the same as pvx)"
 
 	listCmd := &cobra.Command{
 		Use:   "list",
@@ -3314,47 +3307,6 @@ func installTool(cmd *cobra.Command, toolSpec string, global bool) error {
 		cmd.Printf("   \nYou can now run: %s [args] (in this project)\n", toolName)
 	}
 
-	return nil
-}
-
-// runTool runs a tool temporarily without installing it
-func runTool(cmd *cobra.Command, toolName string, toolArgs []string) error {
-	// Use tool detector to determine how to handle this tool
-	detector := tool.NewDetector()
-
-	// Check if this is a known tool or should be treated as a script
-	mode, err := detector.DetectExecutionMode(append([]string{toolName}, toolArgs...))
-	if err != nil {
-		return fmt.Errorf("failed to detect execution mode for '%s': %w", toolName, err)
-	}
-
-	if mode.Mode == tool.ModeTool {
-		// Initialize tool mapping to resolve tool name to module
-		mapping := tool.NewToolMapping()
-
-		// Try to resolve tool to module name
-		module, err := mapping.ResolveToolToModule(toolName)
-		if err == nil {
-			cmd.Printf("Running tool '%s' (module: %s)...\n", toolName, module)
-		} else {
-			cmd.Printf("Running tool '%s'...\n", toolName)
-		}
-	}
-
-	// Use PVX to execute the tool directly
-	options := &pvx.ExecutionOptions{
-		PerlVersion:    "", // Use default
-		IsolationLevel: pvx.IsolationLocal,
-		NoCleanup:      false, // Clean up for temporary runs
-	}
-
-	output, err := pvx.ExecuteTool(options, toolName, toolArgs)
-	if err != nil {
-		return fmt.Errorf("failed to run tool '%s': %w", toolName, err)
-	}
-
-	// Print output
-	fmt.Print(output) // Keep as-is for tool output passthrough
 	return nil
 }
 
@@ -3752,7 +3704,8 @@ func storeToolMetadata(toolInfo *tool.ToolInfo) error {
 		InstallPath:  toolInfo.InstallPath,
 		LocalLibPath: filepath.Join(toolInfo.InstallPath, "lib", "perl5"),
 		BinPath:      filepath.Join(toolInfo.InstallPath, "bin"),
-		// Note: PerlVersion and Description are stored in ToolInfo but not in ToolMetadata
+		PerlVersion:  toolInfo.PerlVersion,
+		// Note: Description is stored in ToolInfo but not in ToolMetadata
 		// This is a design limitation that should be addressed
 	}
 
@@ -3801,7 +3754,7 @@ func newHelpOnlyPVXCommand() *cobra.Command {
 	pvxCmd.Use = "pvx"
 	pvxCmd.Hidden = true
 	pvxCmd.Short = "Perl Version eXecutor (shell alias for 'pvm run')"
-	pvxCmd.Long = "Executes Perl code in isolated environments. This is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
+	pvxCmd.Long += "\n\nThis is a shell alias for 'pvm run' - you can use either 'pvx' or 'pvm run' interchangeably."
 
 	// Add custom help function with Fang styling
 	setupStyledHelp(pvxCmd, "PVX")

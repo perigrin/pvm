@@ -5,6 +5,7 @@ package flow
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/source"
@@ -222,5 +224,65 @@ func TestStop(t *testing.T) {
 				t.Fatalf("after a stop at %d of %d: %v, %v", at, all, a, err)
 			}
 		}
+	}
+}
+
+// TestStopInTime: a deadline ends the largest pieces of work soon after it has passed, wherever that is.
+func TestStopInTime(t *testing.T) {
+	late := errors.New("late")
+	each := func(n int, format string) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, format, i)
+		}
+		return b.String()
+	}
+	classes := func(n int) string {
+		return each(n, "package C%[1]d; use overload '+' => sub { C%[1]d->new($_[0]{v}) }, '\"\"' => sub { $_[0]{v} };\nsub new { my ($c, $v) = @_; bless { v => $v }, $c }\nsub m { my $s = shift; $s->{v} = $_[0] + 1; $s->other(@_) }\n") +
+			"package main;\nmy $o = shift; " + each(n, "$o = C%d->new($o); $o->m($o + 1);\n")
+	}
+	for name, src := range map[string]string{
+		"13 keys":     "my $x = shift; print $x" + each(13, "->{k%d}") + ";",
+		"200 keys":    "my $x = shift; print $x" + each(200, "->{k%d}") + ";",
+		"300 classes": classes(300),
+		"variables":   each(4000, "my $v%d = 1;\n") + each(4000, "if (@ARGV) { $v%[1]d = undef }\n") + each(4000, "print $v%d;\n"),
+		"names":       each(1500, "my $v%[1]d = 1; my $r%[1]d = \\$v%[1]d;\n") + each(1500, "if (@ARGV) { ${$r%[1]d} = 'a' }\n") + each(1500, "print $v%d;\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, kept := []byte("use List::Util 'first';\nmy $z = first { 1 } @ARGV;\n"+src+"\n#"), load.NewModuleCache()
+			say := func(a *Analysis, err error) string {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(a.Type(0), a.Type(1), a.GaveUp(), a.run.steps, len(a.Diagnostics))
+			}
+			questions := []Question{{Byte: len(src) - 1, Expr: "$x"}, {Byte: len(src) - 1, Expr: "$z"}}
+			from := time.Now()
+			asked := 0
+			first, err := Options{Stop: func() error { asked++; return nil }}.Analyze("x.pl", src, load.NewModuleCache(), readFrom, questions...)
+			all, whole := time.Since(from), say(first, err)
+			if asked < first.run.steps/1000 {
+				t.Errorf("asked %d times in %d steps", asked, first.run.steps)
+			}
+			for _, part := range []time.Duration{4, 2} {
+				var end time.Time
+				from := time.Now()
+				a, err := Options{Stop: func() error {
+					if time.Since(from) < all/part {
+						return nil
+					}
+					if end.IsZero() {
+						end = time.Now()
+					}
+					return late
+				}}.Analyze("x.pl", src, kept, readFrom, questions...)
+				if took := time.Since(from) - all/part; !end.IsZero() && (a != nil || !errors.Is(err, late) || took > time.Second) {
+					t.Errorf("stopped after %v of %v: %v more, %v", all/part, all, took, err)
+				}
+			}
+			if got := say(Analyze("x.pl", src, kept, readFrom, questions...)); got != whole {
+				t.Errorf("after a stop %s, want %s", got, whole)
+			}
+		})
 	}
 }

@@ -191,11 +191,11 @@ func (a *Analysis) typeOf(v cst.Span) (t Type, met, reached bool) {
 	if t.Members != Void {
 		t.Members &^= Void
 	}
-	return alone(t), met, reached
+	return only(t), met, reached
 }
 
-// alone is t, or the value that it has where it is a list of one.
-func alone(t Type) Type {
+// only is t, or the value that it has where it is a list of one.
+func only(t Type) Type {
 	if t.list != nil && t.list.rest.none() && len(t.list.at) == 1 && t.list.sure == 1 {
 		return single(t.list.at[0])
 	}
@@ -283,7 +283,7 @@ func (a *Analysis) WritesLoopVar(n cst.SPPFNode) bool {
 	}
 	names := func(v varID) bool { return slices.Contains(own, v) }
 	return len(own) == 0 || a.GaveUp() || slices.ContainsFunc(a.run.ops, func(op Op) bool {
-		return in(&op) && op.Kind != opTurn && !op.hands && slices.ContainsFunc(op.writes, func(v varID) bool {
+		return in(&op) && op.Kind != opTurn && slices.ContainsFunc(op.writes, func(v varID) bool {
 			return names(v) || slices.ContainsFunc(a.run.vars[v].standsFor.vars, names)
 		})
 	})

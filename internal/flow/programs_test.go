@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"maps"
+	"math"
 	"math/rand"
 	"os"
 	"regexp"
@@ -74,7 +75,10 @@ var programs = sync.OnceValues(func() ([]sample, error) {
 	return out, nil
 })
 
-var cache = load.NewModuleCache()
+var (
+	cache   = load.NewModuleCache()
+	perl542 = load.INC{Version: "5.042000"} // of which the loader knows what `use experimental` does
+)
 
 func allPrograms(t *testing.T) []sample {
 	t.Helper()
@@ -111,7 +115,7 @@ func TestPrograms(t *testing.T) {
 			continue
 		}
 		typed++
-		a, err := Analyze("program.pl", []byte(p.src), cache, load.INC{}, p.questions...)
+		a, err := Analyze("program.pl", []byte(p.src), cache, perl542, p.questions...)
 		if err != nil {
 			t.Errorf("%s: %v", p.name, err)
 			continue
@@ -215,7 +219,7 @@ func reportsOf(t *testing.T, p sample) string {
 // one may be true, TestProgramsAgainstPerl has to say.
 func TestNothingTooNarrow(t *testing.T) {
 	for _, p := range allPrograms(t) {
-		a, err := Analyze("program.pl", []byte(p.src), cache, load.INC{}, p.questions...)
+		a, err := Analyze("program.pl", []byte(p.src), cache, perl542, p.questions...)
 		if err != nil {
 			t.Errorf("%s: %v", p.name, err)
 			continue
@@ -239,10 +243,11 @@ func TestNothingTooNarrow(t *testing.T) {
 // TestOrderDoesNotMatter: the order in which the loop works does not show in the types.
 func TestOrderDoesNotMatter(t *testing.T) {
 	shuffle := func(name, src string, questions []Question, times int64) {
-		p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+		p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
 		if err != nil {
 			return // TestPrograms says so, and of random ones some do not parse
 		}
+		p.most = 1000 // where a value reaches it, the types depend on the order
 		plain := newAnalysis(p, asked, questions, nil)
 		for seed := range times {
 			shuffled := newAnalysis(p, asked, questions, rand.New(rand.NewSource(seed+1)))
@@ -258,6 +263,8 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	for _, p := range allPrograms(t) {
 		shuffle(p.name, p.src, p.questions, 5)
 	}
+	late := "my $x = [undef, {a => undef, b => 1}]; my $y = [{a => !!0, b => !!0}, $g]; ($x->[0], $x->[0]) = ($y->[0], $x->[$i]); $x->[1]{a} = $g->{b}; $y->[0]{b} = !!0;\n#? $x->[1]\n"
+	shuffle("an undef that comes late", late, probesOf(late), 20)
 	for i := range setting("PVM_FLOW_PROGRAMS", 150) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		src := randomProgram(rand.New(rand.NewSource(seed)))
@@ -265,24 +272,86 @@ func TestOrderDoesNotMatter(t *testing.T) {
 	}
 }
 
+// TestTwoRunsAreTheSame: the numbers of the places and the order of the work are those of the source, and of no Go map.
+// Where a value reaches maxPlaces, the types depend on them.
+func TestTwoRunsAreTheSame(t *testing.T) {
+	twice := func(name, src string, questions []Question) {
+		var runs [2][]string
+		for i := range runs {
+			p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
+			if err != nil {
+				return // of random ones some do not parse
+			}
+			p.most = 3
+			a := newAnalysis(p, asked, questions, nil)
+			for _, f := range a.run.facts {
+				v := f.typ.values().all()
+				runs[i] = append(runs[i], fmt.Sprint(f.question, " is ", f.typ, " at ", v.to.all(), " of ", v.is.all()))
+			}
+		}
+		for i := range min(len(runs[0]), len(runs[1])) {
+			if a, b := runs[0][i], runs[1][i]; a != b {
+				t.Errorf("%s: fact %d: %s, and the second time %s\n%s", name, i, a, b, src)
+				return
+			}
+		}
+		if len(runs[0]) != len(runs[1]) {
+			t.Errorf("%s: %d facts, and the second time %d\n%s", name, len(runs[0]), len(runs[1]), src)
+		}
+	}
+	for _, p := range allPrograms(t) {
+		twice(p.name, p.src, p.questions)
+	}
+	for i := range setting("PVM_FLOW_PROGRAMS", 150) / 3 {
+		seed := setting("PVM_FLOW_SEED", 1) + i
+		src := randomProgram(rand.New(rand.NewSource(seed)))
+		twice(fmt.Sprintf("seed %d", seed), src, probesOf(src))
+	}
+	src, err := os.ReadFile("../psc/testdata/latency/edit5k.pl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice("edit5k.pl", string(src), nil)
+}
+
 // TestAskingDoesNotMatter: a type is the same whoever asks for others. An answer with one question alone is not narrower
 // than with all of them and with every fact asked for, or something is only seen because somebody asks.
 func TestAskingDoesNotMatter(t *testing.T) {
 	alone := func(name, src string, questions []Question, some func(int) bool) {
-		p, asked, err := program("program.pl", []byte(src), cache, load.INC{}, questions)
+		p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
 		if err != nil {
 			return // TestPrograms says so, and of random ones some do not parse
 		}
 		all := newAnalysis(p, asked, questions, nil)
+		own := func(a *Analysis) (out []string) { // what each operation gives that is no question
+			for i, op := range a.run.ops {
+				if !op.looks {
+					out = append(out, fmt.Sprintf("%s of %q: %s", op.Name, src[min(op.Start, len(src)):min(op.End, len(src))], a.run.facts[i].typ))
+				}
+			}
+			return out
+		}
+		q, _, err := program("program.pl", []byte(src), cache, perl542, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if a, b := own(newAnalysis(q, nil, nil, nil)), own(all); !slices.Equal(a, b) {
+			i := 0
+			for i < min(len(a), len(b)) && a[i] == b[i] {
+				i++
+			}
+			t.Errorf("%s: %d operations, and %d with questions; at %d %v, and %v\n%s", name, len(a), len(b), i, a[i:min(i+1, len(a))], b[i:min(i+1, len(b))], src)
+		}
 		all.run.askAll()
 		for i, q := range questions {
 			if !some(i) {
 				continue
 			}
-			one, err := Analyze("program.pl", []byte(src), cache, load.INC{}, q)
+			p, asked, err := program("program.pl", []byte(src), cache, perl542, []Question{q})
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
+			one := newAnalysis(p, asked, []Question{q}, nil)
 			if want, got := all.Type(i), one.Type(0); !within(want, got) {
 				t.Errorf("%s: line %d: %s is %s, and %s where all is asked for\n%s", name, 1+strings.Count(src[:q.Byte], "\n"), q.Expr, got, want, src)
 			}
@@ -295,11 +364,82 @@ func TestAskingDoesNotMatter(t *testing.T) {
 		seed := setting("PVM_FLOW_SEED", 1) + i
 		r := rand.New(rand.NewSource(seed))
 		src := randomProgram(r)
-		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { // a sub that is only asked for is called, and `ref` may be Unread's
-			return strings.Contains(q.Expr, "c()") || strings.Contains(q.Expr, "(ref ") && strings.Contains(src, "use Unread")
+		questions := slices.DeleteFunc(probesOf(src), func(q Question) bool { // a sub that is only asked for is called, and `ref` may be Unread's, or one that a BEGIN imports
+			return strings.Contains(q.Expr, "c()") || strings.Contains(q.Expr, "(ref ") && (strings.Contains(src, "use Unread") || strings.Contains(src, "BEGIN"))
 		})
 		alone(fmt.Sprintf("seed %d", seed), src, questions, func(int) bool { return r.Intn(5) == 0 })
 	}
+}
+
+// TestLimitIsNotNarrower: maxPlaces only makes types wider. Where a value reaches it depends on the order of the work and
+// on what is asked, so the types may differ among themselves, but each has all that the one without the limit has.
+func TestLimitIsNotNarrower(t *testing.T) {
+	cut := 0
+	limited := func(name, src string, questions []Question, most int) {
+		solved := func(questions []Question, most int, seed int64, everything bool) *Analysis {
+			p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
+			if err != nil {
+				return nil
+			}
+			p.most = most
+			var shuffle *rand.Rand
+			if seed > 0 {
+				shuffle = rand.New(rand.NewSource(seed))
+			}
+			a := newAnalysis(p, asked, questions, shuffle)
+			if everything {
+				a.run.askAll()
+			}
+			return a
+		}
+		free := solved(questions, math.MaxInt, 0, true)
+		if free == nil {
+			return // of random ones some do not parse
+		}
+		wider := func(i, at int, how string, a *Analysis) {
+			if want, got := free.Type(i), a.Type(at); !within(want, got) {
+				t.Errorf("%s, %s, no more than %d places: %s is %s, and %s without the limit\n%s", name, how, most, questions[i].Expr, got, want, src)
+			}
+		}
+		for seed := range int64(4) {
+			a := solved(questions, most, seed, seed == 3)
+			if slices.ContainsFunc(a.run.facts, func(f fact) bool { to := f.typ.values().all().to; return to.len() > 1 && to.at(1) == manyPlaces }) {
+				cut++
+			}
+			for i := range questions {
+				wider(i, i, fmt.Sprintf("order %d", seed), a)
+			}
+		}
+		for i := 0; i < len(questions); i += max(1, len(questions)/4) {
+			wider(i, 0, "asked alone", solved(questions[i:i+1], most, 0, false))
+		}
+	}
+	for n := maxPlaces - 2; n <= maxPlaces+2; n++ { // near the limit as it is
+		src := "my @all;\n"
+		for i := range n {
+			src += fmt.Sprintf("my $r%d = [1];\npush @all, $r%d;\n", i, i)
+		}
+		src += "my $x = $all[@ARGV];\n$x->[0] = {};\nbless $x, 'A' if @ARGV;\nmy $y = $r0->[0];\nmy $z = $r7;\n"
+		var questions []Question
+		for _, x := range []string{"$y", "$z", "$r1->[0]", "$x"} {
+			questions = append(questions, Question{Byte: len(src), Expr: x})
+		}
+		limited(fmt.Sprintf("%d places", n), src, questions, maxPlaces)
+	}
+	for most := 1; most < 4; most++ { // where a class may be any, so may what is over the known ones
+		src := "{ {n} @{\"D::ISA\"} }\n{ { *{$nm} = sub { [] } } }\nmy $o = bless({}, \"A\");\n{ sub A::set { $_[0] } $o->set; $x = $o->m }\n#? $x\n"
+		limited("any class", src, probesOf(src), most)
+	}
+	for i := range setting("PVM_FLOW_PROGRAMS", 150) / 3 {
+		seed := setting("PVM_FLOW_SEED", 1) + i
+		r := rand.New(rand.NewSource(seed))
+		src := randomProgram(r)
+		limited(fmt.Sprintf("seed %d", seed), src, probesOf(src), 1+r.Intn(4)) // which such a program reaches
+	}
+	if cut < 20 {
+		t.Errorf("only %d runs reached the limit", cut)
+	}
+	t.Logf("%d runs reached the limit", cut)
 }
 
 // TestLessCertainIsNotNarrower: a program that may do one thing more than another has no narrower type anywhere. If one
@@ -307,11 +447,11 @@ func TestAskingDoesNotMatter(t *testing.T) {
 func TestLessCertainIsNotNarrower(t *testing.T) {
 	made := 0
 	try := func(name, src string, questions []Question) {
-		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), load.INC{}), nil)
+		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), perl542), nil)
 		if err != nil {
 			return
 		}
-		a, err := Analyze("program.pl", []byte(src), cache, load.INC{}, questions...)
+		a, err := Analyze("program.pl", []byte(src), cache, perl542, questions...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +463,7 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 					moved[k].Byte += len(now) - len(was)
 				}
 			}
-			b, err := Analyze("program.pl", []byte(src[:c.start]+now+src[c.end:]), cache, load.INC{}, moved...)
+			b, err := Analyze("program.pl", []byte(src[:c.start]+now+src[c.end:]), cache, perl542, moved...)
 			if err != nil {
 				continue // it is no program any more
 			}
@@ -356,6 +496,7 @@ var (
 	others    = []string{"[]", "1", "2.5", "'s'", "undef", "{}", "!!0", "9**9**9"}
 	plain     = regexp.MustCompile(`^(?:\d[\d.]*|'[^']*')$`)
 	using     = regexp.MustCompile(`^(?:use|no)\s[^;]*;$`)
+	calledIt  = regexp.MustCompile(`^sub\s+([\w:]+)\s*\{`)
 	declaring = regexp.MustCompile(`\b(?:my|our|state|local|goto)\b`)
 )
 
@@ -366,7 +507,7 @@ type change struct {
 }
 
 // lessCertain is what may be changed below n so that the program may do more: a literal that may be another value, and a
-// statement that may not run.
+// statement that may not run, a named sub that another may stand in for, and a package with one more class over it.
 func lessCertain(n cst.SPPFNode, src string) (out []change) {
 	start, end := n.Span().Start, n.Span().End
 	switch text := src[start:end]; n.Symbol() {
@@ -374,6 +515,16 @@ func lessCertain(n cst.SPPFNode, src string) (out []change) {
 		if plain.MatchString(text) && !strings.HasPrefix(strings.TrimSpace(src[end:]), "=>") {
 			return []change{{start, end, "($ARGV[9] ? %s : %s)"}}
 		}
+	case "BAREWORD":
+		if strings.HasPrefix(strings.TrimSpace(src[end:]), "=>") && !strings.Contains(text, ":") {
+			return []change{{start, end, "($ARGV[9] ? '%s' : 'other')%.0s"}}
+		}
+	case "bare_statement_sub_signature", "bare_statement_sub_traditional":
+		if m := calledIt.FindStringSubmatch(text); m != nil {
+			out = append(out, change{start, end, "%s BEGIN { *" + m[1] + " = sub { %s } if $ARGV[9] }"}, change{start, end, "%s BEGIN { no strict 'refs'; *{$ARGV[9]} = sub { %s } if $ARGV[9] }"})
+		}
+	case "bare_statement_package_definition":
+		out = append(out, change{end - 1, end, "our @ISA; push @ISA, 'Another' if $ARGV[9]; }%.0s%.0s"})
 	case "sideff":
 		if n.Children(0) == 1 && !declaring.MatchString(text) {
 			out = append(out, change{start, end, "%s if $ARGV[9]%.0s"})
@@ -412,13 +563,14 @@ func (r *run) askAll() {
 			r.start(r.about(q))
 		}
 	}
-	r.loop()
+	r.empty()
 }
 
 // said is t with one way to say what it leads to: anywhere has each place that is out.
 func (r *run) said(t Type) Type {
 	r.shuffle = nil // what nobody asked for is worked out here
 	cut := func(v value) value {
+		v = r.settled(v)
 		if !v.anywhere() {
 			return v
 		}
@@ -428,7 +580,7 @@ func (r *run) said(t Type) Type {
 				kept = append(kept, p)
 			}
 		}
-		return value{Members: v.Members, to: placeOf(append(kept, 0)...)}
+		return value{Members: v.Members, to: placeOf(append(kept, 0)...), is: v.is}
 	}
 	if t.list == nil {
 		return single(cut(t.value))

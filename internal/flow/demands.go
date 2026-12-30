@@ -152,7 +152,11 @@ func (r *run) ownSub(id OpID, op *Op) (b bodyID, args []Operand) {
 	if op.Kind != opCall || op.compares != 0 || op.code != 0 && (r.vars[op.code].unknown || r.vars[op.code].proto && !op.shaped) {
 		return none, nil
 	}
-	bodies, other := r.bodiesOf(r.codeOf(id, op))
+	all, gives, handle := r.callees(id, op)
+	if len(all) != 1 || !gives.none() || handle {
+		return none, nil
+	}
+	bodies, other := r.bodiesOf(all[0].code)
 	if other || len(bodies) != 1 {
 		return none, nil
 	}

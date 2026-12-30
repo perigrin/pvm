@@ -135,6 +135,7 @@ func TestPVXCommand(t *testing.T) {
 		// Should succeed and output should contain help text
 		require.NoError(t, err)
 		assert.Contains(t, output.String(), "pvx [options] script.pl [args...]")
+		assert.Contains(t, output.String(), "Options for pvx go before the script or tool")
 	})
 
 	t.Run("IntegrationWithExecutor", func(t *testing.T) {

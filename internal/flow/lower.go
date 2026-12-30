@@ -5,6 +5,7 @@ package flow
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -49,7 +50,7 @@ type lowerer struct {
 	looked map[struct {
 		node
 		declares bool
-	}]*found
+	}]*mentions
 
 	scope *name
 	// names is the nearest of each name in scope indexed, which seek moves to where it is asked.
@@ -71,17 +72,26 @@ type lowerer struct {
 	vars  map[int]varID // by the byte they are declared at, as one declaration may be lowered in several readings
 	anons map[int]varID // the subs without a name, likewise
 
-	pkg      string
-	packages map[string]bool  // those of the file
-	globals  map[string]varID // the package variables and the subs, by sigil and full name
-	exports  bool             // a module may have put variables here
-	globbed  map[string]bool  // the names of the globs that are used as values
-	globs    bool             // something is assigned to a glob, so a name may be another's
-	starred  bool             // `*x = \$y` makes x a glob that $y has, if it has one
-	met      []string         // the names of the subs that were lowered, and how often the text has each
-	said     map[string]int
+	pkg         string
+	packages    map[string]bool // those of the file
+	keywords    map[string]*keyword
+	handlers    varID            // %SIG, where the file names it
+	between     bool             // a FETCH or a DESTROY may run right after a write
+	followsTies bool             // each `tie` in the file is of a scalar by its name
+	destroys    bool             // whether the file may have a sub that perl calls as an object goes
+	wideIn      map[string]bool  // and those that code which is not read may put subs in
+	subIn       string           // the full name of the sub around, or ""
+	callsIn     []packageCall    // of functions by their names
+	globals     map[string]varID // the package variables and the subs, by sigil and full name
+	exports     bool             // a module may have put variables here
+	globbed     map[string]bool  // the names of the globs that are used as values
+	globs       bool             // something is assigned to a glob, so a name may be another's
+	starred     bool             // `*x = \$y` makes x a glob that $y has, if it has one
+	met         []string         // the names of the subs that were lowered, and how often the text has each
+	said        map[string]int
 	// nicknames is, for a sub by its name, the others that a glob gives it.
 	nicknames map[varID][]varID
+	loading   []overloaded
 	protos    map[varID]proto   // the prototypes of the subs that were lowered
 	named     map[varID]int     // and where the first text of each sub ends: only a word after it calls it
 	heads     map[string]string // and what the text says by each name after `sub`, or "?" where that is not one thing
@@ -109,6 +119,7 @@ type lowerer struct {
 	redirects bool             // what is printed without naming a handle, or to STDOUT, may go anywhere
 	arms      int              // how many nodes with several readings are open
 	assigned  bool             // the `my` that is lowered now is assigned to at once
+	maybeSubs map[varID]bool   // the names of classes that are called where a glob gives them a sub
 	depth     int              // of strings in code in strings
 	leaps     int              // how many jumps were lowered
 	labeled   bool             // a label was, that a goto may go back to
@@ -121,6 +132,7 @@ type lowerer struct {
 	own       node             // a `local` that is a statement of its own
 	callLeaps int              // and how many calls that may be one
 	labels    []target         // each label
+	proven    Operand          // what the last test that proves something of an operand was about
 	gone      []target         // and each goto that names one
 	jumped    map[int]bool     // where a goto stands, and whether it says where it goes
 }
@@ -145,43 +157,65 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		unread[u.Module] = unread[u.Module] || !u.Hints // else its names are known
 		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
-	l := &lowerer{Program: &Program{halt: h, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}},
+	l := &lowerer{Program: &Program{halt: h, most: maxPlaces, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}},
 		src: src, file: src, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
-		pkg: "main", packages: map[string]bool{"main": true}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
+		pkg: "main", packages: map[string]bool{"main": true}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, maybeSubs: map[varID]bool{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
 	l.hinted = slices.ContainsFunc(loaded.Hints, func(h load.Hint) bool {
 		return h.Pragma == "feature" && slices.ContainsFunc(h.Args, func(a string) bool { return a == "signatures" || strings.HasPrefix(a, ":") })
 	})
 	has := func(word string) bool { return len(after(src, word, 1)) > 0 }
 	l.overloads = has("overload")
-	l.anytime = l.overloads || has("tie") || has("SIG") || has("DESTROY") || has("AUTOLOAD") || has("PROPAGATE") || has("sigtrap")
-	l.tying = has("tie") || has("dbmopen")
+	l.destroys = has("DESTROY") || has("AUTOLOAD")
+	other := has("PROPAGATE") || has("sigtrap")
+	l.between = l.destroys || has("tie")
+	l.anytime = other || l.destroys || has("SIG") || has("tie")
+	ties := after(src, "tie", -1)
+	l.followsTies = !has("tied") && !has("TIEHANDLE") && !slices.ContainsFunc(ties, func(at int) bool { return !tiesScalar.Match(src[at:]) })
+	l.tying = !l.followsTies || has("dbmopen")
 	l.keyed = l.tying
 	l.ties = has("tie") && tiesOld.Match(src)
-	l.reimports = importedLater.Match(src)
-	l.computed = has("BEGIN") && globComputed.Match(src)
-	l.unnamed = l.unnamed || importCalled.Match(src)
+	begins := after(src, "BEGIN", 1)
+	var first []byte // what runs as the file is compiled
+	if len(begins) > 0 && (globComputed.Match(src) || callsAny.Match(src)) {
+		first = early(root, src)
+	}
+	l.computed = globComputed.Match(first)
 	l.reblesses = has("bless")
 	l.weakens = has("weaken")
 	uses := after(src, "use", -1)
 	follows := func(ids []int, what *regexp.Regexp) bool {
-		return slices.ContainsFunc(ids, func(at int) bool { return what.Match(src[at:]) })
+		return slices.ContainsFunc(ids, func(at int) bool {
+			if next := bytes.TrimLeft(src[at:min(len(src), at+1000)], " \t\r\n\f"); bytes.HasPrefix(next, []byte("#")) {
+				return what.MatchString(" " + skipSpace(string(next)))
+			}
+			return what.Match(src[at:])
+		})
 	}
+	method := func(word string, from int) bool { // whether it is called as one
+		return slices.ContainsFunc(after(src, word, -1), func(at int) bool {
+			return at > from && arrowBefore.Match(src[max(0, at-len(word)-1000):at-len(word)])
+		})
+	}
+	l.reimports = method("import", 0) || method("export_to_level", 0) || method("export", 0) || follows(after(src, "import", -1), aClass)
+	l.unnamed = l.unnamed || globComputed.Match(globNamed.ReplaceAll(first, nil)) || follows(uses, usesIf) || len(begins) > 0 && (l.reimports || callsAny.Match(first) ||
+		slices.ContainsFunc(after(src, "use_ok", -1), func(at int) bool { return at > begins[0] }))
 	nos := after(src, "no", -1)
 	l.exports = follows(uses, aModule)
-	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || l.anytime
+	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || other
 	l.required = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t")
 	l.strangers = l.required || len(unread) > 0 || l.exports
+	l.followsTies = l.followsTies && !l.strangers
 	l.gotos = has("goto")
-	l.evalled = has("re") && evalsPatterns.Match(src)
+	l.evalled = follows(uses, evalsPatterns)
 	l.patterns = l.evalled || (bytes.Contains(src, []byte("(?")) || bytes.Contains(src, []byte("(*"))) && codeInPattern.Match(src)
 	l.strings = has("constant") && bytes.Contains(src, []byte("overload::constant"))
-	l.numbers = l.strings || has("use") && bigNumbers.Match(src)
+	l.numbers = l.strings || follows(uses, bigNumbers) || constants.Match(src)
 	if l.numbers { // they are imported with it
 		l.wanted["hex"], l.wanted["oct"] = true, true
 	}
 	l.utf8 = has("utf8")
-	l.redirects = has("select") || has("open") && opensOut.Match(src)
+	l.redirects = has("select") || follows(after(src, "open", -1), opensOut)
 	l.bitwise = holdsForAll(src, uses, bitwise) && !follows(nos, noFeature) &&
 		!slices.ContainsFunc(uses, func(at int) bool { return perlVersion.Match(src[at:]) && !bitwise.Match(src[at:]) })
 	exports := has("import") || has("Exporter") || has("subs")
@@ -207,11 +241,32 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.packages[string(m[1])] = true
 		}
 	}
+	if slices.ContainsFunc(uses, func(at int) bool { return useClass.Match(src[at:]) }) {
+		for _, at := range after(src, "class", -1) {
+			if m := subName.FindSubmatch(src[at:]); m != nil {
+				l.packages[string(m[1])] = true
+			}
+		}
+	}
 	l.strict = holdsForAll(src, uses, asksStrict) && !follows(nos, noStrict)
 	l.newCell(cell{body: none, any: true})
-	l.newCell(cell{body: none, any: true}) // manyPlaces
+	l.newCell(cell{body: none, any: true}) // manyPlaces, and noClass
+	l.newCell(cell{body: none, any: true}) // numbers
+	brought := map[string]bool{}           // the packages that a module brings, to which those inside them may belong
+	for _, at := range append(uses, after(src, "require", -1)...) {
+		if m := subName.FindSubmatch(src[at:]); m != nil {
+			brought[string(m[1])] = true
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(l.packages)) {
+		here := !brought[name] && (name == "main" || name[0] < 'a') // perl has some of its own
+		for i := range len(name) {
+			here = here && !(name[i] == ':' && brought[name[:i]])
+		}
+		l.class(name).here = here
+	}
 	l.groupNames(src, questions)
-	l.flagged = has("re") && flagsAsUsed.Match(src)
+	l.flagged = follows(uses, flagsAsUsed)
 	l.bodies = append(l.bodies, body{parent: none})
 	l.start(l.entry(0))
 	if names != nil {
@@ -219,6 +274,17 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.reaching, l.reached = map[node]bool{}, map[node]bool{}
 			l.reach(root, names.open)
 		}
+	}
+	if has("SIG") {
+		l.handlers = l.newCell(cell{name: "%SIG", sigil: '%', body: none, global: true})
+		l.signals(root)
+	}
+	if l.destroys {
+		l.inBody(true, true, func() { // perl has blessed each qr// itself
+			class := Operand{kind: literal, fixed: text("Regexp")}
+			l.class("Regexp")
+			l.destroyed(root, result(l.emit(root, Op{Kind: opBuiltin, Name: "bless", Context: ScalarContext, Args: []Operand{l.made(root, one(Regex)), class}, site: l.site('&')})))
+		})
 	}
 	l.statements(root, 0, len(src), VoidContext, false)
 	l.stop()
@@ -228,10 +294,39 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
+	l.anyClass = l.globs || l.overloads && (overloadsLater.Match(src) || follows(nos, noOverload))
 	l.distrust(untrusted)
 	l.settleSubs()
+	l.settleOverloads()
+	l.overlooks = l.overlooks || l.anyClass && l.overloads
+	l.unseen = l.unseen || l.strangers || l.globs || len(untrusted) > 0 // that text may have classes
+	for _, c := range l.callsIn {                                       // a module's function that is called for nothing but what it does, by the package itself, may give it subs
+		if op := &l.ops[c.op]; len(l.Program.vars[op.code].codes) == 0 && (op.declares == nil || op.Context == VoidContext && c.itself) {
+			l.wideIn[c.pkg] = true
+		}
+	}
+	for name := range l.wideIn {
+		l.class(name).wide, l.wide = true, true
+	}
+	l.wide = l.wide || l.anyClass
+	for _, v := range l.classes {
+		c := l.Program.vars[v].class
+		l.wide = l.wide || c.asked && !c.here && c.isa == 0
+	}
+	for _, d := range l.loaded.Decls {
+		if d.Package != "" {
+			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
+		}
+	}
+	for _, k := range l.keywords {
+		for _, f := range k.fields { // a `new` that dies may leave a DESTROY what is not set yet
+			l.Program.vars[f.v].unset = has("DESTROY") || has("AUTOLOAD") || l.strangers || l.unseen
+		}
+	}
+	l.othersObjects()
 	l.joinLabels(len(after(src, "goto", -1)))
-	l.open = l.open || l.globs
+	l.tiedElsewhere()
+	l.open = l.open || l.globs || has("tie") && !l.followsTies || l.Program.tied
 	l.finish()
 	return l.Program, l.asked
 }
@@ -263,25 +358,31 @@ var (
 	looksInto     = regexp.MustCompile(`[{]|->|<<|[$@%&*]\$`)
 	aPod          = regexp.MustCompile(`(?m)^=[a-z]+`)
 	noStrict      = regexp.MustCompile(`^\s+strict\b`)
-	opensOut      = regexp.MustCompile(`\bopen\b[\s(*\\]*STD(?:OUT|ERR)\b`)
-	evalsPatterns = regexp.MustCompile(`\buse\s+re\b[^;]*\beval\b`)
-	bigNumbers    = regexp.MustCompile(`\buse\s+big(?:int|num|rat|float)\b|:constant\b`)
+	opensOut      = regexp.MustCompile(`^(?:[\s(*\\]|#.*\n)*STD(?:OUT|ERR)\b`)
+	evalsPatterns = regexp.MustCompile(`^\s+re\b[^;]*\beval\b`)
+	bigNumbers    = regexp.MustCompile(`^\s+big(?:int|num|rat|float)\b`)
+	constants     = regexp.MustCompile(`:constant\b`)
+	usesIf        = regexp.MustCompile(`^\s+if\b`)
 	perlVersion   = regexp.MustCompile(`^\s+v?5\.(\d+)`)
 	bitwise       = regexp.MustCompile(`^\s+(?:v5\.|5\.0)(?:2[89]|[3-9]\d)`)
 	noFeature     = regexp.MustCompile(`^\s+feature\b`)
 	// global is a sub for every package, by its name or none where that is worked out. globComputed is a glob whose name is.
 	global       = regexp.MustCompile(`CORE::GLOBAL(?:::)?(\w*)`)
-	globComputed = regexp.MustCompile(`\*\s*\{|\*\$\w+\s*=[^=~]`)
-	importCalled = regexp.MustCompile(`(?s)\buse\s+if\b|\bBEGIN\b.*(?:->\s*import|\buse_ok)\b`)
+	globComputed = regexp.MustCompile(`\*\s*\{[^}]|\*\$\w+\s*=[^=~]`)
+	globNamed    = regexp.MustCompile(`\*\s*\{\s*(?:'CORE::GLOBAL::\w+'|"CORE::GLOBAL::\w+")\s*\}`) // which global finds
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
-	// importedLater is a call of an import as the program runs, `My::Module->import("floor")` or `import My::Module "floor"`.
-	importedLater = regexp.MustCompile(`->\s*(?:import|export_to_level|export)\b|\bimport\s+[\w:]*[A-Z]`)
+	// aClass, after `import`, is what `import My::Module "floor"` imports from as the program runs.
+	aClass = regexp.MustCompile(`^\s+[\w:]*[A-Z]`)
 	// subHead has what may be the prototype of a sub. A comment in it makes it another.
 	subHead = regexp.MustCompile(`^\s+[\w:]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
 	blank   = regexp.MustCompile(`\s+`)
 	subName = regexp.MustCompile(`^\s+([\w:]+)`)
-	tiesOld = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
+	// callsAny is the call of a method whose name is worked out, and may be that of an import.
+	callsAny = regexp.MustCompile(`->(?:\s|#.*\n)*\$[\w{$]`)
+	// arrowBefore is the arrow of a method call, with what may stand before the name.
+	arrowBefore = regexp.MustCompile(`->(?:\s|#.*\n)*$`)
+	tiesOld     = regexp.MustCompile(`\btie\b\s*\(?\s*(?:[@%]\s*[${]|[^,;]*->)`)
 )
 
 // after is where the first n places end at which src has word as a word of its own, or all of them where n is -1. A
@@ -303,6 +404,53 @@ func after(src []byte, word string, n int) (out []int) {
 	}
 	return out
 }
+
+// early is the source of the BEGIN blocks below root, or all of src where they may run more than what stands in them.
+func early(root node, src []byte) (out []byte) {
+	for _, end := range after(src, "BEGIN", -1) {
+		at := end - len("BEGIN")
+		n, sub := root, node{}
+		for n.Readings() > 0 {
+			if n.Readings() > 1 {
+				return src
+			}
+			if strings.HasPrefix(n.Symbol(), "bare_statement_sub") {
+				sub = n
+			}
+			i := 0
+			for i < n.Children(0) && (n.Child(0, i).Span().Start > at || n.Child(0, i).Span().End < end) {
+				i++
+			}
+			if i == n.Children(0) {
+				break
+			}
+			n = n.Child(0, i)
+		}
+		switch {
+		case n.Readings() > 0: // a comment, or pod
+		case sub == (node{}) || n.Symbol() != "KW_SUB_named" && n.Symbol() != "BAREWORD" || n.Span().End != end:
+			return src
+		default:
+			out = append(append(out, src[sub.Span().Start:sub.Span().End]...), '\n')
+		}
+	}
+	if callsOther.Match(out) || len(after(src, "tie", 1)) > 0 || len(after(src, "overload", 1)) > 0 {
+		return src
+	}
+	for _, at := range after(src, "sub", -1) {
+		if m := subName.FindSubmatch(src[at:]); m != nil {
+			switch name := string(m[1][bytes.LastIndexByte(m[1], ':')+1:]); {
+			case name == "BEGIN", name == "": // or one without a name, as in `sub :lvalue {`
+			case name == "AUTOLOAD", name == "DESTROY", name == "import" && bytes.Contains(out, []byte("INC")), len(after(out, name, 1)) > 0:
+				return src
+			}
+		}
+	}
+	return out
+}
+
+// callsOther is a call in a BEGIN block of a sub whose name need not stand there.
+var callsOther = regexp.MustCompile(`&\s*[${]|->\s*\(|\beval\b\s*[^\s{]|/\w*ee`)
 
 // --- blocks ---
 
@@ -393,9 +541,13 @@ func (l *lowerer) emit(n node, op Op) OpID {
 
 func (l *lowerer) add(op Op) OpID {
 	op.block = l.cur
-	if l.overloads && op.runs == runsObject && op.writes == nil {
-		op.hands = true
-		op.writes = l.union(op.Args).vars
+	if l.overloads {
+		if op.runs == runsNothing && (op.Kind == opFill || op.Kind == opNew && op.Name == "{" || op.Kind == opBuiltin && op.Name == "..") {
+			op.runs = runsObject // it makes strings of the keys, or numbers
+		}
+		if op.runs == runsObject { // whose sub is given the operands themselves
+			op.lends = append(slices.Clip(op.lends), l.lendsOf(l.union(l.behind(op.Args)))...)
+		}
 	}
 	if l.quiet {
 		op.writes, op.lends, op.runs, op.loses = nil, nil, runsNothing, false
@@ -559,17 +711,17 @@ func (l *lowerer) mentions(n node) mention {
 	return m
 }
 
-// found is what is written in a piece of code: the names without the sigil, which is another for an element, the variables
+// mentions is what is written in a piece of code: the names without the sigil, which is another for an element, the variables
 // that it declares, its `use` statements and the text of the here-documents that it opens. all is whether it may name any
 // variable, and whole whether a here-document may be anywhere in the file.
-type found struct {
+type mentions struct {
 	named          map[string]bool
 	declared, uses []node
 	text           string
 	all, whole     bool
 }
 
-func (f *found) add(g *found) {
+func (f *mentions) add(g *mentions) {
 	for name := range g.named {
 		f.named[name] = true
 	}
@@ -590,7 +742,7 @@ func (f *found) add(g *found) {
 }
 
 // look finds what is in n, once for a node with several readings, which many others share.
-func (l *lowerer) look(n node, declares bool) *found {
+func (l *lowerer) look(n node, declares bool) *mentions {
 	type key = struct {
 		node
 		declares bool
@@ -598,10 +750,10 @@ func (l *lowerer) look(n node, declares bool) *found {
 	if f := l.looked[key{n, declares}]; f != nil {
 		return f
 	}
-	f := &found{named: map[string]bool{"_": true}}
+	f := &mentions{named: map[string]bool{"_": true}}
 	if n.Readings() > 1 {
 		if l.looked == nil {
-			l.looked = map[key]*found{}
+			l.looked = map[key]*mentions{}
 		}
 		l.looked[key{n, declares}] = f
 	}
@@ -610,7 +762,7 @@ func (l *lowerer) look(n node, declares bool) *found {
 }
 
 // walked adds what is in n to f.
-func (l *lowerer) walked(n node, declares bool, f *found) {
+func (l *lowerer) walked(n node, declares bool, f *mentions) {
 	l.halt.step()
 	if n.Symbol() == "bare_statement_utilize" && !slices.Contains(f.uses, n) {
 		f.uses = append(f.uses, n)
@@ -681,7 +833,7 @@ func (l *lowerer) notDone(start, end int, m mention, ctx Context) Operand {
 		l.matches++
 	}
 	l.topics = true
-	l.globs = l.globs || !l.quiet && (strings.Contains(m.text, "*{") || globWrite.MatchString(m.text))
+	l.globs = l.globs || !l.quiet && (strings.Contains(m.text, "*{") || strings.Contains(m.text, "ISA") || globWrite.MatchString(m.text))
 	id := l.add(Op{Kind: opNotDone, Context: ctx, Start: l.at + start, End: l.at + end, writes: writes, lends: m.vars, runs: runsAny,
 		names: stands{other: true}})
 	for q := range l.questions {
@@ -769,6 +921,7 @@ func (l *lowerer) inSight() []varID {
 	seen := map[string]bool{}
 	for x := l.scope; x != nil && l.work <= maxSteps; x = x.next { // past that nobody reads the types
 		l.work++
+		l.halt.step()
 		if !seen[x.text] && x.v > 0 && l.Program.vars[x.v].sigil != '&' {
 			vs = append(vs, x.v)
 		}
@@ -1010,11 +1163,13 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 	case "bare_statement_null":
 	case "bare_statement_package_declaration", "bare_statement_class_declaration":
 		l.pkg = l.text(k[1])
+		l.byKeyword(n)
 	case "bare_statement_package_definition", "bare_statement_class_definition":
 		scope, pkg := l.scope, l.pkg
 		l.pkg = l.text(k[1])
+		l.byKeyword(n)
 		in := k[len(k)-2]
-		l.scoped(n, func() Operand { return l.statements(in, in.Span().Start, in.Span().End, ctx, value) })
+		l.scoped(n, func() Operand { return l.statements(in, k[len(k)-4].Span().End, k[len(k)-1].Span().Start, ctx, value) })
 		l.scope, l.pkg = scope, pkg
 		if ctx == tailContext {
 			return Operand{}
@@ -1033,12 +1188,15 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		}
 		return l.made(n, anyList)
 	case "bare_statement_field_declaration":
-		l.notDoneNode(n, false, VoidContext)
+		l.field(k[0])
 	case "bare_statement_sub_signature", "bare_statement_sub_traditional", "bare_statement_phaser":
 		l.sub(n, true)
 		l.fixedSub(n)
 	case "bare_statement_utilize":
 		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
+		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (l.unread[module] || !l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
+			l.wideIn[l.pkg] = true
+		}
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)
 			l.imports(n)
@@ -1239,10 +1397,12 @@ func (l *lowerer) tested(n, cond node, test OpID, holds bool, ctx Context) Opera
 		return l.made(n, one(Scalar))
 	}
 	switch op := l.ops[test]; {
+	case l.overloads && op.Kind == opTest && op.Args[0].kind == resultOf: // as in held
+		return l.made(n, one(Scalar))
 	case op.Kind == opTurns:
 		return l.made(n, one(Int))
 	case op.Keep == truth:
-		return l.arm(n, op.Args[0], ctx, truth[left])
+		return l.after(n, test, op.Args[0], ctx, truth[left])
 	case op.Keep == isDefined:
 		return l.made(n, one(truly))
 	}
@@ -1591,15 +1751,12 @@ func (l *lowerer) sub(n node, named bool) varID {
 	}
 	code := varID(0)
 	b := bodyOf(n)
-	lexical := false
+	lexical := lexicalSub.MatchString(l.text(n))
 	if !named {
 		code = l.site('&')
 		l.anons[at] = code
 	} else if strings.HasPrefix(rule(n, 0), "bare_statement_sub") {
 		for _, c := range kids(n, 0) {
-			if c.Symbol() == "KW_MY" {
-				lexical = true
-			}
 			if c.Symbol() != "subname" {
 				continue
 			}
@@ -1621,6 +1778,10 @@ func (l *lowerer) sub(n node, named bool) varID {
 			l.Program.vars[code].proto = true
 		}
 	}
+	if k := l.keywords[l.pkg]; k != nil && code == 0 && l.isMethod(n) { // an ADJUST block
+		code = l.site('&')
+		k.adjusts = append(k.adjusts, code)
+	}
 	text, some := l.protoOf(n)
 	if some && code != 0 {
 		l.Program.vars[code].proto = true
@@ -1631,10 +1792,18 @@ func (l *lowerer) sub(n node, named bool) varID {
 	if named && some && code != 0 {
 		l.protos[code] = proto{text: text, end: l.at + n.Span().End}
 	}
+	if x := &l.Program.vars[code]; named && code != 0 && strings.HasPrefix(n.Symbol(), "bare_statement_sub") {
+		x.written, x.empty = x.written || b != (node{}), x.empty || b == (node{})
+	}
 	if b == (node{}) && n.Symbol() != "bare_statement_utilize" {
 		return code
 	}
+	in := l.subIn
+	if named {
+		in = l.Program.vars[code].name
+	}
 	id := l.inBody(named && !lexical, named && runsEarly.MatchString(l.text(n)), func() {
+		l.subIn = in
 		l.bring("$_", none)
 		if head, _, _ := strings.Cut(l.text(n), "{"); strings.Contains(head, "lvalue") { // what it gives may be written
 			l.emit(n, Op{Kind: opMade, lends: l.inSight(), Type: one(Void), loses: true})
@@ -1642,11 +1811,26 @@ func (l *lowerer) sub(n node, named bool) varID {
 		l.signature(n)
 		switch {
 		case n.Symbol() == "bare_statement_utilize":
+			module := l.text(n.Child(0, 2))
+			if module == "constant" && l.constants(n) {
+				return
+			}
 			args := l.exprs(n.Child(0, n.Children(0)-2))
-			if module := l.text(n.Child(0, 2)); l.packages[module] { // one of the file's own has its import here
+			switch {
+			case module == "parent" || module == "base":
+				l.inherits(n, args)
+			case module == "overload" && strings.HasPrefix(l.text(n), "use") && l.overloading(args):
+				if l.strangers || asksOverloads.Match(l.file) {
+					l.emit(n, Op{Kind: opBuiltin, Name: "use", Args: args, loses: true})
+				}
+			case l.packages[module]: // one of the file's own has its import here
 				how := map[bool]string{true: "::unimport", false: "::import"}[strings.HasPrefix(l.text(n), "no")]
 				l.call(n, append([]Operand{l.made(n, one(Str))}, args...), VoidContext, module+how)
-			} else { // which keeps it and may call it, as overload does, or gives it to who does, as constant
+			default: // which keeps it and may call it, as overload does
+				l.globs = l.globs || module == "overload" && !l.quiet // any of its subs may be one
+				if module == "constant" {
+					l.wideIn[l.pkg] = true
+				}
 				l.emit(n, Op{Kind: opBuiltin, Name: "use", Args: args, lends: l.lendsOf(l.union(args)), loses: true})
 			}
 		case l.bodies[l.body].code != 0:
@@ -1655,7 +1839,9 @@ func (l *lowerer) sub(n node, named bool) varID {
 			l.statements(b, b.Span().Start, b.Span().End, VoidContext, false)
 		}
 	})
-	l.bodies[id].code = code
+	if l.bodies[id].code = code; code != 0 {
+		l.bodies[id].mine = l.newCell(cell{sigil: ':', body: id})
+	}
 	name := l.Program.vars[code].name
 	name = name[strings.LastIndex(name, ":")+1:]
 	switch {
@@ -1692,15 +1878,19 @@ func (l *lowerer) nameOfSub(n node) string {
 	return l.pkg + "::" + name
 }
 
+var lexicalSub = regexp.MustCompile(`^(?:my|state)\b`)
+
 // protoOf is the prototype of the sub n, if it has one.
 func (l *lowerer) protoOf(n node) (text string, some bool) {
 	b := bodyOf(n)
-	for _, c := range leaves(n) {
-		if b != (node{}) && c.Span().Start >= b.Span().Start {
+	for _, k := range kids(n, 0) {
+		if b != (node{}) && k.Span().Start >= b.Span().Start { // which may be long
 			break
 		}
-		if c.Symbol() == "PROTOTYPE" {
-			return blank.ReplaceAllString(strings.Trim(l.text(c), "()"), ""), true
+		for _, c := range leaves(k) {
+			if c.Symbol() == "PROTOTYPE" {
+				return blank.ReplaceAllString(strings.Trim(l.text(c), "()"), ""), true
+			}
 		}
 	}
 	return "", false
@@ -1749,11 +1939,18 @@ func bodyOf(n node) node {
 // signature declares the parameters of n's sub, and a method's $self, and writes the arguments to them.
 func (l *lowerer) signature(n node) {
 	i, some := 0, 0 // how many arguments stand before the next one, and 2 where it is some of what follows them, by name
-	if first := n.Child(0, 0); strings.Contains(first.Symbol()+rule(n, 0), "METHOD") || first.Readings() == 1 && strings.Contains(rule(first, 0), "METHOD") {
-		l.Program.vars[l.declare("$self", -1-l.at-n.Span().Start)].any = true
-		i++
-	}
+	before := 0     // the object, in what a call gives
 	b := bodyOf(n)
+	if l.isMethod(n) {
+		self := l.self(n)
+		if b != (node{}) && b.Symbol() == "sigsubbody" && !empty(b.Child(0, 1)) { // perl 5.44 leaves the object in @_ there, and 5.42 does not
+			before = 1
+			l.bodies[l.body].takes += 2 // the two readings of @_ here
+			defer l.maybe(func() {
+				l.emit(n, Op{Kind: opMove, Name: "unshift", Args: []Operand{l.allOf(n, "@_", ListContext), self}})
+			})
+		}
+	}
 	if b == (node{}) || b.Symbol() != "sigsubbody" {
 		return
 	}
@@ -1842,42 +2039,11 @@ func (l *lowerer) signature(n node) {
 				if l.write(name, target, x); byName {
 					l.gives(noPosition, false)
 				} else {
-					l.gives(at, len(how) > 1)
+					l.gives(at+before, len(how) > 1)
 				}
 			}
-			if how == "" {
-				gives(result(l.emit(name, take)))
-				return
-			}
-			take.Step = max(1, some)
-			there, not, end := l.newBlock(), l.newBlock(), l.newBlock()
-			if byName {
-				l.either(there, not)
-			} else {
-				l.branch(l.emit(name, Op{Kind: opTurns, Args: []Operand{list}, Index: at + 1}), there, not)
-			}
-			l.start(there)
-			x := result(l.emit(name, take))
-			if how != "=" { // `//=` and `||=` look at what is there
-				keep, stops := l.testOf(strings.TrimSuffix(how, "="))
-				good := l.newBlock()
-				test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject})
-				l.edge(good, test, uint8(stops))
-				l.edge(not, test, uint8(1-stops))
-				l.stop()
-				l.start(good)
-				x = l.arm(name, x, ScalarContext, keep[stops])
-			}
-			gives(x)
-			l.jump(end)
-			l.start(not)
-			if value == (node{}) || empty(value) {
-				gives(l.made(name, one(Undef)))
-			} else {
-				gives(l.expr(value, ScalarContext))
-			}
-			l.jump(end)
-			l.start(end)
+			take.Index = at
+			l.byDefault(name, take, how, value, gives)
 			return
 		}
 		for _, c := range k {
@@ -1885,6 +2051,50 @@ func (l *lowerer) signature(n node) {
 		}
 	}
 	walk(b.Child(0, 1))
+}
+
+// byDefault lowers how a parameter or a field gets what take gives, or the default value that how, an assignment, stands
+// before.
+func (l *lowerer) byDefault(name node, take Op, how string, value node, gives func(Operand)) {
+	if how == "" {
+		gives(result(l.emit(name, take)))
+		return
+	}
+	there, not, end := l.newBlock(), l.newBlock(), l.newBlock()
+	switch {
+	case take.in != 0:
+		b := &l.bodies[l.body]
+		b.names = append(b.names, take.key)
+		l.branch(l.emit(name, Op{Kind: opTurns, Args: take.Args, in: take.in, key: take.key}), there, not)
+	case take.Step == 2:
+		l.either(there, not)
+	default:
+		l.branch(l.emit(name, Op{Kind: opTurns, Args: take.Args, Index: take.Index + 1}), there, not)
+	}
+	take.Step = max(1, take.Step)
+	l.start(there)
+	x := result(l.emit(name, take))
+	if how != "=" { // `//=` and `||=` look at what is there
+		keep, stops := l.testOf(strings.TrimSuffix(how, "="))
+		good := l.newBlock()
+		held := l.held(name, x)
+		test := l.emit(name, Op{Kind: opTest, Args: []Operand{x}, Keep: keep, runs: runsObject, lends: l.lendsOf(l.operand(held))})
+		l.edge(good, test, uint8(stops))
+		l.edge(not, test, uint8(1-stops))
+		l.stop()
+		l.start(good)
+		x = l.after(name, test, held, ScalarContext, keep[stops])
+	}
+	gives(x)
+	l.jump(end)
+	l.start(not)
+	if value == (node{}) || empty(value) {
+		gives(l.made(name, one(Undef)))
+	} else {
+		gives(l.expr(value, ScalarContext))
+	}
+	l.jump(end)
+	l.start(end)
 }
 
 // leaves is the tokens below n.
@@ -1898,6 +2108,38 @@ func leaves(n node) []node {
 	}
 	return out
 }
+
+// packageCall is a call op of a function in pkg; itself is whether that is outside of any sub.
+type packageCall struct {
+	op     OpID
+	pkg    string
+	itself bool
+}
+
+// inherits has the classes args over that of n, as `use parent` and `use base` say.
+func (l *lowerer) inherits(n node, args []Operand) {
+	if strings.HasPrefix(l.text(n), "no") {
+		return
+	}
+	args = slices.DeleteFunc(l.flat(args), func(a Operand) bool { return a.kind == literal && a.fixed.text == "-norequire" })
+	for _, a := range args {
+		if a.kind != literal {
+			l.unseen = true
+		} else if l.class(a.fixed.text); !l.packages[a.fixed.text] {
+			l.unseen = true
+		}
+	}
+	l.over(n, args)
+}
+
+// over puts args in the @ISA of the package.
+func (l *lowerer) over(n node, args []Operand) {
+	isa := l.pick(n, '@', l.global("@"+l.pkg+"::ISA", true), Operand{}, nil, ListContext)
+	l.emit(n, Op{Kind: opMove, Name: "push", Args: append([]Operand{isa}, args...)})
+}
+
+// class is the class that name names, which the file has from now on.
+func (l *lowerer) class(name string) *class { return l.Program.vars[l.newClass(name)].class }
 
 // imports notes what the `use` n asks a module for that could not be read: it may take the place of a builtin.
 func (l *lowerer) imports(n node) {

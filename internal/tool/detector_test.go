@@ -58,6 +58,13 @@ func TestDetectExecutionMode_KnownTools(t *testing.T) {
 			expectedTool:  "prove",
 			minConfidence: 1.0,
 		},
+		{
+			name:          "yath tool",
+			args:          []string{"yath", "t/"},
+			expectedMode:  ModeTool,
+			expectedTool:  "yath",
+			minConfidence: 1.0,
+		},
 	}
 
 	for _, tc := range testCases {

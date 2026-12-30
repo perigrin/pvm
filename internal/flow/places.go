@@ -3,10 +3,11 @@
 
 package flow
 
-import "slices"
-
 // give joins t to what the fact about q has. Others put it there, so it is there whether anybody asks or not.
 func (r *run) give(q question, t Type) {
+	if r.asking && (q.about == outFact || q.about == openFact) {
+		return
+	}
 	f := r.about(q)
 	if b := r.back; b != nil {
 		if b.tells != nil {
@@ -27,6 +28,7 @@ func (r *run) put(p varID, key keyID, x value) {
 	if x.none() {
 		return
 	}
+	x = r.settled(x)
 	if p == 0 || r.vars[p].any { // or a STORE gets it
 		r.leak(x)
 	}
@@ -80,13 +82,13 @@ func (r *run) openUp() { r.give(question{openFact, 0, 0}, one(Void)) }
 
 // named is whether outside code finds x by its name.
 func (x *cell) named() bool {
-	return x.global && !x.input || x.topic || x.sigil == '&' && x.name != ""
+	return x.global && !x.input && !x.above || x.topic || x.sigil == '&' && x.name != ""
 }
 
 // spill answers outFact, and has out all that such a place holds.
 func (r *run) spill(p varID) Type {
 	x := &r.vars[p]
-	if r.facts[r.now].typ.none() && !(x.topic && r.topics) && !(x.named() && r.opened()) {
+	if r.facts[r.now].typ.none() && !(x.topic && r.topics) && !(x.named() && r.opened()) && !x.given {
 		return Type{}
 	}
 	switch x.sigil {
@@ -189,13 +191,13 @@ func (r *run) whole(v varID) value {
 			out = out.or(r.written(d))
 		}
 	}
-	if x.early {
+	if x.early && !x.field || x.unset {
 		out = out.with(Undef)
 	}
 	if to := r.standing(v); to != x.self {
 		out = out.or(r.elements(to.without(v), '$', 0))
 	}
-	return out
+	return r.settled(out)
 }
 
 // standing is the places that v is a name for: itself, and what a loop, a glob or a refalias has it stand for.
@@ -259,14 +261,17 @@ func (r *run) takenFrom(ref OpID) places {
 
 // leadsTo is the places that v leads to where it is looked into for elem. A pattern has a scalar, its text.
 func (r *run) leadsTo(v value, elem byte) places {
-	to := v.to
+	to := r.through(v, opened(elem))
 	if elem == '$' && v.Members&Regex != 0 {
 		to = to.and(nowhere)
 	}
-	if v.anywhere() || v.Members&Blessed != 0 && r.overloads || v.Members&^Ref != 0 && (!r.strict || v.Members&Glob != 0) {
+	if v.Members&^Ref != 0 && (!r.strict || v.Members&Glob != 0) {
 		to = to.and(nowhere)
 		if v.Members&(Str|Boolean|DualVar) != 0 && !r.strict { // the name of any package variable
 			r.openUp()
+			if elem == '@' || elem == '[' { // an @ISA too
+				r.give(question{openFact, 1, 0}, one(Void))
+			}
 		}
 	}
 	return to
@@ -300,7 +305,20 @@ func (r *run) targets(p *Op, id OpID) places {
 	case p.elem == 0:
 		return nowhere
 	}
-	return r.leadsTo(r.arg(p, id, 0), p.elem)
+	from := func(o Operand) *Op {
+		if o.kind == resultOf {
+			return &r.ops[o.op]
+		}
+		return &Op{}
+	}
+	if up := from(p.Args[0]); up.elem == 0 || from(up.Args[0]).elem == 0 {
+		return r.leadsTo(r.arg(p, id, 0), p.elem)
+	}
+	v := r.ask(question{targetsFact, int32(id), 0}).value // each of a longer path asks the one below, more than once
+	if v.anywhere() {
+		return v.to.and(nowhere)
+	}
+	return v.to
 }
 
 // elements is what the places to have under key, looked into as kind says.
@@ -473,14 +491,22 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 	case opBuiltin, opOperator:
 		lost = lost || t.list == nil && t.anywhere() || t.list != nil && t.list.all().anywhere()
 	}
-	runs := op.runs == runsObject && r.overloads && r.runsCode(id, op)
+	runs := false
+	if r.overloads && (op.runs == runsObject || op.Kind == opCall) {
+		if op.Kind != opOperator && op.Kind != opBuiltin { // whose rules do that
+			r.overload(id, op)
+		}
+		subs := r.ask(question{loadFact, int32(id), 0}).value
+		_, runs = r.bodiesOf(subs)
+		runs = runs && !subs.none()
+	}
 	if runs {
 		r.openUp()
 	}
 	if !lost && !runs {
 		return
 	}
-	if op.loses {
+	if op.loses || runs {
 		for _, v := range op.lends {
 			r.leak(value{to: r.standing(v)})
 		}
@@ -496,7 +522,7 @@ func (r *run) hides(id OpID, op *Op, t Type) {
 // lose has out all that op lends and is given: outside code gets it.
 func (r *run) lose(id OpID, op *Op) {
 	r.openUp()
-	r.blessed(1, 0)
+	r.blessed(1, 0, value{})
 	for _, a := range op.Args {
 		r.leakAll(r.typeOf(a, id))
 		r.leak(value{to: r.placesOf(r.operand(a))})
@@ -519,12 +545,12 @@ func (r *run) makes(s stands) {
 }
 
 // fill writes the list that args give to the places to, as the keys and values of each that is a hash. The first skip of
-// them are not written there.
-func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
+// them are not written there. named is the keys that are surely among them, and ok whether there is such a list.
+func (r *run) fill(to places, id OpID, skip int, args ...Operand) (named []keyID, ok bool) {
 	parts := make([]Type, len(args))
 	for i, o := range args {
 		if parts[i] = r.listOf(o, id); parts[i].none() {
-			return
+			return nil, false
 		}
 	}
 	t := inARow(parts...)
@@ -538,9 +564,10 @@ func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
 	}
 	r.putAll(others, allKeys, t.list.all())
 	if hashes == "" {
-		return
+		return nil, true
 	}
-	even, sure := true, true // whether an even number of values stands before, and whether that is known
+	last := map[keyID]value{} // of each in named: another value for a key takes the place of the one before
+	even, sure := true, true  // whether an even number of values stands before, and whether that is known
 	key := anyKey
 	each := func(o Operand, t Type) {
 		if skip > 0 && t.list == nil {
@@ -570,18 +597,30 @@ func (r *run) fill(to places, id OpID, skip int, args ...Operand) {
 			if o.kind == literal && o.fixed.prints() {
 				key = r.keys[o.fixed.text]
 			}
-		default:
+		case key == anyKey:
 			r.putAll(hashes, key, r.scalar(t))
+		default:
+			if _, twice := last[key]; !twice {
+				named = append(named, key)
+			}
+			last[key] = r.scalar(t)
 		}
 		even = !even
 	}
 	for _, o := range args {
 		r.items(o, id, each)
 	}
+	if !even && sure && key != anyKey { // which has no value, as below
+		named = append(named, key)
+	}
+	for _, key := range named {
+		r.putAll(hashes, key, last[key])
+	}
 	if !even || !sure { // the last key may have no value
 		r.putAll(hashes, key, value{Members: Undef})
 		r.putAll(hashes, anyKey, value{Members: Undef})
 	}
+	return named, true
 }
 
 // items calls each with the operands that make the list o, and what they have.
@@ -611,17 +650,29 @@ func (p places) minus(q places) places {
 
 // bodiesOf is the subs that code v may be, and whether it may be another too.
 func (r *run) bodiesOf(v value) (out []bodyID, other bool) {
-	other = v.anywhere() || v.Members&(Str|DualVar|Boolean) != 0 || v.Members&Blessed != 0 && r.overloads
-	for i := range v.to.len() {
-		p := v.to.at(i)
-		if x := &r.vars[p]; p != 0 && x.sigil == '&' {
-			other = other || x.unknown
-			for _, b := range x.codes {
-				if !slices.Contains(out, b) {
-					out = append(out, b)
+	to := r.through(v, "&{}")
+	at, ok := r.codes[to]
+	if !ok {
+		seen := map[bodyID]bool{}
+		for i := range to.len() {
+			p := to.at(i)
+			if x := &r.vars[p]; p != 0 && x.sigil == '&' {
+				at.unknown = at.unknown || x.unknown
+				for _, b := range x.codes {
+					if !seen[b] {
+						seen[b] = true
+						at.bodies = append(at.bodies, b)
+					}
 				}
 			}
 		}
+		r.codes[to] = at
 	}
-	return out, other
+	return at.bodies, at.unknown || to.has(0) || v.anywhere() || v.Members&(Str|DualVar|Boolean|Num) != 0 // or the name of one
+}
+
+// subsAt is the subs at some places, and whether there may be others.
+type subsAt struct {
+	bodies  []bodyID
+	unknown bool
 }

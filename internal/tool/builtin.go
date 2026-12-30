@@ -57,6 +57,12 @@ var BuiltinMappings = map[string]ToolMappingInfo{
 		Category:    "testing",
 		Executable:  "prove",
 	},
+	"yath": {
+		Module:      "Test2::Harness",
+		Description: "Run Perl tests with the Test2 harness",
+		Category:    "testing",
+		Executable:  "yath",
+	},
 
 	// Build and Distribution Tools
 	"fatpack": {

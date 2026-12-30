@@ -27,6 +27,7 @@ func NewDetector() *Detector {
 		"cpan":       true,
 		"cpanm":      true,
 		"prove":      true,
+		"yath":       true,
 		"perldoc":    true,
 		"h2ph":       true,
 		"h2xs":       true,

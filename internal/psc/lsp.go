@@ -138,15 +138,10 @@ func (s *LSPServer) snapshot(uri string) *document {
 // supersedes it stops it; what is inferred from the parse does not ask.
 func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*document, error) {
 	doc := &document{}
-	c := &chartChecker{opts: s.Options, indexes: map[string]*infer.NodeProjectIndex{}}
-	path, ok := uriPath(uri)
-	if ok {
-		// ponytail: @INC is resolved on every parse; cache it per directory
-		// if resolution shows up in a profile.
-		c, doc.why = newChartChecker(path, s.Include, s.Options)
-		doc.dir = filepath.Dir(path)
+	c, path, why := s.checker(ctx, uri)
+	if path != "" {
+		doc.dir, doc.why = filepath.Dir(path), why
 	}
-	c.cache, c.stop = s.modules, ctx.Err
 	began := c.time()
 	res, refused, diags, err := c.open(path, source)
 	if err != nil {
@@ -182,6 +177,20 @@ func (s *LSPServer) analyze(ctx context.Context, uri string, source []byte) (*do
 	}
 	doc.analysis, doc.diags = res, diags
 	return doc, nil
+}
+
+// checker is what psc check and psc fmt read the document at uri with, its path, "" where it has none, and incRoots'
+// note. It ends with ctx.
+func (s *LSPServer) checker(ctx context.Context, uri string) (c *chartChecker, path, why string) {
+	c = &chartChecker{opts: s.Options, indexes: map[string]*infer.NodeProjectIndex{}}
+	path, ok := uriPath(uri)
+	if ok {
+		// ponytail: @INC is resolved on every parse; cache it per directory
+		// if resolution shows up in a profile.
+		c, why = newChartChecker(path, s.Include, s.Options)
+	}
+	c.cache, c.stop = s.modules, ctx.Err
+	return c, path, why
 }
 
 // refusedError is that the chart refuses a text, and the diagnostics that say so. rest, nil once it has failed, reads

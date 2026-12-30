@@ -115,6 +115,13 @@ type ModuleBuildOptions struct {
 	// Additional arguments to pass to install commands
 	InstallArgs []string
 
+	// Where the archive came from, and its checksum, for the record of the installation
+	DistributionFile string
+	SHA256           string
+
+	// Configured is called once the distribution has been configured, before it is built
+	Configured func() error
+
 	// Environment variables for the build process (e.g., local::lib setup)
 	Environment map[string]string
 
@@ -378,6 +385,13 @@ func buildAndInstallModule(options *ModuleBuildOptions) (*ModuleBuildResult, err
 			WithLocation(options.ModuleDir)
 	}
 
+	if options.Configured != nil {
+		if err := options.Configured(); err != nil {
+			result.Errors = append(result.Errors, err.Error())
+			return result, err
+		}
+	}
+
 	// Build the module
 	updateStage(StageBuild, "Building module", 0.0)
 
@@ -477,6 +491,9 @@ func buildAndInstallModule(options *ModuleBuildOptions) (*ModuleBuildResult, err
 	// Add any user-specified install arguments
 	installCmd = append(installCmd, options.InstallArgs...)
 
+	installing.Lock()
+	defer installing.Unlock()
+
 	output, err := runCommandWithEnv(options.ModuleDir, installCmd, options.Context, options.Environment)
 	outputBuffer.WriteString(output)
 
@@ -487,6 +504,11 @@ func buildAndInstallModule(options *ModuleBuildOptions) (*ModuleBuildResult, err
 			"Failed to install module",
 			err).
 			WithLocation(options.ModuleDir)
+	}
+
+	if err := recordInstall(options); err != nil {
+		result.Errors = append(result.Errors, err.Error())
+		return result, err
 	}
 
 	// Module is now installed
@@ -534,13 +556,9 @@ func detectMakeCommand(perlPath string) (string, error) {
 }
 
 // buildPLCommand returns the command to run a Module::Build script.
-// On Unix, ./Build is directly executable via shebang.
-// On Windows, it must be invoked through the Perl interpreter.
+// Its #! line is not used: a perl that was moved writes one that names no perl.
 func buildPLCommand(perlPath string, args ...string) []string {
-	if runtime.GOOS == "windows" {
-		return append([]string{perlPath, "Build"}, args...)
-	}
-	return append([]string{"./Build"}, args...)
+	return append([]string{perlPath, "Build"}, args...)
 }
 
 // runCommandWithEnv runs a command in the specified directory with custom environment variables

@@ -55,7 +55,7 @@ const (
 	opReturn                    // gives its operand back from the sub whose body is Op.Index, for one context or, where that is void, for each
 	opFailed                    // where an eval stopped at any of the operations from Op.Index to before Op.Step
 	opTest                      // ends a block: the truth of its operand, or what Op.Keep proves of it
-	opTurns                     // ends a block: whether the list that is its operand has Op.Index values or more
+	opTurns                     // ends a block: whether the list that is its operand has Op.Index values or more, or Op.in the key Op.key
 	opTook                      // a match that succeeded: Op.Type is what each group has from now on
 	opPutBack                   // the end of a block: each group has what it had in block Op.Index before operation Op.Step
 	opAsk                       // the type of an expression at a point that somebody asked about
@@ -82,8 +82,6 @@ type Op struct {
 	// writes are the variables it writes, and sure is whether it writes the first of them each time it runs.
 	writes []varID
 	sure   bool
-	// hands is whether those are only its operands, which it writes where one is an object with an overload that does.
-	hands bool
 	// part is whether it may write only a part of one, which makes that a string, and gives back a part of it.
 	part bool
 	// lends are the variables that code it runs may keep a name for, and write at any later time.
@@ -121,7 +119,13 @@ type Op struct {
 	direct, perhaps bool
 	// loses is whether outside code gets all that it lends.
 	loses bool
-	looks bool // whether it is of a question, and no part of the program
+	// Of a call, method is whether its name is that of a method, or its callee may be, and pkg and within the class and the
+	// sub that it stands in. proves is what a test proves of a class.
+	method bool
+	pkg    varID
+	within string
+	proves proof
+	looks  bool // whether it is of a question, and no part of the program
 	// until is where the loop ends that op, the start of a turn, is in.
 	until OpID
 	// made is, for an opPlace, whether something is to be written there, so that perl makes it where there is none.
@@ -222,12 +226,13 @@ const strays = 2
 type body struct {
 	parent bodyID
 	named  bool
-	early  bool   // perl runs it as it compiles the file, before a `my` that it writes to
-	args   varID  // its @_, where it is a sub that has one
-	code   varID  // the place of the sub itself, where it is one
-	runs   []OpID // the operations of it that may run code
-	byName varID  // a hash of what its calls give by name, where it has parameters for that
-	before int    // how many arguments stand before those
+	early  bool    // perl runs it as it compiles the file, before a `my` that it writes to
+	args   varID   // its @_, where it is a sub that has one
+	code   varID   // the place of the sub itself, where it is one
+	runs   []OpID  // the operations of it that may run code
+	byName varID   // a hash of what its calls give by name, where it has parameters for that
+	names  []keyID // of these parameters that have a default
+	before int     // how many arguments stand before those
 	// compares is how it gets the two values that a sort has it compare, or 0 where that is not known.
 	compares comparing
 	// takes is how many of its statements name a parameter, taken how many arguments these take, and signed whether they are
@@ -238,6 +243,8 @@ type body struct {
 	byPlace bool
 	// asks is what its signature asks of a call, or nil where it has none, or one that is not known.
 	asks *signature
+	// mine stands for the class of what it is called on, while a call of it runs.
+	mine varID
 }
 
 // cell is a place: a variable, a loop's name for others, what an operation makes, or a path. A path is an element, `$$x`
@@ -252,8 +259,15 @@ type cell struct {
 	any bool
 	// loosely is whether it is put back as it was at the end of a scope, so that any read may have what it ever has.
 	loosely bool
-	group   int   // which group of the last match it is, as $1 is, or 0
-	left    varID // what the match leaves there, whatever tests prove of the group; or 0 where it says that itself
+	// field is whether it is one of a `class`, which `new` sets before anything reads it, and unset that a DESTROY may find it
+	// as it was before that, where `new` dies.
+	field, unset bool
+	// tied is whether a tie of it is followed, so that a read of it after a test may give something else.
+	tied bool
+	// given is whether perl calls it, a sub, with objects that are not of the file.
+	given bool
+	group int   // which group of the last match it is, as $1 is, or 0
+	left  varID // what the match leaves there, whatever tests prove of the group; or 0 where it says that itself
 	// restored is whether an operation puts it back so. What other names it has stay with the value it had.
 	restored bool
 	input    bool // @ARGV or %ENV
@@ -266,7 +280,13 @@ type cell struct {
 	codes   []bodyID // of a sub: what has its name
 	unknown bool     // and whether something else may
 	proto   bool     // whether a prototype changes what it is given
+	calls   []string // of an overload: the methods that it stands for
+	written bool     // and whether the source writes a sub of that name out,
+	empty   bool     // or says it without a body
+	imports bool     // or a module may put one there
 	argsOf  bodyID   // whose @_ it is, or none
+	above   bool     // whether it is the @ISA of a class
+	class   *class   // the class that it stands for, as one of value.is
 	part    bool     // whether what is written there is put in a part of a string
 
 	// standsFor is what it may be another name for: a loop variable, or what a glob or a refalias gave another place.
@@ -334,6 +354,7 @@ type Program struct {
 
 	// What the file's text says of the whole of it.
 	overloads bool          // it has an overload
+	overlooks bool          // and one of a dereference
 	anytime   bool          // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
 	ties      bool          // it may tie the array or hash that a reference leads to
 	tiesOne   bool          // or a scalar by another name than its own
@@ -354,7 +375,16 @@ type Program struct {
 	handedOn  bool          // something may have a reference to an array or hash whose elements are other places too
 	renames   bool          // a refalias made some so
 	weakens   bool          // a reference may go where others to the same place do
-	loosened  bool          // an element is put back at the end of a scope, and nobody knows of what
+	unseen    bool          // code that is not read may have methods for any object
+	classes   map[string]varID
+	methods   map[string]places // the subs of any class by their names there
+	most      int               // maxPlaces, but where a test has no limit
+	stubs     map[string]bool   // the names that some class has a sub of without a body
+	allSubs   places
+	anyName   places // the subs that a glob gives a name that is worked out
+	anyClass  bool   // what a glob is given is not known: every class may have methods that are not read
+	wide      bool   // some class may
+	loosened  bool   // an element is put back at the end of a scope, and nobody knows of what
 }
 
 func (p *Program) operand(o Operand) stands {
@@ -444,6 +474,7 @@ func (p *Program) finish() {
 			}
 		}
 	}
+	p.classify()
 	calledEarly := false
 	p.handedOn = p.handsOn()
 	for i := range p.ops {
@@ -486,7 +517,8 @@ func (p *Program) finish() {
 		x := &p.vars[v]
 		x.tracked = x.tracked || x.base == 0
 		if x.base != 0 && x.tracked {
-			if p.loosened || p.weakens || p.anytime || p.ties || p.vars[x.base].argsOf != none {
+			if p.loosened || p.weakens || p.anytime || p.ties || p.vars[x.base].argsOf != none ||
+				p.overloads && x.by != 0 || p.overlooks && p.vars[x.base].sigil == '$' { // it may be another string, or place, each time
 				x.tracked = false
 				continue
 			}
@@ -571,6 +603,9 @@ func (p *Program) finish() {
 			x.strikes = &p.strikes[atHash]
 		default:
 			x.strikes = &p.strikes[atOne]
+		}
+		if y := &p.vars[x.base]; y.base != 0 && y.strikes != x.strikes { // what writes an element of a hash may put another array there
+			x.strikes = &p.strikes[atAny]
 		}
 	}
 	p.graph = graphOf(p.blocks)
@@ -742,6 +777,7 @@ func (p *Program) allNames(s stands) stands {
 		s.taken = append(s.taken, f.taken...)
 		s.refs = append(s.refs, f.refs...)
 		s.other, s.part = s.other || f.other, s.part || f.part
+		p.halt.step()
 		if p.work += len(f.refs) + len(f.taken); p.work > maxSteps {
 			break
 		}
@@ -771,6 +807,7 @@ func (p *Program) aliases(vs []varID) []varID {
 	out, seen := []varID(nil), map[varID]bool{}
 	add := func(more []varID) {
 		for _, v := range more {
+			p.halt.step()
 			if p.work++; p.work <= maxSteps && !seen[v] { // past that nobody reads the types
 				seen[v] = true
 				out = append(out, v)

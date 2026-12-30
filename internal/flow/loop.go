@@ -20,10 +20,13 @@ const (
 	entryFact                // a: the block, v: the place, as the block finds it
 	afterFact                // a: the operation, v: the place, as the operation that names it leaves it
 	struckFact               // a: the operation, v: the place, as an operation that does not name it leaves it
+	hitFact                  // a: the operation, v: the path; what the operation may put there without naming it
+	allFact                  // a: the operation, v: the path; whether hitFact is all that any may have put there
+	targetsFact              // a: the operation; the places of the arrays, hashes and scalars that it picks from by a reference
 	othersFact               // a: the body, v: the variable; what others may write to it while a's code runs
 	wholeFact                // v: the variable; everything it ever has
 	duringFact               // a: which of the statements in twice[v], v: the variable; what it is given as that runs
-	handsFact                // a: the operation; what it writes to its operands by an overload
+	loadFact                 // a: the operation; the subs that perl calls for it by overloads
 	heldFact                 // a: the key, v: the place; what was put there other than by the name of a variable
 	stirredFact              // v: the array; whether anything writes it but the sub that made it, by its name
 	outFact                  // v: the place; whether outside code can reach it
@@ -33,7 +36,9 @@ const (
 	wantedFact               // a: the sub; what `wantarray` says in it, by each of its calls
 	argsFact                 // a: the sub; the list of its arguments, of every call
 	givenFact                // a: the sub; a reference to each place that stands among them
+	missedFact               // a: the key, v: the hash of what the calls of a sub give by name; whether one may leave it out
 	returnFact               // a: the sub, v: the context; what it gives
+	anyOfFact                // a: the place in run.sets of many subs, v: the context; what any of them gives
 )
 
 type question struct {
@@ -53,6 +58,9 @@ type fact struct {
 // run is one run of the loop over a program.
 type run struct {
 	*Program
+	// sets are those of many subs that are called for one kind of object, and setAt where each is.
+	sets  []called
+	setAt map[setOf]int32
 	facts []fact
 	// index finds the facts about variables: at the slot of a question, or after it, is its fact, and 0 ends the search.
 	// A map took a third of the time. The results come first in facts, by operation, then the blocks.
@@ -60,7 +68,13 @@ type run struct {
 	queue []factID
 	// leaked is whether a place was leaked, as many are again and again.
 	leaked []bool
-	now    factID
+	// gave is what each call has given its subs, which has no need to be given again, and codes the subs at some places.
+	gave  map[gift]handed
+	codes map[places]subsAt
+	now   factID
+	// asking is whether all that the program does is worked out, and what is left is only asked. That writes nothing, so
+	// it gives outside code nothing to reach.
+	asking bool
 	// shuffle, where it is set, picks what to work out next, so that a test can show that the order does not matter.
 	shuffle *rand.Rand
 	// steps is the work done, and limit that after which it is given up. depth is how many facts are being worked out.
@@ -73,7 +87,7 @@ type run struct {
 }
 
 const (
-	// maxSteps is how much work a file may take. The most that a file of perl's library takes is about a sixth of it.
+	// maxSteps is how much work a file may take. The most that a file of perl's library takes is 1.9 million.
 	maxSteps = 5_000_000
 	// maxWaiting is how many facts wait for one another before one is left for later, or the stack would grow without end.
 	maxWaiting = 2000
@@ -82,9 +96,17 @@ const (
 // gaveUp is whether the work was too much. What the facts say is then too narrow, and nobody may read them.
 func (r *run) gaveUp() bool { return r.steps > r.limit }
 
+// step counts a small piece of work, and is whether that was too much. Each loop that may grow with the file has it, and
+// each function that leads back to itself.
+func (r *run) step() bool {
+	r.halt.step()
+	r.steps++
+	return r.gaveUp()
+}
+
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, uncalled: map[int32]bool{}, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
+	r := &run{Program: p, uncalled: map[int32]bool{}, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), gave: map[gift]handed{}, setAt: map[setOf]int32{}, codes: map[places]subsAt{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
 	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
@@ -96,21 +118,35 @@ func solve(p *Program, shuffle *rand.Rand) *run {
 	return r
 }
 
+// loop works out the program first and then the questions. So these change nothing of it: who asks more, or in another
+// place, has the same types.
 func (r *run) loop() {
 	for i := range r.ops {
-		r.start(factID(i))
+		if !r.ops[i].looks {
+			r.start(factID(i))
+		}
 	}
 	for v := range r.vars { // what is out has all that it leads to out, and its answer is what says so
 		if x := &r.vars[v]; x.named() || x.topic && r.topics {
 			r.start(r.about(question{outFact, 0, varID(v)}))
 		}
 	}
-	for more := true; more; more = r.callUnused() {
-		for len(r.queue) > 0 && !r.gaveUp() {
-			f := r.lowest()
-			r.facts[f].queued = false
-			r.workOut(f)
-		}
+	for r.empty(); r.callUnused(); {
+		r.empty()
+	}
+	r.asking = true
+	for i := range r.ops {
+		r.start(factID(i))
+	}
+	r.empty()
+}
+
+// empty works out all that waits.
+func (r *run) empty() {
+	for len(r.queue) > 0 && !r.gaveUp() {
+		f := r.lowest()
+		r.facts[f].queued = false
+		r.workOut(f)
 	}
 }
 
@@ -186,8 +222,7 @@ func (r *run) lowest() factID {
 
 // workOut joins what f's question has for an answer now with what it had.
 func (r *run) workOut(f factID) {
-	r.halt.step()
-	if r.steps++; r.gaveUp() {
+	if r.step() {
 		return
 	}
 	r.depth++
@@ -218,9 +253,10 @@ func (r *run) grow(f factID, t Type) bool {
 const maxPlaces = 30
 
 // few is t with no more than maxPlaces to a value. What it says less of may be reached by anybody then, and a value says
-// that it did so, by manyPlaces: what is joined with it does so too, and the end is the same in any order.
+// that it did so, by manyPlaces: what is joined with it does so too. The count has those that outside code reaches anyway,
+// which a value has or has not by the order of the work, so near the limit another order may end elsewhere.
 func (r *run) few(t Type) Type {
-	many := func(v value) bool { return v.to.len() > maxPlaces || v.to.len() > 2 && v.to.at(1) == manyPlaces }
+	many := func(v value) bool { return v.to.len() > r.most || v.to.len() > 2 && v.to.at(1) == manyPlaces }
 	cut := func(v value) value {
 		if many(v) {
 			r.leak(v)
@@ -330,17 +366,42 @@ func (r *run) answer(q question) Type {
 		return r.after(OpID(q.a), q.v)
 	case struckFact:
 		return r.struck(OpID(q.a), q.v)
+	case hitFact:
+		t, done := r.hitPath(OpID(q.a), &r.ops[q.a], q.v)
+		if done {
+			r.give(question{allFact, q.a, q.v}, one(Void))
+		}
+		return t
+	case targetsFact:
+		p := &r.ops[q.a]
+		if to := r.leadsTo(r.arg(p, OpID(q.a), 0), p.elem); to != "" {
+			return single(value{Members: ScalarRef, to: to})
+		}
+	case anyOfFact:
+		var out Type
+		for of, i := r.sets[q.a], 0; i < len(of.bodies) && !r.step(); i++ {
+			out = join(out, r.ofCall(r.ask(question{returnFact, int32(of.bodies[i]), q.v}), of.bodies[i], of.on))
+		}
+		return out
 	case othersFact:
 		return r.others(bodyID(q.a), q.v, nowhere)
 	case ranFact:
 		return single(r.ran(bodyID(q.a)))
 	case duringFact:
 		return r.during(r.twice[q.v][q.a], q.v)
-	case handsFact:
-		if op := &r.ops[q.a]; r.reached(op.block) && r.runsCode(OpID(q.a), op) {
-			return one(Scalar)
+	case loadFact:
+		all, _, other, _ := r.loads(OpID(q.a), &r.ops[q.a])
+		if other {
+			return single(value{Members: CodeRef, to: nowhere})
 		}
-		return Type{}
+		var to places
+		for _, l := range all {
+			to = to.and(l.code.to)
+		}
+		if to == "" {
+			return Type{}
+		}
+		return single(value{Members: CodeRef, to: to})
 	case wholeFact:
 		return single(r.whole(q.v))
 	case heldFact:
@@ -348,7 +409,7 @@ func (r *run) answer(q question) Type {
 	case outFact:
 		return r.spill(q.v)
 	case openFact:
-		return isTrue(r.Program.open)
+		return isTrue(r.Program.open && q.a == 0)
 	case wantedFact:
 		if !r.called(bodyID(q.a)) {
 			return one(Boolean | Undef)
@@ -407,6 +468,15 @@ func (r *run) taken(e edge) bool {
 		if t.none() {
 			return false
 		}
+		if op.in != 0 {
+			if !r.called(r.blocks[op.block].body) {
+				return true
+			}
+			if e.arm == 0 {
+				return !r.holds(op.in, op.key).none()
+			}
+			return !r.ask(question{missedFact, int32(op.key), op.in}).none()
+		}
 		l := t.values()
 		if e.arm == 0 {
 			return !l.rest.none() || len(l.at) >= op.Index
@@ -416,7 +486,7 @@ func (r *run) taken(e edge) bool {
 	if c := op.Args[0].fixed; c != nil && op.Keep == truth {
 		return c.truth() == (e.arm == 0)
 	}
-	return !r.scalar(t).keep(op.Keep[e.arm]).none()
+	return !r.left(op, e.arm, r.scalar(t)).none()
 }
 
 // wantedBy is what `wantarray` says where e leads to: where its test asked that, what this let through.
@@ -447,7 +517,7 @@ func (op *Op) asksCaller() bool {
 func (r *run) typeOf(o Operand, at OpID) Type {
 	switch o.kind {
 	case literal:
-		return one(o.fixed.members())
+		return single(value{Members: o.fixed.members(), is: o.fixed.class})
 	case variable:
 		return single(r.variable(o.v, at))
 	}
@@ -490,7 +560,7 @@ func (r *run) changed(v varID, from, to OpID) bool {
 		return true
 	}
 	if x.shared || x.base != 0 {
-		for m := lastIn(*x.strikes, from+1, to); m != none; m = lastIn(*x.strikes, from+1, m) {
+		for m := lastIn(*x.strikes, from+1, to); m != none && !r.step(); m = lastIn(*x.strikes, from+1, m) {
 			if t, _ := r.hit(m, v); !t.none() {
 				return true
 			}
@@ -522,7 +592,7 @@ func (r *run) steady(p *Op, id, at OpID) bool {
 		}
 	}
 	if x := &r.vars[p.list]; p.list != 0 && x.shared {
-		for m := lastIn(*x.strikes, id+1, at); m != none; m = lastIn(*x.strikes, id+1, m) {
+		for m := lastIn(*x.strikes, id+1, at); m != none && !r.step(); m = lastIn(*x.strikes, id+1, m) {
 			if t, _ := r.hit(m, p.list); !t.none() {
 				return false
 			}
@@ -560,7 +630,7 @@ func (r *run) before(b blockID, at OpID, v varID) Type {
 	}
 	r.marked(v)
 	for {
-		if r.steps++; r.gaveUp() {
+		if r.step() {
 			return Type{}
 		}
 		q := r.version(v, b, at)
@@ -648,7 +718,7 @@ func (r *run) origin(v varID, b blockID, at OpID) (q question, ok bool) {
 	for {
 		x := &r.vars[v]
 		_, twice := r.twiceIn(v, at)
-		if r.steps++; r.gaveUp() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || x.group > 0 && r.anytime || r.ties || r.tiesOne {
+		if r.step() || twice || x.sigil != '$' || x.base != 0 || x.any || x.loosely || x.anytime || x.group > 0 && r.anytime || r.ties || r.tiesOne {
 			return q, false
 		}
 		r.marked(v)
@@ -717,9 +787,6 @@ func (r *run) twiceIn(v varID, at OpID) (int, bool) {
 
 // written is what operation id writes.
 func (r *run) written(id OpID) value {
-	if r.ops[id].hands {
-		return r.ask(question{handsFact, int32(id), 0}).value
-	}
 	x := r.scalar(r.result(id))
 	if r.inPart(&r.ops[id]) {
 		x = x.with(Str)
@@ -753,7 +820,7 @@ func (r *run) during(s span, v varID) Type {
 		}
 	}
 	if x.shared {
-		for m := lastIn(*x.strikes, s.start, s.end); m != none; m = lastIn(*x.strikes, s.start, m) {
+		for m := lastIn(*x.strikes, s.start, s.end); m != none && !r.step(); m = lastIn(*x.strikes, s.start, m) {
 			t, _ := r.hit(m, v)
 			out = out.or(t.value)
 		}
@@ -785,12 +852,18 @@ func (r *run) entry(b blockID, v varID) Type {
 			continue
 		}
 		t := r.before(e.from, r.blocks[e.from].end, v)
-		if r.says(e, v) {
-			keep := r.ops[e.test].Keep[e.arm]
-			if t.list == nil {
-				t.value = r.proved(t.value, keep).or(r.between(x.body, v)) // which a test proves nothing of
-			} else {
-				t = t.list.keepAt(r.ops[r.ops[e.test].Args[0].op].index, keep)
+		if e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) {
+			test := &r.ops[e.test]
+			runs := r.overloads && r.runsCode(e.test, test)
+			switch {
+			case runs && (t.list != nil || r.vars[v].base != 0): // which may write it, so nothing is proved
+			case runs:
+				wrote, _ := r.hit(e.test, v)
+				t.value = r.proved(test, e.arm, t.value).or(wrote.value).or(r.between(x.body, v))
+			case t.list == nil:
+				t.value = r.proved(test, e.arm, t.value).or(r.between(x.body, v)) // which a test proves nothing of
+			default:
+				t = t.list.keepAt(r.ops[test.Args[0].op].index, test.Keep[e.arm], func(v value) value { return r.left(test, e.arm, v) })
 			}
 		}
 		out = join(out, t)
@@ -816,7 +889,7 @@ func (r *run) outside(e blockID, v varID) Type {
 		return r.callers(v)
 	}
 	if x.argsOf != none && x.argsOf == b && (e == 0 || r.blocks[e-1].body != b) && len(r.blocks[e].preds) == 0 {
-		return r.ask(question{argsFact, int32(b), 0})
+		return r.calledOn(b, r.ask(question{argsFact, int32(b), 0}))
 	}
 	if x.sigil == '@' {
 		return loose
@@ -827,6 +900,9 @@ func (r *run) outside(e blockID, v varID) Type {
 			return single(value{Members: Undef}.or(r.ask(question{heldFact, int32(anyKey), v}).value)) // the first of the program
 		}
 		return single(w.with(Undef))
+	}
+	if x.field {
+		return single(w)
 	}
 	for ; b != x.body; b = r.bodies[b].parent {
 		if r.bodies[b].parent == none {
@@ -862,9 +938,15 @@ func (r *run) after(id OpID, v varID) Type {
 			return Type{}
 		}
 		was := r.before(op.block, id, v) // it leads where it did, unless that was undef
-		if x.sigil == '$' && (t.Members&Undef != 0 || t.Members&Blessed != 0 && r.overloads) {
+		switch {
+		case x.sigil == '$' && (t.Members&Undef != 0 || r.runsCode(id, op)):
 			return join(was, single(r.pathAfter(id, op, v)))
-		} else if x.sigil == '$' || t.Members&Undef == 0 && (t.Members&Blessed == 0 || !r.overloads) {
+		case x.sigil == '$' || was.none():
+			return was
+		case t.Members&Undef == 0 && !r.runsCode(id, op):
+			if l := r.arrayAfter(id, op, v); l.list != nil && !l.list.loose { // the undef of the element may be known in was alone so far
+				return l
+			}
 			return was
 		}
 	}
@@ -888,7 +970,7 @@ func (r *run) after(id OpID, v varID) Type {
 		return single(out.or(r.before(r.ops[s.start].block, s.start, v).value))
 	}
 	out := r.written(id)
-	if !op.sure || op.writes[0] != v {
+	if !op.sure || op.writes[0] != v || op.Kind == opMakeContainer && r.runsCode(id, op) {
 		out = out.or(r.variable(v, id))
 		if x.shared {
 			t, _ := r.hit(id, v)
@@ -1044,7 +1126,7 @@ func (r *run) arrayAfter(id OpID, op *Op, v varID) Type {
 		}
 		return list{}.typ()
 	}
-	if op.Kind == opNotDone || op.Kind == opTurn || op.hands {
+	if op.Kind == opNotDone || op.Kind == opTurn {
 		return loose
 	}
 	if !op.writesTo() {
@@ -1207,7 +1289,7 @@ func (r *run) struck(id OpID, v varID) Type {
 // hit is what operation id may put in v without naming it. done is whether that is all that any may.
 func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 	op, x := &r.ops[id], &r.vars[v]
-	if !r.reached(op.block) {
+	if r.step() || op.looks || !r.reached(op.block) {
 		return Type{}, false
 	}
 	b := r.blocks[op.block].body
@@ -1215,7 +1297,9 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 		return r.failed(op, v), false
 	}
 	if x.base != 0 {
-		return r.hitPath(id, op, v)
+		// Each path asks this of the one below it, and more than once: it is worked out once.
+		t := r.ask(question{hitFact, int32(id), v})
+		return t, !r.ask(question{allFact, int32(id), v}).none()
 	}
 	runs := r.runsCode(id, op)
 	if x.sigil == '@' {
@@ -1226,7 +1310,7 @@ func (r *run) hit(id OpID, v varID) (t Type, done bool) {
 				}
 				return loose, true
 			}
-			if runs || op.Kind != opTurn {
+			if runs || op.Kind != opTurn && (op.runs != runsObject || op.writesTo()) {
 				return loose, true
 			}
 			return Type{}, false
@@ -1355,7 +1439,7 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 		}
 	}
 	mine := r.leads(v, op.block, id)
-	if op.unnamed() && x.shared || r.ofArgs(mine) {
+	if op.unnamed() && x.shared || r.oneTwice(mine) {
 		return all()
 	}
 	var out value
@@ -1380,7 +1464,7 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 			to = r.reaching(op, ref)
 		case (t.elem == '[' || t.elem == '@') != (x.kind == '[' || x.kind == '@'):
 			continue
-		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.ofArgs(mine):
+		case t.elem == x.kind && t.key != anyKey && x.key != anyKey && t.key != x.key && !r.oneTwice(mine):
 			continue
 		}
 		if !r.mayMeet(to, names) {
@@ -1410,14 +1494,10 @@ func (r *run) hitPath(id OpID, op *Op, v varID) (Type, bool) {
 	return single(out), false
 }
 
-// ofArgs is whether to has the arguments of a sub, or what else has elements two of which may be one place: those that
-// are elements of a container by a refalias.
-func (r *run) ofArgs(to places) bool {
+// oneTwice is whether to has something two elements of which may be one place, by a refalias of an element.
+func (r *run) oneTwice(to places) bool {
 	for i := range to.len() {
 		x := &r.vars[to.at(i)]
-		if x.argsOf != none {
-			return true
-		}
 		for _, ref := range x.renamed {
 			of := r.targets(&r.ops[ref], ref)
 			for j := range of.len() {
@@ -1438,9 +1518,16 @@ func (r *run) runsCode(id OpID, op *Op) bool {
 	if op.runs != runsObject {
 		return op.runs == runsAny
 	}
+	object := Blessed
+	if r.overloads && !r.ask(question{loadFact, int32(id), 0}).none() {
+		return true
+	}
+	if r.overloads || !r.strangers { // but for the code in a pattern
+		object = Regex
+	}
 	for _, a := range op.Args {
 		t := r.typeOf(a, id)
-		if t.Members&Blessed != 0 || t.list != nil && t.list.all().Members&Blessed != 0 {
+		if t.Members&object != 0 || t.list != nil && t.list.all().Members&object != 0 {
 			return true
 		}
 	}
@@ -1466,16 +1553,42 @@ func (r *run) ranBy(id OpID, op *Op) places {
 	if !r.reached(op.block) || !r.runsCode(id, op) {
 		return ""
 	}
-	if op.Kind != opCall || r.anytime {
-		return nowhere
-	}
-	bodies, other := r.bodiesOf(r.codeOf(id, op))
-	if other {
+	if r.anytime {
 		return nowhere
 	}
 	var out places
-	for _, b := range bodies {
-		out = out.and(placeOf(r.bodies[b].code)).and(r.ask(question{ranFact, int32(b), 0}).to)
+	var codes []value
+	switch {
+	case op.Kind == opCall:
+		all, _, handle := r.callees(id, op)
+		if handle && op.declares != nil && r.tied {
+			return nowhere
+		}
+		for _, c := range all {
+			codes = append(codes, c.code)
+		}
+		if r.overloads {
+			codes = append(codes, r.ask(question{loadFact, int32(id), 0}).value)
+		}
+	case op.runs == runsObject && r.overloads:
+		if slices.ContainsFunc(op.Args, func(a Operand) bool {
+			t := r.typeOf(a, id)
+			return t.Members&Regex != 0 || t.list != nil && t.list.all().Members&Regex != 0
+		}) {
+			return nowhere
+		}
+		codes = append(codes, r.ask(question{loadFact, int32(id), 0}).value)
+	default:
+		return nowhere
+	}
+	for _, code := range codes {
+		bodies, other := r.bodiesOf(code)
+		if other {
+			return nowhere
+		}
+		for _, b := range bodies {
+			out = out.and(placeOf(r.bodies[b].code)).and(r.ask(question{ranFact, int32(b), 0}).to)
+		}
 	}
 	return out
 }
@@ -1490,7 +1603,7 @@ func (r *run) others(b bodyID, v varID, by places) Type {
 			out = out.or(r.written(d))
 		}
 	}
-	return single(out)
+	return single(r.settled(out))
 }
 
 // scalar is t as the value of one scalar.

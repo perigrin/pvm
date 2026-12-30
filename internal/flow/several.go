@@ -153,7 +153,7 @@ func (a *Analysis) sameTypes(arms []Operand) (same, differ bool) {
 	for _, x := range arms {
 		t := a.run.result(x.op)
 		same = same && t.list == nil // of a list, how the words are grouped may be another thing
-		if t = alone(t); t.list != nil || t.none() || t.Members&Scalar == Scalar {
+		if t = only(t); t.list != nil || t.none() || t.Members&Scalar == Scalar {
 			same = false
 			continue
 		}

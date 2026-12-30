@@ -64,6 +64,9 @@ pm install Mojolicious
 # Run a script
 pvx script.pl
 
+# Run a tool with the project's perl and modules
+pvx prove -lr t/
+
 # Parse a Perl file
 psc parse lib/MyModule.pm
 ```
@@ -105,6 +108,8 @@ psc fmt lib/ script.pl
 All four read a file as perl's grammar does. On a syntax error they
 say where it is and exit with a failure. `pvm help types` describes
 what `psc check` reports, and `pvm help workflows` how to use `psc fmt`.
+
+In an editor, `psc lsp` formats a file when the editor asks for it.
 
 `psc fmt` has one style, perlstyle's, and one setting. With it, longer
 lines are broken; without it, none is:

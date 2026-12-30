@@ -16,6 +16,7 @@ type constant struct {
 	text   string
 	number float64
 	kind   constantKind
+	class  places // that it names
 }
 
 type constantKind uint8
@@ -263,6 +264,10 @@ func (l *lowerer) pragma(how, module string, list node) {
 	switch module {
 	case "integer":
 		l.bring(how+" integer", none) // it goes as far as a `my`
+	case "mro":
+		if words, _ := l.words(list); how == "use" && !l.quiet && slices.Contains(words, "c3") {
+			l.class(l.pkg).c3 = true
+		}
 	case "constant":
 		if how != "use" || l.quiet {
 			return
@@ -284,6 +289,59 @@ func (l *lowerer) pragma(how, module string, list node) {
 			l.fix(name, l.lookAt(parts[i+1]), 0)
 		}
 	}
+}
+
+// constants makes the subs of the `use constant` n, which the body around it gives what each of them returns. ok is false,
+// and nothing lowered, where the names are not known.
+func (l *lowerer) constants(n node) (ok bool) {
+	parts := l.split(down(n.Child(0, n.Children(0)-2), true))
+	if len(parts) == 0 || strings.HasPrefix(l.text(n), "no") {
+		return false
+	}
+	first := down(parts[0], true)
+	all := is(first, "anonymous ::= HASHBRACK optexpr PERLY_BRACE_CLOSE")
+	if all {
+		if len(parts) > 1 {
+			return false
+		}
+		parts = l.split(first.Child(0, 1))
+	}
+	of := map[string][]node{}
+	var names []string
+	for i := 0; i < len(parts); i += 2 {
+		name, ok := constantString(l.text(down(parts[i], true)))
+		if !ok {
+			name = l.text(down(parts[i], true))
+		}
+		values := parts[i+1:]
+		if all && (len(values) == 0 || l.plural(values[0])) || !followed.MatchString(name) || of[name] != nil {
+			return false
+		}
+		if names = append(names, name); !all {
+			of[name] = values
+			break
+		}
+		of[name] = values[:1]
+	}
+	for _, name := range names {
+		code := l.codeNamed(name)
+		id := l.inBody(true, false, func() {})
+		l.bodies[id].code, l.bodies[id].mine = code, l.newCell(cell{sigil: ':', body: id})
+		x := &l.Program.vars[code]
+		x.codes, x.written = append(x.codes, id), true
+		gives := func(x Operand, ctx Context) {
+			l.emit(n, Op{Kind: opReturn, Args: []Operand{x}, Context: ctx, Index: int(id)})
+		}
+		if values := of[name]; len(values) == 1 && l.single(values[0]) {
+			gives(l.expr(values[0], ScalarContext), VoidContext)
+		} else {
+			list := l.listOf(n, l.each2(values), ListContext)
+			gives(list, ListContext)
+			gives(result(l.emit(n, Op{Kind: opTake, Args: []Operand{list}})), ScalarContext) // one value is that one
+			gives(l.made(n, one(Undef|Int)), ScalarContext)                                  // and more are counted
+		}
+	}
+	return true
 }
 
 // integers is whether `use integer` holds here.

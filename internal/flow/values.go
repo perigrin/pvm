@@ -113,7 +113,20 @@ func (m Members) String() string {
 type value struct {
 	Members
 	to places
+	// is has the classes of the objects among them and those that the strings name, as the places of cell.class. A value that
+	// has some of asNames and says no class may be of any, or name any.
+	is places
 }
+
+// asNames is the members that have a class or may name one.
+const asNames = Blessed | strLeaf | cleanLeaf | DualVar
+
+// Beside the classes of a value: noClass where nothing has said one yet, and numbers for a number, which a class may have
+// for a name.
+const (
+	noClass varID = 1
+	numbers varID = 2
+)
 
 // leading is the members that lead to a place. A pattern leads to nothing that a program can reach, and a glob to the sub
 // that has its name.
@@ -131,7 +144,7 @@ func (v value) anywhere() bool {
 
 // or is what is known of a scalar that is a or b.
 func (v value) or(w value) value {
-	out := value{Members: v.Members | w.Members}
+	out := value{Members: v.Members | w.Members, is: v.names(w)}
 	if v.to == w.to && (v.to != "" || out.Members&leading == 0) {
 		out.to = v.to
 		return out
@@ -148,15 +161,57 @@ func (v value) or(w value) value {
 	return out
 }
 
+// names is the classes that v or w says.
+func (v value) names(w value) places {
+	a, b := v.is, w.is
+	if a == "" && b == "" {
+		return ""
+	}
+	if a == "" {
+		if v.Members&asNames != 0 {
+			return ""
+		} else if v.Members&asNumbers != 0 {
+			a = placeOf(numbers)
+		}
+	}
+	if b == "" {
+		if w.Members&asNames != 0 {
+			return ""
+		} else if w.Members&asNumbers != 0 {
+			b = placeOf(numbers)
+		}
+	}
+	return allClasses(a, b)
+}
+
+// allClasses is both of a and b, sets of classes that say some, or none at all where those are too many.
+func allClasses(a, b places) places {
+	switch out := a.and(b); {
+	case out.len() > maxPlaces:
+		return ""
+	case out.len() > 1 && out.has(noClass):
+		return out.without(noClass)
+	default:
+		return out
+	}
+}
+
 // with is v, which may also be one of m.
 func (v value) with(m Members) value { return v.or(value{Members: m}) }
 
 // of is a value of the members m that leads where v does, as a copy or the object that bless makes of it.
 func (v value) of(m Members) value {
-	if m&leading == 0 {
-		return value{Members: m}
+	out := value{Members: m}
+	if m&leading != 0 {
+		out.to = v.to
 	}
-	return value{Members: m, to: v.to}
+	switch says := asNames | asNumbers; {
+	case m&says == asNumbers&m && m&says != 0 && v.Members&asNames != 0: // what named a class is ruled out
+		out.is = placeOf(numbers)
+	case m&says != 0 && v.Members&says != 0: // of a number too, or a join would say that it may name any
+		out.is = v.is
+	}
+	return out
 }
 
 // keep is what is left of v after a test that lets only by through.
@@ -179,6 +234,14 @@ func (p places) len() int { return len(p) / 4 }
 
 func (p places) at(i int) varID {
 	return varID(uint32(p[4*i])<<24 | uint32(p[4*i+1])<<16 | uint32(p[4*i+2])<<8 | uint32(p[4*i+3]))
+}
+
+func (p places) all() []varID {
+	out := make([]varID, p.len())
+	for i := range out {
+		out[i] = p.at(i)
+	}
+	return out
 }
 
 func (p places) has(v varID) bool {
@@ -527,20 +590,21 @@ func (l list) put(i int, v value) Type {
 	return out.typ()
 }
 
-// keepAt is l after a test of the element at i that lets only by through.
-func (l list) keepAt(i int, by Members) Type {
+// keepAt is l after a test of the element at i of which left is what is left of a value, and by the members that it lets
+// through.
+func (l list) keepAt(i int, by Members, left func(value) value) Type {
 	if l.loose || i < 0 || i >= maxPositions {
 		return Type{list: &l}
 	}
 	if by&Undef == 0 { // it is there
-		v := l.position(i).keep(by)
+		v := left(l.position(i))
 		if v.none() {
 			return Type{}
 		}
 		return l.put(i, v)
 	}
 	out := list{at: slices.Clone(l.at), sure: l.sure, rest: l.rest}
-	v := l.position(i).keep(by)
+	v := left(l.position(i))
 	switch {
 	case v.none() && i < l.sure:
 		return Type{}

@@ -642,7 +642,7 @@ func TestUndeclared(t *testing.T) {
 }
 
 // TestMethodWord: which call perl makes of `new Foo` and the like, as `perl -MO=Deparse` shows it. The sub of the file gives
-// a number, and a method is not followed.
+// a number, or the name of the class where it is called as a method.
 func TestMethodWord(t *testing.T) {
 	dir := files(t, map[string]string{"RdE.pm": "package RdE; sub mine { 1 } package Cls; sub ok { [] } sub new { [] } 1;\n"})
 	for src, want := range map[string]string{
@@ -650,8 +650,8 @@ func TestMethodWord(t *testing.T) {
 		"sub ok {1} my $r = ok Cls -1;":                                        "Int",
 		"use RdE; use strict; package My; sub new {1} my $r = new Cls || die;": "Scalar",
 		"use RdE; package My; sub new {1} my $r = new Cls(1);":                 "Scalar",
-		"sub ok {1} my $r = ok foo:: 1;":                                       "Scalar",
-		"sub foo {1} sub ok {1} my $r = ok foo:: 1;":                           "Scalar",
+		"sub ok {$_[0]} my $r = ok foo:: 1;":                                   "Str",
+		"sub foo {1} sub ok {$_[0]} my $r = ok foo:: 1;":                       "Str",
 		"sub mk($$) {1} my $r = mk CORE;":                                      "Scalar",
 		"sub mk($$) {1} my $r = mk Regexp;":                                    "Scalar",
 		"my $r = 3; $r = new Foo(1) && 2 ? 5 : 6;":                             "Int",
@@ -660,8 +660,8 @@ func TestMethodWord(t *testing.T) {
 		"my $r = new Foo # the\n (1) ? 5 : 6;":                                 "Int",
 		"package Foo; sub new {1} package main; my $r = new Foo(1) ? 5 : 6;":   "Int",
 		"require Foo; my $r = new Foo(1) ? 5 : 6;":                             "Int",
-		"my $r = new $c (1) ? 5 : 6;":                                          "Scalar",
-		"my $r = new Foo 1 ? 5 : 6;":                                           "Scalar",
+		"my $r = new $c (1) ? 5 : 6;":                                          "None",
+		"my $r = new Foo 1 ? 5 : 6;":                                           "Undef | Blessed[Ref]",
 		"sub mk($$) {1} my $r = 'a' . mk CORE || [];":                          "Str | Blessed[Ref]",
 		"use v5.36; sub ok {1} my $r = ok foo::;":                              "Scalar",
 		"sub new {1} my $r = new Foo(1) || 2;":                                 "Int",

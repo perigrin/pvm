@@ -18,7 +18,7 @@ func newLSPCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lsp",
 		Short: "Start a Language Server Protocol server",
-		Long:  "Start a Language Server Protocol server on stdin/stdout. Provides diagnostics, hover, definition, and document symbols for Perl files.",
+		Long:  "Start a Language Server Protocol server on stdin/stdout. Provides diagnostics, hover, definition, document symbols, and formatting for Perl files.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			server := NewLSPServer()
 			server.Options = infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
@@ -30,6 +30,7 @@ func newLSPCommand() *cobra.Command {
 			for {
 				msg, err := tr.readMessage()
 				if err != nil {
+					tr.close()
 					return err
 				}
 				if err := h.handle(msg); err != nil {

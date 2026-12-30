@@ -200,6 +200,13 @@ The 712 where `infer` says more:
 | 28 | an expression whose value nobody takes, such as `push` as a statement | right | 10.7 |
 | 7 | `//` and `caller`, each for a cause above | | |
 
+Methods, objects and what perl calls by itself came later. Asked before and after at 96,602 words of 90 files (45 of perl's
+library, 45 PerlOnJava tests), `flow` says the same at 96,478 of them, more at 26, less at 97, and nothing at one where it had
+a type: `handlers` in `use constant handlers => []`, a name that was given as `Str`, which is no use to anybody. The 97 are in
+seven files. In most of them one cause makes the difference: a builtin (`ref`, `keys`, `die`) is any code where a `BEGIN` block
+puts subs into place by names that it works out, as `CPAN/Meta.pm` does. In `CPAN/Tarzip.pm` it is that the file has a
+`TIEHANDLE`.
+
 ### 10.1 Code that no run comes to
 
 ```perl

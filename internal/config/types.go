@@ -267,9 +267,6 @@ type PVXConfig struct {
 	// AutoInstallPerl specifies whether to automatically install missing Perl versions
 	AutoInstallPerl bool `toml:"auto_install_perl" json:"auto_install_perl"`
 
-	// Timeout specifies the maximum execution time in seconds
-	Timeout int `toml:"timeout" json:"timeout"`
-
 	// MaxMemory specifies the maximum memory usage (e.g., "512MB")
 	MaxMemory string `toml:"max_memory" json:"max_memory"`
 
@@ -795,7 +792,6 @@ func NewDefaultConfig() *Config {
 			IsolationLevel:          "clean",
 			AlwaysInstallDeps:       true,
 			AutoInstallPerl:         false, // Conservative default - require explicit opt-in
-			Timeout:                 300,
 			MaxMemory:               "512MB",
 			IsolationReadOnlyPaths:  []string{"/usr", "/bin", "/lib"},
 			IsolationReadWritePaths: []string{},
@@ -1131,11 +1127,6 @@ func (c *PVXConfig) Validate() []error {
 
 	if c.IsolationLevel != "" && !validLevels[c.IsolationLevel] {
 		errors = append(errors, ValidateError("IsolationLevel must be one of: global, local, clean"))
-	}
-
-	// Validate Timeout
-	if c.Timeout < 0 {
-		errors = append(errors, ValidateError("Timeout cannot be negative"))
 	}
 
 	// Validate Read-Only Paths

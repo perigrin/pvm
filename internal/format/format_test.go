@@ -31,7 +31,7 @@ var lengths = []int{0, 78, 40, 10}
 func format(src string) (string, error) { return formatAt(src, 0) }
 
 func formatAt(src string, long int) (string, error) {
-	out, err := Source("test.pl", []byte(src), long, load.INC{Default: []string{perlLib}}, cache)
+	out, err := Source("test.pl", []byte(src), long, load.INC{Default: []string{perlLib}}, cache, nil)
 	return string(out), err
 }
 
@@ -255,7 +255,7 @@ func TestLeftAlone(t *testing.T) {
 func TestCheckRefuses(t *testing.T) {
 	const src = "sub f { 1 }\n# why\nmy $x = f(1, 'a b');  # end\nprint <<A;\nbody\nA\n\n=pod\n\ntext\n\n=cut\n\nprint $x -1;\n$$ x 2;\n$y **= ~2;\n$x = ~.0x1;\n"
 	of := func(src string) *program {
-		p, err := read("test.pl", []byte(src), load.INC{}, cache)
+		p, err := read("test.pl", []byte(src), load.INC{}, cache, nil)
 		if err != nil {
 			t.Fatalf("%v of\n%s", err, src)
 		}
@@ -288,7 +288,7 @@ func TestCheckRefuses(t *testing.T) {
 		if out == src {
 			t.Fatalf("%q is not in the source", c.was)
 		}
-		after, err := read("test.pl", []byte(out), load.INC{}, cache)
+		after, err := read("test.pl", []byte(out), load.INC{}, cache, nil)
 		if err == nil {
 			err = same(of(src), after)
 		}
@@ -320,7 +320,7 @@ func TestSourceChecks(t *testing.T) {
 // TestSameTree has each thing that may differ between two trees by itself.
 func TestSameTree(t *testing.T) {
 	listop := func(src string) (found cst.SPPFNode) {
-		p, err := read("test.pl", []byte(src), load.INC{}, cache)
+		p, err := read("test.pl", []byte(src), load.INC{}, cache, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -430,13 +430,13 @@ func corpusFile(t *testing.T, path, src string, long int, r *rand.Rand, shook *i
 		t.Errorf("%s: formatted again it is another (%v)\n%s", path, err, firstDiff(out, again))
 	}
 	inc := load.INC{Default: []string{perlLib}}
-	p, err := read(path, []byte(src), inc, cache)
+	p, err := read(path, []byte(src), inc, cache, nil)
 	if err != nil {
 		t.Errorf("%s: %v", path, err)
 		return true
 	}
 	other := shaken(p, r)
-	if q, err := read(path, []byte(other), inc, cache); err != nil || same(p, q) != nil {
+	if q, err := read(path, []byte(other), inc, cache, nil); err != nil || same(p, q) != nil {
 		return true // the blanks meant something
 	}
 	*shook++

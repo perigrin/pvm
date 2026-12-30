@@ -277,8 +277,10 @@ func (l *lowerer) parts(n node, s string, at int) Operand {
 	if len(pieces) == 1 && plain {
 		return l.operator(n, "text", pieces[0])
 	}
-	op := Op{Kind: opOperator, Name: ".", Args: []Operand{result(l.emit(n, Op{Kind: opMade, Name: "text", Type: one(Str)}))}, runs: runsObject}
-	x := op.Args[0]
+	x := result(l.emit(n, Op{Kind: opMade, Name: "text", Type: one(Str)}))
+	if l.overloads && len(pieces) > 0 { // an object that comes first has its `.` called with what is after it
+		x, pieces = pieces[0], pieces[1:]
+	}
 	for _, p := range pieces {
 		x = l.operator(n, ".", x, p)
 	}
@@ -297,6 +299,7 @@ var (
 // pieces lowers each variable and block that s interpolates, in order. plain is whether s is nothing but one of them.
 func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand, plain bool) {
 	plain = true
+	last := 0
 	for i := 0; i < len(s); {
 		end := i
 		switch {
@@ -317,17 +320,34 @@ func (l *lowerer) pieces(n node, s string, at int, pattern bool) (out []Operand,
 			continue
 		}
 		code := s[i:end]
+		if l.overloads && !pattern && i > last { // the text between two is what the `.` of an object is given
+			out = append(out, l.made(n, one(Str)))
+		}
+		last = end
 		plain = plain && i == 0 && end == len(s)
 		if m := simpleVariable.FindString(code); m == code && code[0] == '$' {
 			x := l.scalarNamed(n, code)
 			x.start, x.end = at+i, at+end
 			out = append(out, x)
 		} else if m == code {
-			out, plain = append(out, l.aggregate(n, code, ListContext)), false
+			x := l.aggregate(n, code, ListContext)
+			if plain = false; l.overloads && !pattern {
+				x = l.operator(n, "text", x) // each of them by itself, before any `.`
+			}
+			out = append(out, x)
 		} else {
-			out = append(out, l.piece(code, at+i, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) }))
+			each := l.overloads && !pattern && code[0] == '@'
+			ctx := listIf(each)
+			x := l.piece(code, at+i, true, func(root node) Operand { return l.statements(root, 0, 0, ctx, true) })
+			if each {
+				x = l.operator(n, "text", x)
+			}
+			out = append(out, x)
 		}
 		i = end
+	}
+	if l.overloads && !pattern && last < len(s) {
+		out = append(out, l.made(n, one(Str)))
 	}
 	return out, plain && len(out) == 1
 }
@@ -525,6 +545,7 @@ func (l *lowerer) bind(n node, k []node, ctx Context) (m matching) {
 func (l *lowerer) matched(n node, args []Operand, ctx Context, gives Type) Operand {
 	op := Op{Kind: opBuiltin, Name: "=~", Args: args, Context: ctx, Type: one(Boolean), runs: runsObject}
 	if l.anytime || l.patterns { // a qr// may hold code
+		l.looks(n, "text", args...)
 		op.runs = runsAny
 	}
 	if ctx == ListContext {
@@ -568,6 +589,7 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) matching {
 	}
 	switch q.how {
 	case "qr":
+		l.looks(n, "text", args[1:]...)
 		return plain(l.made(n, one(Regex)))
 	case "tr", "y":
 		if strings.Contains(q.flags, "r") {
@@ -605,6 +627,7 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) matching {
 				l.writeText(n, x, false)
 			}
 			got = l.replaced(n, q, at)
+			l.looks(n, "text", got...)
 			if !copies { // the code may have taken an element away
 				l.writeText(n, x, x.kind == variable && strings.Contains(q.flags, "e"))
 			}
@@ -646,10 +669,12 @@ func (l *lowerer) replaced(n node, q quote, at int) []Operand {
 		l.evalString(n, VoidContext)
 		return nil
 	case strings.Contains(q.flags, "e"):
+		scope, pkg := l.scope, l.pkg // it is a block
+		defer func() { l.scope, l.pkg = scope, pkg }()
 		l.maybe(func() {
-			l.piece(q.second, at+q.secondAt, true, func(root node) Operand {
+			l.looks(n, "text", l.piece(q.second, at+q.secondAt, true, func(root node) Operand {
 				return l.scoped(n, func() Operand { return l.statements(root, 0, 0, ScalarContext, true) })
-			})
+			}))
 		})
 		return nil
 	case q.open == '\'':

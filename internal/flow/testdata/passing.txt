@@ -1,5 +1,5 @@
-types 352 of 448
-widest 138 of 705
+types 420 of 448
+widest 40 of 705
 reports 28 of 37
 
 a write replaces what its own name held
@@ -42,7 +42,10 @@ grep gives the variables themselves
 a call that writes and then dies has written
 another copy of a variable is not written by this name
 an earlier turn left another copy
+a field belongs to each object
 two package names for one variable
+a method may write its invocant
+a truth test may write the object it tests
 looking inside undef makes a container
 bless is seen by every reference
 an unseen call may keep a reference and write later
@@ -52,10 +55,13 @@ substr on the left writes a string
 chop writes
 a signal handler may write between any two operations
 DESTROY may write where a value is dropped
+an overloaded operator is a call
+reading a tied variable is a call
 looking at a variable through a reference does not write it
 defined removes undef, and only undef
 or die proves its test for what follows
 a test narrows an element
+a false value may be a string, a number or an object
 ref false does not rule a glob out
 ref false does not rule an object out: a class may be named 0
 ref eq ARRAY does not prove an array: a class may be named ARRAY
@@ -92,6 +98,8 @@ comparing references as numbers is an error perl does not report
 a reference taken for a count is an error perl does not report
 comparing addresses that were asked for is no error
 arithmetic is taken member by member
+a field may be written by new and read by a method
+an overloaded dereference is a call
 looking inside undef to read makes a container
 foreach over an undefined array makes one
 an assignment to a choice writes either
@@ -108,11 +116,17 @@ the first turn of do while is not tested
 a reference to an element makes the element
 foreach over a slice makes the elements
 &&= makes the element where it writes nothing
+a conversion gets undef for its other operand
+a conversion is no result of the comparison
 a tied hash passes the key as it is
+a field may be given by new of a class under it
 an append may write and then die
+every class has can
+a default by || may write the caller's object
 bits of undef are a string without the bitwise feature
 a tied array is no array
 a default drops the undef of an element
+a default does not drop the undef of a tied variable
 counting up from undef gives a number
 a list after => can add keys of its own
 a list in scalar context keeps its last value
@@ -122,22 +136,32 @@ a number written as text is a number
 an element that nothing writes
 a list that is one undef is true
 an object whose text is a reference
+text with an object in it need not be text
+a comparison may give anything
 adding to a copy calls the copy constructor
 adding to an unseen value gives a number or an object
 comparing an unseen value gives a truth, a number or an object
 an operator does not replace an unseen operand
+an unseen value may be of a class known to break the contract
+an overload that breaks its operator's contract is an error perl does not report
 what comes from outside is a string
+a method missing from an object's class runs its `AUTOLOAD`
 a sub that is assigned while the program runs is not there before
 the block of `any` may write what it looks at
 a default with `//=` replaces an undef that was given
 a signature does not stop a sub from writing its arguments
+a class named by the caller is the class of the object
 a glob can be called
 an argument that the sub cannot use is an error at the call
 a sub that tests with `ref` wants either kind
 a sub that tests with `defined` takes an undef
+an object keeps its class where a method is wanted
 a number that is also printed keeps its text
+a method that is declared to write its argument does
 a call through a variable may write what it is given
 an overload that only looks at its operands leaves them alone
+a method of a class that can be read writes only what it writes
+a named sub may be given another name
 a string that is used as a number and returned is still a string
 uses that no one type fits want nothing, and the value is what it was
 an undef that is matched before it is tested is still an undef
@@ -146,18 +170,34 @@ a parameter that another sub writes first is not used before
 infinity is a number to compare with
 a string handed on to a sub that returns it is still a string
 a word that is negated in a sub is still a word
+an overloaded operator is given the value itself
 a key of a tied hash is given as it is
 an undef that perl makes an array of is no error
 false is no error in a string
 a default in the next sub still sees an undef
+an overload that perl makes another operator out of
 a reference to a part of a string writes the string
 a sub that is given a part of a string writes the string
 text that reads as a number, and a word after a minus
+an object made on both arms is one or the other
+asking for a method first is no error
+a test still narrows a variable that methods are called on
+a method may keep the variable and write it later
+a method given one variable twice
 code that cannot be read may write what it is given
+two classes that inherit one constructor
+asking for a class first is no error
+a reference that is blessed later was plain before
 the names that ref gives a plain reference
+where a test of the class fails
 an accessor called as a function makes a container
+a constructor that blesses what it is given
+one bless that runs twice on one object
+a call that is not given the variable keeps what a test proved
 a test narrows a variable that a closure can write
 a write through a reference ends what a test proved
+a signal handler may write at any time
+a test narrows a field
 an element with a key in a variable
 another container behind the same name
 an operand that was tested may still be written before it is read
@@ -177,19 +217,27 @@ an object as a key
 a key that a match writes
 a die handler may write
 AUTOLOAD runs where there is no DESTROY
+an overload may write what is followed or measured
+an overloaded count keeps the object
 an assignment hands its variable on
 a method named at run time
+a default class joins where the argument may be undef
+a method of UNIVERSAL
 a copy of a reference makes the same path
 two copies of what a match wrote are two keys
 the right side of an assignment comes first
 a module that is declared says nothing of what is inside
+a sub that may or may not be found
 a function named at run time or a default
+a class without the method does not change what the others give
+a variable set in a sub that is called first
 a counter that is reset if it is tested
 two counts of which neither runs
 constants are worked out first
 a key that was tested is the same key
 a value before the arguments may write one
 every class can import
+a list view of an object is another array each time
 a write that is followed by a die in a sub
 a counter stays a count
 infinity less infinity
@@ -197,6 +245,7 @@ a copy of a named capture is a key of its own
 a constant sub is its constant
 a truth that is worked out early
 what leads to an element may change unseen
+a constant called as a method
 a method that a module makes
 a value before the arguments that writes one
 a default that writes a later argument
@@ -211,16 +260,23 @@ positions that differ on two paths
 what an array assignment follows is picked after its right side
 the targets of a list assignment are picked after its right side
 a write to an argument may die
+new runs the fields and then ADJUST
+classes are looked through depth first
+a sub without a body is no method
+a my sub is no method
 a sub with nothing in it, or an arm
 a declaration at the end is no last statement
 a sub that calls itself by __SUB__
 blessed tells an object from what is none
 use integer gives an Int of anything
 a constant key by whatever name is one place
+a method of a Scalar where all code is read
 a sub has a result for each context
+a method that came back proves its object
 a dereference that came back proves its reference
 a string is a number only if perl prints it so
 a write to pos leaves the string alone
+next::method follows the order of the object's class
 is_bool tells a boolean from a number
 while tests what readline gives for undef
 two arguments may be one variable
@@ -234,7 +290,11 @@ an argument may be another argument
 an element refaliased to another
 a function that perl always has
 a method on a handle by its bareword
+a private method
 a constant test at the end of a sub
+a sub without a body hides the one above it
+a sub without a body and no AUTOLOAD
+SUPER follows the package it is written in
 asking whether a sub is there does not end the program
 a write to a variable of perl's own may die
 filling a hash may die
@@ -279,11 +339,16 @@ looking inside an element makes it
 a match gives what its groups found
 s///r gives a copy and writes nothing
 an argument far along is not lost
+a field has what is given under its name
+the initialiser of a field stands in for what is not given
+a field is set before any ADJUST runs
+an array or a hash may be a field
 a sort that only compares makes no element
 an element is made through a choice
 an index from the end names another element once the array grows
 a sub that pushes moves what an index from the end names
 a sub that reads its argument may write the array by its name
+a new that dies leaves unset fields to DESTROY
 a hash that is spread into another keeps the keys after it
 a builtin without an operand tests the topic
 wantarray in an eval asks of the eval
@@ -303,6 +368,7 @@ a function of perl may be called by its name alone
 a state array or hash is given its value on the first call only
 SUPER:: may find a method that cannot be read
 next::method may find a method that cannot be read
+SUPER:: finds the AUTOLOAD of a class above
 exit does not go on
 a write that may be to a tied variable may return
 print of a tied variable calls its FETCH
@@ -322,8 +388,10 @@ the step of a for (;;) comes after next and before the test
 a for (;;) without a test ends only by last
 last with a label leaves the outer loop
 vec writes a part of a string
+nomethod stands for an operator that is not overloaded
 s///ee is a string eval
 a pattern made at run time may run code
+a writer gives the field what it is passed
 a file that is run reaches package variables only
 a loop variable whose place is tied by an earlier turn
 a group that one arm of a pattern has may be undef, and one that is not there always is

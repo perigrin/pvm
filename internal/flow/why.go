@@ -230,7 +230,7 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 		if !slices.ContainsFunc(args[:maxPositions], func(a Operand) bool { return r.typeOf(a, OpID(q.a)).list != nil }) {
 			return cause{reason: cut, start: op.Start, end: op.End}, true
 		}
-	case argsFact, givenFact:
+	case argsFact, givenFact, wantedFact:
 		return cause{reason: unseen}, r.uncalled[q.a] // nothing in the file gave it that
 	case entryFact: // what may be written at any time is there after each test
 		out, tests := cause{reason: ruledOut}, false
@@ -265,10 +265,10 @@ func (r *run) stops(f factID, p position) (cause, bool) {
 	return cause{}, false
 }
 
-// says is whether the test of e, if it has one, says something of v. That of an object with an overload does not: the
-// sub of it is given the variable, and may write it.
+// says is whether the test of e, if it has one, says something of v. That of an object with an overload does not
+// say it alone: the sub of it is given the variable, and may write it.
 func (r *run) says(e edge, v varID) bool {
-	return e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) && !(r.ops[e.test].hands && r.runsCode(e.test, &r.ops[e.test]))
+	return e.test != none && slices.Contains(r.tested(&r.ops[e.test], e.test), v) && !(r.overloads && r.runsCode(e.test, &r.ops[e.test]))
 }
 
 // wasRuledOut is whether a test is why v lacks the members in block b where the next operation is at.

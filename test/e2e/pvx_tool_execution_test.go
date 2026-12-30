@@ -283,3 +283,35 @@ say greet("PVX");
 			"PATH environment variable should be preserved")
 	})
 }
+
+// TestPVXRunsAProjectsTests runs prove, with its own flags, on a project whose
+// module is in lib and depends on one in local.
+func TestPVXRunsAProjectsTests(t *testing.T) {
+	env := helpers.NewTestEnv(t)
+	defer env.Cleanup()
+	perlPath := helpers.FindSystemPerl()
+	if perlPath == "" {
+		t.Skip("no perl on this machine")
+	}
+
+	project := filepath.Join(env.HomeDir, "app")
+	for name, content := range map[string]string{
+		"cpanfile":                  "requires 'My::Dep';\n",
+		"lib/My/App.pm":             "package My::App; use My::Dep; sub hi { 'hi ' . My::Dep::name() } 1;",
+		"local/lib/perl5/My/Dep.pm": "package My::Dep; sub name { 'dep' } 1;",
+		"t/app.t":                   "use Test::More tests => 1; use My::App; is(My::App::hi(), 'hi dep');",
+	} {
+		if err := env.CreateFile(filepath.Join(project, name), content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(project)
+
+	for _, command := range [][]string{{"pvx"}, {"run"}, {"tool", "run"}} {
+		stdout, stderr, err := env.RunPVM(append(command, "-p", perlPath, "prove", "-rv", "t")...)
+		if err != nil {
+			t.Errorf("pvm %s prove failed: %v\n%s%s", command, err, stdout, stderr)
+		}
+		helpers.AssertStringContains(t, stdout, "Result: PASS", "prove should run the project's tests")
+	}
+}
