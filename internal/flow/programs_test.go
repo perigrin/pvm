@@ -382,7 +382,7 @@ func quietProbes(src string) []Question {
 // TestLimitIsNotNarrower: maxPlaces only makes types wider. Where a value reaches it depends on the order of the work and
 // on what is asked, so the types may differ among themselves, but each has all that the one without the limit has.
 func TestLimitIsNotNarrower(t *testing.T) {
-	cut, compared, skipped := 0, 0, 0
+	cut, compared := 0, 0
 	limited := func(name, src string, questions []Question, most int) {
 		solved := func(questions []Question, most int, seed int64, everything bool) *Analysis {
 			p, asked, err := program("program.pl", []byte(src), cache, perl542, questions)
@@ -406,10 +406,7 @@ func TestLimitIsNotNarrower(t *testing.T) {
 		}
 		wider := func(i, at int, how string, a *Analysis) {
 			compared++
-			if len(a.run.uncalled) < len(free.run.uncalled) { // as in TestLessCertainIsNotNarrower
-				skipped++
-				return
-			}
+			a.run.callAsIn(free.run)
 			if want, got := free.Type(i), a.Type(at); !within(want, got) {
 				t.Errorf("%s, %s, no more than %d places: %s is %s, and %s without the limit\n%s", name, how, most, questions[i].Expr, got, want, src)
 			}
@@ -452,20 +449,15 @@ func TestLimitIsNotNarrower(t *testing.T) {
 	if cut < 20 {
 		t.Errorf("only %d runs reached the limit", cut)
 	}
-	t.Logf("%d runs reached the limit, and %d of %d types were not compared", cut, skipped, compared)
-	if skipped > compared/10 {
-		t.Errorf("%d of %d types were not compared", skipped, compared)
-	}
+	t.Logf("%d runs reached the limit, and %d types were compared", cut, compared)
 }
 
 // TestLessCertainIsNotNarrower: a program that may do one thing more than another has no narrower type anywhere. If one
-// has, a rule is not monotone, or something is known of the one that is not true of it. A program is not compared where it may
-// call a sub that nothing in the other calls. Such a sub is analysed as if it were given anything, so that it has types at
-// all, and one that is called only with what its calls give it. The first call that may be there so makes the types in it
-// narrower, and rightly: both hold for each run. As it is the count of such subs that tells, a program where one sub is no
-// longer called and another one now is compared, and would be reported.
+// has, a rule is not monotone, or something is known of the one that is not true of it. A sub that nothing calls is analysed
+// as if it were given anything, so that it has types at all, and one that is called only with what its calls give it. The
+// first call that may be there so makes the types in it narrower, and rightly. callAsIn has it called with anything too.
 func TestLessCertainIsNotNarrower(t *testing.T) {
-	made, skipped := 0, 0
+	made := 0
 	try := func(name, src string, questions []Question) {
 		s, err := source.Parse("program.pl", []byte(src), cache.LoadINC([]byte(src), perl542), nil)
 		if err != nil {
@@ -491,10 +483,7 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 			if !maps.EqualFunc(a.run.twice, b.run.twice, func(x, y []span) bool { return len(x) == len(y) }) {
 				continue // where a test splits a statement that changes a variable twice, the order of the changes is known
 			}
-			if len(b.run.uncalled) < len(a.run.uncalled) {
-				skipped++
-				continue
-			}
+			b.run.callAsIn(a.run)
 			for k, q := range questions {
 				if !within(a.Type(k), b.Type(k)) {
 					t.Errorf("%s: line %d, %s made %s: %s was %s and is %s\n%s", name, 1+strings.Count(src[:c.start], "\n"), was, now, q.Expr, a.Type(k), b.Type(k), src)
@@ -510,10 +499,7 @@ func TestLessCertainIsNotNarrower(t *testing.T) {
 		src := randomProgram(rand.New(rand.NewSource(seed)))
 		try(fmt.Sprintf("seed %d", seed), src, probesOf(src))
 	}
-	t.Logf("%d programs were made, and %d of them not compared", made, skipped)
-	if skipped > made/20 {
-		t.Errorf("%d of %d programs were not compared", skipped, made)
-	}
+	t.Logf("%d programs were made", made)
 	if made < 1000 {
 		t.Errorf("only %d programs were made", made)
 	}
@@ -564,6 +550,16 @@ func lessCertain(n cst.SPPFNode, src string) (out []change) {
 		out = append(out, lessCertain(n.Child(0, i), src)...)
 	}
 	return out
+}
+
+// callAsIn calls with anything each sub that nothing calls in o. In r something may call it, with less than anything.
+func (r *run) callAsIn(o *run) {
+	for b := range o.uncalled {
+		if !r.uncalled[b] {
+			r.callWithAnything(b)
+		}
+	}
+	r.empty()
 }
 
 // askAll has every fact worked out that there may be.

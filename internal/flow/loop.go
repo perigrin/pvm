@@ -164,12 +164,16 @@ func (r *run) callUnused() bool {
 		}
 	}
 	for _, b := range unused {
-		r.uncalled[b] = true
-		r.give(question{argsFact, b, 0}, anyList)
-		r.give(question{givenFact, b, 0}, one(ScalarRef))
-		r.give(question{wantedFact, b, 0}, one(Boolean|Undef))
+		r.callWithAnything(b)
 	}
 	return len(unused) > 0
+}
+
+func (r *run) callWithAnything(b int32) {
+	r.uncalled[b] = true
+	r.give(question{argsFact, b, 0}, anyList)
+	r.give(question{givenFact, b, 0}, one(ScalarRef))
+	r.give(question{wantedFact, b, 0}, one(Boolean|Undef))
 }
 
 // start works f out if nobody has, or leaves it for later where the order is shuffled.

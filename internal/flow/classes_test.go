@@ -103,6 +103,33 @@ func TestOverloads(t *testing.T) {
 	})
 }
 
+// TestOverloadsByAWorkedOutName: a sub that is written to a glob by a name that is worked out may be any overload that perl
+// has, and none by the name of another builtin.
+func TestOverloadsByAWorkedOutName(t *testing.T) {
+	const number = "Undef | Num | Inf | NaN | ArrayRef"
+	tests := map[string]string{}
+	for _, c := range []struct{ key, gives, code, is string }{
+		{"abs", "[7]", "abs $o", number + " | Blessed[Ref[Array]]"},
+		{"int", "[7]", "int $o", "Undef | Int | Inf | NaN | ArrayRef"},
+		{"sqrt", "[7]", "sqrt $o", number},
+		{"sin", "[7]", "sin $o", number},
+		{"cos", "[7]", "cos $o", number},
+		{"exp", "[7]", "exp $o", number},
+		{"log", "[7]", "log $o", number},
+		{"atan2", "[7]", "atan2 $o, 1", number},
+		{"<>", "[7]", "scalar <$o>", "Scalar"},
+		{"-X", "[7]", "-e $o", "Undef | Str | False | DualVar | Glob | ArrayRef"},
+		{"qr", "qr/(b)/", "'ab' =~ $o; $1", "Undef | Str"}, // what it writes to $z shows that it ran, and so for bool
+		{"bool", "0", "$o ? 1 : 2", "Undef | Int"},
+		{"ref", "[7]", "ref $o", "Str"},
+		{"length", "[7]", "length $o", "Undef | Int"},
+	} {
+		tests[c.key] = "no strict 'refs'; no warnings;\npackage P { use overload '+' => sub { 1 }; sub new { bless [], shift } }\n" +
+			"my $z = 1; my $n = 'P::(' . '" + c.key + "'; *$n = sub { $z = {}; " + c.gives + " };\nmy $o = P->new;\nmy $x = eval { " + c.code + " };\n#: $x  " + c.is + "\n#: $z  Int | HashRef"
+	}
+	holds(t, tests)
+}
+
 func TestWhatIsFound(t *testing.T) {
 	holds(t, map[string]string{
 		"an import and what UNIVERSAL has by its full name":          "package A; my $z = 1.5; sub import { my $c = shift; $c->SUPER::import(@_); $z = $c; } package main; A->import(\"a\");\nmy $i = A->UNIVERSAL::isa(\"A\"); my $j = A->UNIVERSAL::can(\"import\"); my $k = eval { A->UNIVERSAL::VERSION }; my $l = A->UNIVERSAL::DOES(\"A\");\n#: $z  Str\n#: $i  True | False\n#: $j  CodeRef\n#: $k  Scalar\n#: $l  True | False",
