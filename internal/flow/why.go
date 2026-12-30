@@ -30,6 +30,7 @@ type cause struct {
 	reason
 	start, end int
 	v          varID // that has it from the start
+	empty      bool  // whether that declares the array or hash, whose element is not there yet
 }
 
 // position is one of what a fact says: the value itself, or of a list what is at that index, or at maxPositions its
@@ -413,6 +414,26 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 	return false
 }
 
+// isThere is whether operation at runs only where `exists` found the element that o is.
+func (r *run) isThere(o Operand, at OpID) bool {
+	cell := func(o Operand) varID {
+		if o.kind != resultOf || r.ops[o.op].Kind != opPlace {
+			return 0
+		}
+		return r.ops[o.op].cell
+	}
+	for b := r.ops[at].block; len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
+		e := r.blocks[b].preds[0]
+		if e.test == none || e.arm != 0 || r.ops[e.test].Kind != opTest {
+			continue
+		}
+		if x := r.ops[e.test].Args[0]; x.kind == resultOf && r.ops[x.op].Name == "exists" && cell(o) != 0 && cell(r.ops[x.op].Args[0]) == cell(o) {
+			return true
+		}
+	}
+	return false
+}
+
 // findGivers notes who gives to each fact, which its own answer does not say.
 func (r *run) findGivers() {
 	r.givers = map[factID][]factID{}
@@ -582,7 +603,7 @@ func (r *run) made(f factID, p position) cause {
 		case op.Kind == opTook && x.group > 0:
 			c.reason = ofGroup(op.Type, undef)
 		case op.Kind == opDeclare:
-			c.reason = written
+			c.reason, c.empty = written, x.base != 0
 		case undef && x.base != 0 && (x.kind == '[' || x.kind == '{') && !r.leads(q.v, op.block, id+1).has(0):
 			c.reason = absent
 		}

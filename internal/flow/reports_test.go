@@ -228,6 +228,13 @@ func TestReports(t *testing.T) {
 		{`my $c = @ARGV; my $x; $x = 1 if $c; my $y = $x + 1;`, `info $x: left operand of "+": expected Num, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{`my $r = [1, undef, 'a']; my ($p, $q, $n) = @$r; my $x = "$n";`, "", plain}, // which element it is, is not told apart
 		{`my @r = (undef, 2); my $i = 1 + @ARGV; my $x = "$r[$i]";`, "", plain},
+		{`use strict; my (%h, @x); push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} if exists $h{a};`, ``, plain},
+		{`use strict; my (%h, @x); $h{a} = undef; push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} if exists $h{a};`,
+			`info {$h{a}}: Can't use an undefined value as an ARRAY reference; line 1 gives the undef, on one path of several`, plain},
+		{`use strict; my (%h, @x); push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} if exists $h{b};`,
+			`info {$h{a}}: Can't use an undefined value as an ARRAY reference; line 1 gives the undef, on one path of several`, plain},
+		{`use strict; my (%h, @x); push @{$h{$ARGV[0]}}, 1 if @ARGV; push @x, @{$h{a}} unless exists $h{a};`,
+			`info {$h{a}}: Can't use an undefined value as an ARRAY reference; line 1 gives the undef, on one path of several`, plain},
 		{`my $h = {a => undef}; $h->{a} = 1 if @ARGV; my $x = "$h->{a}";`, `info $h->{a}: part of a string: expected Str, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, "", plain}, // a match that ran before says which group it has, mostly
 		{`"abc" =~ /(b)|(d)/ or die; my $x = "$2";`, `info $2: part of a string: expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, Options{WarnPossibleUndef: true}},

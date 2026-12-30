@@ -538,7 +538,11 @@ func (a *Analysis) report(o Options, all []finding) {
 		worth := asked || m == Undef && !f.open && f.got&Scalar != Scalar // to be said if one line gives it
 		for _, x := range all {
 			if worth && x.got&m != 0 {
-				from = append(from, r.why(x.Operand, x.at, x.got&m, !asked)...)
+				why := r.why(x.Operand, x.at, x.got&m, !asked)
+				if m == Undef && r.isThere(x.Operand, x.at) {
+					why = slices.DeleteFunc(why, func(c cause) bool { return c.empty })
+				}
+				from = append(from, why...)
 			}
 		}
 		if m == unsure && f.got&^dirty == 0 && !f.open {
