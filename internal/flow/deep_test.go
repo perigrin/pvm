@@ -4,6 +4,8 @@
 package flow
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -156,5 +158,24 @@ func repeated(t *testing.T, src string, n int) string {
 		}
 		cut := strings.LastIndex(part, "|") // `||` may stand before it
 		out.WriteString(strings.Repeat(part[:cut], n) + inner + strings.Repeat(part[cut+1:], n))
+	}
+}
+
+// TestModuleReadOnce: a module is read once for a file, and not for each call of its subs.
+func TestModuleReadOnce(t *testing.T) {
+	dir := t.TempDir()
+	module := "package Mod;\nuse Exporter 'import'; our @EXPORT = 'f';\nsub f { 1 }\n" + strings.Repeat("BEGIN { $x .= 'a' }\n", 300) + "1;\n"
+	if err := os.WriteFile(filepath.Join(dir, "Mod.pm"), []byte(module), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	work := func(calls int) (asked int) {
+		o := Options{Stop: func() error { asked++; return nil }}
+		if _, err := o.Analyze("a.pl", []byte("use Mod;\n"+strings.Repeat("f();\n", calls)), load.NewModuleCache(), load.INC{Include: []string{dir}}); err != nil {
+			t.Fatal(err)
+		}
+		return asked
+	}
+	if one, many := work(1), work(100); many > one*3/2 {
+		t.Errorf("asked %d times for one call, %d for a hundred", one, many)
 	}
 }

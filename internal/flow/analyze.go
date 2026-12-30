@@ -86,13 +86,17 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	if a.SPPF, err = source.Parse(path, src, a.Loaded, h.asked); err != nil {
 		return nil, err
 	}
+	known := map[string]*load.Facts{} // cache reads a module again each time
 	facts := func(module string) *load.Facts {
-		if f, _, err := cache.FactsUntil(module, inc, h.asked); err != nil {
-			panic(h)
-		} else if f != nil {
+		if f := known[module]; f != nil {
 			return f
 		}
-		return &load.Facts{}
+		f, _, err := cache.FactsUntil(module, inc, h.asked)
+		if err != nil {
+			panic(h)
+		}
+		known[module] = cmp.Or(f, &load.Facts{})
+		return known[module]
 	}
 	c := compile(a.SPPF.Root(), src, a.Loaded, facts, h)
 	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()
