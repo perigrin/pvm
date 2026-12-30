@@ -50,6 +50,7 @@ type Analysis struct {
 
 	names    *compiler           // what each name in it means
 	demands  map[bodyID][]demand // what each sub asks of its parameters
+	methods  map[bodyID]bool     // the subs that are called as methods, with what they are called on first
 	reported map[said][]blockID  // the faults that were reported, each with the blocks that it was reported in
 	settled  map[node]int
 	run      *run
@@ -104,6 +105,7 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.settle()
 	a.judge(o)
 	a.arities()
+	a.lacking()
 	a.counts()
 	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil

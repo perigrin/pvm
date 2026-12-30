@@ -40,6 +40,48 @@ func (a *Analysis) arities() {
 	})
 }
 
+// lacking reports the calls of a method that the class of what it is called on, or one of its classes, does not have.
+func (a *Analysis) lacking() {
+	r := a.run
+	tested := map[[2]int]bool{}
+	for i := range r.ops {
+		if op := &r.ops[i]; op.Kind == opTest && op.finds() != "" {
+			tested[[2]int{op.Start, op.End}] = true
+		}
+	}
+	a.agreed(source.CodeTypeMismatch, func(id OpID, op *Op, say func(start, end int, how source.Severity, text string)) {
+		name := op.finds()
+		if name == "" || strings.Contains(name, "::") || op.Kind == opCall && tested[[2]int{op.Start, op.End}] {
+			return
+		}
+		on := r.arg(op, id, 0)
+		of, any := r.classesOf(on)
+		if any {
+			return
+		}
+		without, all := "", on.Members&^asNames&callable == 0
+		for i := range of.len() {
+			c := of.at(i)
+			if c <= numbers {
+				continue
+			}
+			if some, _ := r.proven(c, proof{mayCall, name}); some {
+				all = false
+			} else if name := r.vars[c].class.name; without == "" || without == "main" {
+				without = name
+			}
+		}
+		switch {
+		case without == "", without == "main" && !all: // that a `bless` may get no class is not known
+			say(op.Start, op.End, source.Error, "")
+		case all:
+			say(op.Start, op.End, source.Error, fmt.Sprintf(textNoMethod, name, without))
+		default:
+			say(op.Start, op.End, source.Info, fmt.Sprintf(textNoMethod, name, without)+onlySome)
+		}
+	})
+}
+
 // agreed reports what each operation says of a place, where all that are of the same place say the same: a text may be
 // lowered more than once. An empty text is that there is nothing to say.
 func (a *Analysis) agreed(code string, of func(id OpID, op *Op, say func(start, end int, how source.Severity, text string))) {

@@ -243,6 +243,8 @@ type body struct {
 	byPlace bool
 	// asks is what its signature asks of a call, or nil where it has none, or one that is not known.
 	asks *signature
+	// ofClass is whether it is a method of a `class`, which perl gives its $self before its arguments.
+	ofClass bool
 	// mine stands for the class of what it is called on, while a call of it runs.
 	mine varID
 }

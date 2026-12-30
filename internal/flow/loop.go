@@ -82,6 +82,7 @@ type run struct {
 	// back is set while why goes back over the finished types, and givers is who gives to each fact, for that.
 	back   *lookBack
 	givers map[factID][]factID
+	traced map[trace]traced
 	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
 	uncalled map[int32]bool
 }

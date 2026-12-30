@@ -1,6 +1,6 @@
 types 420 of 448
 widest 40 of 705
-reports 28 of 37
+reports 33 of 37
 
 a write replaces what its own name held
 paths that meet are joined
@@ -435,6 +435,10 @@ reports: an array before other arguments moves them
 reports: a list in scalar context keeps its last value
 reports: a hash filled from a reference
 reports: a hash filled from an odd list
+reports: a method called on undef
+reports: a method called on a lookup that may find nothing
+reports: a method called on a plain reference
+reports: a method that no class has
 reports: a hash read as an array
 reports: a name read as an array
 reports: undef read as an array
@@ -447,6 +451,7 @@ reports: undef compared as a number
 reports: text compared as a number
 reports: words do not add up
 reports: an argument that the sub cannot use is an error at the call
+reports: a method that one of two classes does not have
 reports: asking whether a sub is there proves nothing
 reports: asking whether a sub is there does not end the program
 reports: a group that one arm of a pattern has may be undef, and one that is not there always is

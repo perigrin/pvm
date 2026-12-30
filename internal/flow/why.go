@@ -38,6 +38,18 @@ type position struct {
 	at   int
 }
 
+// trace is a position, and the members that are looked for there.
+type trace struct {
+	position
+	of Members
+}
+
+// traced is where these came from: causes, and what else is to be looked at. Many reports ask for the same.
+type traced struct {
+	causes []cause
+	from   []position
+}
+
 func (t Type) members(at int) Members {
 	if t.list == nil {
 		return t.Members
@@ -127,6 +139,7 @@ func (r *run) why(o Operand, at OpID, of Members) []cause {
 	defer func() { r.back, r.now, r.steps = nil, none, steps }()
 	if r.givers == nil {
 		r.findGivers()
+		r.traced = map[trace]traced{}
 	}
 
 	var out []cause
@@ -142,17 +155,23 @@ func (r *run) why(o Operand, at OpID, of Members) []cause {
 			continue
 		}
 		seen[p] = true
-		for _, f := range append([]factID{p.fact}, r.givers[p.fact]...) {
-			if c, ok := r.stops(f, p); ok {
-				out = append(out, c)
-				continue
+		x, ok := r.traced[trace{p, of}]
+		if !ok {
+			r.halt.step()
+			for _, f := range append([]factID{p.fact}, r.givers[p.fact]...) {
+				if c, ok := r.stops(f, p); ok {
+					x.causes = append(x.causes, c)
+					continue
+				}
+				from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
+				if own {
+					x.causes = append(x.causes, r.made(f, p))
+				}
+				x.from = append(x.from, from...)
 			}
-			from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
-			if own {
-				out = append(out, r.made(f, p))
-			}
-			todo = append(todo, from...)
+			r.traced[trace{p, of}] = x
 		}
+		out, todo = append(out, x.causes...), append(todo, x.from...)
 	}
 	slices.SortFunc(out, func(a, b cause) int {
 		if a.start != b.start {

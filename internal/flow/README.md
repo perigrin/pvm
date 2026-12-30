@@ -214,12 +214,13 @@ given it a value. A string that is proven to be no number is told of where a num
 known with `--warn-possible-mismatch` only, also at a call. That is the orchestrator's call of 2026-12-30, not perigrin's,
 and departs from the specification, by which a call is told without being asked: perl warns by the text, of which the type
 has no proof, and over 8,183 files all 4 such reports were false. No program in `testdata/programs.md` asks for one without
-the option. Of an undef on one path a note is made where the rest of the type is known. Nine of the 37 programs in `testdata/programs.md` that ask for a
-report do not have it. Eight are due as soon as what they need is read: method calls for `a method called on undef`, `a
-method called on a lookup that may find nothing`, `a method called on a plain reference`, `a method that no class has` and
-`a method that one of two classes does not have`, the parameters of a `class` for `a constructor given a name it does not
-know`, and overloads for `an object whose text is a reference` and `an overload that breaks its operator's contract is an
-error perl does not report`. `localtime after => gives nine values` is a gap: `CORE.tpm` says only that it is a list.
+the option. Of an undef on one path a note is made where the rest of the type is known. What a
+method is called on is no argument: what is wrong with it is said where the sub reads it, and the arguments are counted
+after it. `lacking` in `arity.go` has the calls of a method that no class of the object has, or not each. Four of the 37
+programs in `testdata/programs.md` that ask for a report do not have it. Three wait for the new reports of the plan: `a
+constructor given a name it does not know`, `an object whose text is a reference` and `an overload that breaks its
+operator's contract is an error perl does not report`. `localtime after => gives nine values` is a gap: `CORE.tpm` says
+only that it is a list.
 
 Known gaps, where perl complains, or a value goes astray, and nothing is said:
 
@@ -232,6 +233,10 @@ Known gaps, where perl complains, or a value goes astray, and nothing is said:
 - a call with a list of a length that is not known, by a signature, or such a list in a hash; and what may be an empty
   list, as a match that may fail: `ok($x =~ /re/, 'name')` (17 places in the corpora, left out on purpose);
 - a builtin that gives a list of a known length, `{ at => localtime(0) }`, as `CORE.tpm` says of it only that it is a list;
+- a call that may be of several subs, as a method of two classes: none of them is held to its arguments, nor says anything of them;
+- a method called on `""` or on a false value, by a name in a variable (`$o->$m`), or on the name of a class that is not in the file;
+- a `method` of a `class` that is given another number of arguments is told in the words of perl 5.42, which does not count
+  the object. perl 5.44 does: "got 1; expected 2" for "got 0; expected 1";
 - `$_` that no `for`, `map` or `grep` gives its value, as in `while (<STDIN>) { f($_) }`: it has any value, even right after
   the write, and so nothing is said of it (`internal/infer` says nothing there either);
 - an operator after a bare name that nothing declares, `is +$x`: perl may read an argument there.

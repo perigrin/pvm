@@ -1009,7 +1009,7 @@ var (
 	readers = strings.Split("X + 1;2 - X;X * 2;X / 2;X % 3;X ** 2;-X;X . 'a';'a' . X;\"a X\";X x 2;'' x X;X == 1;1 < X;X <=> 2;X eq 'a';'b' lt X;X cmp 'a';"+
 		"X =~ /a/;lc(X);uc X;length(X);ord(X);chr(X);abs(X);int(X);sqrt(X);substr(X, 0, 1);substr('abc', X);index(X, 'a');index('a', X);join(X, 1, 2);sprintf('%s', 1), X . '';"+
 		"sprintf('%d', X);$h{X};$a[X];X->[0];X->{a};X->();@{X};%{X};${X};scalar(@{X});my @m = X .. -9e18;my @m = @{X};my %m = %{X};hex(X);oct(X);ucfirst(X);quotemeta(X);"+
-		"reverse(X) . '';X ? 1 : 2;!X;defined(X);ref(X);X // 1;X || 1;X & 1;X << 1;~X;my $y = X;X + 0;'' . X;0 + X;X . '';sin(X);pack('N', X);unpack('a', X);vec(X, 0, 1);splice(@a, X);exists &{X};defined &{X};my %y = (X, 1);my $y = {1, 2, X, 1};my %y = ($h{z} ? (1, 2) : (), X, 1);my %y = (1, X);bless([])->X", ";")
+		"reverse(X) . '';X ? 1 : 2;!X;defined(X);ref(X);X // 1;X || 1;X & 1;X << 1;~X;my $y = X;X + 0;'' . X;0 + X;X . '';sin(X);pack('N', X);unpack('a', X);vec(X, 0, 1);splice(@a, X);exists &{X};defined &{X};my %y = (X, 1);my $y = {1, 2, X, 1};my %y = ($h{z} ? (1, 2) : (), X, 1);my %y = (1, X);bless([])->X;X->foo;X->isa('A');bless([], 'A')->foo(X)", ";")
 	callForms = []string{
 		"my $x = V; R{$x};",
 		"R{V};",
@@ -1021,6 +1021,9 @@ var (
 		"sub f# { my ($p) = @_; if (ref $p) { R{$p} } 1 } f#(V);",
 		"sub f# { my ($p) = @_; $p = 1 unless $p; R{$p}; 1 } f#(V);",
 		"sub f# { my ($q, $p) = @_; R{$p}; 1 } f#(V);",
+		"{ package P#; sub new { bless {}, shift } sub m { my ($s, $p) = @_; R{$p}; 1 } } P#->new->m(V);",
+		"{ package P#; sub m { my $s = shift; my $p = shift; R{$p}; 1 } } P#->m(V);",
+		"{ package P#; sub m { my ($s) = @_; R{$s}; 1 } } P#->m; my $x = V; P#::m($x);",
 		"my @l = (1, V); my $x = $l[1]; R{$x};",
 		"sub f# { my ($q, $p) = @_; R{$p}; 1 } my @l = (1, V); f#(@l);",
 		"sub f# { my ($q, $p) = @_; R{$p}; 1 } sub g# { return (1, V) } f#(g#());",

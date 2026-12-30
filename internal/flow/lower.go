@@ -1942,6 +1942,7 @@ func (l *lowerer) signature(n node) {
 	before := 0     // the object, in what a call gives
 	b := bodyOf(n)
 	if l.isMethod(n) {
+		l.bodies[l.body].ofClass = true
 		self := l.self(n)
 		if b != (node{}) && b.Symbol() == "sigsubbody" && !empty(b.Child(0, 1)) { // perl 5.44 leaves the object in @_ there, and 5.42 does not
 			before = 1

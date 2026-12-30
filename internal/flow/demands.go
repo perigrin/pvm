@@ -31,7 +31,7 @@ type param struct {
 // calls asks, so it goes on until nothing is added.
 func (a *Analysis) findDemands() {
 	r := a.run
-	a.demands = map[bodyID][]demand{}
+	a.demands, a.methods = map[bodyID][]demand{}, map[bodyID]bool{}
 	type key struct {
 		param
 		at   OpID
@@ -99,6 +99,7 @@ func (a *Analysis) findDemands() {
 			if b == none {
 				return
 			}
+			a.methods[b] = a.methods[b] || op.method && !r.bodies[b].ofClass
 			for _, d := range a.demands[b] {
 				if d.at < len(args) && !slices.ContainsFunc(args[:d.at], func(o Operand) bool { return r.typeOf(o, id).list != nil }) {
 					d.want.Operand = args[d.at]
@@ -141,10 +142,10 @@ func (a *Analysis) around(op *Op, w want) string {
 }
 
 // atCalls is whether w, of operation id, is said at the calls of the sub instead: the operand is a parameter as it was
-// given, and all that calls the sub is known.
+// given, and all that calls the sub is known. What a method is called on is no argument there.
 func (a *Analysis) atCalls(w want, id OpID) bool {
 	p, _, ok := a.run.param(w.Operand, id)
-	return ok && a.run.called(p.body)
+	return ok && a.run.called(p.body) && !(p.at == 0 && a.methods[p.body])
 }
 
 // ownSub is the one sub of the file that op calls, and with what, or none.
@@ -164,14 +165,25 @@ func (r *run) ownSub(id OpID, op *Op) (b bodyID, args []Operand) {
 	if op.code == 0 && op.Index == 1 {
 		args = args[1:]
 	}
+	if r.bodies[bodies[0]].ofClass {
+		if len(args) == 0 || r.typeOf(args[0], id).list != nil {
+			return none, nil
+		}
+		args = args[1:]
+	}
 	return bodies[0], args
+}
+
+// numberOf is what argument i of op, a call of b, is called: an object that a method is called on is none.
+func (r *run) numberOf(b bodyID, op *Op, i int) int {
+	return i + 1 - btoi(op.method && !r.bodies[b].ofClass)
 }
 
 // nameOf is what op, a call of b, calls it.
 func (a *Analysis) nameOf(b bodyID, op *Op) string {
 	switch {
 	case op.Name != "":
-		return op.Name
+		return strings.TrimPrefix(op.Name, "->")
 	case op.code == 0 && op.Index == 1: // it is in a variable
 		return string(a.names.src[op.Args[0].start:op.Args[0].end])
 	}
@@ -188,11 +200,14 @@ func (a *Analysis) ofCall(id OpID, op *Op) (out []finding) {
 	}
 	name := a.nameOf(b, op)
 	for _, d := range a.demands[b] {
+		if d.at == 0 && a.methods[b] {
+			continue
+		}
 		w, at := d.want, d.at
 		w.may |= (everything &^ d.sees) &^ (w.fits | w.lost)
 		w.fits |= w.may &^ d.want.may
 		w.lost &= d.sees
-		if w.says = ownArgument(name, d.at, d); w.of == types.Unknown {
+		if w.says = ownArgument(name, r.numberOf(b, op, d.at), d); w.of == types.Unknown {
 			w.of = refTypes[d.says.kind]
 		}
 		var f finding

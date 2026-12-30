@@ -136,8 +136,13 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 	case opTest:
 		if op.Name == "&" {
 			return []want{a.wantOfCode(op)}
+		} else if name := op.finds(); name != "" {
+			return []want{wantOfMethod(op.Args[0], name)}
 		}
 	case opCall:
+		if name := op.finds(); name != "" {
+			out = append(out, wantOfMethod(op.Args[0], name))
+		}
 		if op.asCode && op.code == 0 && op.Index == 1 {
 			out = append(out, a.wantOfCode(op))
 		}
@@ -169,6 +174,21 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 		}
 	}
 	return out
+}
+
+// finds is the name of the method that perl looks for in op, a call of it or the test before that, or nothing.
+func (op *Op) finds() string {
+	if op.Kind == opTest && op.proves.how == mayCall {
+		return op.proves.name
+	} else if op.Kind == opCall && op.method && op.Index == 0 && op.Name != "->DESTROY" { // which perl calls itself, where there is one
+		return strings.TrimPrefix(op.Name, "->")
+	}
+	return ""
+}
+
+// wantOfMethod is what a call of the method name asks of what it is called on, o.
+func wantOfMethod(o Operand, name string) want {
+	return want{Operand: o, of: types.BlessedRef, fits: callable | False | emptyLeaf, may: refLeaf, says: calledOn(name[strings.LastIndex(name, ":")+1:])}
 }
 
 // wantOfCode is what op, a call of what is in its first operand, or the test before it, asks of that.
@@ -235,7 +255,9 @@ func (a *Analysis) wantsOfPlace(op *Op) (out []want) {
 		w, _ := takes(t)
 		w.Operand, w.says = o, says
 		if op.elem == '[' { // perl warns of a reference as an index, and of no other number
-			w.lost = 0
+			if w.lost = 0; a.names.quietAt(op.Start).misc {
+				w.fits |= Ref
+			}
 		}
 		out = append(out, w)
 	}
@@ -467,8 +489,9 @@ func (a *Analysis) report(o Options, all []finding) {
 			asked = o.WarnPossibleUndef
 		}
 		var from []cause
+		worth := asked || m == Undef && !f.open && f.got&Scalar != Scalar // to be said if one line gives it
 		for _, x := range all {
-			if x.got&m != 0 {
+			if worth && x.got&m != 0 {
 				from = append(from, r.why(x.Operand, x.at, x.got&m)...)
 			}
 		}
@@ -476,7 +499,7 @@ func (a *Analysis) report(o Options, all []finding) {
 			a.say(f, m, 0, "")
 			return
 		}
-		if m == refused&^Undef { // what gives both what fits and what does not only leaves open which
+		if worth && m == refused&^Undef { // what gives both what fits and what does not only leaves open which
 			for _, x := range all {
 				open := r.why(x.Operand, x.at, x.got&x.fits)
 				from = slices.DeleteFunc(from, func(c cause) bool { return slices.Contains(open, c) })
@@ -485,7 +508,7 @@ func (a *Analysis) report(o Options, all []finding) {
 		if m == Undef && f.handle && (!asked || f.of&types.Str == 0) {
 			continue
 		}
-		if i := slices.IndexFunc(from, func(c cause) bool { return c.reason == written && c.end > 0 }); i >= 0 && (asked || m == Undef && !f.open && f.got&Scalar != Scalar) {
+		if i := slices.IndexFunc(from, func(c cause) bool { return c.reason == written && c.end > 0 }); i >= 0 {
 			a.say(f, m, 1+from[i].start, a.guard(f, m))
 			return
 		}

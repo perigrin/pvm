@@ -25,6 +25,12 @@ type wording struct {
 	number bool
 	own    bool   // it is of a call to a sub of the file
 	tail   string // what follows
+	method string // that is called on it
+}
+
+// calledOn is of what the method name is called on.
+func calledOn(name string) wording {
+	return wording{code: source.CodeTypeMismatch, dies: true, perls: true, method: name}
 }
 
 func sideOf(side, op string) wording {
@@ -68,10 +74,10 @@ func readText(says wording, source string) string {
 	return fmt.Sprintf("reads it with %q", source)
 }
 
-// ownArgument is of argument i of a call to a sub of the file, which read says something of.
-func ownArgument(name string, i int, read demand) wording {
+// ownArgument is of argument n of a call to a sub of the file, which read says something of.
+func ownArgument(name string, n int, read demand) wording {
 	w := wording{code: source.CodeCoercionMismatch, own: true, dies: read.says.dies, number: read.says.number, undef: read.says.undef,
-		head: fmt.Sprintf("call to %s: argument %d", name, i+1)}
+		head: fmt.Sprintf("call to %s: argument %d", name, n)}
 	w.tail = fmt.Sprintf("; line %d %s", read.line, read.how)
 	return w
 }
@@ -115,6 +121,13 @@ func (t wording) message(f finding, bad Members) string {
 			return t.head + " is missing" + t.tail
 		}
 		return t.head + verb + f.of.String() + ", got " + typeName(f.got) + t.tail
+	}
+	if t.method != "" {
+		on := "unblessed reference: this is " + aType(f.got)
+		if bad&Undef != 0 {
+			on = "an undefined value"
+		}
+		return fmt.Sprintf("Can't call method %q on %s", t.method, on)
 	}
 	name := perlsNames[t.kind]
 	if t.kind == CodeRef && bad&(Undef|Str|Boolean|DualVar) != 0 {
@@ -171,5 +184,6 @@ const (
 	textNoValue    = "the value of %q is an empty list here: the next key becomes its value"
 	textArguments  = "argument %d of %s is %d values here: the arguments after it move"
 	textNoArgument = "argument %d of %s is an empty list here: the arguments after it move"
+	textNoMethod   = "Can't locate object method %q via package %q"
 	textLast       = "this keeps the last of %d values"
 )

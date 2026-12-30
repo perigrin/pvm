@@ -124,9 +124,9 @@ func (a *Analysis) passes(id OpID, op *Op, last map[bodyID]int, say func(start, 
 		text := ""
 		switch n, m := r.number(o, id); {
 		case n == 0 && m == 0:
-			text = fmt.Sprintf(textNoArgument, i+1, a.nameOf(b, op))
+			text = fmt.Sprintf(textNoArgument, r.numberOf(b, op, i), a.nameOf(b, op))
 		case n == m && n > 1 && r.itemsOf(o) != n: // else they are written out here
-			text = fmt.Sprintf(textArguments, i+1, a.nameOf(b, op), n)
+			text = fmt.Sprintf(textArguments, r.numberOf(b, op, i), a.nameOf(b, op), n)
 		}
 		say(o.start, o.end, source.Warning, text)
 	}
