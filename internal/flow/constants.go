@@ -400,7 +400,7 @@ func (l *lowerer) fix(name string, c *constant, mine int) {
 		}
 	}
 	name = l.full(name)
-	if _, ok := l.fixed[name]; ok || l.computed || l.bodied[name[strings.LastIndex(name, ":")+1:]] != mine {
+	if _, ok := l.fixed[name]; ok || l.early.has(name) || l.bodied[name[strings.LastIndex(name, ":")+1:]] != mine {
 		c = nil
 	}
 	l.fixed[name] = c

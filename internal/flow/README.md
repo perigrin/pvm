@@ -338,7 +338,7 @@ that each program with a class had any value everywhere. The counts of programs 
 elements of elements and for objects. So the frame has only the helpers and classes that a program uses, and the test prints
 how many types are not the widest. A part that binds a variable or proves something of it has to read it too
 (`W`), or nothing shows that it is wrong. A part that dies on its way shows nothing either: some did for want of a feature or
-of a helper's full name. `TestEachPart` runs each alone until perl gets to its end once, and needs the same `PVM_FLOW_PERL`.
+of a helper's full name. `TestEachPart` runs each alone until perl has got to its end and to each probe in it, and needs the same `PVM_FLOW_PERL`.
 Two rules are held by programs of their own only, as random ones do not notice when they are broken: that `next::method`
 goes on past a class which is not in the order of the object, and what a variable has that one statement writes twice. `TestCallsAgainstPerl` does the same for each builtin, as it succeeds and as it
 fails, and `TestOperatorsAgainstPerl` for each operator with each two of the literals.
@@ -386,12 +386,16 @@ These are lowered, and have a wide type:
 - a method of a class that is not in the file, or that a package which the file loads (or one inside that) may add to, and
   a method that no class of the file has, on an object or a name whose class is not known: code that is not known, which
   gives any value. That a call dies for want of a method is said only of a class that is known, with all over it;
-- `can` with the full name of a sub (`A->can("B::m")`): a CodeRef or undef, and it says nothing of the object;
+- `can` with the full name of a sub (`A->can("B::m")`, or `"B'm"`): a CodeRef or undef, and it says nothing of the object;
 - where the file calls `overload->import` in any form, each class may have any overload;
-- where a `BEGIN` block, or a sub that it may call, calls a method by a name that is worked out (`M->$m`), or assigns to a
-  glob by one, that may bring a sub in the place of any builtin that gives way to one; and after such a glob, a class that
-  is named by a bare word (`F->new`) may be a call of a sub with that name. In a file with a `tie` or a `use overload`, a
-  `BEGIN` block may call any sub (`early` in `lower.go`);
+- in a file with a `BEGIN` block, a sub may stand in the place of any builtin that gives way to one, and of any constant
+  sub, if the file anywhere writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
+  if it calls a method by such a name (`M->$m`), asks `can` for one, or names an `import`. A glob with its name in the text
+  (`*main::time`, `*{"main::time"}`) opens that one name. Which sub `BEGIN` calls, and how, is not asked: there are too many
+  ways to come to code. A glob that is only read (`${*$fh}{x}`, `*$fh{IO}`) is none of these. After a glob by a worked-out
+  name, a class that is named by a bare word (`F->new`) may be a call of a sub with that name;
+- an `open` for writing to what may be a reference, and a `warn` where the file opens or replaces STDERR, write any
+  variable that a reference leads to;
 - what a bless makes of a reference is seen by the name that it is given, and by others only beside what they had: "a class
   may have a number for a name" and "a bless into a class that is not known";
 - a call that writes one element of what it is given writes each one of the same key: "an element is narrowed until a sub
@@ -466,7 +470,15 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   holds of a sub of the file that a module puts another in the place of. What the file itself does to the name is seen;
 - a builtin is taken for perl's own where code that runs as the file is compiled, but in no `BEGIN` block, puts a sub in its
   place by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`, or in a
-  handler of attributes (`MODIFY_CODE_ATTRIBUTES`);
+  handler of attributes (`MODIFY_CODE_ATTRIBUTES`). To count each `use` whose arguments may call a sub of the file as a
+  `BEGIN` block made some 3,650 more operations of perl's library the widest type;
+- nor is it seen where the reference to the glob comes from a module (`my $r = Symbol::qualify_to_ref('time', 'main');
+  $$r = sub {...}`), or where the entry of a package is given a glob that has an import
+  (`BEGIN { $main::{time} = *Z::foo }`): to look for each use of such an entry cost some 370 operations;
+- a sub of the file that is replaced through another name for its glob, as in `$_ = sub { [] } for *main::c;`, in a `map`, or
+  by `$_[0]` in a sub that is given `*main::c`, keeps its own body. To take each glob that is used as a value for one that
+  is written loses what `my $g = *f; $g->()` gives;
+- a warning that perl gives of itself, as of `1 + undef`, is not seen to write to the variable that STDERR was opened to;
 - `$p += 1` where `$p` is a sub that was blessed, with a `nomethod` that writes to `$_[0]`: perl copies the object by it
   first, and what that writes is not seen;
 - a constant that a module of the file redefines as it is loaded keeps the value that the file gives it;

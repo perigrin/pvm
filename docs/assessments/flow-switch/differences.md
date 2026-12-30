@@ -588,3 +588,18 @@ Found when the errors over perl's own files and PerlOnJava's tests were read by 
 - **True:** `ok(defined $str || $str eq '', ...)`, in PerlOnJava's `dereference_syntax.t`, line 143. The right side runs only
   where `$str` is undef, and perl warns there each time: `Use of uninitialized value $str in string eq`. The value never
   is undef in that test, so nobody sees it.
+
+## 14. A sub that `BEGIN` may put in the place of a builtin or a constant
+
+`infer` does not look for this. `flow` takes a builtin, and a constant sub of the file, for a call of unknown code where the
+file has a `BEGIN` block and writes a glob by a name that is worked out, anywhere in it. It does not ask whether the block
+gets to that code. Counted over 1,454 files of perl's library, with 570,647 operations that have a type:
+
+| rule | operations that became the widest type | files |
+|---|---|---|
+| for the builtins alone, by the few spellings of a glob that were known before | 725 | 9 |
+| as it is: every spelling, a glob by its plain name, the constant subs and an `import` in any form | 1,270, and 39 fewer in 2 files | 32 |
+
+The globs by their plain names are 8 of these. `Pod/Simple.pm` has the most, 203, then `ExtUtils/MakeMaker.pm`, 179, and
+`Pod/Simple/Search.pm`, 152. In the seven files that were read for this, the `BEGIN` block does not get to the glob, so the
+types lost there could come back with a rule that follows what the block calls.
