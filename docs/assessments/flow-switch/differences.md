@@ -359,7 +359,14 @@ In no file of the corpora, as spelled so.
 
 ## 13. A value that does not fit what reads it
 
-The texts are perigrin's to decide, so none of this is final. Compared over the 1,508 files of the unit corpus, without
+Two rules say how much each weighs:
+
+- **perigrin's ruling** (2026-12-29): what perl runs but warns about is an error, as `1 + undef` is today. A string that
+  is no number stays a warning.
+- **The orchestrator's call**, shown to perigrin on 2026-12-29 and not objected to, but no ruling: where perl dies, the
+  report has perl's own words and is an error; what perl runs without a word is a warning.
+
+Compared over the 1,508 files of the unit corpus, without
 an option: `infer` has 353 such reports and `flow` 378; 326 are the same in place, severity and text, 27 are lost and 52
 are new. Every program below was run by perl 5.42.0 and 5.44.0 with `-w`, and both say the same.
 

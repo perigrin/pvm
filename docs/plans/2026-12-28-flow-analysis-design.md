@@ -67,8 +67,9 @@ These are the orchestrator's calls.
 | possible, and the value was declared, read from outside, absent, computed, brought back after a test, or past the eighth position | nothing, unless `--warn-possible-undef` or `--warn-possible-mismatch` asks |
 | possible, and the value comes from code that cannot be read | nothing |
 | a value is lost and perl is silent | what `CodeLossyCoercion` gets today |
-| a list has the wrong number of values | certain: an error; possible: a note, also where a declaration gives the list |
+| a list has the wrong number of values | certain: an error where perl warns, as for a hash given an odd number of values, and a warning where perl says nothing; possible: a note, also where a declaration gives the list |
 
+- **How new reports are said** is the orchestrator's call, shown to perigrin on 2026-12-29, and no ruling: where perl dies, the report is an error in perl's own words; where perl runs the program without a word, as when a list puts three values under one key, it is a warning. That what perl warns about is an error is perigrin's ruling (2026-12-29: "It's an error").
 - **Rulings on what is an error stand.** An error needs perl's reason named, and everything it rests on read. An unread import still makes a note of what it may supply.
 - **Not now:** what can never happen, as a test that always goes one way or a key that nothing writes. It gets an issue after the switch.
 
