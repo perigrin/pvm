@@ -102,6 +102,34 @@ func TestManyClasses(t *testing.T) {
 	}
 }
 
+// TestDemandsOfManySubs: what the subs ask of their parameters is found with work that grows with the program, however
+// long the way from a call to the read is, or the way through a sub.
+func TestDemandsOfManySubs(t *testing.T) {
+	for name, src := range map[string]string{
+		"a chain of subs":        "«sub f# { my $x = shift; g($x) } »sub g { my $x = shift; $x + 1 } f0(1);",
+		"a sub of many branches": "sub f { my ($x, $y) = @_; my $r = 0; if ($x eq 'k') { $r = $y } «elsif ($x eq 'k#') { $r = $y + # } »$r } f('a', 1);",
+	} {
+		t.Run(name, func(t *testing.T) {
+			walked := func(n int) int {
+				program := repeated(t, src, n)
+				if name == "a chain of subs" { // each calls the next
+					for i := range n - 1 {
+						program = strings.Replace(program, "g($x)", "f"+strconv.Itoa(i+1)+"($x)", 1)
+					}
+				}
+				a, err := Analyze("program.pl", []byte(program), cache, load.INC{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return a.run.walked
+			}
+			if one, two := walked(100), walked(200); one < 100 || two > 5*one/2 {
+				t.Errorf("%d for 100 and %d for 200", one, two)
+			}
+		})
+	}
+}
+
 // repeated is src with what it repeats standing there n times.
 func repeated(t *testing.T, src string, n int) string {
 	var out strings.Builder

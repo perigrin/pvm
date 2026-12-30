@@ -54,6 +54,7 @@ func (a *Analysis) findDemands() {
 		copies[p] = append(copies[p], OpID(i))
 	}
 	add := func(id OpID, d demand) bool {
+		r.walked++
 		w := d.want
 		p, from, ok := r.param(w.Operand, id)
 		if !ok || seen[key{p, id, w.says}] {
@@ -366,7 +367,9 @@ func (r *run) comesTo(from OpID, start blockID, at []OpID, forSome bool) (some, 
 		if stop = stop && end >= first; !stop {
 			end = r.blocks[x].end
 		}
+		r.walked++
 		for id := first; id < end && all; id++ {
+			r.walked++
 			all = !r.mayEnd(id)
 		}
 		if stop {

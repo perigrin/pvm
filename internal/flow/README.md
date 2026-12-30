@@ -264,6 +264,9 @@ A call that ends the program behind a test of the variable is one too, `$usage->
 A builtin or a sub of a module that may end the program has `:may_exit` where it is declared, as `exec` and `pod2usage`. Only `mayEnd`
 reads it: what follows the call is reached. After one of a module that nothing says it of, the error is a known false one.
 
+`eval "require Socket"` is taken as `require Socket` is. `eval "require $m"` is not, as `$m` may hold any code: after it nothing is said of
+the variables that it can name.
+
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has
 made the array. So is one after a write by another name, `my $r = \$x; $$r = 5` or `$_ = 3 for $x`, which leaves what `$x` had

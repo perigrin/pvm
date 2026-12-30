@@ -88,6 +88,8 @@ type run struct {
 	ending   map[varID]bool
 	blocksOf [][]blockID
 	waysOn   [][]blockID
+	// walked is the work on what the subs ask of their parameters, which no limit holds: a test sees how it grows.
+	walked int
 	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
 	uncalled map[int32]bool
 }
