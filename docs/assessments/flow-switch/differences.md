@@ -567,6 +567,10 @@ Where the file assigns the variable as a whole, or has `local` or `my` of it, it
 `my $f; my $is = defined &$f;` is new too: `operand of "&": expected CodeRef, got Undef`, an error, where perl warns `Use of
 uninitialized value $f in subroutine dereference`. `infer` says nothing.
 
+So is the key of a list that fills a hash. `my $u; my %h = ($u => 1);` and `{ $u => 1 }` say `hash key expects Str, got Undef`,
+an error, where perl warns `Use of uninitialized value $u in list assignment`, or `in anonymous hash ({})`. For a reference,
+`my %h = ($r => 1)`, it is the note of `$h{$r}`, and with `--warn-lossy-coercion` only. `infer` says nothing of either.
+
 ### 13.14 No difference, for the record: two errors of today that `flow` has too
 
 Found when the errors over perl's own files and PerlOnJava's tests were read by hand.

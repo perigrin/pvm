@@ -155,6 +155,14 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 		}
 	case opPlace:
 		out = append(out, a.wantsOfPlace(op)...)
+	case opFill:
+		if a.run.fillsHash(op) {
+			return a.wantsOfKeys(op.Args[1], id)
+		}
+	case opNew:
+		if op.Name == "{" && len(op.Args) == 1 {
+			return a.wantsOfKeys(op.Args[0], id)
+		}
 	}
 	return out
 }
@@ -176,6 +184,28 @@ func (a *Analysis) wantOfCode(op *Op) want {
 		w.may |= Str | Boolean | DualVar
 	}
 	return w
+}
+
+// wantsOfKeys is what a hash asks of the keys in the list from, up to the first value of which the number is not known.
+func (a *Analysis) wantsOfKeys(from Operand, at OpID) (out []want) {
+	r := a.run
+	if from.kind != resultOf || r.ops[from.op].Kind != opList || r.ties || r.tied {
+		return nil
+	}
+	n := 0
+	for _, o := range r.ops[from.op].Args {
+		least, most := r.number(o, at)
+		if least != most {
+			break
+		}
+		if n%2 == 0 && r.typeOf(o, at).list == nil && o.kind != literal {
+			w, _ := takes(types.Str)
+			w.Operand, w.says = o, keyText
+			out = append(out, w)
+		}
+		n += most
+	}
+	return out
 }
 
 // wantsOfPlace is what op, which picks a place, asks of what it looks into and of its key.
@@ -442,7 +472,7 @@ func (a *Analysis) report(o Options, all []finding) {
 			continue
 		}
 		asked := o.WarnPossibleMismatch
-		if m == unsure && f.says.own { // by the specification a call is told without being asked
+		if m == unsure && f.says.own && f.got&DualVar == 0 { // by the specification a call is told without being asked; the text of a dualvar is no matter
 			asked = true
 		}
 		if m == Undef {

@@ -123,7 +123,7 @@ func TestReports(t *testing.T) {
 		{`my %h = (1, 2, 3); my %g = { a => 1 }; my $h = {1}; %g = bless []; my ($y, %q) = (1, 2); %h = (@ARGV, 1); %h = (undef, 1);`,
 			"error my %h = (1, 2, 3): Odd number of elements in hash assignment\nerror my %g = { a => 1 }: Reference found where even-sized list expected\n" +
 				"error {1}: Odd number of elements in anonymous hash\nerror %g = bless []: Reference found where even-sized list expected\n" +
-				"error my ($y, %q) = (1, 2): Odd number of elements in hash assignment", plain},
+				"error my ($y, %q) = (1, 2): Odd number of elements in hash assignment\nerror undef: hash key expects Str, got Undef", plain},
 		{`no warnings 'misc'; my %h = (1); { use warnings; my %g = (1); }`, `error my %g = (1): Odd number of elements in hash assignment`, plain},
 		{`sub p { my @v = (7, 'role', 8); return @v } my %u = (role => 1, name => p()); %u = (name => p(), a => 1, 1); %u = (role => p(), 1);`,
 			"warning p(): the value of \"name\" is 3 values here: the others become keys and values of their own\n" +
@@ -144,6 +144,13 @@ func TestReports(t *testing.T) {
 		{`use strict; my $f; my $i = defined &$f; my $g; $i = exists &{$g}; my $h = sub { 1 }; $i = defined &$h; $i = defined &foo; $h = "x"; $i = defined &$h;`,
 			"error $f: operand of \"&\": expected CodeRef, got Undef\nerror {$g}: operand of \"&\": expected CodeRef, got Undef", plain},
 		{`no warnings; my $f; my $i = defined &$f;`, ``, plain},
+		{`use POSIX ':math_h_c99'; sub near { my ($x, $y) = @_; $x - $y } near(M_PI, 1); near(acosh(2), 1); near(floor($ARGV[0]), 1);`, ``, plain},
+		{`use POSIX; my $x = floor(2) * 2; sub f { my ($x) = @_; $x + 1 } f(strftime('%Y', gmtime));`,
+			"warning strftime('%Y', gmtime): call to f: argument 1 expects Num, got Str; line 1 reads it with \"+\"", plain},
+		{`use Scalar::Util 'dualvar'; sub f { my ($n) = @_; $n + 1 } f(dualvar(5, "five")); f($!);`, ``, plain}, // perl converts it without a word
+		{`my ($u, $v); my $r = [1]; my %h = ($u => 1); my $x = { a => 1, $v, 2 }; %h = (@ARGV, $u => 1); %h = (a => $u); { no warnings 'uninitialized'; %h = ($u => 1) } $x = [$u, 1]; %h = ($r => 1);`,
+			"error $u: hash key expects Str, got Undef\nerror $v: hash key expects Str, got Undef", plain},
+		{`my $r = [1]; my %h = ($r => 1, b => $r);`, "warning $r: lossy coercion of ArrayRef to Str", Options{WarnLossyCoercion: true}},
 		// what is written out is meant, and so is a `scalar`
 		{`sub g { my ($x, $y) = @_; [$x, $y] } my @a = (1, 2); g(@a[0, 1], 1); g((1, 2), 3); g(qw(a b), 3); g((@a), 3);`,
 			`warning (@a): argument 1 of g is 2 values here: the arguments after it move`, plain},

@@ -176,7 +176,14 @@ what a sub of the file reads its parameters as (`findDemands`): a call is held t
 it where all its calls are known. `arity.go` has the calls that a signature refuses, and `counts.go` the lists of
 another number of values than their place takes. `texts.go` has every text of these reports. What rests on the
 undef that a package variable has from the start (`started` in `why.go`) is a note, as code that reads the file may have
-given it a value. Known gaps, where perl complains, or a value goes astray, and nothing is said:
+given it a value. Nine of the 37 programs in `testdata/programs.md` that ask for a
+report do not have it: `a method called on undef`, `a method called on a lookup that may find nothing`, `a method called on
+a plain reference`, `a method that no class has` and `a method that one of two classes does not have` need method calls,
+`a constructor given a name it does not know` the parameters of a `class`, and `an object whose text is a reference` and
+`an overload that breaks its operator's contract is an error perl does not report` overloads, which are all not read yet;
+`localtime after => gives nine values` needs the number of the values, of which `CORE.tpm` says only that it is a list.
+
+Known gaps, where perl complains, or a value goes astray, and nothing is said:
 
 - of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
   string that is no number, as `CORE.tpm` says of these only that they take a list;

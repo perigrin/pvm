@@ -1,6 +1,6 @@
 types 352 of 448
 widest 138 of 705
-reports 27 of 37
+reports 28 of 37
 
 a write replaces what its own name held
 paths that meet are joined
@@ -371,6 +371,7 @@ reports: a hash read as an array
 reports: a name read as an array
 reports: undef read as an array
 reports: too few arguments
+reports: a reference as a hash key is no longer one
 reports: a reference printed as text
 reports: adding up rows and not their values
 reports: a sub that was not called

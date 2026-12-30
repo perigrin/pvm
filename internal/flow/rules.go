@@ -1056,9 +1056,13 @@ func (r *run) declared(op *Op, args []Type) Type {
 	if t.none() && len(op.declares) == 0 {
 		return notKnown(nil, 0, op)
 	}
-	// A module says Num too of a string that reads as a number, "0 but true", and a DualVar's parts may say the same.
-	if t.values().all().Members&(numLeaf|DualVar) != 0 {
+	// A module says Num too of a string that reads as a number, "0 but true", which perl converts without a warning, and the
+	// text of a DualVar is any.
+	switch m := t.values().all().Members; {
+	case m&DualVar != 0:
 		t = t.withAll(value{Members: Str})
+	case m&numLeaf != 0:
+		t = t.withAll(value{Members: Clean})
 	}
 	return t
 }
