@@ -50,8 +50,7 @@ build_jobs = 2
 run_tests = false
 
 [config.pvx]
-isolation_level = "low"
-timeout = 600`
+isolation_level = "low"`
 
 		profilePath := filepath.Join(profilesDir, "development.profile.toml")
 		if err := os.WriteFile(profilePath, []byte(profileContent), 0644); err != nil {
@@ -187,7 +186,6 @@ build_jobs = {{.build_jobs}}
 
 [config.pvx]
 isolation_level = "{{.isolation_level}}"
-timeout = {{.timeout}}
 '''`
 
 		templatePath := filepath.Join(templatesDir, "web-app.template.toml")
@@ -209,8 +207,7 @@ template = "web-app"
 [variables]
 perl_version = "5.38.0"
 build_jobs = "6"
-isolation_level = "clean"
-timeout = "900"`
+isolation_level = "clean"`
 
 		profilePath := filepath.Join(profilesDir, "web-dev.profile.toml")
 		if err := os.WriteFile(profilePath, []byte(profileContent), 0644); err != nil {
@@ -238,9 +235,6 @@ timeout = "900"`
 		}
 		if config.PVX.IsolationLevel != "clean" {
 			t.Errorf("Expected IsolationLevel 'clean', got '%s'", config.PVX.IsolationLevel)
-		}
-		if config.PVX.Timeout != 900 {
-			t.Errorf("Expected Timeout 900, got %d", config.PVX.Timeout)
 		}
 	})
 
@@ -388,7 +382,6 @@ inherits = ["circular1"]`
 			"perl_version":    "5.38.0",
 			"build_jobs":      "4",
 			"isolation_level": "clean",
-			"timeout":         "1200",
 		}
 
 		profile, err := pm.CreateProfileFromTemplate("test-from-template", "test", "web-app", variables)

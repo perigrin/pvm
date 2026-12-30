@@ -94,7 +94,7 @@ run_tests = false
 
 [pvx]
 isolation_level = "global"
-timeout = 60
+max_memory = "128MB"
 `
 	err = os.WriteFile(systemConfigPath, []byte(systemConfig), 0644)
 	if err != nil {
@@ -111,7 +111,7 @@ run_tests = true
 
 [pvx]
 isolation_level = "local"
-# Note: timeout should inherit from system config
+# Note: max_memory should inherit from system config
 `
 	err = os.WriteFile(userConfigPath, []byte(userConfig), 0644)
 	if err != nil {
@@ -135,7 +135,7 @@ default_perl = "5.40.0"
 [pvx]
 # Note: in the current implementation, having a [pvx] section
 # means all defaults are applied, overriding user config
-timeout = 300
+max_memory = "256MB"
 `
 	err = os.WriteFile(projectConfigPath, []byte(projectConfig), 0644)
 	if err != nil {
@@ -165,9 +165,9 @@ timeout = 300
 	}
 
 	// Verify that the highest priority values are used
-	// Project config should override: default_perl = "5.40.0", timeout = 300
+	// Project config should override: default_perl = "5.40.0", max_memory = "256MB"
 	helpers.AssertStringContains(t, stdout, "5.40.0", "Project config should override default_perl")
-	helpers.AssertStringContains(t, stdout, "300", "Project config should override timeout")
+	helpers.AssertStringContains(t, stdout, "256MB", "Project config should override max_memory")
 
 	// User config should override: build_jobs = 4, run_tests = true
 	// Note: isolation_level will be "clean" because project config has [pvx] section
@@ -194,11 +194,11 @@ timeout = 300
 	}
 	helpers.AssertStringContains(t, stdout, "clean", "Project config PVX section should override with defaults")
 
-	stdout, stderr, err = env.RunPVM("config", "get", "pvx.timeout")
+	stdout, stderr, err = env.RunPVM("config", "get", "pvx.max_memory")
 	if err != nil {
 		t.Fatalf("Config get failed\nError: %v\nStdout: %s\nStderr: %s", err, stdout, stderr)
 	}
-	helpers.AssertStringContains(t, stdout, "300", "Project config should win for timeout")
+	helpers.AssertStringContains(t, stdout, "256MB", "Project config should win for max_memory")
 }
 
 // TestConfigInit tests the 'config init' command

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -1082,12 +1084,6 @@ This ensures reproducible builds similar to package-lock.json (npm) or Gemfile.l
 				// First install modules from cpanfile
 				ui.Info("Step 1/2: Installing modules from cpanfile...")
 
-				// Resolve modules to install
-				moduleNames, err := resolveModuleNames([]string{}, dev)
-				if err != nil {
-					return fmt.Errorf("failed to resolve modules: %w", err)
-				}
-
 				// Load configuration and create provider/resolver
 				cfg, err := config.LoadEffectiveConfig()
 				if err != nil {
@@ -1108,6 +1104,16 @@ This ensures reproducible builds similar to package-lock.json (npm) or Gemfile.l
 					return fmt.Errorf("failed to get Perl path: %w", err)
 				}
 
+				// Every phase and feature, as Caravan locks them
+				versions, err := pviModules.ReadCpanfile(cmd.Context(), perlPath, cpanfilePath, true, true)
+				if err != nil {
+					return fmt.Errorf("failed to read cpanfile: %w", err)
+				}
+				moduleNames := slices.Sorted(maps.Keys(versions))
+				if len(moduleNames) == 0 {
+					return generateSnapshot(cmd, projectCtx, verbose)
+				}
+
 				// Install modules
 				installer := newModuleInstaller(
 					providerResult.Provider,
@@ -1121,16 +1127,18 @@ This ensures reproducible builds similar to package-lock.json (npm) or Gemfile.l
 				)
 
 				installOptions := modules.InstallOptions{
-					PerlPath:         perlPath,
-					InstallDir:       projectCtx.LocalLibDir,
-					Force:            false,
-					RunTests:         true,
-					SkipDependencies: false,
-					Verbose:          verbose,
-					Cleanup:          true,
-					Parallel:         len(moduleNames) > 1,
-					Workers:          4,
-					Context:          cmd.Context(),
+					PerlPath:           perlPath,
+					InstallDir:         projectCtx.LocalLibDir,
+					VersionConstraints: versions,
+					Force:              false,
+					SelfContained:      true,
+					NoTest:             true, // As Caravan and Carton: one failing test would stop the whole project
+					SkipDependencies:   false,
+					Verbose:            verbose,
+					Cleanup:            true,
+					Parallel:           len(moduleNames) > 1,
+					Workers:            4,
+					Context:            cmd.Context(),
 				}
 
 				results, err := coordinator.InstallModules(cmd.Context(), moduleNames, installOptions)
@@ -1157,304 +1165,65 @@ This ensures reproducible builds similar to package-lock.json (npm) or Gemfile.l
 	cmd.Flags().BoolVar(&installOnly, "install-only", false, "Only install from snapshot, don't generate")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Enable verbose output")
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force regeneration even if snapshot is newer than cpanfile")
-	cmd.Flags().BoolVar(&dev, "dev", false, "Include development dependencies")
+	cmd.Flags().BoolVar(&dev, "dev", false, "Accepted for older scripts; development dependencies are always included")
 
 	return cmd
 }
 
-// generateSnapshot creates a cpanfile.snapshot from currently installed modules
+// generateSnapshot writes cpanfile.snapshot for the modules installed in the project
 func generateSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext, verbose bool) error {
 	ui := cli.GetUI(cmd)
-	cpanfilePath := filepath.Join(projectCtx.RootDir, "cpanfile")
-	snapshotPath := filepath.Join(projectCtx.RootDir, "cpanfile.snapshot")
-
-	// Check if cpanfile exists
-	if _, err := os.Stat(cpanfilePath); os.IsNotExist(err) {
+	manager := NewCpanfileManager(filepath.Join(projectCtx.RootDir, "cpanfile"))
+	if _, err := os.Stat(manager.Path); os.IsNotExist(err) {
 		return fmt.Errorf("cpanfile not found. Use 'pvm module add <module>' to add dependencies first")
 	}
-
-	ui.Info("Generating cpanfile.snapshot from installed modules...")
-
-	// Load configuration
-	cfg, err := config.LoadEffectiveConfig()
+	perlPath, err := perl.GetCurrentPerlPath()
 	if err != nil {
-		// Continue with no backup config if config loading fails
-		cfg = config.NewDefaultConfig()
+		return fmt.Errorf("failed to get Perl path: %w", err)
 	}
-
-	// Create cpanfile manager with backup configuration
-	logger := log.New(os.Stderr, "[PVI] ", log.LstdFlags)
-	var backupConfig *config.PMBackupConfig
-	if cfg.PM != nil && cfg.PM.Backup != nil {
-		backupConfig = cfg.PM.Backup
-	}
-
-	cpanfileManager, err := NewCpanfileManagerWithConfig(cpanfilePath, backupConfig, logger)
+	snapshot, err := manager.GenerateSnapshot(cmd.Context(), perlPath, projectCtx.LocalLibDir)
 	if err != nil {
-		// Fallback to basic manager if config fails
-		cpanfileManager = NewCpanfileManager(cpanfilePath)
+		return fmt.Errorf("no cpanfile.snapshot generated: %w\nIf an older pvm installed them, it kept no record. Delete %s and run: pvm module sync", err, projectCtx.LocalLibDir)
 	}
-
-	// Generate snapshot
-	snapshot, err := cpanfileManager.GenerateSnapshot()
-	if err != nil {
-		return fmt.Errorf("failed to generate snapshot: %w", err)
-	}
-
-	// Write snapshot
-	err = cpanfileManager.WriteSnapshot(snapshot)
-	if err != nil {
+	if err := manager.WriteSnapshot(snapshot); err != nil {
 		return fmt.Errorf("failed to write snapshot: %w", err)
 	}
-
 	ui.Success("Generated cpanfile.snapshot with %d distributions", len(snapshot.Distributions))
 	if verbose {
-		snapshotInfo := map[string]string{
-			"Snapshot saved to": snapshotPath,
-			"Perl version":      snapshot.PerlVersion,
-		}
-		ui.KeyValue(snapshotInfo)
-
-		var distList []string
-		for distName, entry := range snapshot.Distributions {
-			distInfo := fmt.Sprintf("%s (%s)", distName, entry.Pathname)
-			if verbose {
-				for module, version := range entry.Provides {
-					distInfo += fmt.Sprintf("\n    provides: %s %s", module, version)
-				}
-			}
-			distList = append(distList, distInfo)
-		}
-		ui.ListWithOptions(uipkg.ListOptions{
-			Title: "Distributions",
-			Items: distList,
-		})
+		ui.ListWithOptions(uipkg.ListOptions{Title: "Distributions", Items: slices.Sorted(maps.Keys(snapshot.Distributions))})
 	}
-
 	return nil
 }
 
-// installFromSnapshot installs exact versions from cpanfile.snapshot
-func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext, verbose bool) error {
+// installFromSnapshot installs exactly the releases cpanfile.snapshot names
+func installFromSnapshot(cmd *cobra.Command, projectCtx *project.ProjectContext, _ bool) error {
 	ui := cli.GetUI(cmd)
-	cpanfilePath := filepath.Join(projectCtx.RootDir, "cpanfile")
-	snapshotPath := filepath.Join(projectCtx.RootDir, "cpanfile.snapshot")
-
-	// Check if snapshot exists
-	if _, err := os.Stat(snapshotPath); os.IsNotExist(err) {
-		ui.Error("cpanfile.snapshot not found in project directory")
-		ui.Info("To create a snapshot from current dependencies:")
-		ui.Info("  pvm module sync")
-		ui.Info("Or if you have a cpanfile, install dependencies first:")
-		ui.Info("  pvm module install")
-		ui.Info("  pvm module sync")
-		return fmt.Errorf("cpanfile.snapshot not found")
+	manager := NewCpanfileManager(filepath.Join(projectCtx.RootDir, "cpanfile"))
+	snapshot, err := manager.ReadSnapshot()
+	if os.IsNotExist(err) {
+		return fmt.Errorf("cpanfile.snapshot not found. Make one with: pvm module sync")
 	}
-
-	ui.Info("Installing modules from cpanfile.snapshot...")
-
-	// Load configuration
-	cfg, err := config.LoadEffectiveConfig()
 	if err != nil {
-		ui.Warning("Failed to load configuration, using defaults: %v", err)
-		cfg = config.NewDefaultConfig()
-	}
-
-	// Create cpanfile manager with backup configuration
-	logger := log.New(os.Stderr, "[PVI] ", log.LstdFlags)
-	var backupConfig *config.PMBackupConfig
-	if cfg.PM != nil && cfg.PM.Backup != nil {
-		backupConfig = cfg.PM.Backup
-	}
-
-	cpanfileManager, err := NewCpanfileManagerWithConfig(cpanfilePath, backupConfig, logger)
-	if err != nil {
-		ui.Warning("Failed to create configured cpanfile manager, using basic manager: %v", err)
-		cpanfileManager = NewCpanfileManager(cpanfilePath)
-	}
-
-	// Read snapshot
-	snapshot, err := cpanfileManager.ReadSnapshot()
-	if err != nil {
-		ui.Error("Failed to read cpanfile.snapshot")
-		ui.Info("Common causes:")
-		ui.Info("  - Corrupted or malformed snapshot file")
-		ui.Info("  - Snapshot created with incompatible PVM version")
-		ui.Info("  - File permissions issue")
-		ui.Info("Try recreating the snapshot with: pvm module sync")
 		return fmt.Errorf("failed to read snapshot: %w", err)
 	}
-
-	ui.Info("Found %d distributions in snapshot", len(snapshot.Distributions))
-	if verbose {
-		snapshotInfo := map[string]string{
-			"Snapshot Perl version": snapshot.PerlVersion,
-			"Generated at":          snapshot.GeneratedAt.Format("2006-01-02 15:04:05"),
-		}
-		ui.KeyValue(snapshotInfo)
-	}
-
-	// Extract all modules with exact versions from snapshot
-	var moduleSpecs []string
-	moduleVersionMap := make(map[string]string)
-
-	// First pass: collect all modules and versions
-	for distName, entry := range snapshot.Distributions {
-		for module, version := range entry.Provides {
-			moduleSpecs = append(moduleSpecs, module)
-			moduleVersionMap[module] = version
-		}
-		if verbose {
-			ui.Info("Distribution %s provides: %v", distName, entry.Provides)
-		}
-	}
-
-	// Second pass: build dependency map for ordering
-	moduleDependencies := make(map[string][]string)
-	for _, entry := range snapshot.Distributions {
-		for module := range entry.Provides {
-			var deps []string
-			for dep := range entry.Requirements {
-				// Only include dependencies that are also in the snapshot
-				if _, exists := moduleVersionMap[dep]; exists {
-					deps = append(deps, dep)
-				}
-			}
-			moduleDependencies[module] = deps
-		}
-	}
-
-	// Sort modules in dependency order (simple topological sort)
-	orderedModules := topologicalSort(moduleSpecs, moduleDependencies)
-	if len(orderedModules) != len(moduleSpecs) {
-		ui.Warning("Circular dependencies detected, using original order")
-		orderedModules = moduleSpecs
-	}
-
-	if len(moduleSpecs) == 0 {
-		ui.Warning("No modules found in snapshot")
-		return nil
-	}
-
-	ui.Info("Installing %d modules from snapshot...", len(moduleSpecs))
-	if verbose {
-		ui.Info("Installation order: %v", orderedModules)
-	}
-
-	// Set up provider and resolver infrastructure (same as regular install)
-	providerResult, err := NewProviderBuilder().
-		WithConfig(cfg).
-		WithResolver().
-		Build()
+	cfg, err := config.LoadEffectiveConfig()
 	if err != nil {
-		ui.Error("Failed to setup module provider")
-		ui.Info("Common causes:")
-		ui.Info("  - Network connectivity issues")
-		ui.Info("  - Invalid CPAN mirror configuration")
-		ui.Info("  - Missing dependency resolver components")
-		ui.Info("Check your network connection and PVM configuration")
-		return fmt.Errorf("failed to setup module provider: %w", err)
+		return err
 	}
-
-	// Get current Perl path
 	perlPath, err := perl.GetCurrentPerlPath()
 	if err != nil {
-		ui.Error("Failed to detect Perl installation")
-		ui.Info("Ensure Perl is installed and available in PATH, or set a specific version:")
-		ui.Info("  pvm use 5.38.0  # Use specific Perl version")
-		ui.Info("  pvm install 5.38.0  # Install and use Perl version")
 		return fmt.Errorf("failed to get Perl path: %w", err)
 	}
-
-	// Create unified installer (no parallel coordinator for snapshot installation)
-	installer := newModuleInstaller(
-		providerResult.Provider,
-		newProgressTracker(ui, verbose),
-	)
-
-	// Set up install options with project context
-	installDir := ""
-	if projectCtx.IsProject {
-		installDir = projectCtx.LocalLibDir
+	ui.Info("Installing %d distributions from cpanfile.snapshot...", len(snapshot.Distributions))
+	installed := 0
+	err = installLocked(cmd.Context(), snapshot, perlPath, projectCtx.LocalLibDir, cfg.PM.DefaultMirror, func(name string) {
+		installed++
+		ui.Success("Installed %s", name)
+	})
+	if err != nil {
+		return fmt.Errorf("snapshot installation failed after %d of %d distributions: %w", installed, len(snapshot.Distributions), err)
 	}
-
-	installOptions := modules.InstallOptions{
-		PerlPath:         perlPath,
-		InstallDir:       installDir,
-		Force:            false,
-		RunTests:         true,
-		NoTest:           false,
-		SkipDependencies: false, // A snapshot names what the cpanfile does, not what that needs
-		Verbose:          verbose,
-		Cleanup:          true,
-		Parallel:         len(moduleSpecs) > 1,
-		Workers:          4,
-		Context:          cmd.Context(),
-	}
-
-	// Install each module with exact version constraint in dependency order
-	var failedModules []string
-	for _, module := range orderedModules {
-		exactVersion := moduleVersionMap[module]
-
-		// Create module-specific options with exact version constraint
-		moduleOptions := installOptions
-		moduleOptions.VersionConstraint = "== " + exactVersion
-
-		ui.Info("Installing %s version %s", module, exactVersion)
-
-		result, err := installer.InstallModule(cmd.Context(), module, moduleOptions)
-		if err != nil || result == nil || !result.Success {
-			failedModules = append(failedModules, module)
-		}
-
-		switch {
-		case err != nil:
-			ui.Error("Failed to install %s version %s: %v", module, exactVersion, err)
-			if verbose {
-				ui.Info("Installation failure details:")
-				ui.Info("  - Check if the exact version %s exists on CPAN", exactVersion)
-				ui.Info("  - Verify network connectivity to CPAN mirrors")
-				ui.Info("  - Ensure build dependencies are available")
-				ui.Info("  - Try manual installation: cpan %s", module)
-			}
-			// Continue with other modules rather than failing completely
-		case result != nil && result.Success:
-			ui.Success("Successfully installed %s version %s", module, exactVersion)
-		case result != nil && !result.Success:
-			ui.Warning("Installation completed with issues for %s", module)
-			if len(result.Warnings) > 0 && verbose {
-				for _, warning := range result.Warnings {
-					ui.Info("  Warning: %s", warning)
-				}
-			}
-		}
-	}
-
-	// Display results summary
-	failed := len(failedModules)
-	successful := len(orderedModules) - failed
-
-	ui.Info("Snapshot installation completed: %d successful, %d failed", successful, failed)
-
-	if failed > 0 {
-		ui.Warning("%d modules failed to install", failed)
-		ui.Info("Recovery options:")
-		ui.Info("  1. Re-run installation: pvm module sync --from-snapshot")
-		ui.Info("  2. Install missing modules manually: pvm module install <module_name>")
-		ui.Info("  3. Check verbose output: pvm module sync --from-snapshot --verbose")
-		ui.Info("  4. Regenerate snapshot: pvm module sync")
-
-		// List failed modules for user convenience
-		if verbose {
-			ui.Info("Failed modules: %v", failedModules)
-		}
-
-		return fmt.Errorf("snapshot installation partially failed: %d/%d modules installed", successful, len(moduleSpecs))
-	}
-
-	ui.Success("All modules from snapshot installed successfully")
-	ui.Info("Your project dependencies are now consistent with the snapshot")
+	ui.Success("%d installed, %d already there", installed, len(snapshot.Distributions)-installed)
 	return nil
 }
 
@@ -1499,9 +1268,13 @@ func newInstallCommand() *cobra.Command {
 			}
 
 			// Resolve modules to install (using helper function)
-			moduleNames, err := resolveModuleNames(args, dev)
+			moduleNames, versions, err := resolveModules(args, dev)
 			if err != nil {
 				return err
+			}
+			if len(moduleNames) == 0 {
+				ui.Info("The cpanfile requires nothing that this perl does not come with")
+				return nil
 			}
 			ui.Info("Installing %d modules...", len(moduleNames))
 
@@ -1545,18 +1318,19 @@ func newInstallCommand() *cobra.Command {
 			// Set up install options
 			skipTestsOrNotest := skipTests || notest
 			installOptions := modules.InstallOptions{
-				PerlPath:          perlPath,
-				InstallDir:        resolveInstallDir(installDir, args),
-				VersionConstraint: version,
-				Force:             force,
-				RunTests:          !skipTestsOrNotest,
-				NoTest:            skipTestsOrNotest,
-				SkipDependencies:  skipDeps,
-				Verbose:           verbose,
-				Cleanup:           true,
-				Parallel:          parallel || len(moduleNames) > 1,
-				Workers:           workers,
-				Context:           cmd.Context(),
+				PerlPath:           perlPath,
+				InstallDir:         resolveInstallDir(installDir, args),
+				VersionConstraint:  installVersionConstraint(version),
+				VersionConstraints: versions,
+				Force:              force,
+				RunTests:           !skipTestsOrNotest,
+				NoTest:             skipTestsOrNotest,
+				SkipDependencies:   skipDeps,
+				Verbose:            verbose,
+				Cleanup:            true,
+				Parallel:           parallel || len(moduleNames) > 1,
+				Workers:            workers,
+				Context:            cmd.Context(),
 			}
 
 			// Install modules using parallel coordinator
@@ -1581,7 +1355,7 @@ func newInstallCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&skipDeps, "skip-deps", false, "Skip dependency installation")
 	cmd.Flags().BoolVar(&noCache, "no-cache", false, "Disable caching")
 	cmd.Flags().StringVar(&installDir, "install-dir", "", "Installation directory")
-	cmd.Flags().StringVar(&version, "version", "", "Version constraint")
+	cmd.Flags().StringVar(&version, "version", "", "Version to install, or a constraint (e.g., '0.30', '>= 1.0, < 2')")
 	cmd.Flags().StringVar(&source, "source", "", "Package source")
 	cmd.Flags().IntVar(&workers, "workers", 4, "Number of parallel workers")
 	cmd.Flags().BoolVar(&parallel, "parallel", false, "Force parallel installation")
@@ -1590,6 +1364,16 @@ func newInstallCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&ignoreSnapshot, "ignore-snapshot", false, "Ignore cpanfile.snapshot and install from cpanfile instead")
 
 	return cmd
+}
+
+// installVersionConstraint reads --version. In a cpanfile a bare version is a
+// minimum; somebody who asks to install 0.30 wants 0.30.
+func installVersionConstraint(version string) string {
+	version = strings.TrimSpace(version)
+	if version == "" || strings.ContainsAny(version, "<>=!,") {
+		return version
+	}
+	return "== " + version
 }
 
 // newListCommand implements the refactored list command using extracted packages
@@ -1715,73 +1499,32 @@ func newRemoveCommand() *cobra.Command {
 // Helper functions for command simplification
 
 // resolveModuleNames determines which modules to install based on args or cpanfile
-func resolveModuleNames(args []string, includeDev bool) ([]string, error) {
+// resolveModules gives the modules to install: those named, or else what the
+// project's cpanfile requires, with the version it asks for of each.
+func resolveModules(args []string, includeDev bool) (names []string, versions map[string]string, err error) {
 	if len(args) > 0 {
-		return args, nil
+		return args, nil, nil
 	}
-
-	// Detect project context
 	projectCtx, err := project.GetCurrentProject()
 	if err != nil {
-		return nil, fmt.Errorf("failed to detect project context: %w", err)
+		return nil, nil, fmt.Errorf("failed to detect project context: %w", err)
 	}
-
 	if !projectCtx.IsProject {
-		return nil, fmt.Errorf("no modules specified and not in a project directory. Specify modules to install or use 'pvm workspace init' to create a project")
+		return nil, nil, fmt.Errorf("no modules specified and not in a project directory. Specify modules to install or use 'pvm workspace init' to create a project")
 	}
-
-	// Check for cpanfile
-	cpanfilePath := filepath.Join(projectCtx.RootDir, "cpanfile")
-	if _, err := os.Stat(cpanfilePath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("no modules specified and no cpanfile found in project. Use 'pvm module add <module>' to add dependencies")
+	cpanfile := filepath.Join(projectCtx.RootDir, "cpanfile")
+	if _, err := os.Stat(cpanfile); os.IsNotExist(err) {
+		return nil, nil, fmt.Errorf("no modules specified and no cpanfile found in project. Use 'pvm module add <module>' to add dependencies")
 	}
-
-	// Load configuration for cpanfile manager
-	cfg, err := config.LoadEffectiveConfig()
+	perlPath, err := perl.GetCurrentPerlPath()
 	if err != nil {
-		// Continue with basic manager if config loading fails
-		cfg = config.NewDefaultConfig()
+		return nil, nil, fmt.Errorf("failed to get Perl path: %w", err)
 	}
-
-	// Create cpanfile manager with backup configuration
-	logger := log.New(os.Stderr, "[PVI] ", log.LstdFlags)
-	var backupConfig *config.PMBackupConfig
-	if cfg.PM != nil && cfg.PM.Backup != nil {
-		backupConfig = cfg.PM.Backup
-	}
-
-	cpanfileManager, err := NewCpanfileManagerWithConfig(cpanfilePath, backupConfig, logger)
+	versions, err = pviModules.ReadCpanfile(context.Background(), perlPath, cpanfile, false, includeDev)
 	if err != nil {
-		// Fallback to basic manager if config fails
-		cpanfileManager = NewCpanfileManager(cpanfilePath)
+		return nil, nil, fmt.Errorf("failed to read cpanfile: %w", err)
 	}
-
-	// Read cpanfile and extract module names
-	cpanfile, err := cpanfileManager.ListDependencies()
-	if err != nil {
-		return nil, fmt.Errorf("failed to read cpanfile: %w", err)
-	}
-
-	var moduleNames []string
-	for _, req := range cpanfile.Requirements {
-		if req.Phase == "develop" && !includeDev {
-			continue // Skip dev dependencies unless --dev flag is used
-		}
-		if req.Phase != "develop" && req.Phase != "runtime" && req.Phase != "" {
-			continue // Skip test and build dependencies for now
-		}
-		moduleNames = append(moduleNames, req.Module)
-	}
-
-	if len(moduleNames) == 0 {
-		if includeDev {
-			return nil, fmt.Errorf("no dependencies found in cpanfile")
-		} else {
-			return nil, fmt.Errorf("no runtime dependencies found in cpanfile. Use --dev flag to include development dependencies")
-		}
-	}
-
-	return moduleNames, nil
+	return slices.Sorted(maps.Keys(versions)), versions, nil
 }
 
 // resolveInstallDir determines the installation directory
@@ -2261,6 +2004,9 @@ type pviInstallerBridge struct {
 }
 
 func (p *pviInstallerBridge) InstallModule(ctx context.Context, module string, opts modules.InstallOptions) (*modules.InstallResult, error) {
+	if version, ok := opts.VersionConstraints[module]; ok {
+		opts.VersionConstraint = version
+	}
 	// Convert options to PVI format
 	pviOpts := &pviModules.ModuleInstallOptions{
 		ModuleName:        module,
@@ -2270,6 +2016,7 @@ func (p *pviInstallerBridge) InstallModule(ctx context.Context, module string, o
 		Force:             opts.Force,
 		RunTests:          opts.RunTests,
 		SkipDependencies:  opts.SkipDependencies,
+		SelfContained:     opts.SelfContained,
 		Cleanup:           opts.Cleanup,
 		Verbose:           opts.Verbose,
 		Context:           ctx,

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -121,8 +122,21 @@ type ModuleInstallOptions struct {
 	// Project context (nil means no project context)
 	ProjectContext *project.ProjectContext
 
+	// SelfContained counts a dependency as there only if it is in InstallDir or
+	// is part of perl, not if this perl happens to have it as well
+	SelfContained bool
+
 	// Force global installation even in project context
 	ForceGlobal bool
+
+	// The modules being installed that wait for this one
+	waiting []string
+
+	// Dependencies known beforehand are installed, or on their way
+	resolved bool
+
+	// The release to install, where the caller knows it; Provider is then only for dependencies
+	Release *cpan.ModuleInfo
 }
 
 // ModuleInstallResult contains information about the installation
@@ -374,7 +388,7 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 	}
 
 	// Ensure we have a provider
-	if options.Provider == nil {
+	if options.Provider == nil && options.Release == nil {
 		return result, errors.NewSystemError(
 			ErrModuleMissing,
 			"No CPAN provider specified",
@@ -444,8 +458,25 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 		}
 	}
 
+	release, provider := options.Release, options.Provider
+	if release == nil {
+		release, err = findRelease(options.Context, options.Provider, options.PerlPath, options.ModuleName, options.VersionConstraint)
+		if err != nil {
+			result.Errors = append(result.Errors, err.Error())
+			return result, err
+		}
+	}
+	if release != nil {
+		provider = &releaseProvider{Provider: options.Provider, name: options.ModuleName, release: release}
+	}
+
+	// What only the caller's PERL5LIB finds is missing as soon as that changes
+	targetEnv := maps.Clone(isolationEnv)
+	targetEnv["PERL5LIB"] = strings.TrimSuffix(targetEnv["PERL5LIB"], string(os.PathListSeparator)+os.Getenv("PERL5LIB"))
+	waiting := append(slices.Clone(options.waiting), options.ModuleName)
+
 	// Start resolving dependencies if not skipped
-	if !options.SkipDependencies {
+	if !options.SkipDependencies && !options.resolved {
 		updateProgress(StageResolving, "Resolving dependencies", 0.0)
 
 		resolver := options.DependencyResolver
@@ -454,16 +485,13 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 				return result, err
 			}
 		}
-		// What only the caller's PERL5LIB finds is missing as soon as that changes
-		targetEnv := maps.Clone(isolationEnv)
-		targetEnv["PERL5LIB"] = strings.TrimSuffix(targetEnv["PERL5LIB"], string(os.PathListSeparator)+os.Getenv("PERL5LIB"))
 		satisfied := func(name, versionConstraint string) (bool, error) {
-			return perlSatisfies(options.Context, options.PerlPath, targetEnv, name, versionConstraint)
+			return perlSatisfies(options.Context, options.PerlPath, targetEnv, name, versionConstraint, options.SelfContained)
 		}
 
 		// Create dependency resolution options
 		resolutionOptions := &deps.DependencyResolutionOptions{
-			Provider:     options.Provider,
+			Provider:     provider,
 			IncludeCore:  false,
 			IncludeTest:  options.RunTests,
 			IncludeBuild: true,
@@ -504,24 +532,15 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 			log.Infof("Installing dependency: %s", dep.Name)
 			updateProgress(StageResolving, fmt.Sprintf("Installing dependency: %s", dep.Name), 0.5)
 
-			// Create options for installing the dependency
-			depOptions := &ModuleInstallOptions{
-				ModuleName:         dep.Name,
-				VersionConstraint:  dep.VersionConstraint,
-				PerlPath:           options.PerlPath,
-				InstallDir:         options.InstallDir,
-				RunTests:           options.RunTests,
-				NoTest:             options.NoTest,
-				Force:              options.Force,
-				Cleanup:            options.Cleanup,
-				Verbose:            options.Verbose,
-				SkipDependencies:   true, // Skip recursive dependency resolution
-				Provider:           options.Provider,
-				DependencyResolver: nil, // Avoid further dependency resolution
-				Context:            options.Context,
-				ProjectContext:     options.ProjectContext, // Pass along project context
-				ForceGlobal:        options.ForceGlobal,    // Pass along global preference
+			depRelease, err := findRelease(options.Context, options.Provider, options.PerlPath, dep.Name, dep.VersionConstraint)
+			if err != nil {
+				result.Errors = append(result.Errors, err.Error())
+				return result, err
 			}
+
+			depOptions := options.forDependency(dep.Name, dep.VersionConstraint, waiting)
+			depOptions.Release = depRelease
+			depOptions.resolved = depRelease == nil // an older release may need what the latest does not
 
 			// Install the dependency
 			depInstallResult, err := InstallModule(depOptions)
@@ -551,6 +570,7 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 	downloadOptions := &DownloadOptions{
 		ModuleName:        options.ModuleName,
 		VersionConstraint: options.VersionConstraint,
+		Release:           release,
 		Provider:          options.Provider,
 		Context:           options.Context,
 		SkipCache:         false,
@@ -598,20 +618,22 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 
 	// Create build options
 	buildOptions := &ModuleBuildOptions{
-		ModuleDir:    extractResult.ExtractedDir,
-		ModuleName:   options.ModuleName,
-		Distribution: extractResult.Distribution,
-		PerlPath:     options.PerlPath,
-		InstallDir:   options.InstallDir,
-		BuildDir:     buildDir,
-		RunTests:     options.RunTests && !options.NoTest,
-		NoTest:       options.NoTest,
-		Force:        options.Force,
-		Cleanup:      options.Cleanup,
-		Verbose:      options.Verbose,
-		BuildArgs:    options.BuildArgs,
-		Environment:  isolationEnv, // Use PVX isolation environment for local::lib
-		Context:      options.Context,
+		ModuleDir:        extractResult.ExtractedDir,
+		ModuleName:       options.ModuleName,
+		Distribution:     extractResult.Distribution,
+		DistributionFile: downloadResult.DistributionFile,
+		SHA256:           downloadResult.Checksum,
+		PerlPath:         options.PerlPath,
+		InstallDir:       options.InstallDir,
+		BuildDir:         buildDir,
+		RunTests:         options.RunTests && !options.NoTest,
+		NoTest:           options.NoTest,
+		Force:            options.Force,
+		Cleanup:          options.Cleanup,
+		Verbose:          options.Verbose,
+		BuildArgs:        options.BuildArgs,
+		Environment:      isolationEnv, // Use PVX isolation environment for local::lib
+		Context:          options.Context,
 		ProgressCallback: func(stage BuildProgressStage, details string, progress float64) {
 			// Map build stages to install stages
 			installStage := StageBuilding
@@ -632,6 +654,35 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 
 			updateProgress(installStage, details, progress)
 		},
+	}
+
+	if !options.SkipDependencies {
+		buildOptions.Configured = func() error {
+			phases := []string{"build", "runtime"}
+			if buildOptions.RunTests {
+				phases = append(phases, "test")
+			}
+			needed, err := neededOnceConfigured(options.Context, options.PerlPath, extractResult.ExtractedDir, targetEnv, options.SelfContained, phases)
+			if err != nil {
+				return err
+			}
+			for _, dep := range needed {
+				if slices.Contains(waiting, dep.Name) {
+					continue // a circle; it is being installed
+				}
+				installed, err := InstallModule(options.forDependency(dep.Name, dep.Version, waiting))
+				if err != nil && options.Force {
+					result.Warnings = append(result.Warnings, fmt.Sprintf("Dependency %s failed to install, continuing anyway (--force)", dep.Name))
+					continue
+				}
+				if err != nil {
+					return errors.NewSystemError(ErrDependencyFailure,
+						fmt.Sprintf("Failed to install dependency %s for %s", dep.Name, options.ModuleName), err)
+				}
+				result.Dependencies = append(result.Dependencies, installed)
+			}
+			return nil
+		}
 	}
 
 	// Build and install the module
@@ -660,4 +711,13 @@ func InstallModule(options *ModuleInstallOptions) (*ModuleInstallResult, error) 
 	updateProgress(StageFinished, "Module installation completed", 1.0)
 
 	return result, nil
+}
+
+// forDependency gives the options to install a dependency as options' own module is.
+func (options *ModuleInstallOptions) forDependency(name, versionConstraint string, waiting []string) *ModuleInstallOptions {
+	dependency := *options
+	dependency.ModuleName, dependency.VersionConstraint = name, versionConstraint
+	dependency.Release, dependency.resolved, dependency.waiting = nil, false, waiting
+	dependency.BuildArgs, dependency.ProgressCallback = nil, nil
+	return &dependency
 }

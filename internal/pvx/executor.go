@@ -8,8 +8,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -152,6 +154,9 @@ type ExecutionOptions struct {
 	// These paths will be added to the PERL5LIB environment variable in addition to the default ones
 	AdditionalModulePaths []string
 
+	// Directories to put first on PATH, ahead of the selected perl's own
+	AdditionalBinPaths []string
+
 	// Custom module installation path
 	// If set, this path will be used for module installation (PERL_LOCAL_LIB_ROOT)
 	CustomModulePath string
@@ -168,6 +173,12 @@ type ExecutionOptions struct {
 
 	// Timeout for script execution (0 means no timeout)
 	Timeout time.Duration
+
+	// Where the input comes from and the output goes, as it is written. When
+	// Stdout is nil there is no input, and the output is returned instead.
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
 }
 
 // ExecuteResult contains the result of script execution
@@ -269,82 +280,7 @@ func ExecuteScript(options *ExecutionOptions, uiOutput ...*ui.Output) (string, e
 		}
 	}
 
-	// Set up timeout context
-	var ctx context.Context
-	var cancel context.CancelFunc
-	if options.Timeout > 0 {
-		ctx, cancel = context.WithTimeout(context.Background(), options.Timeout)
-		defer cancel()
-	} else {
-		// Default timeout of 5 minutes for safety
-		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-	}
-
-	// Create the command to execute the script with timeout
-	cmd := exec.CommandContext(ctx, perlExe, buildArguments(options)...)
-	if shebangNamesPvx(options.ScriptPath) {
-		// perl starts the program a script's #! line names when that line has
-		// no "perl" in it, which here is pvx again, without end. It does so
-		// only when its own argv[0] has "perl" in it. $^X is not affected.
-		cmd.Args[0] = "pvx"
-	}
-
-	// Set environment variables
-	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
-	if err != nil {
-		return "", err
-	}
-	cmd.Env = env
-
-	// Note: Working directory setup for isolated output was removed - output directory is created separately
-
-	// Configure output capture
-	var outputBuffer bytes.Buffer
-	cmd.Stdout = &outputBuffer
-	cmd.Stderr = &outputBuffer
-
-	// Execute the command
-	log.Debugf("Executing Perl script with command: %s %s", perlExe, strings.Join(buildArguments(options), " "))
-	// Using a function variable to allow for mocking in tests
-	err = execCommand(cmd)
-
-	// Check for execution errors
-	exitCode := 0
-	if err != nil {
-		// Check if this is a timeout error
-		if ctx.Err() == context.DeadlineExceeded {
-			cleanupIsolationDir(options)
-			return outputBuffer.String(), errors.NewExecutionError(
-				ErrExecutionFailed,
-				fmt.Sprintf("Script execution timed out after %v", options.Timeout),
-				err)
-		}
-
-		if exitError, ok := err.(*exec.ExitError); ok {
-			// Get the exit code if possible
-			if status, ok := exitError.Sys().(syscall.WaitStatus); ok {
-				exitCode = status.ExitStatus()
-			}
-			// Cleanup isolation directory if needed
-			cleanupIsolationDir(options)
-			return outputBuffer.String(), errors.NewExecutionError(
-				ErrExecutionFailed,
-				fmt.Sprintf("Script execution failed with exit code %d", exitCode),
-				err)
-		}
-		// Cleanup isolation directory if needed
-		cleanupIsolationDir(options)
-		return outputBuffer.String(), errors.NewExecutionError(
-			ErrExecutionFailed,
-			"Script execution failed",
-			err)
-	}
-
-	// Cleanup isolation directory if needed
-	cleanupIsolationDir(options)
-
-	return outputBuffer.String(), nil
+	return runPerl(perlExe, buildArguments(options), options)
 }
 
 // ExecuteInlineCode runs Perl code directly with the specified options
@@ -398,8 +334,30 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 		args = append(args, options.Args...)
 	}
 
-	// Create the command to execute the Perl code
-	cmd := exec.Command(perlExe, args...)
+	return runPerl(perlExe, args, options)
+}
+
+// runPerl runs perlExe with args in the environment that options describe. It
+// returns the output, unless options say where that goes.
+func runPerl(perlExe string, args []string, options *ExecutionOptions) (string, error) {
+	what := "Code"
+	if options.ScriptPath != "" {
+		what = "Script"
+	}
+
+	ctx := context.Background()
+	if options.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, options.Timeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, perlExe, args...)
+	if options.ScriptPath != "" && shebangNamesPvx(options.ScriptPath) {
+		// perl starts the program a script's #! line names when that line has
+		// no "perl" in it, which here is pvx again, without end. It does so
+		// only when its own argv[0] has "perl" in it. $^X is not affected.
+		cmd.Args[0] = "pvx"
+	}
 
 	// Set environment variables
 	env, err := buildEnvironmentFrom(withPerlOnPath(os.Environ(), perlExe), options)
@@ -407,45 +365,52 @@ func ExecuteInlineCode(options *ExecutionOptions, uiOutput ...*ui.Output) (strin
 		return "", err
 	}
 	cmd.Env = env
+	defer cleanupIsolationDir(options)
 
 	// Note: Working directory setup for isolated output was removed - output directory is created separately
 
-	// Configure output capture
 	var outputBuffer bytes.Buffer
 	cmd.Stdout = &outputBuffer
 	cmd.Stderr = &outputBuffer
+	if options.Stdout != nil {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = options.Stdin, options.Stdout, options.Stderr
 
-	// Execute the command
-	log.Debugf("Executing Perl code with command: %s -e '%s'", perlExe, options.InlineCode)
-	err = execCommand(cmd)
-
-	// Check for execution errors
-	exitCode := 0
-	if err != nil {
-		if exitError, ok := err.(*exec.ExitError); ok {
-			// Get the exit code if possible
-			if status, ok := exitError.Sys().(syscall.WaitStatus); ok {
-				exitCode = status.ExitStatus()
-			}
-			// Cleanup isolation directory if needed
-			cleanupIsolationDir(options)
-			return outputBuffer.String(), errors.NewExecutionError(
-				ErrExecutionFailed,
-				fmt.Sprintf("Code execution failed with exit code %d", exitCode),
-				err)
-		}
-		// Cleanup isolation directory if needed
-		cleanupIsolationDir(options)
-		return outputBuffer.String(), errors.NewExecutionError(
-			ErrExecutionFailed,
-			"Code execution failed",
-			err)
+		// Ctrl-C goes to the command as well. Stay until it ends, to clean up
+		// and to report its exit code.
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
 	}
 
-	// Cleanup isolation directory if needed
-	cleanupIsolationDir(options)
+	// Execute the command
+	log.Debugf("Executing Perl with command: %s %s", perlExe, strings.Join(args, " "))
+	// Using a function variable to allow for mocking in tests
+	err = execCommand(cmd)
+	output := outputBuffer.String()
+	if err == nil {
+		return output, nil
+	}
 
-	return outputBuffer.String(), nil
+	if ctx.Err() == context.DeadlineExceeded {
+		return output, errors.NewExecutionError(
+			ErrExecutionFailed,
+			fmt.Sprintf("%s execution timed out after %v", what, options.Timeout),
+			ctx.Err())
+	}
+	message := what + " execution failed"
+	if exitError, ok := err.(*exec.ExitError); ok {
+		message += fmt.Sprintf(" with exit code %d", exitCodeOf(exitError))
+	}
+	return output, errors.NewExecutionError(ErrExecutionFailed, message, err)
+}
+
+// exitCodeOf returns the exit code of a command that failed. As in a shell, it
+// is 128 and the signal's number for one that a signal ended.
+func exitCodeOf(err *exec.ExitError) int {
+	if status, ok := err.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal())
+	}
+	return err.ExitCode()
 }
 
 // cleanupIsolationDir removes the temporary isolation directory if one was created
@@ -856,6 +821,10 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 		}
 	}
 
+	for _, dir := range options.AdditionalBinPaths {
+		prependToPath(&env, dir)
+	}
+
 	// If legacy isolation flag is set, default to local isolation
 	if options.Isolated && options.IsolationLevel == "" {
 		options.IsolationLevel = IsolationLocal
@@ -873,6 +842,13 @@ func buildEnvironmentFrom(env []string, options *ExecutionOptions) ([]string, er
 	if options.IsolationLevel == IsolationGlobal {
 		if options.Verbose {
 			log.Infof("Using global isolation - script will run in the current environment")
+		}
+		if len(options.AdditionalModulePaths) > 0 {
+			perl5lib := joinPathList(options.AdditionalModulePaths...)
+			if current := os.Getenv("PERL5LIB"); current != "" {
+				perl5lib = joinPathList(perl5lib, current)
+			}
+			setEnvVar(&env, "PERL5LIB", perl5lib)
 		}
 		return env, nil
 	}
@@ -1453,11 +1429,7 @@ fi
 
 // ExecuteTool executes a Perl tool directly (similar to uvx)
 func ExecuteTool(options *ExecutionOptions, toolName string, toolArgs []string, uiOutput ...*ui.Output) (string, error) {
-	// Get UI for user feedback (optional parameter for backward compatibility)
-	var ui *ui.Output
-	if len(uiOutput) > 0 && uiOutput[0] != nil {
-		ui = uiOutput[0]
-	}
+	// Note: UI parameter preserved for backward compatibility but currently unused
 
 	// Set quiet mode if requested
 	if options != nil && options.Quiet {
@@ -1466,29 +1438,17 @@ func ExecuteTool(options *ExecutionOptions, toolName string, toolArgs []string, 
 		defer log.SetGlobalQuiet(false)
 	}
 
-	// Create a temporary inline code that invokes the tool
-	// This allows us to leverage existing isolation infrastructure
-
-	// Build the command to execute the tool
-	var toolCode string
-	if len(toolArgs) == 0 {
-		// Just run the tool with no arguments
-		toolCode = fmt.Sprintf("exec { '%s' } '%s';", toolName, toolName)
-	} else {
-		// Run the tool with the provided arguments
-		// Need to properly quote arguments for Perl
-		quotedArgs := make([]string, len(toolArgs))
-		for i, arg := range toolArgs {
-			// Simple quoting - escape single quotes and wrap in single quotes
-			escaped := strings.ReplaceAll(arg, "'", "\\'")
-			quotedArgs[i] = fmt.Sprintf("'%s'", escaped)
-		}
-		argsStr := strings.Join(quotedArgs, ", ")
-		toolCode = fmt.Sprintf("exec { '%s' } '%s', %s;", toolName, toolName, argsStr)
+	perlExe, err := resolvePerlExecutable(options)
+	if err != nil {
+		return "", err
 	}
 
-	// Set up options for inline code execution
-	options.InlineCode = toolCode
+	// -S finds the tool on PATH and runs it with this perl, whichever perl its
+	// #! line names.
+	args := toolArgs
+	if toolName != "perl" {
+		args = append([]string{"-S", toolName}, toolArgs...)
+	}
 
 	// Add the tool to required modules if it's not a standard command
 	standardCommands := []string{"perl", "cpan", "prove", "perldoc", "h2ph", "h2xs", "enc2xs", "xsubpp", "corelist"}
@@ -1516,8 +1476,7 @@ func ExecuteTool(options *ExecutionOptions, toolName string, toolArgs []string, 
 		}
 	}
 
-	// Execute as inline code
-	return ExecuteInlineCode(options, ui)
+	return runPerl(perlExe, args, options)
 }
 
 // tryAutoInstallPerl attempts to auto-install a Perl version if auto-install is enabled

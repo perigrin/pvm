@@ -60,7 +60,8 @@ dependency lockfiles.
 | Auto-detect deps | — | Built-in + `psc analyze` | Regex + AST-based |
 | Isolation levels | — | `--isolation global/local/clean` | **PVM is ahead** |
 | Named environments | — | `pvx --name myenv` | Persistent isolation |
-| Ephemeral tool run | `uvx ruff` | `pvx` | Same model |
+| Project modules | `uv run` | `pvx` | `lib` and `local` of the project, unless an isolation flag is given |
+| Ephemeral tool run | `uvx ruff` | `pvx prove -lr t/` | Flags after the name belong to the tool |
 
 **Status: PVM is ahead.** PVM has isolation levels (global, local, clean),
 auto-dependency detection from source code (both regex and the parsed tree),
@@ -74,7 +75,7 @@ none of these.
 | Install tool | `uv tool install` | `pvm tool install` | |
 | List tools | `uv tool list` | `pvm tool list` | |
 | Uninstall tool | `uv tool uninstall` | `pvm tool uninstall` | |
-| Run ephemerally | `uvx` | `pvx` | |
+| Run tool | `uvx`, `uv tool run` | `pvx`, `pvm tool run` | The same command. The tool of the project comes first, then an installed one |
 
 **Status: Full parity.**
 

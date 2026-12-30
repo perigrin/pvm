@@ -64,6 +64,9 @@ pm install Mojolicious
 # Run a script
 pvx script.pl
 
+# Run a tool with the project's perl and modules
+pvx prove -lr t/
+
 # Parse a Perl file
 psc parse lib/MyModule.pm
 ```

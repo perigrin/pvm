@@ -623,12 +623,7 @@ func (p *MetaCPANProvider) GetDependencies(ctx context.Context, moduleName strin
 		return fail("parse_failed", "The response holds no release", 0, nil)
 	}
 
-	dependencies := make([]*Dependency, 0, len(release.Dependency))
-	for _, dep := range release.Dependency {
-		dependencies = append(dependencies, &Dependency{
-			Name: dep.Module, Version: dep.Version, Phase: dep.Phase, Type: dep.Relationship,
-		})
-	}
+	dependencies := convertDependencies(release.Dependency)
 	if cache != nil {
 		_ = cache.Set(cacheKey, dependencies, p.Name())
 	}

@@ -4,7 +4,9 @@
 package e2e
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -140,12 +142,9 @@ exit 42;
 		t.Fatalf("Failed to create exit code test script: %v", err)
 	}
 
-	// Run the script and expect it to fail with a specific exit code
-	stderr := helpers.AssertPVMFailsOrSkipTODO(t, env,
-		[]string{"pvx", scriptPath},
-		"PVX exit code propagation")
-
-	// Check that the error contains the exit code 42
-	helpers.AssertStringContains(t, stderr, "42",
-		"Error message should contain the exit code")
+	_, _, err = env.RunPVM("pvx", scriptPath)
+	var exitError *exec.ExitError
+	if !errors.As(err, &exitError) || exitError.ExitCode() != 42 {
+		t.Errorf("pvx should exit with the script's exit code, 42, not: %v", err)
+	}
 }
