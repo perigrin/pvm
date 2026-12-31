@@ -303,6 +303,14 @@ func TestReports(t *testing.T) {
 		{`package List::Util { sub m { 1 } } require DynaLoader; DynaLoader::bootstrap_inherit('List::Util'); package B { sub m { 1 } } List::Util->sum;`, "", plain},
 		{`package List::Util { sub m { 1 } } require DynaLoader; DynaLoader::bootstrap_inherit('List::Util'); package B { sub m { 1 } } B->k;`, `error B->k: Can't locate object method "k" via package "B"`, plain},
 		{`package A { sub m { 1 } sub f { return DynaLoader::dl_find_symbol_anywhere('A') } } require DynaLoader; A::f(); A->k;`, `error A->k: Can't locate object method "k" via package "A"`, plain}, // which fills none
+		{`use Class::Struct; struct('main::A', { a => '$' }); package A { sub m { 1 } } package B { sub m { 1 } } A->new;`, "", plain},
+		{`use Class::Struct; struct('main::A', { a => '$' }); package A { sub m { 1 } } package B { sub m { 1 } } B->k;`, `error B->k: Can't locate object method "k" via package "B"`, plain},
+		{`use Class::Struct; struct('::A', { a => '$' }); package A { sub m { 1 } } package B { sub m { 1 } } A->new;`, "", plain},
+		{`use Class::Struct; struct('::A', { a => '$' }); package A { sub m { 1 } } package B { sub m { 1 } } B->k;`, `error B->k: Can't locate object method "k" via package "B"`, plain},
+		{`use Class::Struct; struct(qw(A), { a => '$' }); package A { sub m { 1 } } package B { sub m { 1 } } A->new;`, "", plain},
+		{`use Class::Struct; struct(qw(A), { a => '$' }); package A { sub m { 1 } } package B { sub m { 1 } } B->k;`, `error B->k: Can't locate object method "k" via package "B"`, plain},
+		{`use Class::Struct "A'C" => [a => '$']; package A::C { sub m { 1 } } A::C->new;`, "", plain},
+		{`package XSLoader { sub load { 1 } } package A { sub m { 1 } } XSLoader::load('A'); A->k;`, `error A->k: Can't locate object method "k" via package "A"`, plain}, // the file's own
 		// a class that only its @ISA makes
 		{`package Base { sub m { 1 } } @Kid::ISA = 'Base'; Kid->m; Kid->zz;`, `error Kid->zz: Can't locate object method "zz" via package "Kid"`, plain},
 		{`package Base { sub m { 1 } } push @Kid::ISA, 'Base'; Kid->m; Kid->zz;`, `error Kid->zz: Can't locate object method "zz" via package "Kid"`, plain},

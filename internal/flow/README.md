@@ -629,7 +629,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `my $f = \&struct; $f->(Foo => { a => '$' }); package Foo { sub k { 1 } } Foo->new;`, and so it is after
   `XSLoader->can('load')->('Foo')` and `goto &XSLoader::load`. Where such a sub is called with a name that is worked out,
   as in `struct($name, { a => '$' })`, it may be that of any class, so a misspelt method is given for none of the file:
-  `Bar->mthod` is not then, though perl dies of it.;
+  `Bar->mthod` is not then, though perl dies of it. A bare word with `::` in it, as in `struct(Foo::Bar => { a => '$' })`,
+  is such a name here;
 - an overloaded operator may write its other operand, as that of IO::All does in `use IO::All; my $x < io('file');`,
   where `$x` is an `Undef` here. To follow it, each operand would have to be wide wherever the other one may be an
   object. Three files of IO-All have it: `t/pipe.t`, `t/seek.t` and `t/synopsis1.t`;

@@ -388,7 +388,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.keepsRounds()
 	for i := range l.ops { // what is called with the name of a class may give it subs, as a mock does
-		if op := &l.ops[i]; op.Kind == opCall && l.foreign(op) && (op.declares == nil && !op.fills || op.method && l.otherClass(op.Args[0])) { // `new` of a file handle says nothing of `Mock->new`
+		if op := &l.ops[i]; op.Kind == opCall && l.foreign(op) && (op.declares == nil || op.method && l.otherClass(op.Args[0])) { // `new` of a file handle says nothing of `Mock->new`
 			for _, a := range op.Args[btoi(op.method):] {
 				l.handsClass(a)
 			}
@@ -2642,10 +2642,13 @@ func (l *lowerer) handsClass(o Operand) {
 // fillsClass notes that a module gives subs to the class that o names. It is false where that is not known.
 func (l *lowerer) fillsClass(o Operand) bool {
 	if o.kind == literal {
-		if l.packages[o.fixed.text] {
-			l.wideIn[o.fixed.text] = true
+		if name := plainPackage(o.fixed.text); l.packages[name] {
+			l.wideIn[name] = true
 		}
 		return true
+	}
+	if o.kind == resultOf && l.ops[o.op].Kind == opList && len(l.ops[o.op].Args) > 0 { // `qw(Foo)`
+		return l.fillsClass(l.ops[o.op].Args[0])
 	}
 	return o.kind == resultOf && (l.ops[o.op].Kind == opChoice || l.ops[o.op].Kind == opArm) && !slices.ContainsFunc(l.ops[o.op].Args, func(a Operand) bool { return !l.fillsClass(a) })
 }
