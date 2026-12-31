@@ -410,7 +410,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.wide = l.wide || l.anyClass
 	for _, v := range l.classes {
 		c := l.Program.vars[v].class
-		c.here = c.here && (l.entered[c.name] || c.name == "main" || c.name == "UNIVERSAL") // perl has these without a word
+		c.here = c.here && (l.entered[c.name] || c.name == "main" || c.name == "UNIVERSAL" && c.isa == 0) // perl has these without a word
 		l.wide = l.wide || c.asked && !c.here && c.isa == 0
 	}
 	for _, k := range l.keywords {

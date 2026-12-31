@@ -276,6 +276,7 @@ func TestReports(t *testing.T) {
 		{`use utf8; package B { sub m { 1 } } package Aé { use parent -norequire, 'B' } Aé->m;`, ``, plain},
 		{`package B { sub m { 1 } } package A'b { use parent -norequire, 'B' } bless({}, 'A::b')->m;`, ``, plain},
 		{`package A'b { sub m { 1 } } A::b->m; A::b->k;`, `error A::b->k: Can't locate object method "k" via package "A::b"`, plain},
+		{`use Carp; push @UNIVERSAL::ISA, 'B'; package B { sub m { 1 } } package Foo { sub f { 1 } } Foo->m;`, ``, plain},
 		{`package Q { sub m { 1 } } package A::c { sub k { 1 } } @A'c::ISA = 'Q'; A::c->m; A::c->n;`, `error A::c->n: Can't locate object method "n" via package "A::c"`, plain},
 		{`use utf8; package B { sub m { 1 } } package Ⅷ { use parent -norequire, 'B'; sub k { 1 } } bless({}, 'Ⅷ')->m;`, ``, plain},
 		{`use utf8; package B { sub m { 1 } } package Ⅷ { sub k { 1 } } bless({}, 'Ⅷ')->m;`, `error bless({}, 'Ⅷ')->m: Can't locate object method "m" via package "Ⅷ"`, plain},

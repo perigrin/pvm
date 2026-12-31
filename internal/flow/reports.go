@@ -430,7 +430,7 @@ func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 		if w.kind == resultOf && r.ops[w.op].elem == '[' {
 			v = r.ops[w.op].in // the array that it is an element of
 		}
-		if v > 0 && got&Undef != 0 && r.vars[v].rounds && r.firstRound(v, r.ops[at].block, at, map[blockID]bool{}) && r.eachRound(v, r.ops[at].block) {
+		if v > 0 && got&Undef != 0 && r.vars[v].rounds && r.firstRound(v, r.ops[at].block, at, map[blockID]bool{}) && r.eachRound(v, at) {
 			got = Undef
 		}
 		f = w.judge(got)
@@ -456,17 +456,28 @@ func (r *run) firstRound(v varID, b blockID, at OpID, seen map[blockID]bool) boo
 	return len(r.blocks[b].preds) > 0
 }
 
-// eachRound is whether a sub that declares v without a value cannot come back, and so be run again, without running block b.
-func (r *run) eachRound(v varID, b blockID) bool {
-	seen := map[blockID]bool{b: true}
-	var skips func(at blockID) bool // whether a way that leaves b out leads there from the `my`
+// eachRound is whether a sub that declares v without a value cannot come back, and so be run again, without running operation id.
+func (r *run) eachRound(v varID, id OpID) bool {
+	seen := map[blockID]bool{r.ops[id].block: true}
+	var skips func(at blockID) bool // whether a way that leaves its block out leads there from the `my`
 	skips = func(at blockID) bool {
 		if seen[at] || !r.reached(at) {
 			return false
 		}
 		seen[at] = true
 		return slices.ContainsFunc(r.vars[v].defs, func(d OpID) bool { return r.ops[d].Kind == opDeclare && r.ops[d].block == at }) ||
-			slices.ContainsFunc(r.blocks[at].preds, func(e edge) bool { return skips(e.from) })
+			slices.ContainsFunc(r.blocks[at].preds, func(e edge) bool {
+				if e.test == none || r.ops[e.test].Kind != opFailed {
+					return skips(e.from)
+				}
+				before := false // whether something has stopped the eval that had not come by
+				r.deaths(&r.ops[e.test], func(d OpID) bool {
+					in := r.ops[d].block
+					before = r.diesItself(d, &r.ops[d]) && (in == r.ops[id].block && d < id || skips(in))
+					return !before
+				})
+				return before
+			})
 	}
 	for i := range r.ops {
 		if op := &r.ops[i]; op.Kind == opReturn && bodyID(op.Index) == r.vars[v].body && skips(op.block) {
