@@ -6,6 +6,7 @@ package flow
 import (
 	"bytes"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -312,12 +313,16 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			brought[colons(string(m[1]))] = true
 		}
 	}
+	path := file
+	if whole, err := filepath.Abs(file); err == nil {
+		path = filepath.ToSlash(whole)
+	}
 	for _, name := range slices.Sorted(maps.Keys(l.packages)) {
 		here := !inside(name, brought) && (name == "main" || name[0] < 'a') // perl has some of its own
-		if here && name != "main" && names != nil && !strings.HasSuffix(file, strings.ReplaceAll(name, "::", "/")+".pm") {
+		if here && name != "main" && !strings.HasSuffix(path, "/"+strings.ReplaceAll(name, "::", "/")+".pm") {
 			// shortcut: code that is not followed may load it and so fill the file's package. Whether the file has such code is
 			// not asked, until that costs more than the few true errors it does.
-			here = !names.isModule(name)
+			here = !loaded.HasModule(name)
 		}
 		l.class(name).here = here
 	}
@@ -423,15 +428,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			}
 		}
 	}
-	loads := l.unseen
-	for name := range brought {
-		loads = loads || name[0] < 'a' // perl has some of its own
-	}
 	for _, v := range l.classes {
 		c := l.Program.vars[v].class
-		if c.isa != 0 && c.name != "main" {
+		if c.isa != 0 {
 			// a module gives its own what it likes, and one that is loaded may be the file's package too
-			ours := l.packages[c.name] || !inside(c.name, brought) && (written[c.isa] || !loads) && (names == nil || !names.isModule(c.name))
+			ours := l.packages[c.name] || !inside(c.name, brought) && (written[c.isa] || !l.unseen) && !loaded.HasModule(c.name)
 			l.Program.vars[c.isa].any = l.Program.vars[c.isa].any || !ours || slices.Contains(l.loaded.Loaded, c.name)
 		}
 		c.here = c.here && (l.entered[c.name] || c.name == "main" || c.name == "UNIVERSAL" && c.isa == 0) // perl has these without a word

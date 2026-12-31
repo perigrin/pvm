@@ -162,8 +162,8 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 		if len(op.declares) == 0 || slices.ContainsFunc(op.declares, func(s types.Signature) bool { return s.Invocant != nil }) {
 			break
 		}
-		if all, _, _ := a.run.callees(id, op); slices.ContainsFunc(all, func(c callee) bool { bodies, _ := a.run.bodiesOf(c.code); return len(bodies) > 0 }) {
-			break // the file has one of its own
+		if a.run.isOwn(id, op) {
+			break
 		}
 		for i, t := range wantedOf(op.declares, len(op.Args)) {
 			if a.run.typeOf(op.Args[i], id).list != nil { // where the next ones come in is not known

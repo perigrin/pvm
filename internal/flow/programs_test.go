@@ -103,7 +103,7 @@ func program(path string, src []byte, cache *load.ModuleCache, inc load.INC, que
 		return &load.Facts{}
 	}
 	c := compile(s.Root(), src, loaded, facts, nil)
-	c.brought, c.isModule = broughtBy(cache, inc, nil), isModule(inc)
+	c.brought = broughtBy(cache, inc, nil)
 	p, asked := lower(path, s.Root(), src, questions, loaded, facts, nil, c, nil)
 	return p, asked, nil
 }

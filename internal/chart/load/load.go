@@ -138,6 +138,8 @@ type Result struct {
 	// filters are the ends of the file's statements that run a string or a call the loader does not follow and name a
 	// module that is a source filter or compute one's name (namesFilter).
 	filters []int
+	// inc is @INC as the file leaves it, as far as it is known.
+	inc INC
 }
 
 // MayFilter is whether u may install a source filter, for a reason there is to name: it does, its module is not found
@@ -191,11 +193,13 @@ func ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
 	return (*ModuleCache)(nil).ModuleFacts(module, inc)
 }
 
-// HasModule is whether inc has the module that name says. Where it is not the whole of @INC, one that is declared counts too.
-func HasModule(name string, inc INC) bool {
+// HasModule is whether @INC, as the file leaves it, has the module that name says. Where not all of @INC is known, one
+// that is declared counts too.
+// shortcut: a folder that is worked out, or that the file adds as it runs, is not looked in; follow it when a program needs it.
+func (r *Result) HasModule(name string) bool {
 	_, declared := declarations.DeclarationFile(name)
-	_, reason := newSession(inc, nil).find(name)
-	return reason != notFound || declared && !inc.Known
+	_, reason := newSession(r.inc, nil).find(name)
+	return reason != notFound || declared && !r.inc.Known
 }
 
 // session is one Load: the modules read so far and those still being read.

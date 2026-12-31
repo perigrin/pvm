@@ -616,8 +616,10 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `*{"Foo::filled"} = sub { 1 }` or `@Foo::ISA = 'Other'` is not seen to, so `Foo->filled` is a false error then.
   One that a `require` loads as the program runs
   is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. But where `Foo`
-  is itself a module that perl finds, and this isn't its file, it may have any method. One that only a `use lib` of the
-  file lets perl find is not seen. A module that is loaded elsewhere
+  is itself a module that perl finds, and this isn't its file, it may have any method. A folder that is
+  worked out, as in `use lib "$FindBin::Bin/lib"`, or that is added as the program runs, as by `push @INC, 't/lib'`
+  outside of a `BEGIN`, is not looked in. So `use lib "$FindBin::Bin/lib"; use_ok('My::Thing'); package My::Thing { sub f
+  { 1 } } My::Thing->made;` has a false error where the module there has `made`. A module that is loaded elsewhere
   and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f { 1 } } use
   My::Filler; Foo->filled;`, unless it is called with the package's name written out: `My::Filler->fill('Foo')`, or
   `My::Filler->$method('Foo')`, and not `patch($_) for 'Foo'` or `use My::Filler 'Foo'`. Nor is a package seen to be

@@ -5,6 +5,7 @@ package flow
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -247,6 +248,65 @@ func TestPackageOfModule(t *testing.T) {
 		}
 		if len(a.Diagnostics) != x.want {
 			t.Errorf("%s: %s: %v, want %d", x.file, x.src, a.Diagnostics, x.want)
+		}
+	}
+}
+
+// TestModuleOfUseLib: a module that only the file's own entries of @INC let perl find is one too. A
+// folder that is worked out opens nothing: that would hide each misspelt method of the file.
+func TestModuleOfUseLib(t *testing.T) {
+	const more, class = "use Test::More; ", " package NoExit { sub f { 1 } } NoExit->other;"
+	for src, want := range map[string]int{
+		more + "use_ok('NoExit');" + class:                                                                                      1,
+		"use lib 'testdata'; " + more + "use_ok('NoExit');" + class:                                                             0,
+		"use lib 'testdata'; " + more + "require_ok('NoExit');" + class:                                                         0,
+		"use lib 'testdata'; my $f = 'NoExit.pm'; require $f;" + class:                                                          0,
+		"BEGIN { unshift @INC, 'testdata' } " + more + "use_ok('NoExit');" + class:                                              0,
+		"use FindBin; use lib \"$FindBin::Bin/lib\"; " + more + "use_ok('NoExit'); package Mine { sub size { 1 } } Mine->szie;": 1,
+		"use lib 'testdata'; " + more + "use_ok('NoExit');" + class + " package Mine { sub f { 1 } } Mine->ff;":                 1,
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, load.INC{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, a.Diagnostics, want)
+		}
+	}
+}
+
+// TestUndefOfPackageOfModule: `new` of a package that a module may fill too is not said to give an undef, as that of a
+// file handle may.
+func TestUndefOfPackageOfModule(t *testing.T) {
+	const src = "package NoExit { sub new { bless {} } sub size { 1 } } my $o = NoExit->new; $o->size; "
+	for more, want := range map[string]int{"": 0, "undef $o if rand > 0.5; $o->size;": 1} {
+		a, err := Options{WarnPossibleUndef: true}.Analyze("x.pl", []byte(src+more), cache, load.INC{Include: []string{"testdata"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src+more, a.Diagnostics, want)
+		}
+	}
+}
+
+// TestModuleFromItsFolder: a module's own file is known as such where its path does not say the whole name.
+func TestModuleFromItsFolder(t *testing.T) {
+	dir, src := t.TempDir(), []byte("package My::Thing; sub f { 1 } My::Thing->other; 1;\n")
+	if err := os.Mkdir(filepath.Join(dir, "My"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "My", "Thing.pm"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(dir, "My"))
+	for file, want := range map[string]int{"Thing.pm": 1, "./Thing.pm": 1, filepath.Join(dir, "My", "Thing.pm"): 1, "OtherThing.pm": 0} {
+		a, err := Analyze(file, src, cache, load.INC{Include: []string{dir}, Known: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", file, a.Diagnostics, want)
 		}
 	}
 }

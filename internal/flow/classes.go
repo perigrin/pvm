@@ -594,6 +594,12 @@ func (r *run) matchedBy(op *Op, id OpID) (all []callee, gives Type, handle bool)
 	return all, op.Type, false
 }
 
+// isOwn is whether op, the opCall id, may call a sub of the file.
+func (r *run) isOwn(id OpID, op *Op) bool {
+	all, _, _ := r.callees(id, op)
+	return slices.ContainsFunc(all, func(c callee) bool { bodies, _ := r.bodiesOf(c.code); return len(bodies) > 0 })
+}
+
 // callees is the code that op, the opCall id, may call, and what perl gives itself where that is a method of its own.
 // handle is whether it may be one of a handle.
 func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
