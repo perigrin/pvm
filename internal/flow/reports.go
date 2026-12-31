@@ -314,7 +314,7 @@ func converts(op *Op, i int) bool {
 }
 
 // looksNumeric is a string that perl reads as a number without a warning.
-var looksNumeric = regexp.MustCompile(`^[\s\v]*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf(?:inity)?|nan))|0 but true)[\s\v]*$`)
+var looksNumeric = regexp.MustCompile(`^[\s\v]*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf(?:inity)?|nan))|0 but true|-[\s\v])[\s\v]*$`)
 
 // judge reports each operand that does not fit what reads it.
 func (a *Analysis) judge(o Options) {
