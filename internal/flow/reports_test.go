@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/source"
@@ -275,6 +276,45 @@ func TestReports(t *testing.T) {
 		{`package A { sub new { bless {}, shift } sub run { $_[0]->m } } package B { our @ISA = 'A'; sub m { 1 } } B->new->run;`, ``, plain},
 		{`package A { sub new { bless {}, shift } } package B { sub new { bless {}, shift } sub m { 1 } } my $o = @ARGV ? A->new : B->new; $o->m;`,
 			`info $o->m: Can't locate object method "m" via package "A", on one path of several`, plain},
+		// the parameters of the constructor that perl makes, which it names in the order of a hash
+		{`use v5.36; use experimental 'class'; class P { field $x :param = 0; field $y; } P->new(x => 1); P->new; P->new(y => 1);`,
+			`error P->new(y => 1): Unrecognized parameters for "P" constructor: y`, plain},
+		{`use v5.36; use experimental 'class'; class P { field $x :param(z); } class Q :isa(P) { field $w :param //= 1; } Q->new(z => 1, w => 2); Q->new(w => 1);`,
+			`error Q->new(w => 1): Required parameter 'z' is missing for "P" constructor`, plain},
+		{`use v5.36; use experimental 'class'; class P { field $x :param = 1; ADJUST { exit if $x } } P->new(y => 1);`, ``, plain},
+		{`use v5.36; use experimental 'class'; class P { field $x :param = 1; } my %h = (y => 1); P->new(%h); P->new('x');`, ``, plain},
+		// what an overload gives: perl says nothing of either
+		{`package N { use overload '""' => sub { [] }, fallback => 1 } my $n = bless {}, 'N'; my $x = "$n"; $x = $n eq 'a'; $x = lc $n; $x = !$n; $x = ref $n; $x = defined $n;`,
+			"warning $n: the overload of `\"\"` in N gives ArrayRef, of which the address is taken\nwarning $n: the overload of `\"\"` in N gives ArrayRef, of which the address is taken\nwarning $n: the overload of `\"\"` in N gives ArrayRef, of which the address is taken", Options{WarnLossyCoercion: true}},
+		{`package N { use overload '""' => sub { $_[0]{x} ? [] : 'a' } } my $n = bless {}, 'N'; my $x = "$n";`, ``, all},
+		{`package M { use overload '+' => sub { 'nope' }, '-' => sub { 1 }, '.' => sub { 'a' } } my $m = bless {}, 'M'; my $x = 1 + $m; $x = $m - 1; $x = $m . 1;`,
+			"warning $m: the overload of `+` in M gives Str, and no number", Options{WarnPossibleMismatch: true}},
+		{`package M { use overload '+' => sub { 'nope' }, '""' => sub { [] } } my $m = bless {}, 'M'; my $x = 1 + $m; $x = "$m";`, ``, plain},
+		// what is one of several that do not fit is not told as the undef
+		{`use strict; sub id { $_[0] } my $q = id(undef); my $x = id('abc')->[0];`,
+			`error id('abc'): Can't use an undefined value or a string as an ARRAY reference: this is an Undef|Str`, plain},
+		{`use strict; sub g { my $k = shift; return 'a' if $k; [] } my $q = %{ g(1) };`, `error { g(1) }: Can't use a string or another reference as a HASH reference: this is a Str|ArrayRef`, plain},
+		{`use strict; sub g { my $k = shift; return if $k; [] } my $q = %{ g(1) };`, `error { g(1) }: Can't use an undefined value or another reference as a HASH reference: this is an Undef|ArrayRef`, plain},
+		{`sub id { $_[0] } my $q = id(undef); id([])->m;`, `error id([]): Can't call method "m" on an undefined value or unblessed reference: this is an Undef|ArrayRef`, plain},
+		// an element of `@_` is told from the others
+		{`use strict; sub f { my $x = $_[0]{a}; 1 } f({}, 5);`, ``, all},
+		{`use strict; sub f { my $x = $_[1]{a}; 1 } f(5, {}); f(5, 'a');`,
+			`info $_[1]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Str|HashRef; line 1 gives the Str, on one path of several`, all},
+		{`use strict; sub f { shift; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		{`use strict; sub f { @_ = reverse @_; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		{`use strict; sub f { splice @_, 0, 1; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		{`use strict; sub f { $_[0] = $_[1]; my $x = $_[0]{a}; 1 } f({}, 5); f({}, {});`,
+			`info $_[0]: Can't use a string as a HASH ref while "strict refs" in use: this is an Undef|Int|HashRef; line 1 gives the Int, on one path of several`, all},
+		// the `class` of a module has another `new`, and objects of another kind
+		{`use Object::Pad; class P { field $x :param = 1; } P->new(y => 1);`, ``, all},
+		{`use Object::Pad 0.8; class P { field $x :param; sub BUILDARGS { my $c = shift; return (x => $_[0]) } } P->new(a => 5);`, ``, all},
+		{`use Object::Pad; class P { field $x :param :accessor = 1; method m { $x } method n { $self->{y}; $self->[0]; $self->z } } my $p = P->new; $p->x(5)->foo; $p->[0]; $p->{a}; $p->m; $p->m->foo; P->DOES('x'); P->other;`, ``, all},
+		{`use Object::Pad; class Counter; field $n :param :accessor = 0; sub twice { my $s = shift; $s->n($s->n * 2); return $s } package main; my $c = Counter->new(n => 3); $c->twice; print $c->n; Counter->META;`, ``, all},
+		{`use Object::Pad; class P; field $x :param :mutator; sub BUILDARGS { my $c = shift; return (x => $_[0]) } package main; my $p = P->new(5); $p->x = 7;`, ``, all},
+		{`use MooseX::Declare; class P { has x => (is => 'rw'); method m { $self->x } } P->new(x => 1)->m; P->new->{x}; P->meta->name;`, ``, all},
 		// what comes after a bare name that perl may know of may be its argument
 		{`BEGIN { require "x.pl" } my $u; is +$u, 1; is - $u; sub known { 1 } known + $u;`, ``, plain},
 		{`my $u; my $x = is() + $u;`, ``, plain}, // which may give an object with a "+" of its own
@@ -416,6 +456,47 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`use strict; use feature 'switch'; no warnings 'deprecated', 'experimental'; sub it { my $c = wantarray ? "list" : defined(wantarray) ? "scalar" : undef; my $s = "called in $c context"; 1 } sub f { my @q = @_; my $k; do { $k = shift @q; given ($k) { when (1) { it() } } } while (@q); return $k } my $r = f(1);`,
 		`my $u; if (!$u) { if (has($u)) { print $u . "1" } } sub has { defined $_[0] } `,
 		`my $u; if (!$u) { my $d = defined $u; if ($d) { print $u . "1" } }`,
+		`my $ok = 0; my $u; if (defined $u) { $ok = 1 } if ($ok) { print $u . "1" }`,
+		`my $u; my $mode = defined $u ? "set" : "unset"; if ($mode eq "set") { print $u . "1" }`,
+		`my $u; exit unless has($u); if (!$u) { print "m" . $u } sub has { defined $_[0] }`,
+		`my ($u, @err); push @err, "no u" unless defined $u; if (@err) { exit } print $u . "1";`,
+		`my ($u, @l); push @l, $u if defined $u; my $n = @l; if ($n) { print $u . "1" }`,
+		`my %o = (y => 1); my $has = exists $o{x}; if ($has) { print $o{x} . "1" }`,
+		`my ($u, %is); $is{set} = defined $u; if ($is{set}) { print $u . "1" }`,
+		`my ($u, @is); $is[0] = 1 if defined $u; if ($is[0]) { print $u . "1" }`,
+		`my ($u, %e); $e{u}++ if !defined $u; if (keys %e) { exit } print $u . "1";`,
+		`my $u; my $e = []; push @$e, 1 if !defined $u; if (@$e) { exit } print $u . "1";`,
+		`my $u; my $s = { err => [] }; push @{ $s->{err} }, 1 if !defined $u; if (@{ $s->{err} }) { exit } print $u . "1";`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; my $k = 'ok'; if ($s->{$k}) { print $u . "1" }`,
+		`my $u; my $s = {}; my $k = 'ok'; $s->{$k} = defined $u; if ($s->{ok}) { print $u . "1" }`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; $s->{also} = $s->{ok}; if ($s->{also}) { print $u . "1" }`,
+		`my $u; my %h; $h{ok} = defined $u; my %g = %h; if ($g{ok}) { print $u . "1" }`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; my $c = $s; if ($c->{ok}) { print $u . "1" }`,
+		`my $u; my $s = bless {}; sub fine { $_[0]{ok} } $s->{ok} = defined $u; if ($s->fine) { print $u . "1" }`,
+		`my ($u, @l); $l[1] = defined $u; shift @l; if ($l[0]) { print $u . "1" }`,
+		`my $u; my $s = { of => {} }; $s->{of}{set} = defined $u; if ($s->{of}{set}) { print $u . "1" }`,
+		`my ($u, $ok); $ok ||= defined $u; if ($ok) { print $u . "1" }`,
+		`my ($u, $ok); $ok //= defined $u; if ($ok) { print $u . "1" }`,
+		`my ($u, $ok) = (undef, 1); $ok &&= defined $u; if ($ok) { print $u . "1" }`,
+		`my ($u, %h); $h{ok} ||= defined $u; if ($h{ok}) { print $u . "1" }`,
+		`my ($u, $ok); for my $i (1, 2) { print $u . "1" if $ok; $ok = defined $u }`,
+		`my ($u, %st); sub sync { $st{ready} = $st{ok} } $st{ok} = defined $u; sync(); if ($st{ready}) { print $u . "1" }`,
+		`my ($u, %st); sub sync { my $h = shift; $h->{ready} = $h->{ok} } $st{ok} = defined $u; sync(\%st); if ($st{ready}) { print $u . "1" }`,
+		`my $u; my $s = {}; my $c = $s; $s->{ok} = defined $u; $c->{ready} = $c->{ok}; if ($s->{ready}) { print $u . "1" }`,
+		`my $u; my $s = {}; my $c = $s; $c->{ok} = defined $u; if ($s->{ok}) { print $u . "1" }`,
+		`my $u; my $s = {}; my $l = [$s]; $s->{ok} = defined $u; $l->[0]{ready} = $l->[0]{ok}; if ($s->{ready}) { print $u . "1" }`,
+		`my ($u, %h); $h{ok} = defined $u; my $r = \$h{ready}; $$r = $h{ok}; if ($h{ready}) { print $u . "1" }`,
+		`my ($u, %h); my $r = \$h{ready}; $$r = defined $u; if ($h{ready}) { print $u . "1" }`,
+		`my ($u, %h); $h{ok} = defined $u; for my $x ($h{ready}) { $x = $h{ok} } if ($h{ready}) { print $u . "1" }`,
+		`my ($u, %st); sub sync { my $h = shift; $h->{ready} = $h->{ok} } for (1, 2) { $st{ok} = defined $u; if ($st{ready}) { print $u . "1" } sync(\%st) }`,
+		`our %st; sub sync { my $h = shift; $h->{ready} = $h->{ok} } sub f { my $u; $st{ok} = defined $u; if ($st{ready}) { print $u . "1" } sync(\%st) } f(); f();`,
+		`my %st; sub sync { my $h = shift; $h->{ready} = $h->{ok} } sub f { my $u; $st{ok} = defined $u; if ($st{ready}) { print $u . "1" } sync(\%st) } f(); f();`,
+		`my $st = {}; sub sync { my $h = shift; $h->{ready} = $h->{ok} } sub f { my $u; $st->{ok} = defined $u; if ($st->{ready}) { print $u . "1" } sync($st) } f(); f();`,
+		`use feature 'state'; sub sync { my $h = shift; $h->{ready} = $h->{ok} } sub f { state %st; my $u; $st{ok} = defined $u; if ($st{ready}) { print $u . "1" } sync(\%st) } f(); f();`,
+		`use feature 'state'; sub sync { my $h = shift; $h->{ready} = $h->{ok} } sub f { state $st = {}; my $u; $st->{ok} = defined $u; if ($st->{ready}) { print $u . "1" } sync($st) } f(); f();`,
+		`our %st; sub sync { my $h = shift; $h->{ready} = $h->{ok} } my $f = sub { my $u; $st{ok} = defined $u; if ($st{ready}) { print $u . "1" } my $r = \%st; $r->{ready} = $r->{ok} }; $f->(); $f->();`,
+		`my $u; my $s = {}; sub set { $_[0]{ok} = $_[1] } set($s, defined $u); if ($s->{ok}) { print $u . "1" }`,
+		`my ($u, $err); $err++ unless defined $u; exit if $err; print $u . "1";`,
 		`my $u; for my $n (0, 1) { if (!$u) { print $u . "1" if $n } last unless has($u) } sub has { defined $_[0] }`,
 		`my $u; if (!$u) { sub has { defined $_[0] } next1($u); print $u . "1" } sub next1 { exit 0 unless defined $_[0] }`,
 		`use strict; use feature 'switch'; no warnings 'deprecated', 'experimental'; sub it { my $c = wantarray ? "list" : defined(wantarray) ? "scalar" : undef; my $s = "called in $c context"; 1 } sub f { my $k = shift; given ($k) { when (1) { it() } default { it() } } return $k } my $r = f(1);`,
@@ -435,6 +516,20 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $u; if ($0) { $u->foo }`,
 		`my $u; sub has { defined $_[0] } my $ok = has($u); $ok = 1; if ($ok) { $u->foo }`,
 		`my $u = 1; sub has { defined $_[0] } my $ok = has($u); $u = undef; if ($ok) { $u->foo }`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; if ($s->{debug}) { 1 } else { $u->foo }`,
+		`my ($u, %h); $h{ok} = defined $u; $h{debug} = 1; if ($h{debug}) { $u->foo }`,
+		`my $u; my $s = { a => {} }; $s->{a}{ok} = defined $u; $s->{debug} = 1; if ($s->{debug}) { $u->foo }`,
+		`my ($u, $k) = (undef, 'x'); my $s = {}; $s->{ok} = defined $u; $s->{$k} = 1; $s->{debug} = 1; if ($s->{debug}) { $u->foo }`,
+		`my $u; my $s = {}; $s->{debug} = 1; $s->{c} = 1 if defined $u; if ($s->{debug}) { $u->foo }`,
+		`my $u; my $s = bless { debug => 1 }; sub g { 1 } $s->{ok} = defined $u; if ($s->{debug}) { $u->foo } $s->g`,
+		`my $u; my $s = { debug => 1 }; $s->{ok} = defined $u; if ($s->{debug}) { $u->foo } my $c = $s; my $r = \$s->{debug}`,
+		`my ($u, %h) = (undef, debug => 1); $h{ok} = defined $u; if ($h{debug}) { $u->foo } for my $x ($h{debug}) { $x = 2 }`,
+		`our %h; my $u; $h{debug} = 1; $h{ok} = defined $u; if ($h{debug}) { $u->foo } my $r = \%h`,
+		`sub g { 1 } sub f { my $s = { debug => 1 }; my $u; $s->{ok} = defined $u; if ($s->{debug}) { my $z = $u . "1" } g($s) } f(); f();`,
+		`my $u; my ($s) = ({ debug => 1 }); $s->{ok} = defined $u; if ($s->{debug}) { $u->foo }`,
+		`my ($u, @l); push @l, 1; if (@l) { $u->foo }`,
+		`my ($u, %h); $h{a} = 1; if ($h{a}) { $u->foo }`,
+		`my $u; my $s = {}; $s->{a} = 1; if ($s->{a}) { $u->foo }`,
 		`my $u; my $n = $u // 0; if ($n == 0) { $u->foo }`,
 		`sub got { return shift } for my $n (0, 1) { my $u = got(undef); if (!$u) { print $u . "1" if $n } my $k = defined $u; 1 if $k }`,
 		`my $u; sub has { defined $_[0] } has($u); my $d = has($u); if ($d) { 1 } if (!$u) { my $z = $u . "1" }`,
@@ -493,5 +588,65 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 				t.Errorf("%s: %v\n%s\t%s", perl, err, src, said.String())
 			}
 		}
+	}
+}
+
+// TestAnswersCopied has what keeps an answer copied to and fro, which must not take more work each time.
+func TestAnswersCopied(t *testing.T) {
+	for name, src := range map[string]string{
+		"a pair":       `my $was; my $ok = defined $u; ` + strings.Repeat("$was = $ok; print 1; $ok = $was;\n", 1000) + `print $u . "x" if $ok;`,
+		"a swap":       `my ($x, $y); my $ok = defined $u; ` + strings.Repeat("$x = $ok; $ok = $y; $y = $x; $ok = $x;\n", 1000) + `print $u . "x" if $ok;`,
+		"many answers": `my ($x, $y); my $ok; ` + strings.Repeat("$ok = 1 unless defined $u; $x = $ok; $y = $x;\n", 1000) + `print $u . "x" if $y;`,
+		"many keys":    `my $s = {}; ` + strings.Repeat("$s->{a} = defined $u; $s->{b} = $s->{a}; if ($s->{b}) { print 1 }\n", 200) + `print $u . "x" if $s->{b};`,
+		"deep choices": `my $ok = ` + strings.Repeat("(defined $u || ", 60) + "0" + strings.Repeat(")", 60) + `; print $u . "x" if $ok;`,
+		"deep operand": `my $ok = defined $u; print(` + strings.Repeat("(", 60) + `$u . "x"` + strings.Repeat(` . "a") . ($ok // "b")`, 60) + `) if $ok;`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			a, err := Options{}.Analyze("t.pl", []byte("my $u; "+src), cache, load.INC{})
+			if err != nil || a.GaveUp() {
+				t.Fatal(err, a.GaveUp())
+			}
+			if took := time.Since(start); took > 20*time.Second {
+				t.Errorf("took %v", took)
+			}
+			if len(a.Diagnostics) == 0 { // or nobody asked what guards it
+				t.Error("no report")
+			}
+		})
+	}
+}
+
+// TestGuardsGrow has files with many reads that may be guarded. Of one twice as long each read has twice as much to look at, so
+// that the work is four times as much, and not eight.
+func TestGuardsGrow(t *testing.T) {
+	lines := func(n int, line func(i int) string) string {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(line(i))
+		}
+		return b.String()
+	}
+	for name, src := range map[string]func(n int) string{
+		"copies in reverse": func(n int) string {
+			return `my $u; ` + lines(n+1, func(i int) string { return fmt.Sprintf("my $a%d;\n", i) }) + "for (1 .. 9) {\n" +
+				lines(n, func(i int) string { return fmt.Sprintf("$a%d = $a%d; print $u . 'x' if $a%d;\n", i, i+1, i) }) + fmt.Sprintf("$a%d = defined $u }", n)
+		},
+		"elements that are there": func(n int) string {
+			return "my %h;\n" + lines(n, func(i int) string { return fmt.Sprintf("if (exists $h{k%d}) { my $z = $h{k%[1]d} + 1 }\n", i) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := func(n int) int {
+				a, err := Options{}.Analyze("t.pl", []byte(src(n)), cache, load.INC{})
+				if err != nil || a.GaveUp() {
+					t.Fatal(err, a.GaveUp())
+				}
+				return a.run.walked
+			}
+			if once, twice := work(100), work(200); once == 0 || twice > 5*once {
+				t.Errorf("%d pieces of work for 100 lines, and %d for 200", once, twice)
+			}
+		})
 	}
 }

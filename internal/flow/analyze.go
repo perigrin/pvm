@@ -112,6 +112,7 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.arities()
 	a.lacking()
 	a.counts()
+	a.misgiven(o)
 	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil
 }

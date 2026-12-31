@@ -221,11 +221,13 @@ itself shows (`told` in `why.go`): not by an element that is one of several, not
 not read may do, as a `last` out of the block or another sub in the place of `die`. With `--warn-possible-undef` all are
 said. What a
 method is called on is no argument: what is wrong with it is said where the sub reads it, and the arguments are counted
-after it. `lacking` in `arity.go` has the calls of a method that no class of the object has, or not each. Four of the 37
-programs in `testdata/programs.md` that ask for a report do not have it. Three wait for the new reports of the plan: `a
-constructor given a name it does not know`, `an object whose text is a reference` and `an overload that breaks its
-operator's contract is an error perl does not report`. `localtime after => gives nine values` is a gap: `CORE.tpm` says
-only that it is a list.
+after it. `lacking` in `arity.go` has the calls of a method that no class of the object has, or not each. `misgiven` in `overloads.go`
+has the overloads that give a reference where a text or a number is wanted, with `--warn-lossy-coercion`, and something other
+than a number for a sum, with `--warn-possible-mismatch`: perl says nothing of either.
+
+Two of the 37 programs in `testdata/programs.md` that ask for a report do not have it. `localtime after => gives nine values` is a
+gap: `CORE.tpm` says only that it is a list. `an overload that breaks its operator's contract is an error perl does not report` has
+its report at the operation, `bless({}, 'Money') + 1`, and asks for one at the line below, which is a comment.
 
 Known gaps, where perl complains, or a value goes astray, and nothing is said:
 
@@ -234,7 +236,11 @@ Known gaps, where perl complains, or a value goes astray, and nothing is said:
 - of a list: `join`, `sprintf`, `pack`, `reverse`, `splice`, `die`, `exit`, `chomp`, `kill` and `chmod` with an undef or a
   string that is no number, as `CORE.tpm` says of these only that they take a list;
 - `$w *= 2` and `"abc" & 10`, and `-e`, `readline`, `require`, `eval` and `print {$u}` with an undef;
-- in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on;
+- in a sub, `$_[0]` that is read where it stands, and `@_` that `&f;` hands on. What may not fit in `$_[0]{x}` is held to what
+  the calls give at that place, also after a `shift`, which moves the places;
+- an overload that gives a reference for a text in `join`, `sprintf` and other builtins that take a list;
+- a constructor of a `class` that is given a hash, or an odd number of values, or that may end the program before it looks at
+  the names;
 - a call with a list of a length that is not known, by a signature, or such a list in a hash; and what may be an empty
   list, as a match that may fail: `ok($x =~ /re/, 'name')` (17 places in the corpora, left out on purpose);
 - a builtin that gives a list of a known length, `{ at => localtime(0) }`, as `CORE.tpm` says of it only that it is a list;
@@ -258,9 +264,16 @@ or a closure that is called there, and where a sub of the file that is called be
 
 So it is with a call that is handed the variable and may tell of it, `if (has($u)) { $u->foo }` or `check($u); $u->foo` where `check` may
 `die` (`guarded`): what it found is not followed, and the read behind it is a note. A variable that keeps the answer guards too,
-`my $ok = has($u); if ($ok) { $u->foo }`, until `$ok` or `$u` is written again. Nothing before a test
-of the variable itself guards a read that this test lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain
-there. What stands between the two does.
+`my $ok = has($u); if ($ok) { $u->foo }` or `$ok = 1 if defined $u`, until `$ok` or `$u` is written again. So does an array, a hash
+or a reference that one is put into, `push @err, 'no u' unless defined $u; exit if @err`, whatever is asked of it. Only where both
+have a constant key of a hash it has to be the same: `$s->{ok} = defined $u` guards nothing behind `if ($s->{debug})`. That holds
+while nobody else can have written there: where a run may come to the test after the variable was handed to a call, copied, or lent to
+a reference or a loop, or where two subs write to it (`exposed`), an answer under one key guards behind any. So it does, wherever the
+hand-over stands, in a sub with a variable that is there still at the next call: `our`, `state` or a `my` around the sub. What an
+answer says is not followed, so that a true error is a note where it says that `$u` is undef,
+`my $err = defined $u ? 0 : 1; if ($err) { "bad $u" }`. Nothing before a test of the variable itself guards a read that this test
+lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain there. What stands between the two does, and so does
+a call that is itself the test: `exit unless has($f)`.
 
 A call that ends the program behind a test of the variable is one too, `$usage->() unless defined $v; $v + 1`.
 
@@ -278,6 +291,10 @@ Known false errors, each at a line that no run comes to, where nothing tells `fl
   `exit` in its place is seen;
 - in a loop over a list that is empty, `my @k = grep { $_ eq 'b' } keys %h; for (@k) { ... }`, and behind a value that is 0 or `''`
   each time: `my $debug = 0; if ($debug) { ... }`. Behind a constant, `if (0)` or `use constant`, nothing is said;
+- behind another key of an object or a reference that the sub was given, where an earlier call of the sub handed it on after the
+  test: `sub f { my $self = shift; my $u; $self->{ok} = defined $u; if ($self->{ready}) { "$u" } $self->sync }`;
+- behind an answer that is found in another sub, `sub chk { $ok = defined $u } chk(); if ($ok) { "$u" }`, or in the block of a
+  `grep`, `if (grep { $h{$_} } qw(ok))` and `push @e, map { 'no u' } grep { !defined } $u; exit if @e`;
 - after an `exit` or a `die` that the file puts a sub of its own in the place of, where that sub ends the program: `$z + 1` after
   `BEGIN { *CORE::GLOBAL::exit = sub { CORE::exit(0) } } sub ck { &{"x"} if 0; exit 0 } my $z; ck();`, or after the `die` in
   `BEGIN { *CORE::GLOBAL::die = sub { CORE::die(@_) } } my $z; eval { die "x"; my $q = $z + 1; };`.

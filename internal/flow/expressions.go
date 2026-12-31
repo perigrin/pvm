@@ -353,7 +353,7 @@ func (l *lowerer) aggregate(n node, text string, ctx Context) Operand {
 		if text[0] == '%' && l.tying { // what its class says
 			return l.unknown(n, ctx)
 		}
-		return l.made(n, one(Int))
+		return result(l.emit(n, Op{Kind: opMade, Type: one(Int), in: l.holder(text)}))
 	}
 	return l.allOf(n, text, ListContext)
 }
@@ -703,7 +703,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		y := l.expr(x, ScalarContext)
 		if ctx == ScalarContext {
 			l.deref(n, l.text(sigil)[0], y, ListContext)
-			return l.made(n, one(Int))
+			return result(l.emit(n, Op{Kind: opMade, Args: []Operand{y}, Type: one(Int)}))
 		}
 		return l.deref(n, l.text(sigil)[0], y, ListContext)
 	case "term ::= term ARROW CAST_STAR": // `->**`, or `->$*`: the two rules have one text
