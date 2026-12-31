@@ -6278,3 +6278,27 @@ my $got = Driver::DB->connect;
 my $after = 1;
 #: $after  Int
 ```
+
+## a glob that defined asks for by a name that is worked out may not be there
+
+```perl
+use v5.44;
+no strict 'refs';
+my ($name, $ref) = ('Nobody::a', \*STDOUT);
+my $quoted = defined *{'Nobody::b'} ? 'there' : [];
+#: $quoted  Str | ArrayRef
+my $braced = defined(*{$name}) ? 'there' : [];
+#: $braced  Str | ArrayRef
+my $bare = defined *$name ? 'there' : [];
+#: $bare  Str | ArrayRef
+my $arrow = defined $name->** ? 'there' : [];
+#: $arrow  Str | ArrayRef
+my $or = defined *{"${name}::ISA"} || [];
+#: $or  True | ArrayRef
+my $written = defined *Nobody::c ? 'there' : [];
+#: $written  Str
+my $led = defined *$ref ? 'there' : [];
+#: $led  Str
+my $glob = *{'Nobody::d'};
+#: $glob  Glob
+```

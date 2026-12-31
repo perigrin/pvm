@@ -397,6 +397,15 @@ func (l *lowerer) scalarMade(x Operand) {
 	}
 }
 
+// definedAsks notes that x is what `defined` asks about. That makes the scalar of `$$r`, but not the glob of `*{"name"}`,
+// which any other read does: it is an undef where nothing has the name.
+func (l *lowerer) definedAsks(x Operand) {
+	l.scalarMade(x)
+	if x.kind == resultOf && l.ops[x.op].Name == "*{}" {
+		l.ops[x.op].Name = "defined *{}"
+	}
+}
+
 // spares notes that perl may write to each of xs: it makes the container where `@$r` leads to none, and does not die.
 func (l *lowerer) spares(xs ...Operand) {
 	for _, x := range xs {
@@ -715,7 +724,7 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			return l.deref(n, '$', x, ScalarContext)
 		}
 		l.looks(n, "*{}", x)
-		return l.made(n, one(Glob))
+		return result(l.emit(n, Op{Kind: opMade, Name: "*{}", Args: []Operand{x}, Type: one(Glob)}))
 	case "arylen ::= CAST_DOLSHARP indirob", "arylen ::= term ARROW DOLSHARP":
 		x := k[0]
 		if len(k) == 2 {
@@ -724,8 +733,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 		return l.lastIndex(n, l.deref(n, '@', l.expr(x, ScalarContext), ListContext))
 	case "star ::= PERLY_STAR indirob", "gelem ::= star", "gelem ::= term ARROW PERLY_STAR":
 		if b := down(k[len(k)-1], false); b.Symbol() != "BAREWORD" && !is(b, "indirob ::= BAREWORD") && b.Readings() == 1 {
-			l.looks(n, "*{}", l.expr(b, ScalarContext))
-			return result(l.emit(n, Op{Kind: opMade, Type: one(Glob), names: stands{glob: true}, loses: !l.strict}))
+			x := l.expr(b, ScalarContext)
+			l.looks(n, "*{}", x)
+			return result(l.emit(n, Op{Kind: opMade, Name: "*{}", Args: []Operand{x}, Type: one(Glob), names: stands{glob: true}, loses: !l.strict}))
 		}
 		name := strings.Trim(l.text(k[len(k)-1]), "*{} ")
 		code := l.codeNamed(name) // what a call of the glob calls
@@ -1460,7 +1470,7 @@ func (l *lowerer) proof(n node) (Operand, [2]Members, bool) {
 		}
 		x := l.expr(arg, ScalarContext)
 		if keep == isDefined {
-			l.scalarMade(x)
+			l.definedAsks(x)
 		}
 		return x, keep, true
 	}
@@ -3299,7 +3309,7 @@ func (l *lowerer) declaredBuiltin(n node, name string, args []node, ctx Context)
 	}
 	op.Args, op.wants = picked, wantedOf(sigs, len(picked))
 	if name == "defined" && len(picked) == 1 {
-		l.scalarMade(picked[0])
+		l.definedAsks(picked[0])
 	}
 	if name == "tied" || name == "lock" || name == "pos" {
 		for _, x := range picked {

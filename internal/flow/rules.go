@@ -50,6 +50,9 @@ func made(r *run, id OpID, op *Op) Type {
 	if op.loses {
 		r.lose(id, op)
 	}
+	if op.Name == "defined *{}" && r.scalar(r.typeOf(op.Args[0], id)).Members&^(Undef|Ref|Glob) != 0 { // by a name, which nothing may have; it dies of an undef
+		return one(Undef | Glob)
+	}
 	if op.Type.list == nil {
 		return single(r.shared(op.Type.value))
 	}

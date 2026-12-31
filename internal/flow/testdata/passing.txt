@@ -1,5 +1,5 @@
-types 443 of 471
-widest 44 of 774
+types 444 of 472
+widest 44 of 782
 reports 35 of 37
 
 a write replaces what its own name held
@@ -445,6 +445,7 @@ a module that `use if` loads brings a method
 an import with the class after it brings a method
 what a module brings is not AUTOLOAD's
 a class whose parent a module gives it
+a glob that defined asks for by a name that is worked out may not be there
 reports: undef on every path is certain
 reports: undef on one path is possible
 reports: an error found through a sub that calls itself is certain

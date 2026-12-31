@@ -742,6 +742,7 @@ var (
 		{"my $r# = \\vec(V, 0, 8);\nB\n$$r# = 65;", "my $r# = \\substr(P, 0, 1);\n$$r# = E;", "sub { ${$_[0]} = 66 }->(\\vec(P, 0, 8));", "$ENV{A} = E;\nV = $ENV{A};", "($ENV{x}, $ENV{y}) = (E, E);\nV = $ENV{y};"},
 		{"our $w# = E;\n${*w#} = E;\nV = $w#;", "our $w# = E;\nmy $m# = *w#;\n$$m# = E;\nV = $w#;", "our @w# = E;\npush @{*w#}, E;\nV = $w#[-1];", "our $w# = E;\n$main::{w#} = \\V;\n$w# = E;", "our $w# = E;\n${$main::{w#}} = E;\nV = $w#;"},
 		{"$p = bless [], 'D';\n$p->{k} = E;\n$h{l} = E;", "$q = bless sub { 1 }, 'D';\n$q->[0] = E;\n$q->[1] = E;", "my $o# = bless {}, 'D';\npush @$o#, E;\n$$o# = E;\nV = $o#->(V, E);"},
+		{"no strict 'refs';\nmy $n# = C ? 'No#::a' : \\*STDOUT;\nV = defined *$n# ? 1 : E;\n? W", "no strict 'refs';\nV = defined(*{'No#::b'}) ? 1 : E;\n? W", "no strict 'refs';\nmy $n# = 'No#::c';\nV = defined $n#->** || E;\n? W", "no strict 'refs';\nV = defined *{'No#::d'}{CODE} ? 1 : E;\n? W"},
 	}
 	tests = []string{"c()", "c()", "c()", "V", "defined V", "ref V", "!V", "(C && C)", "(C || C)", "(c() xor C)", "ref V eq 'ARRAY'", "(V = E)", "E", "not(C)",
 		"builtin::reftype(V)", "builtin::reftype(V) eq 'HASH'", "builtin::blessed(V)", "defined builtin::blessed(V)", "builtin::is_bool(V)",

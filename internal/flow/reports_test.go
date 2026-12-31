@@ -225,7 +225,10 @@ func TestReports(t *testing.T) {
 		{`my $o; $o->m;`, `error $o: Can't call method "m" on an undefined value`, plain},
 		{`my $o; $o->Foo::m;`, `error $o: Can't call method "m" on an undefined value`, plain},
 		{`my $h = {}; $h->{a}->m;`, `error $h->{a}: Can't call method "m" on an undefined value`, plain},
-		{`my $v = shift; my $n = fileno(\$v);`, "", plain}, // of a glob it is one to a handle
+		{`my $v = shift; my $n = fileno(\$v);`, "", plain},                                                                                                                          // of a glob it is one to a handle
+		{`my $x = defined *{"A::b"} ? undef : 'a'; my $y = "$x";`, `info $x: part of a string: expected Str, got Undef|Str; line 1 gives the undef, on one path of several`, plain}, // nothing may have the name
+		{`my $x = defined *A::b ? undef : 'a'; my $y = "$x";`, `error $x: part of a string: expected Str, got Undef`, plain},
+		{`my $r = \*STDOUT; my $x = defined *$r ? undef : 'a'; my $y = "$x";`, `error $x: part of a string: expected Str, got Undef`, plain},
 		{`my $c = @ARGV; my $x; $x = 1 if $c; my $y = $x + 1;`, `info $x: left operand of "+": expected Num, got Undef|Int; line 1 gives the undef, on one path of several`, plain},
 		{`my $r = [1, undef, 'a']; my ($p, $q, $n) = @$r; my $x = "$n";`, "", plain}, // which element it is, is not told apart
 		{`my @r = (undef, 2); my $i = 1 + @ARGV; my $x = "$r[$i]";`, "", plain},
