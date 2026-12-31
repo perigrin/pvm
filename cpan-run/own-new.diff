@@ -1,0 +1,66 @@
+diff --git a/internal/flow/classes.go b/internal/flow/classes.go
+index 97eeba0ff..73c65d49f 100644
+--- a/internal/flow/classes.go
++++ b/internal/flow/classes.go
+@@ -692,7 +692,7 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
+ 			continue
+ 		}
+ 		f := r.method(c, name, true)
+-		handle = handle || !r.vars[c].class.here
++		handle = handle || !r.vars[c].class.here && !r.own(c, name).sure // a sub of its own comes before what it may have of a handle
+ 		at := slices.IndexFunc(groups, func(g group) bool { return g.subs == f.subs && g.other == f.other && g.gives == f.gives })
+ 		if at < 0 {
+ 			at = len(groups)
+diff --git a/internal/flow/classes_test.go b/internal/flow/classes_test.go
+index 959f52494..95d967315 100644
+--- a/internal/flow/classes_test.go
++++ b/internal/flow/classes_test.go
+@@ -4,6 +4,7 @@
+ package flow
+
+ import (
++	"fmt"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+@@ -275,6 +276,40 @@ func TestModuleOfUseLib(t *testing.T) {
+ 	}
+ }
+
++// TestOwnMethodOfOpenPackage: a sub that a package surely has is what a call of it runs, though a module may make the
++// package one of file handles; one that comes after a handle's, or that a glob may give, leaves the handle's result in.
++func TestOwnMethodOfOpenPackage(t *testing.T) {
++	const own = "package NoExit { sub new { bless {} } sub size { 1 } } "
++	in := load.INC{Include: []string{"testdata"}}
++	for _, tt := range []struct{ src, want string }{
++		{own + "my $o = NoExit->new; $o->size;", ""},
++		{own + "my $o = NoExit->new; undef $o if rand > 0.5; $o->size;", "line 1 gives the undef"},
++		{"package NoExit { sub new { return undef if @_ > 1; bless {} } sub size { 1 } } my $o = NoExit->new; $o->size;", "line 1 gives the undef"},
++	} {
++		a, err := Options{WarnPossibleUndef: true}.Analyze("x.pl", []byte(tt.src), cache, in)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if got := fmt.Sprint(a.Diagnostics); (tt.want == "") != (len(a.Diagnostics) == 0) || !strings.Contains(got, tt.want) {
++			t.Errorf("%s: %s, want %q", tt.src, got, tt.want)
++		}
++	}
++	const read = " my $o = bless {}, 'NoExit'; my $x = $o->getline;"
++	for src, want := range map[string]string{
++		own + "my $x = NoExit->new;": "Blessed[Ref[Hash]]",
++		"package NoExit { our @ISA = ('IO::File', 'B'); sub size { 1 } } package B { sub getline { [1] } }" + read:      "Undef | Str | ArrayRef",
++		"package NoExit { our @ISA = 'IO::File'; sub size { 1 } } *NoExit::getline = sub { [1] } if rand > 0.5;" + read: "Undef | Str | ArrayRef",
++	} {
++		a, err := Analyze("x.pl", []byte(src), cache, in, Question{Byte: len(src), Expr: "$x"})
++		if err != nil {
++			t.Fatal(err)
++		}
++		if got := a.Type(0).String(); got != want {
++			t.Errorf("%s: %s, want %s", src, got, want)
++		}
++	}
++}
++
+ // TestModuleFromItsFolder: a module's own file is known as such where its path does not say the whole name.
+ func TestModuleFromItsFolder(t *testing.T) {
+ 	dir, src := t.TempDir(), []byte("package My::Thing; sub f { 1 } My::Thing->other; 1;\n")
