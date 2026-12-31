@@ -100,7 +100,6 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	}
 	c := compile(a.SPPF.Root(), src, a.Loaded, facts, h)
 	c.brought = broughtBy(cache, inc, h.asked)
-	c.isModule = isModule(inc)
 	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()
 	a.names = c
 	byPlace := func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) }
@@ -116,11 +115,6 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.misgiven(o)
 	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil
-}
-
-// isModule is whether inc has the module that name says.
-func isModule(inc load.INC) func(name string) bool {
-	return func(name string) bool { return load.HasModule(name, inc) }
 }
 
 // broughtBy is globs.brings, as the loader has it.

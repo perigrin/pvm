@@ -1049,9 +1049,22 @@ func TestHasModule(t *testing.T) {
 	}
 	for name, want := range map[string][2]bool{"Some::Mod": {true, true}, "Other::Mod": {true, true}, "Some": {false, false}, "Moose": {true, false}} {
 		for i, known := range []bool{false, true} {
-			if got := HasModule(name, INC{Include: []string{dir}, Known: known}); got != want[i] {
+			if got := LoadINC(nil, INC{Include: []string{dir}, Known: known}).HasModule(name); got != want[i] {
 				t.Errorf("%s, @INC known %v: %v, want %v", name, known, got, want[i])
 			}
+		}
+	}
+	for src, want := range map[string][2]bool{ // Some::Mod, and Some
+		"":                               {false, false},
+		"use lib 'DIR';":                 {true, false},
+		"BEGIN { push @INC, 'DIR' }":     {true, false},
+		"use lib 'DIR'; no lib 'DIR';":   {false, false},
+		"use lib 'DIR'; use Not::There;": {true, false}, // which may change @INC, but the file does not
+		"use lib 'DIR', $ENV{HERE};":     {true, false},
+	} {
+		r := LoadINC([]byte(strings.ReplaceAll(src, "DIR", dir)), INC{})
+		if got := [2]bool{r.HasModule("Some::Mod"), r.HasModule("Some")}; got != want {
+			t.Errorf("%s: %v, want %v", src, got, want)
 		}
 	}
 }
