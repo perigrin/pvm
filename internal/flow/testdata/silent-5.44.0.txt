@@ -2,45 +2,45 @@
 # internal/flow/README.md says how they were run.
 cpan/CPAN-Meta-YAML/t/01_compile.t	it has nothing to ask for
 cpan/CPAN-Meta-YAML/t/32_world_tml.t	it has nothing to ask for
-cpan/CPAN-Meta-YAML/t/lib/SubtestCompat.pm	no probe was reached: not ok 1 - Comments in literal scalars # TODO Failing tests for things CPAN::Meta::YAML does wrong
+cpan/CPAN-Meta-YAML/t/lib/SubtestCompat.pm	none of the tests that are run reaches a probe
 cpan/CPAN-Meta/lib/CPAN/Meta/History.pm	none of the tests that are run reaches a probe
 cpan/CPAN-Meta/lib/CPAN/Meta/Spec.pm	none of the tests that are run reaches a probe
-cpan/CPAN/lib/App/Cpan.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
-cpan/CPAN/lib/CPAN/Exception/blocked_urllist.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
-cpan/CPAN/lib/CPAN/HTTP/Client.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
-cpan/CPAN/lib/CPAN/Plugin/Specfile.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
+cpan/CPAN/lib/App/Cpan.pm	none of the tests that are run reaches a probe
+cpan/CPAN/lib/CPAN/Exception/blocked_urllist.pm	none of the tests that are run reaches a probe
+cpan/CPAN/lib/CPAN/HTTP/Client.pm	none of the tests that are run reaches a probe
+cpan/CPAN/lib/CPAN/Plugin/Specfile.pm	none of the tests that are run reaches a probe
 cpan/CPAN/t/01loadme.t	it has nothing to ask for
-cpan/Compress-Raw-Bzip2/private/MakeUtil.pm	it skips itself: Test::Pod 1.00 required for testing POD
-cpan/Compress-Raw-Bzip2/t/compress/CompTestUtils.pm	it skips itself: Test::Pod 1.00 required for testing POD
+cpan/Compress-Raw-Bzip2/private/MakeUtil.pm	none of the tests that are run reaches a probe
+cpan/Compress-Raw-Bzip2/t/compress/CompTestUtils.pm	none of the tests that are run reaches a probe
 cpan/Compress-Raw-Zlib/private/MakeUtil.pm	none of the tests that are run reaches a probe
 cpan/Compress-Raw-Zlib/t/compress/CompTestUtils.pm	psc does not read it: the chart refuses it at byte 989: grammar
-cpan/Config-Perl-V/V.pm	there is no Test::NoWarnings
+cpan/Config-Perl-V/V.pm	none of the tests that are run reaches a probe
 cpan/DB_File/DB_File.pm	there is no DB_File
 cpan/DB_File/t/db-hash.t	there is no DB_File
 cpan/DB_File/t/db-recno.t	there is no DB_File
 cpan/DB_File/t/db-threads.t	there is no DB_File
 cpan/Digest-SHA/t/allfcns.t	it has nothing to ask for
-cpan/Encode/encoding.pm	it skips itself: encoding pragma not supported in Perl 5.25 or later
-cpan/Encode/t/Mod_EUCJP.pm	it skips itself: encoding pragma not supported in Perl 5.25 or later
+cpan/Encode/encoding.pm	none of the tests that are run reaches a probe
+cpan/Encode/t/Mod_EUCJP.pm	none of the tests that are run reaches a probe
 cpan/Encode/t/jperl.t	psc does not read it: the chart refuses it at byte 2639: lex-unmapped
 cpan/Encode/t/use-Encode-Alias.t	it has nothing to ask for
-cpan/ExtUtils-Constant/lib/ExtUtils/Constant/ProxySubs.pm	no probe was reached: # ext being created...
+cpan/ExtUtils-Constant/lib/ExtUtils/Constant/ProxySubs.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-Install/t/lib/MakeMaker/Test/Setup/BFD.pm	none of the tests that are run reaches a probe
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_AIX.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_AIX.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_BeOS.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Cygwin.pm	none of the tests that are run reaches a probe
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_DOS.pm	it skips itself: This is not BeOS
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Darwin.pm	it skips itself: This is not BeOS
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_MacOS.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_DOS.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Darwin.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_MacOS.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_NW5.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_OS2.pm	none of the tests that are run reaches a probe
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_OS390.pm	it skips itself: This is not BeOS
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_QNX.pm	it skips itself: This is not BeOS
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_UWIN.pm	it skips itself: This is not BeOS
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_VOS.pm	it skips itself: This is not BeOS
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Win95.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_OS390.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_QNX.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_UWIN.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_VOS.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Win95.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-MakeMaker/lib/ExtUtils/MakeMaker/version/regex.pm	this perl does not have the module
-cpan/ExtUtils-MakeMaker/lib/ExtUtils/Mksymlists.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/Mksymlists.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-MakeMaker/t/MM_Any.t	it has nothing to ask for
 cpan/ExtUtils-MakeMaker/t/MM_BeOS.t	it skips itself: This is not BeOS
 cpan/ExtUtils-MakeMaker/t/MM_Cygwin.t	it skips itself: This is not cygwin
@@ -50,15 +50,15 @@ cpan/ExtUtils-MakeMaker/t/MM_VMS.t	it skips itself: This is not VMS
 cpan/ExtUtils-MakeMaker/t/MM_Win32.t	it skips itself: This is not Win32
 cpan/ExtUtils-MakeMaker/t/backwards.t	it has nothing to ask for
 cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/NoXS.pm	none of the tests that are run reaches a probe
-cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/Setup/BFD.pm	no probe was reached: Global symbol "$VERSION" requires explicit package name (did you forget to declare "my $VERSION"?) at t/lib/MakeMaker/Te
-cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/Setup/XS.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/Setup/BFD.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/Setup/XS.pm	none of the tests that are run reaches a probe
 cpan/ExtUtils-MakeMaker/t/os_unsupported.t	it has nothing to ask for
 cpan/ExtUtils-MakeMaker/t/test_boilerplate.t	it has nothing to ask for
 cpan/File-Path/t/Path_win32.t	it skips itself: not win32
 cpan/File-Temp/t/lock.t	it skips itself: Do not seem to have O_EXLOCK
 cpan/IO-Compress/lib/IO/Compress.pm	none of the tests that are run reaches a probe
 cpan/IO-Compress/private/MakeUtil.pm	none of the tests that are run reaches a probe
-cpan/IO-Compress/t/compress/CompTestUtils.pm	no probe was reached: Global symbol "$name" requires explicit package name (did you forget to declare "my $name"?) at t/compress/CompTestUtils
+cpan/IO-Compress/t/compress/CompTestUtils.pm	none of the tests that are run reaches a probe
 cpan/IO-Socket-IP/t/00use.t	it has nothing to ask for
 cpan/IO-Socket-IP/t/04local-client-v6.t	no probe was reached: # Seeded srand from local date.
 cpan/IO-Socket-IP/t/05local-server-v6.t	no probe was reached: # Seeded srand from local date.
@@ -73,8 +73,8 @@ cpan/Math-BigInt/t/Math/BigInt/Lib/Minimal.pm	none of the tests that are run rea
 cpan/Math-BigInt/t/Math/BigInt/Lib/TestUtil.pm	none of the tests that are run reaches a probe
 cpan/Math-BigInt/t/upgrade2.t	it has nothing to ask for
 cpan/Math-BigInt/t/use_mbfw.t	it has nothing to ask for
-cpan/Memoize/Memoize/NDBM_File.pm	it skips itself: Could not load GDBM_File
-cpan/Memoize/Memoize/SDBM_File.pm	it skips itself: Could not load Memoize::NDBM_File
+cpan/Memoize/Memoize/NDBM_File.pm	none of the tests that are run reaches a probe
+cpan/Memoize/Memoize/SDBM_File.pm	none of the tests that are run reaches a probe
 cpan/Memoize/t/tie_db.t	it skips itself: Could not load DB_File
 cpan/Memoize/t/tie_gdbm.t	it skips itself: Could not load GDBM_File
 cpan/Memoize/t/tie_ndbm.t	it skips itself: Could not load Memoize::NDBM_File
@@ -86,15 +86,15 @@ cpan/Module-Load-Conditional/t/to_load/InPod.pm	none of the tests that are run r
 cpan/Module-Load-Conditional/t/to_load/MustBe/Loaded.pm	none of the tests that are run reaches a probe
 cpan/Module-Load-Conditional/t/to_load/NotAutoLoad.pm	it has nothing to ask for
 cpan/Module-Load-Conditional/t/to_load/NotMain.pm	none of the tests that are run reaches a probe
-cpan/Module-Load-Conditional/t/to_load/NotX.pm	no probe was reached: not ok 19 -    Version found
+cpan/Module-Load-Conditional/t/to_load/NotX.pm	none of the tests that are run reaches a probe
 cpan/Module-Metadata/corpus/BOMTest/UTF16BE.pm	it has nothing to ask for
 cpan/Module-Metadata/corpus/BOMTest/UTF16LE.pm	it has nothing to ask for
 cpan/Module-Metadata/corpus/BOMTest/UTF8.pm	psc does not read it: the chart refuses it at byte 90: lex-unmapped
 cpan/Module-Metadata/t/lib/ENDPOD.pm	it has nothing to ask for
-cpan/Pod-Perldoc/lib/Pod/Perldoc/ToTk.pm	it skips itself: Pod tests not required for installation.
+cpan/Pod-Perldoc/lib/Pod/Perldoc/ToTk.pm	none of the tests that are run reaches a probe
 cpan/Pod-Perldoc/t/01_about_verbose.t	it has nothing to ask for
-cpan/Pod-Simple/lib/Pod/Simple/Debug.pm	no probe was reached: # Pod::Simple version 3.48
-cpan/Pod-Simple/lib/Pod/Simple/TranscodeDumb.pm	no probe was reached: # Pod::Simple version 3.48
+cpan/Pod-Simple/lib/Pod/Simple/Debug.pm	none of the tests that are run reaches a probe
+cpan/Pod-Simple/lib/Pod/Simple/TranscodeDumb.pm	none of the tests that are run reaches a probe
 cpan/Pod-Simple/t/lib/helpers.pm	it has nothing to ask for
 cpan/Pod-Simple/t/search50.t	it skips itself: slow
 cpan/Pod-Simple/t/testlib1/Blorm.pm	it has nothing to ask for
@@ -115,7 +115,7 @@ cpan/Sys-Syslog/win32/Win32.pm	none of the tests that are run reaches a probe
 cpan/Term-ANSIColor/t/lib/Test/RRA.pm	none of the tests that are run reaches a probe
 cpan/Term-ANSIColor/t/lib/Test/RRA/Config.pm	none of the tests that are run reaches a probe
 cpan/Term-Cap/Cap.pm	it has no tests
-cpan/Term-Table/lib/Term/Table/Spacer.pm	no probe was reached: # Using Test2::Tools::Tiny
+cpan/Term-Table/lib/Term/Table/Spacer.pm	none of the tests that are run reaches a probe
 cpan/Term-Table/t/Table/CellStack.t	it has nothing to ask for
 cpan/Term-Table/t/Term-Size-Any.t	it has nothing to ask for
 cpan/Test-Harness/lib/TAP/Formatter/Console/ParallelSession.pm	none of the tests that are run reaches a probe
@@ -144,7 +144,7 @@ cpan/Test-Simple/lib/Test/Tester/CaptureRunner.pm	none of the tests that are run
 cpan/Test-Simple/lib/Test/use/ok.pm	it has nothing to ask for
 cpan/Test-Simple/lib/Test2.pm	none of the tests that are run reaches a probe
 cpan/Test-Simple/lib/Test2/AsyncSubtest/Formatter.pm	none of the tests that are run reaches a probe
-cpan/Test-Simple/lib/Test2/Bundle.pm	no probe was reached: # Seeded srand from local date.
+cpan/Test-Simple/lib/Test2/Bundle.pm	none of the tests that are run reaches a probe
 cpan/Test-Simple/lib/Test2/Compare/DeepRef.pm	none of the tests that are run reaches a probe
 cpan/Test-Simple/lib/Test2/Compare/Negatable.pm	none of the tests that are run reaches a probe
 cpan/Test-Simple/lib/Test2/Env.pm	none of the tests that are run reaches a probe
@@ -254,9 +254,9 @@ cpan/Win32/t/Names.t	there is no Win32
 cpan/Win32/t/Privileges.t	there is no Win32
 cpan/Win32/t/Unicode.t	there is no Win32
 cpan/Win32API-File/File.pm	there is no Win32API::File
-cpan/Win32API-File/inc/ExtUtils/Myconst2perl.pm	there is no Win32API::File
+cpan/Win32API-File/inc/ExtUtils/Myconst2perl.pm	none of the tests that are run reaches a probe
 cpan/autodie/lib/autodie/exception/system.pm	none of the tests that are run reaches a probe
-cpan/autodie/lib/autodie/skip.pm	no probe was reached: not ok 1 - fatal sub works in list context # TODO Fatal clobbers context, just like it always has.
+cpan/autodie/lib/autodie/skip.pm	none of the tests that are run reaches a probe
 cpan/autodie/t/00-load.t	it has nothing to ask for
 cpan/autodie/t/autodie.t	perl does not take it with the probes
 cpan/autodie/t/autodie_skippy.pm	perl does not take it with the probes
@@ -298,11 +298,11 @@ cpan/bignum/t/scope-bigrat.t	it has nothing to ask for
 cpan/bignum/t/scope-nested-const.t	it has nothing to ask for
 cpan/bignum/t/scope-nested-hex-oct.t	it has nothing to ask for
 cpan/experimental/lib/stable.pm	none of the tests that are run reaches a probe
-cpan/libnet/lib/Net/FTP/A.pm	it skips itself: no smtp_hosts defined in config
-cpan/libnet/lib/Net/FTP/E.pm	it skips itself: no smtp_hosts defined in config
-cpan/libnet/lib/Net/FTP/I.pm	it skips itself: no smtp_hosts defined in config
-cpan/libnet/lib/Net/FTP/L.pm	it skips itself: no smtp_hosts defined in config
-cpan/libnet/lib/Net/FTP/dataconn.pm	it skips itself: no smtp_hosts defined in config
+cpan/libnet/lib/Net/FTP/A.pm	none of the tests that are run reaches a probe
+cpan/libnet/lib/Net/FTP/E.pm	none of the tests that are run reaches a probe
+cpan/libnet/lib/Net/FTP/I.pm	none of the tests that are run reaches a probe
+cpan/libnet/lib/Net/FTP/L.pm	none of the tests that are run reaches a probe
+cpan/libnet/lib/Net/FTP/dataconn.pm	none of the tests that are run reaches a probe
 cpan/parent/t/lib/Dummy/Outside.pm	it has nothing to ask for
 cpan/parent/t/lib/ReturnsFalse.pm	it has nothing to ask for
 cpan/parent/t/lib/localize_A.pm	it has nothing to ask for
@@ -354,7 +354,7 @@ dist/Module-CoreList/t/deprecated.t	it has nothing to ask for
 dist/Module-CoreList/t/find_modules.t	it has nothing to ask for
 dist/Module-CoreList/t/pod.t	it has nothing to ask for
 dist/Module-CoreList/t/utils.t	it has nothing to ask for
-dist/PathTools/lib/File/Spec/AmigaOS.pm	it skips itself: this is not win32
+dist/PathTools/lib/File/Spec/AmigaOS.pm	none of the tests that are run reaches a probe
 dist/PathTools/t/Functions.t	it has nothing to ask for
 dist/PathTools/t/win32.t	it skips itself: this is not win32
 dist/Safe/t/safenamedcap.t	it has nothing to ask for
@@ -402,7 +402,7 @@ ext/VMS-Stdio/Stdio.pm	there is no VMS::Stdio
 ext/VMS-Stdio/t/vms_stdio.t	there is no VMS::Stdio
 ext/Win32CORE/Win32CORE.pm	it skips itself: Win32CORE extension not built
 ext/XS-APItest/APItest.pm	there is no XS::APItest
-ext/XS-APItest/t/BHK.pm	there is no XS::APItest
+ext/XS-APItest/t/BHK.pm	none of the tests that are run reaches a probe
 ext/XS-APItest/t/Block.pm	it has nothing to ask for
 ext/XS-APItest/t/Markers.pm	it has nothing to ask for
 ext/XS-APItest/t/Null.pm	it has nothing to ask for
@@ -499,7 +499,7 @@ ext/XS-Typemap/t/Typemap.t	there is no XS::Typemap
 ext/re/t/qr.t	it has nothing to ask for
 lib/B/Op_private.pm	it has no tests
 lib/ExtUtils/XSSymSet.pm	this perl does not have the module
-lib/Net/netent.pm	it skips itself: no loopback net
+lib/Net/netent.pm	none of the tests that are run reaches a probe
 lib/Tie/Array/splice.t	it has nothing to ask for
 lib/Tie/Array/std.t	it has nothing to ask for
 lib/Tie/Array/stdpush.t	it has nothing to ask for
@@ -512,7 +512,7 @@ lib/less.t	it has nothing to ask for
 lib/overload/numbers.pm	it has no tests
 lib/perl5db/t/EnableModule.pm	this perl does not have the module
 lib/perl5db/t/MyModule.pm	this perl does not have the module
-lib/source/encoding.pm	no probe was reached: not ok 1 - Fails on empty encoding name
+lib/source/encoding.pm	none of the tests that are run reaches a probe
 lib/subs.t	it has nothing to ask for
 t/bigmem/stack.t	there is no XS::APItest
 t/bigmem/stack_over.t	there is no XS::APItest
@@ -527,7 +527,7 @@ t/io/iofile.t	it has nothing to ask for
 t/lib/CannotParse.pm	psc does not read it: the chart refuses it at byte 32: grammar
 t/lib/Count.pm	it has nothing to ask for
 t/lib/Devel/nodb.pm	it has nothing to ask for
-t/lib/Devel/switchd.pm	no probe was reached: Undefined subroutine &Probe::p called at lib/Devel/switchd.pm line 7.
+t/lib/Devel/switchd.pm	none of the tests that are run reaches a probe
 t/lib/Devel/switchd_empty.pm	it has nothing to ask for
 t/lib/Devel/switchd_goto.pm	it has no tests
 t/lib/Dies.pm	it has nothing to ask for
