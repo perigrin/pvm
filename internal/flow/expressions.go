@@ -397,12 +397,25 @@ func (l *lowerer) scalarMade(x Operand) {
 	}
 }
 
-// definedAsks notes that x is what `defined` asks about. That makes the scalar of `$$r`, but not the glob of `*{"name"}`,
-// which any other read does: it is an undef where nothing has the name.
+// definedAsks notes that x is what `defined` asks about. That makes the scalar of `$$r`, but not the glob of `*{"name"}`.
 func (l *lowerer) definedAsks(x Operand) {
 	l.scalarMade(x)
-	if x.kind == resultOf && l.ops[x.op].Name == "*{}" {
-		l.ops[x.op].Name = "defined *{}"
+	l.globAsked(x)
+}
+
+// globAsked notes that no glob is made for x, as any other read of one does: it is an undef where nothing has the name.
+// Perl drops a test of a constant, as in `defined(1 ? *{"name"} : 1)`, so each arm of a choice counts.
+func (l *lowerer) globAsked(x Operand) {
+	if x.kind != resultOf {
+		return
+	}
+	switch op := &l.ops[x.op]; {
+	case op.Name == "*{}":
+		op.Name = "defined *{}"
+	case op.Kind == opChoice || op.Kind == opArm:
+		for _, arm := range op.Args {
+			l.globAsked(arm)
+		}
 	}
 }
 

@@ -6295,6 +6295,12 @@ my $arrow = defined $name->** ? 'there' : [];
 #: $arrow  Str | ArrayRef
 my $or = defined *{"${name}::ISA"} || [];
 #: $or  True | ArrayRef
+my $chosen = defined(1 ? *{'Nobody::e'} : 1) ? 'there' : [];
+#: $chosen  Str | ArrayRef
+my $right = defined(1 && *{'Nobody::f'}) ? 'there' : [];
+#: $right  Str | ArrayRef
+my $nested = defined(0 || (1 ? *{'Nobody::g'} : 1)) ? 'there' : [];
+#: $nested  Str | ArrayRef
 my $written = defined *Nobody::c ? 'there' : [];
 #: $written  Str
 my $led = defined *$ref ? 'there' : [];
