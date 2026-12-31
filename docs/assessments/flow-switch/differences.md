@@ -5,6 +5,9 @@ psc runs on `flow`. It covers what perl refuses as it compiles, `use strict`, th
 a value that does not fit what reads it (13), and calls of a method (15). 16 is what is lost, and 17 the verdict on each
 report that `infer` does not have. 19 has a mark for all that is lost, and what is left for perigrin to decide.
 
+**The numbers in 12, 16, 17, 18.2 and 19 are of an earlier count.** The last one is in 20 and is still to be worked into them.
+Where the two differ, 20 holds.
+
 ## What was compared
 
 | Input | How many | Differences |
@@ -1035,3 +1038,106 @@ User time of the analysis by itself, one processor, the fastest of five, at comm
 | `CPAN/Distribution.pm` | 294 | 1.7 |
 | `Pod/Perldoc.pm` | 276 | 4.0 |
 | `ExtUtils/ParseXS.pm` | 247 | 3.8 |
+
+## 20. The last count, not yet worked into the sections above
+
+Of commit 87693461f, both programs built from it. Over the same 8,183 files, of which 51 are not compared: the parser refuses 49
+whole and `flow` gave up on 2, `generic.pl` of IO-Compress and `t/op/taint.t`. Neither program crashed.
+
+Each file was read twice: with perl 5.42.0's library (`-I`), as somebody who has a perl gets it, and without. **The count with the
+library is the main one.** The one without is there to compare with the earlier numbers.
+
+Two changes came after this commit: `defined *{"name"}`, which may be false, and `use lib`. The first changed no report of the 87 files
+that have `defined *` or `->**`, 60 of these 8,183 and 27 of CPAN distributions; that was tried before its last commit. The second is
+not in these numbers. So they are final for 87693461f, and not yet for what is switched on.
+
+### 20.1 Lost reports
+
+| Reports | With the library | Without |
+|---|---|---|
+| warnings `coercion-mismatch` | 58: 25 true, 33 false | 56: 25 true, 31 false |
+| errors | 22: 9 true, 13 false | the same |
+| notes | 14: 7 on one path, 3 true of a handle, 4 false | the same |
+| `missing-module` / `syntax` notes / `syntax` errors, which are not from `infer` | 74 / 59 / 19 | 76 / 59 / 23 |
+| `loop-changes-array`, made by psc itself | 3 | 3 |
+
+- The two warnings that only the first count has are `POSIX::kill` and `POSIX::raise` with the name of a signal,
+  `ext/POSIX/t/wrappers.t:215` and `:217`. Both are false. Without the library `flow` has a note there.
+- One false error less than in 16: `flow` says that of `coretests.pm:379` again. So the 44 true ones of 16 are the same 44.
+- Another level: `prompt("Foo?", undef)` in `ExtUtils-MakeMaker/t/prompt.t`, 21 and 33, is an error of `infer` and a note of `flow`.
+  perl says nothing at 33: the declaration of `prompt` has `Str $default`, and `Str|Undef` would be right. `eval undef` in
+  `t/op/eval.t:498` is a note of `infer` and an error of `flow`; that one is true.
+
+### 20.2 New reports
+
+361 on lines where `infer` has none: 166 errors, 7 warnings and 188 notes, the same with and without the library. The reports of names
+that nothing read declares (`unread-import`, 9) are not in them. None of the errors is false. Against 17.1 seven are gone, of which
+six are notes now and one, `Socket->new` in `GameClient.pl:21`, is not said. Six are new, each tried as a small program on 5.42.0 and
+5.44.0, which die so:
+
+| Place | Line | Report |
+|---|---|---|
+| `t/class/construct.t:36` | `Testcase1->new(x => 123, y => 456)` | Unrecognized parameters for the constructor: y |
+| `t/class/destruct.t:72` | `Testcase2->new( f1 => "field 1" )` | Required parameter 'f2' is missing |
+| `t/class/field.t:248` | a `new` without `y` | Required parameter 'y' is missing |
+| `GameClient.pl:24` | `InputStreamReader->new` | no such method |
+| `TestConcurrent.pl:9` | `ConcurrentLinkedQueue::Of::String->new` | no such method |
+| `mapreduce2.pl:89` | `Boolean->false` | no such method |
+
+**Of the 188 notes 89 can happen and 99 cannot.** This is what question 13 rests on:
+
+| Why it cannot happen | Example | Notes | What `flow` would have to know |
+|---|---|---|---|
+| another variable or test tells the same | `$best_similarity < 0.7` and `die`, then `$best_match` | 61 | how two variables hang together |
+| the sub that ends the program is not read | `unless (defined $nm) { skip_all "..." }` | 8 | that sub |
+| a loop that runs once at least, or a match that cannot fail | `while (defined ...)` over the file's own `__DATA__` | 16 | what the loop or the match gets |
+| a call creates the array | `f(@$u) or die "@$u"` | 1 | what the sub does to its argument |
+| an `eval` around a pattern without a variable | `my $r = eval { qr/a(b)/ }; "x" =~ $r` | 3 | that such a pattern is compiled with the file, so that the `eval` cannot fail |
+| an `eval` around a pattern from a text of the program | `my $p = '%{once}'; my $r = eval { qr/$p/ };` | 5 | that perl accepts this text: to read patterns as perl does |
+| a class that has no such method | `package A {} my $x = A->new(0); start(sub { $x->inc });` | 4 | that the program ends at a method that is not found |
+| a pattern that cannot fail, where `use charnames` was not read in full | `unless (/^([^ ]*)/) { die } my $n = $1; die "no $n" unless defined $n` | 1 | what `charnames` does |
+
+On 22 more lines, 24 without the library, `flow` has a note where `infer` has a report.
+
+### 20.3 `psc parse`
+
+All 8,183 files, 18.87 million nodes, none left out for its size. The trees differ in five files: `Term/ReadLine.pm`, `ext/re/re.pm`,
+`t/op/bop.t` and `indirect_isa_feature_gate.t`, which are in 12, and PerlOnJava's `Crypt/PRNG.pm`, line 84:
+
+| Program | infer | flow, and perl (`-MO=Deparse,-p`, on both) |
+|---|---|---|
+| `return $n * $limit;` | unsettled | the product: `return ($n * $limit);` |
+
+### 20.4 The hover and the definition
+
+With the library. The 759 files of perl's library were asked at every place, up to 150,000 in a file. **Of the other files this is a
+sample, and not all of them:** of a list of 7,708 every twelfth, chosen by its position, and then every twelfth again, six further on.
+
+| | Library | First sample | Second sample |
+|---|---|---|---|
+| files | 759 | 643 | 642 |
+| places asked | 4,828,528 | 1,365,378 | 1,664,437 |
+| places left out by the limit | 337,498 | 0 | 590,189 |
+| hover narrower | 71,435 | 16,129 | 17,271 |
+| hover wider | 199,691 | 94,722 | 76,057 |
+| neither | 460,564 | 175,680 | 179,822 |
+| hover new | 271,472 | 99,312 | 102,679 |
+| hover lost | 1,556 | 10,292, of which 9,693 in `generic.pl`, on which `flow` gave up | 3,595 |
+| definition lost | 0 | 12 | 6 |
+| definition new | 533 | 242 | 155 |
+
+Of each kind of narrower type some lines were read by hand, chosen at random: no type was too narrow. Nearly all lost hovers are in
+code that no run comes to, the first four rows of the table in 18.2. The kinds that are not in 18.2 are gaps, and none of them makes
+a type wrong:
+
+| Kind | Example |
+|---|---|
+| the ` = ` before the default of a parameter; the 12 definitions of the first sample are here | `sub header_pos ($tree, $pos = 0)`, `merge-deltas.pl:7` |
+| what stands in braces after a name whose sub is not known: a block or a hash | `like(dies { die 'xyz' }, ...)`, in tests on `Test2::Tools` that is not found |
+| the expression that names a handle | `fileno(*{$_[0]})`, `YAML/Types.pm:69` |
+| a variable in a call of the old form after a name whose sub is not known: it has its type, but no definition; the 6 of the second sample | `ok my $k = new Compress::Raw::Zlib::Inflate(-Dictionary => $dictionary)`, `02zlib.t:327` |
+
+One loss was a fault: `defined *{$this . '::ISA'} or defined &{...}` in Pod-Simple's `00about.t:84`. The right side counted as never
+reached, but perl makes no glob for `defined`, and comes to it where nothing has the name. That is the change named above.
+
+`uniqnum.t:35` and `:51` to `:59` count as never reached because `flow` counts with numbers of 8 bytes, as most perls do.
