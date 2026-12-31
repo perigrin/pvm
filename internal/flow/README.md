@@ -622,8 +622,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   { 1 } } My::Thing->made;` has a false error where the module there has `made`. A module that is loaded elsewhere
   and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f { 1 } } use
   My::Filler; Foo->filled;`, unless it is called with the package's name written out: `My::Filler->fill('Foo')`,
-  `My::Filler->$method('Foo')`, or `use My::Filler (package => 'Foo')`, and not `patch($_) for 'Foo'` or
-  `my $name; BEGIN { $name = 'Foo' } use My::Filler $name`. Nor is a package seen to be
+  `My::Filler->$method('Foo')`, or `use My::Filler (package => 'Foo')`, and not `patch($_) for 'Foo'`.
+  Nor is it seen where the list of the `use` has the name as a constant (`use constant F => 'Foo'; use My::Filler F;`), as
+  `'Foo::'`, or worked out (`use My::Filler 'F' . 'oo'`). Nor is a package seen to be
   filled where the call is of a reference to a sub, or on a variable that has the module's name, as in
   `$class->$method('Foo')`, nor by a module by the name of `BEGIN`. Where the file has a sub of that name too, it is
   taken for the one that is called, also where the module puts its own in its place.
