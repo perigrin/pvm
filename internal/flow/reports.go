@@ -473,7 +473,7 @@ func (r *run) eachRound(v varID, id OpID) bool {
 				before := false // whether something has stopped the eval that had not come by
 				r.deaths(&r.ops[e.test], func(d OpID) bool {
 					in := r.ops[d].block
-					before = r.diesItself(d, &r.ops[d]) && (in == r.ops[id].block && d < id || skips(in))
+					before = (r.anytime || r.diesItself(d, &r.ops[d])) && (in == r.ops[id].block && d < id || skips(in))
 					return !before
 				})
 				return before
