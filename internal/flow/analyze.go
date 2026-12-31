@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"runtime/debug"
 	"slices"
+	"strings"
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/chart/load"
@@ -98,6 +99,7 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 		return known[module]
 	}
 	c := compile(a.SPPF.Root(), src, a.Loaded, facts, h)
+	c.brought = broughtBy(cache, inc, h.asked)
 	a.Diagnostics, a.Strict, a.Undeclared = c.diagnostics, c.strictly, c.unknownNames()
 	a.names = c
 	byPlace := func(a, b source.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) }
@@ -112,6 +114,23 @@ func (o Options) Analyze(path string, src []byte, cache *load.ModuleCache, inc l
 	a.counts()
 	slices.SortStableFunc(a.Diagnostics, byPlace)
 	return a, nil
+}
+
+// broughtBy is globs.brings, as the loader has it.
+func broughtBy(cache *load.ModuleCache, inc load.INC, stop func() error) func(text string) ([]string, bool) {
+	return func(text string) (names []string, others bool) {
+		r, err := cache.LoadUntil([]byte(text), inc, stop)
+		if err != nil {
+			return nil, true
+		}
+		for _, d := range r.Decls {
+			names = append(names, d.Name)
+		}
+		for _, name := range r.Globs {
+			names = append(names, name[strings.LastIndex(name, ":")+1:])
+		}
+		return names, slices.ContainsFunc(r.Unread, func(u load.Unread) bool { return !u.Hints })
+	}
 }
 
 func newAnalysis(p *Program, asked [][]OpID, questions []Question, shuffle *rand.Rand) *Analysis {

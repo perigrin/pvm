@@ -471,7 +471,8 @@ These are lowered, and have a wide type:
 - in a file with a `BEGIN` block, a sub may stand in the place of any builtin that gives way to one, and of any constant
   sub, if the file writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
   if it calls a method by such a name (`M->$m`), asks `can` for one, takes a sub by one (`\&{"M::$n"}`), or names an `import`
-  or an `export`; and if it evaluates a text that is not known, or that has a `use`, a `no`, a `require` or a `do` of a file.
+  or an `export`; and if it evaluates a text that is not known, that has a `require` or a `do` of a file, or that loads by a `use` or a `no` a
+  module of which the loader cannot tell all that it brings. One of which it can opens the names that it brings.
   Of a text that does no more than `require` one module, the loader could say what that module writes, as it does for a
   `require` that is no text: that would make most of 141 operations of perl's library narrower again. A glob
   with its name in the text (`*main::time`, `*{"main::time"}`) opens that one name. A glob or a text in the main part of the file, outside each sub,
@@ -530,7 +531,7 @@ These are lowered, and have a wide type:
 A type is meant to leave out nothing that a run may have. It is known to do so here:
 
 - a number or a string as it is written may be an object, where a module that the file uses calls `overload::constant`
-  for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen; With a module
+  for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen. With a module
   `package My::Ints; sub import { bigint->import }`, `use My::Ints; my $x = 3;` gives an `Int`, where perl has a `Math::BigInt`;
 - code in a pattern that is put in as text is not seen to run where a module that the file uses says `re->import('eval')` for it, as
   in `use My::Patterns; my $x = 1; my $s = '(?{ $x = [] })'; "a" =~ /a$s/;`. A `use re 'eval'` in the file itself is seen;
@@ -563,7 +564,12 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   worked out (`*{"CORE::GLOBAL::$_"} = sub { 1 } for qw(exit die);`). So what follows an `exit` that comes back is taken as
   not reached. The loader would have to read such a file, and to say of a module that it writes a glob whose name begins
   with `CORE::GLOBAL::`. A module that writes the name out is seen;
-- nor is a module seen to do so that a constant asks for, which is common:
+- a package of the file has only the methods that the file gives it and those that a module, or a file that `BEGIN` loads, may
+  bring where it is loaded in that package. One that is loaded elsewhere and gives a sub to a package by its name is not seen
+  to, as in `package Foo { sub f { 1 } } use My::Filler; Foo->filled;`, unless it is called with that name:
+  `My::Filler->fill('Foo')`, or `My::Filler->$method('Foo')`. Nor is it where the call is of a reference to a sub, or on a
+  variable that has the module's name, as in `$class->$method('Foo')`, nor of a module by the name of `BEGIN`;
+- nor is a module seen to put a sub in the place of a builtin that a constant asks for, which is common:
   `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
   loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), by a sub of another module that is given its name
   (`BEGIN { MyLoad::require_module('NoExit') }`, or the same in a text), or in a `BEGIN` block by the code of a

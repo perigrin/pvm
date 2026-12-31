@@ -818,6 +818,14 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			x := l.run(n, 0, code, args, ctx)
 			l.ops[x.op].method = true
 			l.comesBack(x.op)
+			if l.otherClass(args[0]) && !l.quiet { // whatever the name is, it may give subs as one that is written out may
+				if ctx == VoidContext && l.subIn == "" {
+					l.wideIn[l.pkg] = true
+				}
+				for _, a := range args[1:] {
+					l.handsClass(a)
+				}
+			}
 			return x
 		}
 		return l.call(n, args, ctx, "->"+l.text(method))
