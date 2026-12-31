@@ -314,6 +314,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	for _, name := range slices.Sorted(maps.Keys(l.packages)) {
 		here := !brought[name] && (name == "main" || name[0] < 'a') // perl has some of its own
+		if here && name != "main" && names != nil && !strings.HasSuffix(file, strings.ReplaceAll(name, "::", "/")+".pm") {
+			// shortcut: code that is not followed may load it and so fill the file's package. Whether the file has such code is
+			// not asked, until that costs more than the few true errors it does.
+			here = !names.isModule(name)
+		}
 		for i := range len(name) {
 			here = here && !(name[i] == ':' && brought[name[:i]])
 		}

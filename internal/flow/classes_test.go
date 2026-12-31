@@ -217,6 +217,34 @@ func TestModuleThatFillsOthers(t *testing.T) {
 	}
 }
 
+// TestPackageOfModule: a package of the file that has the name of a module gets the module's subs where code that is not
+// followed loads it, but not in the module's own file. Other packages stay as they are.
+func TestPackageOfModule(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata"}}
+	for _, x := range []struct {
+		file, src string
+		want      int
+	}{
+		{"x.pl", "package NoExit { sub f { 1 } } use Test::More; use_ok('NoExit'); NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } my $m = 'NoExit.pm'; require $m; NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } eval { require Elsewhere }; NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } package Mine { sub f { 1 } } require Elsewhere; NoExit->other; Mine->other;", 1},
+		{"x.pl", "package NoExit { sub f { 1 } } do './rest.pl'; NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } package Mine { sub f { 1 } } use Test::More; use_ok('NoExit'); Mine->other;", 1},
+		{"x.pl", "package NoExit { sub f { 1 } } package Mine { sub f { 1 } } do './rest.pl'; Mine->other;", 1},
+		{"x.pl", "use File::Spec; package Mine { sub f { 1 } } my ($x) = @File::Spec::ISA; Mine->other;", 1},
+		{"lib/NoExit.pm", "package NoExit; sub f { 1 } require Elsewhere; NoExit->other;", 1},
+	} {
+		a, err := Analyze(x.file, []byte(x.src), cache, inc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != x.want {
+			t.Errorf("%s: %s: %v, want %d", x.file, x.src, a.Diagnostics, x.want)
+		}
+	}
+}
+
 // TestImportNotRead: where an import that is not read may bring `is`, `is $u[0]->m` may call it with an element, or be
 // `$u->is([0]->m)`. Where all is read, or another package imports, it is the method.
 func TestImportNotRead(t *testing.T) {
