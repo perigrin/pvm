@@ -1531,6 +1531,7 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 			}
 		}
 		if !empty(k[len(k)-2]) {
+			l.handsPackages(n, module)
 			l.sub(n, true)
 			l.imports(n)
 		}
@@ -2636,6 +2637,32 @@ func (l *lowerer) handsClass(o Operand) {
 	} else if o.kind == resultOf && slices.Contains([]Kind{opList, opNew, opFill}, l.ops[o.op].Kind) {
 		for _, a := range l.ops[o.op].Args {
 			l.handsClass(a)
+		}
+	}
+}
+
+// handsPackages notes that the import of module, which the `use` n runs, may give subs to each package of the file that a
+// string of its list names, where the loader does not know all that it does.
+func (l *lowerer) handsPackages(n node, module string) {
+	for _, u := range l.loaded.Unread {
+		if f := l.facts(u.Module); u.Pos != l.at+n.Span().End || u.Name != "" || u.Hints || f.Declared && len(f.Signatures["import"]) == 0 ||
+			u.Module != module && module != "if" { // which hands its list on, where `use base` only loads what it names
+			continue
+		}
+		for _, t := range leaves(n.Child(0, n.Children(0)-2)) {
+			names := []string{l.text(t)}
+			if fixed, ok := constantString(names[0]); ok {
+				names[0] = fixed
+			} else if q := quoted(names[0]); q.how == "qw" {
+				names = strings.Fields(q.body)
+			} else if !fatComma.Match(l.src[t.Span().End:]) {
+				continue
+			}
+			for _, name := range names {
+				if name = plainPackage(name); l.packages[name] && name != u.Module {
+					l.wideIn[name] = true
+				}
+			}
 		}
 	}
 }

@@ -1,5 +1,5 @@
-types 443 of 471
-widest 44 of 774
+types 444 of 472
+widest 45 of 776
 reports 35 of 37
 
 a write replaces what its own name held
@@ -442,6 +442,7 @@ a `when` that nothing is around dies once its block has run
 a `given` in a `do` that nobody has the value of is asked for what the sub is
 a module with a small first letter brings a method
 a module that `use if` loads brings a method
+a module brings a method to the package that its list names
 an import with the class after it brings a method
 what a module brings is not AUTOLOAD's
 a class whose parent a module gives it

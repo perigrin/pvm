@@ -252,6 +252,59 @@ func TestPackageOfModule(t *testing.T) {
 	}
 }
 
+// TestModuleThatFillsNamed: a package that the list of a `use` names may get subs of the module, and no other does. perl
+// dies of each call that is to be reported, or of its `use` before.
+func TestModuleThatFillsNamed(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata", t.TempDir()}, Version: "5.042000"}
+	exports := "package Exports; use Exporter 'import'; our @EXPORT_OK = ('Foo'); sub Foo { 1 } 1;"
+	for name, src := range map[string]string{"Exports": exports, "Kin": "package Kin; sub new { bless {}, shift } 1;"} {
+		if err := os.WriteFile(filepath.Join(inc.Include[1], name+".pm"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const foo, bar = "package Foo { sub f { 1 } } ", "package Bar { sub b { 1 } } "
+	for src, want := range map[string]int{
+		foo + "use FillsNamed 'Foo'; Foo->meta;":                                                0,
+		foo + "package Other { use FillsNamed 'Foo' } Foo->meta;":                               0,
+		foo + "use FillsNamed qw(a Foo); Foo->meta;":                                            0,
+		foo + "use FillsNamed (package => \"Foo\"); Foo->meta;":                                 0,
+		foo + "use FillsNamed Foo => 1; Foo->meta;":                                             0,
+		foo + "use FillsNamed (in => ['a', 'Foo']); Foo->meta;":                                 0,
+		foo + "use FillsNamed '::Foo'; Foo->meta;":                                              0,
+		foo + "use if $] > 5, 'FillsNamed', 'Foo'; Foo->meta;":                                  0,
+		foo + "use if $] > 5, FillsNamed => 'Foo'; Foo->meta;":                                  0,
+		foo + "eval q{use FillsNamed 'Foo'; 1}; Foo->meta;":                                     0,
+		foo + "use NotThere 'Foo'; Foo->meta;":                                                  0,
+		foo + bar + "use FillsNamed 'Foo'; Bar->mthod;":                                         1,
+		foo + bar + "use FillsNamed (package => 'Foo'); Foo->meta; Bar->meta;":                  1,
+		foo + "use FillsNamed 'Fooo'; Foo->mthod;":                                              1,
+		foo + "use FillsNamed; my $x = 'Foo'; Foo->mthod;":                                      1,
+		foo + "package Bar { use parent -norequire, 'Foo' } Foo->mthod;":                        1,
+		foo + "package Bar { use parent -norequire, 'Foo' } Bar->mthod;":                        1,
+		foo + "package Bar { use base 'Foo' } Foo->mthod;":                                      1,
+		foo + "package Bar { use base 'Foo', 'Kin' } Foo->mthod;":                               1,
+		foo + "use constant X => 'Foo'; Foo->mthod;":                                            1,
+		foo + "use constant { X => 'Foo' }; Foo->mthod;":                                        1,
+		foo + "use lib 'Foo'; Foo->mthod;":                                                      1,
+		foo + "use if $] > 5, lib => 'Foo'; Foo->mthod;":                                        1,
+		foo + "package Bar { use if $] > 5, base => 'Foo' } Foo->mthod;":                        1,
+		foo + "use if $^O ne 'none', 'FillsNamed', 'Foo'; Foo->meta;":                           0,
+		foo + "package Bar { use Exports 'Foo', 'nope' } Foo->mthod;":                           1,
+		foo + "package Bar { use base 'Foo', 'NotThere' } Foo->mthod;":                          1,
+		foo + "use if $] > 5, 'FillsNamed'; use if $] > 5, constant => X => 'Foo'; Foo->mthod;": 1,
+		foo + "package Bar { use Exports 'Foo' } Foo->mthod;":                                   1,
+		foo + bar + "use Class::Struct Foo => { a => my $b = 'Bar' }; Bar->mthod;":              1,
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, inc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, a.Diagnostics, want)
+		}
+	}
+}
+
 // TestModuleOfUseLib: a module that only the file's own entries of @INC let perl find is one too. A
 // folder that is worked out opens nothing: that would hide each misspelt method of the file.
 func TestModuleOfUseLib(t *testing.T) {
