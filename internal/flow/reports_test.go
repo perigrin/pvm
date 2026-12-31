@@ -303,6 +303,16 @@ func TestReports(t *testing.T) {
 		{`package List::Util { sub m { 1 } } require DynaLoader; DynaLoader::bootstrap_inherit('List::Util'); package B { sub m { 1 } } List::Util->sum;`, "", plain},
 		{`package List::Util { sub m { 1 } } require DynaLoader; DynaLoader::bootstrap_inherit('List::Util'); package B { sub m { 1 } } B->k;`, `error B->k: Can't locate object method "k" via package "B"`, plain},
 		{`package A { sub m { 1 } sub f { return DynaLoader::dl_find_symbol_anywhere('A') } } require DynaLoader; A::f(); A->k;`, `error A->k: Can't locate object method "k" via package "A"`, plain}, // which fills none
+		// a class that only its @ISA makes
+		{`package Base { sub m { 1 } } @Kid::ISA = 'Base'; Kid->m; Kid->zz;`, `error Kid->zz: Can't locate object method "zz" via package "Kid"`, plain},
+		{`package Base { sub m { 1 } } push @Kid::ISA, 'Base'; Kid->m; Kid->zz;`, `error Kid->zz: Can't locate object method "zz" via package "Kid"`, plain},
+		{`package Base { sub m { 1 } } $Kid::ISA[0] = 'Base'; Kid->m; Kid->zz;`, `error Kid->zz: Can't locate object method "zz" via package "Kid"`, plain},
+		{`package Base { sub m { 1 } } @Kid::ISA = 'Base'; sub Kid::k { 1 } Kid->m; Kid->zz;`, `error Kid->zz: Can't locate object method "zz" via package "Kid"`, plain},
+		{`package Base { sub m { 1 } } @Kid::ISA = 'Base'; @Sub::ISA = 'Kid'; Sub->m; Sub->zz;`, `error Sub->zz: Can't locate object method "zz" via package "Sub"`, plain},
+		{`package Base { sub m { 1 } } @Kid::ISA = 'Base'; bless([], 'Kid')->zz;`, `error bless([], 'Kid')->zz: Can't locate object method "zz" via package "Kid"`, plain},
+		{`package Base { sub m { 1 } } @Nope::Gone::ISA = 'Base'; eval { require Nope::Gone }; Nope::Gone->zz;`, "", plain},
+		{`package Base { sub m { 1 } } @Nope::Gone::In::ISA = 'Base'; eval { require Nope::Gone }; Nope::Gone::In->zz;`, "", plain},
+		{`my ($x) = @Mine::ISA; my $y = "$x";`, `error $x: part of a string: expected Str, got Undef`, plain},
 		{`use Test::More; package A { sub m { 1 } } isa_ok('A', 'A'); A->k;`, `error A->k: Can't locate object method "k" via package "A"`, plain},
 		{`use Mock; package A { sub m { 1 } } mock 'A' => (add => 1); A->k;`, "", plain},
 		{`use Mock; package A { sub m { 1 } } mock({class => 'A'}); A->k;`, "", plain},

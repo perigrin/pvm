@@ -236,6 +236,7 @@ func TestPackageOfModule(t *testing.T) {
 		{"lib/NoExit.pm", "package NoExit; sub f { 1 } require Elsewhere; NoExit->other;", 1},
 		{"x.pl", "package Moose { sub f { 1 } } Moose->other;", 0}, // declared, and nobody knows where perl looks
 		{"known.pl", "package Moose { sub f { 1 } } Moose->other;", 1},
+		{"x.pl", "package Base { sub f { 1 } } @NoExit::ISA = 'Base'; NoExit->other;", 0},
 		{"x.pl", "require Elsewhere; package Elsewhere::In { sub f { 1 } } Elsewhere::In->other;", 0},
 		{"known.pl", "package NoExit { sub f { 1 } } NoExit->other;", 0},
 	} {
@@ -255,6 +256,11 @@ func TestModulesISA(t *testing.T) {
 	const asks = "\nmy ($x) = @File::Spec::ISA;\nmy $y = $File::Spec::ISA[0];\nmy $z = @File::Spec::ISA;\n#: $x  "
 	holds(t, map[string]string{
 		"a module that is loaded":        "use File::Spec;" + asks + "Scalar\n#: $y  Scalar\n#: $z  Int",
+		"what it brings, unread":         "use Elsewhere;\nmy ($x) = @Other::ISA;\n#: $x  Scalar",
+		"what a file brings, unread":     "do './rest.pl';\nmy ($x) = @Other::ISA;\n#: $x  Scalar",
+		"what a pragma brings":           "use strict;\nmy ($x) = @Other::ISA;\n#: $x  Undef",
+		"one that is written, unknown":   "@Nope::Gone::ISA = 'IO::File';\neval { require Nope::Gone };\nmy ($x) = @Nope::Gone::ISA;\n#: $x  Scalar",
+		"another beside it":              "use File::Spec;\n@Kid::ISA = 'IO::File';\nmy ($x) = @Kid::ISA;\n#: $x  Str",
 		"one that may be":                "require File::Spec;" + asks + "Scalar\n#: $y  Scalar\n#: $z  Int",
 		"other variables of it":          "use File::Spec;\nmy ($x, $y, $z) = ($File::Spec::VERSION, $File::Spec::Any[0], $File::Spec::Any{a});\n#: $x  Scalar\n#: $y  Scalar\n#: $z  Scalar",
 		"a package of the file too":      "use File::Temp;\npackage File::Temp { sub f { 1 } }\nmy ($x) = @File::Temp::ISA;\n#: $x  Scalar",

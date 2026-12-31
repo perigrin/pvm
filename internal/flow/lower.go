@@ -313,14 +313,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(l.packages)) {
-		here := !brought[name] && (name == "main" || name[0] < 'a') // perl has some of its own
+		here := !inside(name, brought) && (name == "main" || name[0] < 'a') // perl has some of its own
 		if here && name != "main" && names != nil && !strings.HasSuffix(file, strings.ReplaceAll(name, "::", "/")+".pm") {
 			// shortcut: code that is not followed may load it and so fill the file's package. Whether the file has such code is
 			// not asked, until that costs more than the few true errors it does.
 			here = !names.isModule(name)
-		}
-		for i := range len(name) {
-			here = here && !(name[i] == ':' && brought[name[:i]])
 		}
 		l.class(name).here = here
 	}
@@ -418,8 +415,25 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		l.class(name).wide, l.wide = true, true
 	}
 	l.wide = l.wide || l.anyClass
+	written := map[varID]bool{} // each @ISA that the file writes
+	for i := range l.ops {
+		if op := &l.ops[i]; op.writesTo() {
+			for _, ref := range l.operand(op.Args[0]).refs {
+				written[l.ops[ref].in] = true
+			}
+		}
+	}
+	loads := l.unseen
+	for name := range brought {
+		loads = loads || name[0] < 'a' // perl has some of its own
+	}
 	for _, v := range l.classes {
 		c := l.Program.vars[v].class
+		if c.isa != 0 && c.name != "main" {
+			// a module gives its own what it likes, and one that is loaded may be the file's package too
+			ours := l.packages[c.name] || !inside(c.name, brought) && (written[c.isa] || !loads) && (names == nil || !names.isModule(c.name))
+			l.Program.vars[c.isa].any = l.Program.vars[c.isa].any || !ours || slices.Contains(l.loaded.Loaded, c.name)
+		}
 		c.here = c.here && (l.entered[c.name] || c.name == "main" || c.name == "UNIVERSAL" && c.isa == 0) // perl has these without a word
 		l.wide = l.wide || c.asked && !c.here && c.isa == 0
 	}
@@ -466,6 +480,16 @@ func (l *lowerer) keepsRounds() {
 			x.state, x.rounds = true, true
 		}
 	}
+}
+
+// inside is whether package name is one of brought, or inside one.
+func inside(name string, brought map[string]bool) bool {
+	for i := range len(name) {
+		if name[i] == ':' && brought[name[:i]] {
+			return true
+		}
+	}
+	return brought[name]
 }
 
 // bringsSubs is whether u is a module that may bring subs which the loader cannot name, whatever kind of module it is. A BEGIN
