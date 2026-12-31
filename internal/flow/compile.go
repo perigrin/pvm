@@ -87,7 +87,7 @@ type lexical struct {
 
 // quiet is the warnings that a `no warnings` in force turned off, the reports are of no others, and whether `strict refs`
 // is on, and named, as strictness has it.
-type quiet struct{ uninitialized, numeric, misc, refs, refsNamed bool }
+type quiet struct{ uninitialized, numeric, misc, syntax, refs, refsNamed bool }
 
 // setRefs turns `strict refs` on or off where the words name it, or nothing.
 func (q *quiet) setRefs(on bool, words []string) {
@@ -108,6 +108,7 @@ func (q *quiet) set(off bool, words []string) {
 		q.uninitialized = off && (w == "all" || w == "uninitialized") || q.uninitialized && w != "all" && w != "uninitialized"
 		q.numeric = off && (w == "all" || w == "numeric") || q.numeric && w != "all" && w != "numeric"
 		q.misc = off && (w == "all" || w == "misc") || q.misc && w != "all" && w != "misc"
+		q.syntax = off && (w == "all" || w == "syntax") || q.syntax && w != "all" && w != "syntax"
 	}
 }
 

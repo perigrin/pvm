@@ -347,7 +347,7 @@ func (r *run) left(op *Op, arm uint8, v value) value {
 	if op.proves.how == provesNothing || v.none() {
 		return v
 	}
-	if arm == 1 && (op.proves.how == mayCall || v.Members&(strLeaf|cleanLeaf) != 0) {
+	if arm == 1 && (op.proves.how == mayCall || v.Members&(strLeaf|numericLeaf) != 0) {
 		return v
 	}
 	return r.among(v, func(c varID) bool {

@@ -7,8 +7,6 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-
-	"tamarou.com/pvm/internal/infer"
 )
 
 func newLSPCommand() *cobra.Command {
@@ -21,7 +19,7 @@ func newLSPCommand() *cobra.Command {
 		Long:  "Start a Language Server Protocol server on stdin/stdout. Provides diagnostics, hover, definition, document symbols, and formatting for Perl files.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			server := NewLSPServer()
-			server.Options = infer.Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
+			server.Options = Options{Strict: strict, WarnLossyCoercion: warnLossy, WarnPossibleUndef: warnPossibleUndef, WarnPossibleMismatch: warnPossibleMismatch}
 			server.Include = include
 			tr := newTransport(cmd.InOrStdin(), cmd.OutOrStdout())
 			h := newHandler(server, tr)

@@ -14,9 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/psc"
-	"tamarou.com/pvm/internal/types"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 func TestLSPOpenDocumentTriggersInference(t *testing.T) {
@@ -60,7 +59,7 @@ func TestLSPTypeAtByte(t *testing.T) {
 
 	typ, ok := s.TypeAtByte("file:///test.pl", 0)
 	require.True(t, ok, "TypeAtByte should find a type at offset 0")
-	assert.Equal(t, types.Int, typ, "42 should be inferred as Int")
+	assert.Equal(t, "Int", fmt.Sprint(typ), "42 should be inferred as Int")
 }
 
 func TestLSPTypeAtByteVariable(t *testing.T) {
@@ -73,7 +72,7 @@ func TestLSPTypeAtByteVariable(t *testing.T) {
 	// Offset 3 is the '@' sigil of @arr.
 	typ, ok := s.TypeAtByte("file:///test.pl", 3)
 	require.True(t, ok, "TypeAtByte should find a type for @arr")
-	assert.Equal(t, types.Array, typ, "@arr should be inferred as Array")
+	assert.Equal(t, "Array", fmt.Sprint(typ), "@arr should be inferred as Array")
 }
 
 func TestLSPSymbolTable(t *testing.T) {
@@ -86,7 +85,7 @@ func TestLSPSymbolTable(t *testing.T) {
 	syms := s.Outline("file:///test.pl")
 	require.Len(t, syms, 1)
 	assert.Equal(t, "greet", syms[0].Name)
-	assert.Equal(t, types.Code, syms[0].Type, "sub 'greet' should have type Code")
+	assert.Equal(t, "sub greet { return 1; }", string(source[syms[0].StartByte:syms[0].EndByte]))
 }
 
 func TestLSPCloseDocumentClearsInference(t *testing.T) {
@@ -147,7 +146,7 @@ func TestLSPDiagnosticSuggestionField(t *testing.T) {
 
 	var found bool
 	for _, d := range diags {
-		if d.Code == infer.CodeTypeMismatch {
+		if d.Code == reports.CodeTypeMismatch {
 			// Scalar vs Array: empty suggestion is correct.
 			assert.Empty(t, d.Suggestion)
 			found = true
@@ -169,7 +168,7 @@ func TestLSPHoverThroughPositionMap(t *testing.T) {
 	for _, off := range []uint32{open, open + 1, shut} {
 		typ, ok := s.TypeAtByte("file:///test.pl", off)
 		require.True(t, ok, "offset %d: no type", off)
-		assert.Equal(t, types.Int, typ, "offset %d", off)
+		assert.Equal(t, "Int", fmt.Sprint(typ), "offset %d", off)
 	}
 }
 

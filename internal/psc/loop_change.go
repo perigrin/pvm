@@ -10,6 +10,7 @@ import (
 
 	"tamarou.com/pvm/internal/chart/cst"
 	"tamarou.com/pvm/internal/infer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // loopArray is one array as the file can be sure of it: the one declared at decl, or, with ref, the one the variable
@@ -47,22 +48,22 @@ type changeAt struct {
 
 type loopPass struct {
 	src   []byte
-	a     *infer.NodeFileAnalysis
-	found map[cst.ID]infer.Diagnostic
+	a     *analysis
+	found map[cst.ID]reports.Diagnostic
 	// labels is each label met, by where what it labels starts.
 	labels map[int]string
 }
 
 // loopChanges is a diagnostic at each change of an array that a foreach loop running over it can see, in source order.
 // a is the analysis of src.
-func loopChanges(a *infer.NodeFileAnalysis, src []byte) []infer.Diagnostic {
-	p := &loopPass{src: src, a: a, found: map[cst.ID]infer.Diagnostic{}, labels: map[int]string{}}
+func loopChanges(a *analysis, src []byte) []reports.Diagnostic {
+	p := &loopPass{src: src, a: a, found: map[cst.ID]reports.Diagnostic{}, labels: map[int]string{}}
 	p.find(a.SPPF.Root())
-	var out []infer.Diagnostic
+	var out []reports.Diagnostic
 	for _, d := range p.found {
 		out = append(out, d)
 	}
-	slices.SortFunc(out, func(x, y infer.Diagnostic) int { return int(x.StartByte) - int(y.StartByte) })
+	slices.SortFunc(out, func(x, y reports.Diagnostic) int { return int(x.StartByte) - int(y.StartByte) })
 	return out
 }
 
@@ -74,7 +75,7 @@ func (p *loopPass) kids(n cst.SPPFNode) []cst.SPPFNode {
 	r := 0
 	if n.Readings() > 1 {
 		var ok bool
-		if r, ok = p.a.Settled[n.ID()]; !ok {
+		if r, ok = settled(p.a, n); !ok {
 			return nil
 		}
 	}
@@ -154,7 +155,7 @@ func (p *loopPass) loop(n, list cst.SPPFNode, body []cst.SPPFNode, own cst.SPPFN
 	}
 	// A copy does not mend an index, and loses what the body writes its variable.
 	hint := ""
-	if !indexed && !p.a.LoopVarWritten[n.ID()] {
+	if !indexed && !writesLoopVar(p.a, n) {
 		hint = p.hint(n, list, copied)
 	}
 	exempt := p.visited(list, over, body, s, changed)
@@ -180,7 +181,7 @@ func (p *loopPass) loop(n, list cst.SPPFNode, body []cst.SPPFNode, own cst.SPPFN
 			does = "the loop then goes on at the same position in what the array then holds"
 		}
 		sp := c.n.Span()
-		p.found[c.n.ID()] = infer.Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: infer.Warning,
+		p.found[c.n.ID()] = reports.Diagnostic{StartByte: uint32(sp.Start), EndByte: uint32(sp.End), Severity: reports.Warning,
 			Code: CodeLoopChangesArray, Message: "this changes `" + c.array.String() + "` while a loop runs over it: " + does,
 			Suggestion: hint}
 		if d := p.found[c.n.ID()]; hint != "" && !copied && c.shift && !s.jumps && len(changed[c.array]) == 1 &&
@@ -710,7 +711,7 @@ func (p *loopPass) lastLeave(n cst.SPPFNode, in jumpFrom) int {
 		return sp.End
 	case declaresSub(kids):
 		return -1
-	case p.a.NoReturn[n.ID()]:
+	case neverReturns(p.a, n):
 		return sp.End
 	}
 	switch s := n.Symbol(); {

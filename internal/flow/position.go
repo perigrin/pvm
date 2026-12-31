@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"bytes"
 	"cmp"
 	"regexp"
 	"slices"
@@ -80,7 +81,8 @@ var tokenNames = []*regexp.Regexp{
 
 // nameInToken notes the variable that n, one token, has in it.
 func (c *compiler) nameInToken(n node) {
-	if s := c.text(n); strings.HasPrefix(s, "$#") || strings.HasPrefix(s, "<$") {
+	if at := c.src[n.Span().Start:]; bytes.HasPrefix(at, []byte("$#")) || bytes.HasPrefix(at, []byte("<$")) {
+		s := c.text(n)
 		for _, form := range tokenNames {
 			if m := form.FindStringSubmatch(s); m != nil {
 				c.nameVariable(n, cmp.Or(m[1], "@")+m[2])

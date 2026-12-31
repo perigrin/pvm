@@ -84,8 +84,10 @@ sub pass :export :writes(none) :prototype(;$) (Str $name = undef) Int;
 # alphabetically earlier call to done_testing always leaves in place --
 # so the oracle cannot call plan without that collision. Held to
 # prototype and exports only (oracleExempt).
-multi sub plan :export (List @args) List[Int];
-multi sub plan :export (List @args) Int|Undef;
+# :may_exit: `plan skip_all => $why` exits with 0 (measured; Test::Builder's
+# plan reaches Test2::API::Context's plan, whose SKIP ends the process).
+multi sub plan :export :may_exit (List @args) List[Int];
+multi sub plan :export :may_exit (List @args) Int|Undef;
 sub require_ok :export :prototype($) (Str $module) Int;
 # skip and todo_skip never return a value to their caller: measured on
 # 5.42.0, each ends in `last SKIP` / `last TODO` inside the block that

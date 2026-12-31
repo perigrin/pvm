@@ -55,6 +55,12 @@ type fact struct {
 	queued  bool
 }
 
+// indexed is a fact, and a part of the hash of its question: a slot that has another mostly needs no look at the fact.
+type indexed struct {
+	fact factID
+	hash uint32
+}
+
 // run is one run of the loop over a program.
 type run struct {
 	*Program
@@ -64,7 +70,7 @@ type run struct {
 	facts []fact
 	// index finds the facts about variables: at the slot of a question, or after it, is its fact, and 0 ends the search.
 	// A map took a third of the time. The results come first in facts, by operation, then the blocks.
-	index []factID
+	index []indexed
 	queue []factID
 	// leaked is whether a place was leaked, as many are again and again.
 	leaked []bool
@@ -83,8 +89,14 @@ type run struct {
 	back   *lookBack
 	givers map[factID][]factID
 	traced map[trace]traced
-	// ending is, of the subs that were asked, whether they may end the program or die.
-	ending map[bodyID]bool
+	// ending is the subs that may end the program or die, by their code, for mayEnd. blocksOf is the blocks of each body,
+	// and waysOn where a run may go from each block, see lay.
+	ending   map[varID]bool
+	blocksOf [][]blockID
+	waysOn   [][]blockID
+	// walked is the work on what the subs ask of their parameters and on what guards a report, which no limit holds: a test
+	// sees how it grows.
+	walked int
 	// uncalled is the bodies that nothing in the file calls, and that are called with anything.
 	uncalled map[int32]bool
 }
@@ -107,10 +119,16 @@ func (r *run) step() bool {
 	return r.gaveUp()
 }
 
+// walk counts a small piece of the work that walked is of. It only asks whether to stop.
+func (r *run) walk() {
+	r.halt.step()
+	r.walked++
+}
+
 // solve runs p until no fact grows.
 func solve(p *Program, shuffle *rand.Rand) *run {
-	r := &run{Program: p, uncalled: map[int32]bool{}, index: make([]factID, 64), leaked: make([]bool, len(p.vars)), gave: map[gift]handed{}, setAt: map[setOf]int32{}, codes: map[places]subsAt{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
-	r.facts = make([]fact, len(p.ops)+len(p.blocks), 2*len(p.ops)+len(p.blocks))
+	r := &run{Program: p, uncalled: map[int32]bool{}, index: make([]indexed, 64), leaked: make([]bool, len(p.vars)), gave: map[gift]handed{}, setAt: map[setOf]int32{}, codes: map[places]subsAt{}, now: none, shuffle: shuffle, steps: p.work, limit: maxSteps}
+	r.facts = make([]fact, len(p.ops)+len(p.blocks), 4*len(p.ops)+len(p.blocks)) // most files come to three or four for each
 	for i := range p.ops {
 		r.facts[i].question = question{about: resultFact, a: int32(i)}
 	}
@@ -244,6 +262,9 @@ func (r *run) workOut(f factID) {
 
 // grow joins t with what f had, and has its readers worked out again if that is more.
 func (r *run) grow(f factID, t Type) bool {
+	if t.none() || same(t, r.facts[f].typ) { // as most are that are worked out again
+		return false
+	}
 	if t = r.few(join(r.facts[f].typ, t)); same(t, r.facts[f].typ) {
 		return false
 	}
@@ -302,28 +323,30 @@ func (r *run) read(f factID) Type {
 func (r *run) ask(q question) Type { return r.read(r.about(q)) }
 
 func (r *run) about(q question) factID {
-	at := r.slot(q)
-	if r.index[at] == 0 {
+	at, hash := r.slot(q)
+	if r.index[at].fact == 0 {
 		if 2*(len(r.facts)-len(r.ops)-len(r.blocks)) >= len(r.index) {
-			r.index = make([]factID, 2*len(r.index))
+			r.index = make([]indexed, 2*len(r.index))
 			for f := len(r.ops) + len(r.blocks); f < len(r.facts); f++ {
-				r.index[r.slot(r.facts[f].question)] = factID(f)
+				at, hash := r.slot(r.facts[f].question)
+				r.index[at] = indexed{factID(f), hash}
 			}
-			at = r.slot(q)
+			at, hash = r.slot(q)
 		}
-		r.index[at] = factID(len(r.facts))
+		r.index[at] = indexed{factID(len(r.facts)), hash}
 		r.facts = append(r.facts, fact{question: q})
 	}
-	return r.index[at]
+	return r.index[at].fact
 }
 
 // slot is where index has q, or has room for it. The size of index is a power of two.
-func (r *run) slot(q question) int {
+func (r *run) slot(q question) (at int, hash uint32) {
 	h := (uint64(uint32(q.v))<<32 | uint64(uint32(q.a))) * 0x9e3779b97f4a7c15
 	h = (h ^ h>>32 ^ uint64(q.about)) * 0x9e3779b97f4a7c15
-	for at := int(h>>32) & (len(r.index) - 1); ; at = (at + 1) & (len(r.index) - 1) {
-		if f := r.index[at]; f == 0 || r.facts[f].question == q {
-			return at
+	hash = uint32(h)
+	for at = int(h>>32) & (len(r.index) - 1); ; at = (at + 1) & (len(r.index) - 1) {
+		if x := r.index[at]; x.fact == 0 || x.hash == hash && r.facts[x.fact].question == q {
+			return at, hash
 		}
 	}
 }
@@ -1128,8 +1151,13 @@ func (r *run) mayDie(id OpID, op *Op) bool {
 		if op.in != 0 {
 			return false
 		}
-		if kind := map[byte]Members{'$': ScalarRef, '@': ArrayRef, '[': ArrayRef, '%': HashRef, '{': HashRef}[op.elem]; kind != 0 {
-			return !leadsThere(op.Args[0], kind)
+		switch op.elem {
+		case '$':
+			return !leadsThere(op.Args[0], ScalarRef)
+		case '@', '[':
+			return !leadsThere(op.Args[0], ArrayRef)
+		case '%', '{':
+			return !leadsThere(op.Args[0], HashRef)
 		}
 	case opBuiltin:
 		return op.Name != "leave" && op.Name != "defined" && op.Name != "ref" && op.Name != "wantarray"

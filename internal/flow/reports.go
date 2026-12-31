@@ -59,7 +59,7 @@ func takes(t types.Type) (w want, ok bool) {
 		w.fits |= Str | Boolean | Glob
 		w.may |= DualVar
 	case number:
-		w.fits |= Clean | Boolean
+		w.fits |= numeric | Boolean
 		w.may |= dirty | DualVar
 	}
 	if number || words {
@@ -117,6 +117,9 @@ func (a *Analysis) wants(id OpID, op *Op) (out []want) {
 		switch {
 		case op.Name == "=~" && len(op.Args) > 0:
 			add(op.Args[0], types.Str, sideOf("left", "=~"))
+			if len(op.Args) == 2 && op.Args[1].end == op.End { // the pattern is a value, and not written with parts in it
+				add(op.Args[1], types.Str, sideOf("right", "=~"))
+			}
 		case op.Name == ".." && op.Context == ListContext: // its declaration says Str, as `'a' .. 'e'` is one
 			for i, o := range op.Args {
 				w, _ := takes(types.Str)
@@ -324,13 +327,9 @@ func (a *Analysis) judge(o Options) {
 		says       wording
 	}
 	found, order := map[place][]finding{}, []place(nil)
-	a.findDemands()
-	for i := range r.ops {
-		id, op := OpID(i), &r.ops[i]
-		if op.looks || !r.reached(op.block) || a.leftOut(id, op) {
-			continue
-		}
-		wants := a.wants(id, op)
+	wants := a.findDemands()
+	for i, id := range a.operations() {
+		op := &r.ops[id]
 		for _, f := range a.ofCall(id, op) {
 			p := place{f.start, f.end, f.says}
 			if found[p] == nil {
@@ -338,7 +337,7 @@ func (a *Analysis) judge(o Options) {
 			}
 			found[p] = append(found[p], f)
 		}
-		for _, w := range wants {
+		for _, w := range wants[i] {
 			if a.atCalls(w, id) || a.noValue(w.Operand) {
 				continue
 			}
@@ -377,6 +376,19 @@ func (a *Analysis) noValue(o Operand) bool {
 	}
 	f, ok := a.run.meets(wants[0], o.op)
 	return ok && (f.certain || f.got&^Object == 0) || a.noValue(op.Args[0])
+}
+
+// operations are those of the program that a run comes to, in a reading that perl takes.
+func (a *Analysis) operations() []OpID {
+	if a.live == nil {
+		a.live = make([]OpID, 0, len(a.run.ops))
+		for i := range a.run.ops {
+			if op := &a.run.ops[i]; !op.looks && a.run.reached(op.block) && !a.leftOut(OpID(i), op) {
+				a.live = append(a.live, OpID(i))
+			}
+		}
+	}
+	return a.live
 }
 
 // leftOut is whether op is in a reading that perl does not take, or in one of several that nothing settles.
@@ -429,7 +441,7 @@ func (w want) judge(got Members) finding {
 // widestOf is m without what is there only as a part of a wider member. A reference to a scalar keeps that it may be one to a glob.
 func widestOf(m Members) Members {
 	for _, f := range [...]struct{ leaf, family Members }{
-		{refLeaf, Ref}, {blessedLeaf, Blessed}, {strLeaf, Str}, {cleanLeaf, Clean}, {numLeaf, Num}, {intLeaf, Int},
+		{refLeaf, Ref}, {blessedLeaf, Blessed}, {strLeaf, Str}, {numericLeaf, numeric}, {numLeaf, Num}, {intLeaf, Int},
 	} {
 		if m&f.leaf != 0 {
 			m = m&^f.family | f.leaf
@@ -510,7 +522,7 @@ func (a *Analysis) report(o Options, all []finding) {
 		at[i] = x.at
 	}
 	if refused != 0 && f.certain && lost == 0 {
-		f.unsure = r.byCall(f.Operand, refused, at...)
+		f.unsure = r.byCall(f.Operand, refused, at...) || r.guarded(f.Operand, at)
 		a.say(f, refused, 0, "")
 		return
 	}
@@ -526,11 +538,15 @@ func (a *Analysis) report(o Options, all []finding) {
 		worth := asked || m == Undef && !f.open && f.got&Scalar != Scalar // to be said if one line gives it
 		for _, x := range all {
 			if worth && x.got&m != 0 {
-				from = append(from, r.why(x.Operand, x.at, x.got&m, !asked)...)
+				why := r.why(x.Operand, x.at, x.got&m, !asked)
+				if m == Undef && r.isThere(x.Operand, x.at) {
+					why = slices.DeleteFunc(why, func(c cause) bool { return c.empty })
+				}
+				from = append(from, why...)
 			}
 		}
 		if m == unsure && f.got&^dirty == 0 && !f.open {
-			f.unsure = r.byCall(f.Operand, m, at...)
+			f.unsure = r.byCall(f.Operand, m, at...) || r.guarded(f.Operand, at)
 			a.say(f, m, 0, "")
 			return
 		}
@@ -591,7 +607,7 @@ var memberNames = []struct {
 	of types.Type
 	is Members
 }{
-	{types.Undef, Undef}, {types.Boolean, False}, {types.Str, strLeaf}, {types.Str, cleanLeaf}, {types.Str, emptyLeaf}, {types.Num, numLeaf}, {types.Int, intLeaf},
+	{types.Undef, Undef}, {types.Boolean, False}, {types.Str, strLeaf}, {types.Str, numericLeaf}, {types.Str, emptyLeaf}, {types.Num, numLeaf}, {types.Int, intLeaf},
 	{types.Inf, Inf}, {types.NaN, NaN}, {types.DualVar, DualVar}, {types.Glob, Glob}, {types.Ref, refLeaf},
 	{types.ScalarRef, scalarRefLeaf}, {types.GlobRef, GlobRef}, {types.ArrayRef, ArrayRef}, {types.HashRef, HashRef}, {types.CodeRef, CodeRef},
 	{types.Regex, Regex}, {types.BlessedRef, BlessedScalar}, {types.BlessedRef, BlessedArray}, {types.BlessedRef, BlessedHash},

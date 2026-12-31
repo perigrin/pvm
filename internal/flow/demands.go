@@ -28,8 +28,8 @@ type param struct {
 }
 
 // findDemands goes through all that reads a parameter as it was given. A call that hands one on asks what the sub it
-// calls asks, so it goes on until nothing is added.
-func (a *Analysis) findDemands() {
+// calls asks, so it goes on until nothing is added. It gives what each of the operations wants.
+func (a *Analysis) findDemands() [][]want {
 	r := a.run
 	a.demands, a.methods = map[bodyID][]demand{}, map[bodyID]bool{}
 	type key struct {
@@ -48,12 +48,22 @@ func (a *Analysis) findDemands() {
 		x := &r.ops[id]
 		return place{r.blocks[x.block].body, x.Start, x.End, x.Kind, x.Name}
 	}
-	copies := map[place][]OpID{}
+	last, was := map[int]OpID{}, make([]OpID, len(r.ops)) // the operations that start where one does, each after the one before it
 	for i := range r.ops {
-		p := placeOf(OpID(i))
-		copies[p] = append(copies[p], OpID(i))
+		at := r.ops[i].Start
+		was[i], last[at] = last[at]-1, OpID(i)+1
+	}
+	copies := func(id OpID) (out []OpID) {
+		p := placeOf(id)
+		for x := last[p.start] - 1; x >= 0; x = was[x] {
+			if placeOf(x) == p {
+				out = append(out, x)
+			}
+		}
+		return out
 	}
 	add := func(id OpID, d demand) bool {
+		r.walk()
 		w := d.want
 		p, from, ok := r.param(w.Operand, id)
 		if !ok || seen[key{p, id, w.says}] {
@@ -67,19 +77,18 @@ func (a *Analysis) findDemands() {
 		if r.vars[w.v].reads == 0 { // else its type is what it is read as, and nothing tests it
 			d.sees &= t.Members
 		}
-		d.param, d.sure = p, d.sure && !w.open && r.always(copies[placeOf(id)])
+		d.param, d.sure = p, d.sure && !w.open && r.always(copies(id))
 		a.demands[p.body] = append(a.demands[p.body], d)
 		return true
 	}
-	each := func(do func(id OpID, op *Op)) {
-		for i := range r.ops {
-			if op := &r.ops[i]; !op.looks && r.reached(op.block) && !a.leftOut(OpID(i), op) {
-				do(OpID(i), op)
+	wants := make([][]want, len(a.operations()))
+	for i, id := range a.operations() {
+		op := &r.ops[id]
+		wants[i] = a.wants(id, op)
+		for _, w := range wants[i] {
+			if _, _, ok := r.param(w.Operand, id); !ok {
+				continue
 			}
-		}
-	}
-	each(func(id OpID, op *Op) {
-		for _, w := range a.wants(id, op) {
 			if off := a.names.quietAt(w.start); !w.says.dies { // what perl does not say there is no matter at a call
 				if off.uninitialized {
 					w.fits |= Undef
@@ -91,22 +100,34 @@ func (a *Analysis) findDemands() {
 			}
 			add(id, demand{want: w, line: a.lineOf(op.Start), how: readText(w.says, a.around(op, w)), sees: everything, sure: true})
 		}
-	})
+	}
+	type call struct {
+		id   OpID
+		b    bodyID
+		args []Operand
+		told int // how many of the demands of b it has handed on
+	}
+	var calls []call
+	for _, id := range a.operations() {
+		op := &r.ops[id]
+		if b, args := r.ownSub(id, op); b != none {
+			calls = append(calls, call{id, b, args, 0})
+			a.methods[b] = a.methods[b] || op.method && !r.bodies[b].ofClass
+		}
+	}
 	for more := true; more; {
 		more = false
-		each(func(id OpID, op *Op) {
-			b, args := r.ownSub(id, op)
-			if b == none {
-				return
-			}
-			a.methods[b] = a.methods[b] || op.method && !r.bodies[b].ofClass
-			for _, d := range a.demands[b] {
+		for i := range calls {
+			c := &calls[i]
+			id, args, asked := c.id, c.args, a.demands[c.b][c.told:]
+			c.told += len(asked)
+			for _, d := range asked {
 				if d.at < len(args) && !slices.ContainsFunc(args[:d.at], func(o Operand) bool { return r.typeOf(o, id).list != nil }) {
 					d.want.Operand = args[d.at]
 					more = add(id, d) || more
 				}
 			}
-		})
+		}
 	}
 	for _, all := range a.demands { // the first that is sure says the most
 		slices.SortStableFunc(all, func(x, y demand) int {
@@ -119,6 +140,7 @@ func (a *Analysis) findDemands() {
 			return 1
 		})
 	}
+	return wants
 }
 
 func (a *Analysis) lineOf(at int) int { return 1 + bytes.Count(a.names.src[:at], []byte("\n")) }
@@ -133,8 +155,8 @@ func (a *Analysis) around(op *Op, w want) string {
 	if w.start < op.Start || w.end > op.End {
 		return perlsNames[w.says.kind]
 	}
-	src := string(a.names.src)
-	s := strings.TrimSpace(src[op.Start:w.start] + src[w.end:op.End])
+	src := a.names.src
+	s := strings.TrimSpace(string(src[op.Start:w.start]) + string(src[w.end:op.End]))
 	if i := strings.IndexAny(s, "[{"); i >= 0 && len(s) > 12 { // a long key says nothing here
 		s = s[:i+1] + "..." + map[byte]string{'[': "]", '{': "}"}[s[i]]
 	}
@@ -302,23 +324,37 @@ func (r *run) param(o Operand, at OpID) (p param, from OpID, ok bool) {
 	return p, from, ok
 }
 
-// always is whether each run of their sub comes to one of the operations. A sub of the file that is called on the way may
-// end the program or die.
-func (r *run) always(at []OpID) bool {
-	body := r.blocks[r.ops[at[0]].block].body
-	next, start := map[blockID][]blockID{}, blockID(none)
+// lay notes the blocks of each body, in order, and where a run may go from each block.
+func (r *run) lay() {
+	if r.waysOn != nil {
+		return
+	}
+	r.blocksOf, r.waysOn = make([][]blockID, len(r.bodies)), make([][]blockID, len(r.blocks))
 	for i := range r.blocks {
-		if x := &r.blocks[i]; x.body == body {
-			if start == none {
-				start = blockID(i)
-			}
-			for _, e := range x.preds {
-				if r.taken(e) {
-					next[e.from] = append(next[e.from], blockID(i))
-				}
+		x := &r.blocks[i]
+		r.blocksOf[x.body] = append(r.blocksOf[x.body], blockID(i))
+		for _, e := range x.preds {
+			if r.taken(e) {
+				r.waysOn[e.from] = append(r.waysOn[e.from], blockID(i))
 			}
 		}
 	}
+}
+
+// always is whether each run of their sub comes to one of the operations. A sub of the file that is called on the way may
+// end the program or die.
+func (r *run) always(at []OpID) bool {
+	r.lay()
+	start := r.blocksOf[r.blocks[r.ops[at[0]].block].body][0]
+	_, all := r.comesTo(r.blocks[start].start, start, at, false)
+	return all
+}
+
+// comesTo is whether some run that is at operation from, in block start, comes to one of the operations at of the same sub,
+// and whether all do. If not asked for some, it says that only as far as it had to look. The nearest block is first: mostly
+// a way out is near.
+func (r *run) comesTo(from OpID, start blockID, at []OpID, forSome bool) (some, all bool) {
+	r.lay()
 	stops := map[blockID]OpID{}
 	for _, id := range at {
 		b := r.ops[id].block
@@ -326,64 +362,98 @@ func (r *run) always(at []OpID) bool {
 			stops[b] = id
 		}
 	}
+	all = true
 	seen, todo := map[blockID]bool{}, []blockID{start}
-	for len(todo) > 0 {
-		x := todo[len(todo)-1]
-		if todo = todo[:len(todo)-1]; seen[x] {
+	for first := from; len(todo) > 0 && (all || forSome && !some); first = none {
+		x := todo[0]
+		if todo = todo[1:]; seen[x] {
 			continue
 		}
 		seen[x] = true
+		if first == none {
+			first = r.blocks[x].start
+		}
 		end, stop := stops[x]
-		if !stop {
+		if stop = stop && end >= first; !stop {
 			end = r.blocks[x].end
 		}
-		for id := r.blocks[x].start; id < end; id++ {
-			if r.mayEnd(id) {
-				return false
-			}
+		r.walk()
+		for id := first; id < end && all; id++ {
+			r.walk()
+			all = !r.mayEnd(id)
 		}
 		if stop {
+			some = true
 			continue
 		}
-		if len(next[x]) == 0 {
-			return false
-		}
-		todo = append(todo, next[x]...)
+		all = all && len(r.waysOn[x]) > 0
+		todo = append(todo, r.waysOn[x]...)
 	}
-	return true
+	return some, all
 }
 
-// mayEnd is whether operation id calls a sub of the file that has an `exit` or a `die`, or calls one that has, or one in the
-// place of these. Of code that is not read it is not asked, or nothing after a call of a module would be certain.
+// mayEnd is whether operation id calls a sub of the file that has an `exit` or a `die` or a call that never comes back, or calls
+// one that has, or one in the place of these. Of code that is not read it is not asked, or nothing after a call of a module
+// would be certain.
 func (r *run) mayEnd(id OpID) bool {
 	op := &r.ops[id]
-	if op.Kind != opCall || !r.reached(op.block) {
+	itself := op.mayEndIt()
+	if !itself && op.Kind != opCall || !r.reached(op.block) {
 		return false
 	}
-	if op.Name == "exit" || op.Name == "die" { // a sub in its place, which may do the same
+	if itself {
 		return true
 	}
-	by := r.ranBy(id, op)
-	for b := range r.bodies {
-		if c := r.bodies[b].code; c == 0 || !by.has(c) {
-			continue
+	if r.ending == nil {
+		r.findEnding()
+	}
+	return slices.ContainsFunc(r.ranBy(id, op).all(), func(c varID) bool { return r.ending[c] })
+}
+
+// mayEndIt is whether op may end the program or die by itself.
+func (op *Op) mayEndIt() bool {
+	switch op.Kind {
+	case opBuiltin:
+		if coreSubs().MayExit[op.Name] || op.loses && slices.ContainsFunc(coreSubs().Signatures[op.Name], ends) {
+			return true
 		}
-		if _, ok := r.ending[bodyID(b)]; !ok {
-			if r.ending == nil {
-				r.ending = map[bodyID]bool{}
-			}
-			r.ending[bodyID(b)] = false // while it is looked at
-			for i := range r.ops {
-				if x := &r.ops[i]; r.blocks[x.block].body == bodyID(b) && r.reached(x.block) &&
-					(x.Kind == opBuiltin && x.loses && (x.Name == "exit" || x.Name == "die") || r.mayEnd(OpID(i))) {
-					r.ending[bodyID(b)] = true
-					break
-				}
-			}
-		}
-		if r.ending[bodyID(b)] {
+	case opCall:
+		if op.Name == "exit" || op.Name == "die" { // a sub in its place, which may do the same
 			return true
 		}
 	}
-	return false
+	return op.mayExit || op.ends()
+}
+
+// findEnding notes the subs that may end the program or die, by themselves or by a sub that they call.
+func (r *run) findEnding() {
+	r.ending = map[varID]bool{}
+	by := map[varID][]varID{} // the subs whose calls may run each
+	var todo []varID
+	for i := range r.ops {
+		id, op := OpID(i), &r.ops[i]
+		c := r.bodies[r.blocks[op.block].body].code
+		if c == 0 || !r.reached(op.block) {
+			continue
+		}
+		if op.Kind != opCall {
+			if r.mayEnd(id) {
+				todo = append(todo, c)
+			}
+			continue
+		}
+		if op.mayEndIt() || r.result(id).none() {
+			todo = append(todo, c)
+		}
+		for _, to := range r.ranBy(id, op).all() {
+			by[to] = append(by[to], c)
+		}
+	}
+	for len(todo) > 0 {
+		c := todo[len(todo)-1]
+		if todo = todo[:len(todo)-1]; !r.ending[c] {
+			r.ending[c] = true
+			todo = append(todo, by[c]...)
+		}
+	}
 }

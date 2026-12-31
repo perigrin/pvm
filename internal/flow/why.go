@@ -30,6 +30,7 @@ type cause struct {
 	reason
 	start, end int
 	v          varID // that has it from the start
+	empty      bool  // whether that declares the array or hash, whose element is not there yet
 }
 
 // position is one of what a fact says: the value itself, or of a list what is at that index, or at maxPositions its
@@ -48,6 +49,7 @@ type trace struct {
 
 // traced is where these came from: causes, and what else is to be looked at. Many reports ask for the same.
 type traced struct {
+	own    []factID // those that gave the members themselves
 	causes []cause
 	from   []position
 	given  map[bodyID]bool // see whence
@@ -135,12 +137,12 @@ const maxCauses = 2000
 // group, whose match is mostly known to have been made by what the program did since; and nothing by a way that is there
 // only because code that is not read may leave a loop or have replaced `die`.
 func (r *run) why(o Operand, at OpID, of Members, told bool) []cause {
-	out, _ := r.whence(o, at, of, told)
+	out, _ := r.whence(o, at, of, told, false)
 	return out
 }
 
-// whence is why, and the subs whose arguments or variables the members came through, on the way into another.
-func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, given map[bodyID]bool) {
+// whence is why, and, if asked who, the subs whose arguments or variables the members came through, on the way into another.
+func (r *run) whence(o Operand, at OpID, of Members, told, who bool) (out []cause, given map[bodyID]bool) {
 	if o.kind == literal {
 		if o.fixed.members()&of == 0 {
 			return nil, nil
@@ -163,7 +165,9 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 	todo, own := r.sources(read, 0)
 	if own {
 		out = append(out, cause{reason: absent, start: o.start, end: o.end})
-		r.turnsOn(read, r.blocks[r.ops[at].block].body, given)
+		if who {
+			r.turnsOn(read, r.blocks[r.ops[at].block].body, given)
+		}
 	}
 	in := map[position]bodyID{} // that reads it
 	for _, p := range todo {
@@ -193,12 +197,16 @@ func (r *run) whence(o Operand, at OpID, of Members, told bool) (out []cause, gi
 				from, own := r.sources(func() Type { return r.gives(f, p.fact) }, p.at)
 				if own {
 					x.causes = append(x.causes, r.made(f, p))
-					if x.given == nil {
-						x.given = map[bodyID]bool{}
-					}
-					r.turnsOn(func() Type { return r.gives(f, p.fact) }, b, x.given)
+					x.own = append(x.own, f)
 				}
 				x.from = append(x.from, from...)
+			}
+			r.traced[trace{p, of, told}] = x
+		}
+		if who && x.given == nil && len(x.own) > 0 {
+			x.given = map[bodyID]bool{}
+			for _, f := range x.own {
+				r.turnsOn(func() Type { return r.gives(f, p.fact) }, b, x.given)
 			}
 			r.traced[trace{p, of, told}] = x
 		}
@@ -289,7 +297,7 @@ func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
 	if r.bodies[r.blocks[r.ops[at[0]].block].body].code == 0 {
 		return false
 	}
-	_, given := r.whence(o, at[0], of, false)
+	_, given := r.whence(o, at[0], of, false, true)
 	if len(given) == 0 {
 		return false
 	}
@@ -343,6 +351,89 @@ func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
 	return climb(at, false, false)
 }
 
+// guarded is whether a call that is given a variable of o, or an `exists` where o is an element, stands before the operations
+// at, which read o, and may tell of it: a test asks what it gave, or it may end the program, and then not each run comes to them.
+// So may a call that ends the program and stands behind a test of the variable, and a test of what was made of it before.
+func (r *run) guarded(o Operand, at []OpID) bool {
+	var each func(o Operand, does func(Operand))
+	each = func(o Operand, does func(Operand)) { // o, and all that it is made of
+		if does(o); o.kind == resultOf {
+			for _, x := range r.ops[o.op].Args {
+				each(x, does)
+			}
+		}
+	}
+	varOf := func(x Operand) varID {
+		switch {
+		case x.kind == variable:
+			return x.v
+		case x.kind == resultOf && r.ops[x.op].Kind == opPlace:
+			return r.ops[x.op].in
+		}
+		return 0
+	}
+	held := map[varID]bool{}
+	each(o, func(x Operand) { held[varOf(x)] = true })
+	delete(held, 0)
+	ofHeld := func(a Operand) (is bool) {
+		each(a, func(x Operand) { is = is || held[varOf(x)] })
+		return is
+	}
+	guard := func(id OpID) bool {
+		op := &r.ops[id]
+		return (op.Kind == opCall || op.Name == "exists" && o.kind == resultOf) && slices.ContainsFunc(op.Args, ofHeld)
+	}
+	behind := func(b blockID) bool { // whether a test of a variable of o lets a run into b
+		for ; len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
+			if t := r.blocks[b].preds[0].test; t != none && r.ops[t].Kind == opTest && held[varOf(r.ops[t].Args[0])] {
+				return true
+			}
+		}
+		return false
+	}
+	kept := map[varID]bool{} // those that have something made of a variable of o, as $ok has in `my $ok = defined $u;`
+	r.lay()
+	for _, b := range r.blocksOf[r.blocks[r.ops[at[0]].block].body] {
+		for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
+			r.walk()
+			op := &r.ops[id]
+			if len(op.writes) > 0 && !held[op.writes[0]] && slices.ContainsFunc(op.Args, ofHeld) {
+				kept[op.writes[0]] = true
+			}
+			tells := r.mayEnd(id) && (guard(id) || behind(b))
+			if op.Kind == opTest && !tells && r.reached(b) {
+				each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) || kept[varOf(x)] })
+			}
+			if tells {
+				if some, all := r.comesTo(id, b, at, true); some && !all {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// isThere is whether operation at runs only where `exists` found the element that o is.
+func (r *run) isThere(o Operand, at OpID) bool {
+	cell := func(o Operand) varID {
+		if o.kind != resultOf || r.ops[o.op].Kind != opPlace {
+			return 0
+		}
+		return r.ops[o.op].cell
+	}
+	for b := r.ops[at].block; len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
+		e := r.blocks[b].preds[0]
+		if e.test == none || e.arm != 0 || r.ops[e.test].Kind != opTest {
+			continue
+		}
+		if x := r.ops[e.test].Args[0]; x.kind == resultOf && r.ops[x.op].Name == "exists" && cell(o) != 0 && cell(r.ops[x.op].Args[0]) == cell(o) {
+			return true
+		}
+	}
+	return false
+}
+
 // findGivers notes who gives to each fact, which its own answer does not say.
 func (r *run) findGivers() {
 	r.givers = map[factID][]factID{}
@@ -352,7 +443,7 @@ func (r *run) findGivers() {
 			continue
 		}
 		r.back.tells = func(to factID) {
-			if g := r.givers[to]; to != f && !slices.Contains(g, f) {
+			if g := r.givers[to]; to != f && (len(g) == 0 || g[len(g)-1] != f) {
 				r.givers[to] = append(g, f)
 			}
 		}
@@ -512,7 +603,7 @@ func (r *run) made(f factID, p position) cause {
 		case op.Kind == opTook && x.group > 0:
 			c.reason = ofGroup(op.Type, undef)
 		case op.Kind == opDeclare:
-			c.reason = written
+			c.reason, c.empty = written, x.base != 0
 		case undef && x.base != 0 && (x.kind == '[' || x.kind == '{') && !r.leads(q.v, op.block, id+1).has(0):
 			c.reason = absent
 		}

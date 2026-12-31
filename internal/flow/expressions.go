@@ -880,7 +880,7 @@ func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
 	op := &l.ops[y.op]
 	op.shaped, op.asCode = true, !jump // it passes the prototype by
 	if at := followedName.FindString(strings.TrimPrefix(l.text(of), "&")); code != 0 && at != "" && !jump && !l.quiet {
-		op.Name, op.declares = at, l.declares(at, ctx)
+		op.Name, op.declares, op.mayExit = at, l.declares(at, ctx), l.mayExit(at)
 	}
 	return y
 }
@@ -1160,7 +1160,13 @@ func (l *lowerer) testOf(name string) (keep [2]Members, stops int) {
 
 // cond lowers n as a test and ends the block with it: it goes on in yes where n holds, and in no where it fails.
 func (l *lowerer) cond(n node, yes, no blockID) {
-	n = down(n, true)
+	n = down(n, false)
+	if is(n, inBrackets) { // which give what stands in them
+		in, from := n.Child(0, 1), len(l.values)
+		l.cond(in, yes, no)
+		l.gaveOneOf(n, from, in, in, everything)
+		return
+	}
 	if l.reaching[n] {
 		l.branch(l.emit(n, Op{Kind: opTest, Args: []Operand{l.expr(n, ScalarContext)}, Keep: truth, runs: runsObject}), yes, no)
 		return
@@ -1209,6 +1215,12 @@ func (l *lowerer) cond(n node, yes, no blockID) {
 				l.note(n, valueAt{is: Str})
 			} else if name == "" || name == "defined" {
 				l.note(n, valueAt{is: Boolean})
+			} else {
+				var gives Members
+				for _, sig := range l.declares(l.text(n.Child(0, 0)), ScalarContext) {
+					gives |= members(sig.Returns)
+				}
+				l.note(n, valueAt{is: gives})
 			}
 			runs := runsObject
 			if keep == isDefined { // asks no overload
@@ -1408,6 +1420,11 @@ func (l *lowerer) guard(name string) string {
 	return kind
 }
 
+// mayExit is whether a module that sub name may come from says that a call of it may end the program.
+func (l *lowerer) mayExit(name string) bool {
+	return slices.ContainsFunc(l.from(name), func(f *load.Facts) bool { return f.MayExit[name[strings.LastIndex(name, ":")+1:]] })
+}
+
 // leavesArgs is whether each module that sub name may come from says that it writes none of its arguments.
 func (l *lowerer) leavesArgs(name string) bool {
 	from := l.from(name)
@@ -1495,15 +1512,15 @@ func (l *lowerer) reads(n node) bool {
 }
 
 // whileCond is cond for the test of a `while`, to which perl adds a `defined` where it reads a handle.
-func (l *lowerer) whileCond(n node, yes, no blockID) {
-	n = down(n, true)
+func (l *lowerer) whileCond(all node, yes, no blockID) {
+	n := down(all, true)
 	read := n
 	assigns := is(n, "termbinop ::= term ASSIGNOP term") && l.text(n.Child(0, 1)) == "=" && !l.takesList(n.Child(0, 0))
 	if assigns {
 		read = n.Child(0, 2)
 	}
 	if !l.reads(read) {
-		l.cond(n, yes, no)
+		l.cond(all, yes, no)
 		return
 	}
 	x := l.expr(n, ScalarContext)
@@ -1889,20 +1906,30 @@ func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Ope
 		}
 	}
 	l.assigned = true
-	parts, targets := l.targets(to), []Operand{}
-	for _, p := range parts {
+	var targets []Operand
+	var plural []bool // whether each takes more than one
+	for _, p := range l.targets(to) {
 		if u := down(p, false); l.text(u) == "undef" {
-			targets = append(targets, Operand{kind: literal, fixed: text("")})
+			targets, plural = append(targets, Operand{kind: literal, fixed: text("")}), append(plural, false)
 			continue
 		}
-		targets = append(targets, l.expr(p, ListContext))
+		t := l.expr(p, ListContext)
+		if t.kind == resultOf && l.ops[t.op].Kind == opList && down(p, false).Symbol() == "term" && !slices.ContainsFunc(l.ops[t.op].Args, func(x Operand) bool {
+			return x.kind != resultOf || l.ops[x.op].Kind != opPlace || l.ops[x.op].Context != ScalarContext
+		}) { // a slice with keys that are known is each of its elements
+			for _, x := range l.ops[t.op].Args {
+				targets, plural = append(targets, x), append(plural, false)
+			}
+			continue
+		}
+		targets, plural = append(targets, t), append(plural, l.plural(p))
 	}
 	l.assigned = false
 	all := result(l.emit(n, Op{Kind: opList, Context: ListContext, Args: items}))
 	values := make([]Operand, 0, len(targets))
 	single := len(targets)
-	for i, p := range parts {
-		if l.plural(p) && single == len(targets) {
+	for i := range targets {
+		if plural[i] && single == len(targets) {
 			single = i
 		}
 		if i >= single {
@@ -1924,11 +1951,11 @@ func (l *lowerer) assignItems(n, to, from node, items []Operand) (Operand, []Ope
 	sliced := false // a slice took as many as it has keys, so what is left is not known
 	for i, t := range targets {
 		sliced = sliced || asWritten && i > 0
-		slice := l.plural(parts[i]) && (t.kind != resultOf || l.ops[t.op].Kind != opPlace || l.ops[t.op].elem != '@' && l.ops[t.op].elem != '%')
+		slice := plural[i] && (t.kind != resultOf || l.ops[t.op].Kind != opPlace || l.ops[t.op].elem != '@' && l.ops[t.op].elem != '%')
 		if sliced = sliced || slice; sliced {
-			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: listIf(!slice && l.plural(parts[i])), Args: []Operand{all}}))
+			values[i] = result(l.emit(n, Op{Kind: opBuiltin, Name: "[]", Context: listIf(!slice && plural[i]), Args: []Operand{all}}))
 		} else if i > single { // nothing is left for it
-			if values[i] = l.made(n, one(Undef)); l.plural(parts[i]) {
+			if values[i] = l.made(n, one(Undef)); plural[i] {
 				values[i] = l.made(n, list{}.typ())
 			}
 		}
@@ -2464,7 +2491,7 @@ func (l *lowerer) callBy(n node, name string, block []Operand, args []node, ctx 
 		op := &l.ops[x.op]
 		op.copied = copies
 		op.Name = name
-		op.declares, op.plain = l.declares(name, ctx), len(args) == 1 && len(block) == 0 && l.single(args[0])
+		op.declares, op.mayExit, op.plain = l.declares(name, ctx), l.mayExit(name), len(args) == 1 && len(block) == 0 && l.single(args[0])
 	}
 	return x
 }
@@ -2847,7 +2874,14 @@ func (l *lowerer) function(n node, name string, args []node, ctx Context) Operan
 			return l.each(n, name, l.each2(args[1:]), func() Operand { return l.expr(args[0], listIf(name == "map")) }, ctx)
 		}
 	case "eval":
-		return l.evalString(n, ctx, l.topicOr(n, args, 0))
+		x := l.topicOr(n, args, 0)
+		if globs := l.globs; x.kind == literal && requiresOnly.MatchString(x.fixed.text) { // it does what that `require` does
+			y := l.evalString(n, ctx, x)
+			l.ops[y.op].writes, l.ops[y.op].lends = nil, nil
+			l.globs, l.unseen = globs, l.unseen || !l.quiet
+			return y
+		}
+		return l.evalString(n, ctx, x)
 	case "tie", "untie", "dbmopen", "do", "require", "dump":
 		if l.followsTies && !l.quiet && name == "tie" && len(args) > 1 {
 			if v := l.expr(args[0], ScalarContext); v.kind == variable {

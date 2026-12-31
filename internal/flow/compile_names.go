@@ -546,8 +546,8 @@ func (c *compiler) marks(n node, r int, text string, k kind) {
 			}
 		}
 	case strings.HasPrefix(text, "listexpr ::= listexpr PERLY_COMMA") && c.text(n.Child(r, 1)) == "=>":
-		if keys := items(n.Child(r, 0)); len(keys) > 0 {
-			quote(keys[len(keys)-1])
+		if key, ok := lastItem(n.Child(r, 0)); ok {
+			quote(key)
 		}
 	case text == "termunop ::= PERLY_MINUS term", text == "term ::= LOOPEX term", text == "term ::= KW_REQUIRE term":
 		quote(n.Child(r, 1))

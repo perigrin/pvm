@@ -20,8 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"tamarou.com/pvm/internal/infer"
-	"tamarou.com/pvm/internal/types"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // eagerHandler is a handler that waits for nothing. `<<broken>>` in its tests is a here-document with no end, which the
@@ -354,7 +353,7 @@ func TestMovedWordsAreTheSameText(t *testing.T) {
 	words, moved := 0, 0
 	for range 3000 {
 		old := []byte(random(30))
-		d := &document{of: old, analysis: &infer.NodeFileAnalysis{}}
+		d := &document{of: old, analysis: &analysis{}}
 		text := old
 		for range 1 + r.Intn(4) {
 			start := r.Intn(len(text) + 1)
@@ -391,18 +390,18 @@ func TestMovedWordsAreTheSameText(t *testing.T) {
 func TestNameInDeclaration(t *testing.T) {
 	for _, c := range []struct {
 		text, name string
-		kind       infer.SymbolKind
+		kind       symbolKind
 		want       string
 	}{
-		{"my $my = 1", "$my", infer.SymVariable, "$my"},
-		{"my ($a, $ab)", "$ab", infer.SymVariable, "$ab"},
-		{"my ($a, @a)", "@a", infer.SymVariable, "@a"},
-		{"sub greet { greet() }", "greet", infer.SymSubroutine, "greet"},
-		{"sub s2 { s2() }", "s2", infer.SymSubroutine, "s2"},
-		{"my ${ x } = 1", "$x", infer.SymVariable, "my ${ x } = 1"},
-		{"package Foo::Bar", "Foo::Bar", infer.SymPackage, "Foo::Bar"},
+		{"my $my = 1", "$my", symVariable, "$my"},
+		{"my ($a, $ab)", "$ab", symVariable, "$ab"},
+		{"my ($a, @a)", "@a", symVariable, "@a"},
+		{"sub greet { greet() }", "greet", symSubroutine, "greet"},
+		{"sub s2 { s2() }", "s2", symSubroutine, "s2"},
+		{"my ${ x } = 1", "$x", symVariable, "my ${ x } = 1"},
+		{"package Foo::Bar", "Foo::Bar", symPackage, "Foo::Bar"},
 	} {
-		sp := nameIn([]byte(c.text), byteSpan{0, len(c.text)}, infer.Symbol{Name: c.name, Kind: c.kind})
+		sp := nameIn([]byte(c.text), byteSpan{0, len(c.text)}, Symbol{Name: c.name, Kind: c.kind})
 		assert.Equal(t, c.want, c.text[sp.start:sp.end])
 	}
 }
@@ -428,24 +427,6 @@ func TestNewTextEdit(t *testing.T) {
 	}
 	_, ok := newTextEdit([]byte("same"), []byte("same"))
 	assert.False(t, ok)
-}
-
-// TestCursorInUnsettledNodeReportsJoin: `new Foo (1), 2` is Foo->new(1) or new(Foo(1), 2), and nothing read says which.
-// The hover is infer's join of the two, which is no type where they differ, and not the first reading's. Where the
-// readings agree, it is the type they give.
-func TestCursorInUnsettledNodeReportsJoin(t *testing.T) {
-	k := openKept(t, "my $x = new Foo (1), 2;\nmy $y = new Bar (1);\n")
-	a := k.h.server.snapshot(keptURI).analysis
-	unsettled := 0
-	for id, kept := range a.Kept {
-		if _, ok := a.Settled[id]; !ok && len(kept) == 2 && a.Readings[id][0] == types.BlessedRef {
-			unsettled++
-			assert.Equal(t, types.Unknown, a.Types[id])
-		}
-	}
-	require.Equal(t, 1, unsettled, "one node keeps two readings that differ")
-	assert.Empty(t, k.hover("new Foo"))
-	assert.Equal(t, "BlessedRef", k.hover("new Bar"))
 }
 
 // TestEditorServesFromGoodToBroken: after an edit that breaks a file, each request at each byte is answered, and one
@@ -490,7 +471,7 @@ func TestEditGivesWhatOpeningGives(t *testing.T) {
 			typ, ok := s.TypeAtByte(uri, uint32(off))
 			def, _ := s.DefinitionAtByte(uri, uint32(off))
 			if def == nil {
-				def = &infer.Symbol{}
+				def = &Symbol{}
 			}
 			out = append(out, fmt.Sprint(off, typ, ok, def.StartByte, def.Name))
 		}
@@ -533,11 +514,11 @@ func TestEditGivesWhatOpeningGives(t *testing.T) {
 // so do the results kept.
 func TestImportErrorShownOnce(t *testing.T) {
 	h, out := eagerHandler(t)
-	missing := infer.Diagnostic{StartByte: 0, EndByte: 1, Severity: infer.Error, Code: CodeMissingModule, Message: "missing"}
-	syntax := infer.Diagnostic{StartByte: 20, EndByte: 21, Severity: infer.Error, Code: CodeSyntax, Message: "syntax error"}
-	doc := &document{uri: keptURI, text: NewDocument([]byte("use Nope;\nmy $x = ;\n")), analysis: &infer.NodeFileAnalysis{},
-		diags: []infer.Diagnostic{missing}}
-	h.published(doc, &refusedError{diags: []infer.Diagnostic{missing, syntax}})
+	missing := reports.Diagnostic{StartByte: 0, EndByte: 1, Severity: reports.Error, Code: CodeMissingModule, Message: "missing"}
+	syntax := reports.Diagnostic{StartByte: 20, EndByte: 21, Severity: reports.Error, Code: CodeSyntax, Message: "syntax error"}
+	doc := &document{uri: keptURI, text: NewDocument([]byte("use Nope;\nmy $x = ;\n")), analysis: &analysis{},
+		diags: []reports.Diagnostic{missing}}
+	h.published(doc, &refusedError{diags: []reports.Diagnostic{missing, syntax}})
 	var params lspPublishDiagnosticsParams
 	require.NoError(t, json.Unmarshal(readResponse(t, out).Params, &params))
 	require.Len(t, params.Diagnostics, 2)

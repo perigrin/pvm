@@ -25,7 +25,6 @@ const (
 // LSP symbol kind constants (subset used by PSC).
 const (
 	symbolKindModule   = 2
-	symbolKindMethod   = 6
 	symbolKindFunction = 12
 	symbolKindVariable = 13
 )

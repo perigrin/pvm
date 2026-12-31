@@ -18,7 +18,7 @@ import (
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/config"
 	"tamarou.com/pvm/internal/format"
-	"tamarou.com/pvm/internal/infer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 var (
@@ -75,7 +75,7 @@ func newFmtCommand() *cobra.Command {
 				}
 			}
 			checker := func(target string) *chartChecker {
-				c, why := newChartChecker(target, include, infer.Options{})
+				c, why := newChartChecker(target, include, Options{})
 				if why != "" {
 					fmt.Fprintf(errW, "psc: note: %s; @INC is PERL5LIB alone\n", printable(why))
 				}
@@ -133,11 +133,11 @@ func newFmtCommand() *cobra.Command {
 
 // leftAlone says that the file at path, whose text is src, stays as it is, and why: err, which formatting it gave.
 func leftAlone(path string, src []byte, err error) string {
-	var refused *infer.NodeRefusal
+	var refused *reports.Refusal
 	if errors.As(err, &refused) {
 		d := refusal(refused, src)
 		d.Message += "; the file stays as it is"
-		return infer.FormatDiagnostic(printable(path), src, d)
+		return reports.FormatDiagnostic(printable(path), src, d)
 	}
 	return fmt.Sprintf("%s: left as it is: %v", printable(path), err)
 }

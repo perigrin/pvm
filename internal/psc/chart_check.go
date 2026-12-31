@@ -1,4 +1,4 @@
-// ABOUTME: What psc's batch commands analyse a file with: the chart, its loader on the invocation's @INC, and infer.
+// ABOUTME: What psc's batch commands analyse a file with: the chart, its loader on the invocation's @INC, and the analysis.
 // ABOUTME: It turns a refused file, a module perl cannot locate and an import that was not read into diagnostics.
 
 package psc
@@ -16,9 +16,9 @@ import (
 	"unicode"
 
 	"tamarou.com/pvm/internal/chart/load"
-	"tamarou.com/pvm/internal/infer"
 	"tamarou.com/pvm/internal/lexer"
 	"tamarou.com/pvm/internal/perl"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // Codes of the diagnostics psc makes of what the chart and its loader say of a file.
@@ -35,8 +35,8 @@ const (
 type chartChecker struct {
 	perlPath string
 	inc      load.INC
-	opts     infer.Options
-	indexes  map[string]*infer.NodeProjectIndex
+	opts     Options
+	indexes  map[string]*analyzer
 	cache    *load.ModuleCache // the indexes'
 	verbose  bool              // whether a note that rests on something unread ends with the loader's whole reason
 	stop     func() error      // the indexes'
@@ -51,7 +51,7 @@ func (c *chartChecker) time() time.Time {
 }
 
 // newChartChecker is the checker for the files under target, on @INC as incRoots gives it, with why as incRoots'.
-func newChartChecker(target string, include []string, opts infer.Options) (c *chartChecker, why string) {
+func newChartChecker(target string, include []string, opts Options) (c *chartChecker, why string) {
 	perlPath, why := targetPerl(target)
 	// perl.INC is PERL5LIB's entries, then the perl's own directories.
 	own := perl.INC(perlPath, "")
@@ -61,7 +61,7 @@ func newChartChecker(target string, include []string, opts infer.Options) (c *ch
 		inc: load.INC{Include: perl.Expand(perlPath, include), PERL5LIB: all[:len(all)-len(own)], Default: own,
 			Known: len(own) > 0, Version: dollarBracket(perl.Version(perlPath))},
 		opts:    opts,
-		indexes: map[string]*infer.NodeProjectIndex{},
+		indexes: map[string]*analyzer{},
 		cache:   load.NewModuleCache(),
 	}, why
 }
@@ -76,18 +76,18 @@ func dollarBracket(version string) string {
 }
 
 // analyze is the analysis of the file at path, whose text is source.
-func (c *chartChecker) analyze(path string, source []byte) (*infer.NodeFileAnalysis, error) {
+func (c *chartChecker) analyze(path string, source []byte) (*analysis, error) {
 	return c.index(source).AnalyzeSource(path, source)
 }
 
 // index is what analyses a file whose text is source, with its #! line's -I ahead of the run's.
-func (c *chartChecker) index(source []byte) *infer.NodeProjectIndex {
+func (c *chartChecker) index(source []byte) *analyzer {
 	inc := c.inc
 	inc.Include = withShebang(source, c.perlPath, inc.Include)
 	key := strings.Join(inc.Include, "\x00")
 	idx := c.indexes[key]
 	if idx == nil {
-		idx = infer.NewNodeProjectIndex(inc)
+		idx = newAnalyzer(inc)
 		idx.Options, idx.Cache = c.opts, c.cache
 		c.indexes[key] = idx
 	}
@@ -101,18 +101,18 @@ var errDiagnostics = errors.New("diagnostics found")
 // refusalError is analyze's err for a command that needs the whole file: a refusal is printed to w as check words it,
 // and is errDiagnostics.
 func refusalError(w io.Writer, path string, source []byte, err error) error {
-	var refused *infer.NodeRefusal
+	var refused *reports.Refusal
 	if !errors.As(err, &refused) {
 		return err
 	}
 	d := refusal(refused, source)
 	d.Message += uncheckedRest
-	fmt.Fprintln(w, infer.FormatDiagnostic(printable(path), source, d))
+	fmt.Fprintln(w, reports.FormatDiagnostic(printable(path), source, d))
 	return errDiagnostics
 }
 
 // check is what psc check reports of the file at path: what open does, and past a syntax error what recover can read.
-func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, error) {
+func (c *chartChecker) check(path string, source []byte) ([]reports.Diagnostic, error) {
 	deadline := c.time().Add(checkLimit)
 	_, refused, diags, err := c.open(path, source)
 	if refused != nil {
@@ -123,7 +123,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 		case rec == nil:
 			diags[len(diags)-1].Message += uncheckedRest
 		default:
-			diags = byPlace(append([]infer.Diagnostic{rec.first}, rec.diags...))
+			diags = byPlace(append([]reports.Diagnostic{rec.first}, rec.diags...))
 		}
 	}
 	if c.verbose {
@@ -138,7 +138,7 @@ func (c *chartChecker) check(path string, source []byte) ([]infer.Diagnostic, er
 
 // rest is what recover reads of source, which r refuses, before deadline, with what open reported of it, diags. It is nil
 // where that cannot be read in time.
-func (c *chartChecker) rest(path string, source []byte, r *infer.NodeRefusal, diags []infer.Diagnostic, deadline time.Time) (*recovered, error) {
+func (c *chartChecker) rest(path string, source []byte, r *reports.Refusal, diags []reports.Diagnostic, deadline time.Time) (*recovered, error) {
 	rec, err := c.recover(path, source, r, deadline)
 	if errors.Is(err, errTooLong) {
 		return nil, nil
@@ -154,16 +154,16 @@ func (c *chartChecker) rest(path string, source []byte, r *infer.NodeRefusal, di
 }
 
 // merged is diags with more, less each of those at a byte where diags, of the text read further, has one: that says more.
-func merged(more, diags []infer.Diagnostic) []infer.Diagnostic {
-	out := slices.DeleteFunc(slices.Clone(more), func(d infer.Diagnostic) bool {
-		return slices.ContainsFunc(diags, func(g infer.Diagnostic) bool { return g.StartByte == d.StartByte })
+func merged(more, diags []reports.Diagnostic) []reports.Diagnostic {
+	out := slices.DeleteFunc(slices.Clone(more), func(d reports.Diagnostic) bool {
+		return slices.ContainsFunc(diags, func(g reports.Diagnostic) bool { return g.StartByte == d.StartByte })
 	})
 	return byPlace(append(out, diags...))
 }
 
 // byPlace sorts diags by where they start.
-func byPlace(diags []infer.Diagnostic) []infer.Diagnostic {
-	slices.SortStableFunc(diags, func(a, b infer.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
+func byPlace(diags []reports.Diagnostic) []reports.Diagnostic {
+	slices.SortStableFunc(diags, func(a, b reports.Diagnostic) int { return cmp.Compare(a.StartByte, b.StartByte) })
 	return diags
 }
 
@@ -171,17 +171,17 @@ func byPlace(diags []infer.Diagnostic) []infer.Diagnostic {
 const uncheckedRest = "; nothing else in the file was checked"
 
 // open is the analysis of the file at path, or the chart's refusal of it, and what check reports of it, the refusal last.
-func (c *chartChecker) open(path string, source []byte) (*infer.NodeFileAnalysis, *infer.NodeRefusal, []infer.Diagnostic, error) {
+func (c *chartChecker) open(path string, source []byte) (*analysis, *reports.Refusal, []reports.Diagnostic, error) {
 	return c.read(path, source, &blanked{})
 }
 
 // read is open of the file at path whose text, less b, is source.
-func (c *chartChecker) read(path string, source []byte, b *blanked) (*infer.NodeFileAnalysis, *infer.NodeRefusal, []infer.Diagnostic, error) {
+func (c *chartChecker) read(path string, source []byte, b *blanked) (*analysis, *reports.Refusal, []reports.Diagnostic, error) {
 	res, err := c.index(source).AnalyzeBlanked(path, source, b.names, b.unread)
-	var refused *infer.NodeRefusal
+	var refused *reports.Refusal
 	switch {
 	case errors.As(err, &refused):
-		return nil, refused, append(slices.DeleteFunc(importErrors(refused.Loaded), func(d infer.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
+		return nil, refused, append(slices.DeleteFunc(importErrors(refused.Loaded), func(d reports.Diagnostic) bool { return int(d.StartByte) > refused.Byte }), refusal(refused, source)), nil
 	case err != nil:
 		return nil, nil, nil, err
 	}
@@ -189,15 +189,15 @@ func (c *chartChecker) read(path string, source []byte, b *blanked) (*infer.Node
 		if d.Unread.Module != "" {
 			res.Diagnostics[i].Suggestion = settles(d.Unread, "correct the call; where it is meant for perl's own builtin, write that as `CORE::hex($x)` for `hex($x)`, and psc knows which sub is called")
 		}
-		if d.Code == infer.CodeAmbiguous && d.Suggestion == "" {
+		if d.Code == reports.CodeAmbiguous && d.Suggestion == "" {
 			res.Diagnostics[i].Suggestion = "write it in a form that has one reading: `Foo->new(1)` for `new Foo (1)`, or parentheses, as in `f(g(1))` for `f g(1)` and `(sub :lvalue { 1 })`"
 		}
 	}
-	said := res
+	undeclared, loaded := res.Undeclared, res.Loaded
 	if b.names != nil {
-		said = b.without(res)
+		undeclared, loaded = b.without(res)
 	}
-	diags := append(append(loaderDiagnostics(said, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
+	diags := append(append(loaderDiagnostics(undeclared, loaded, source), c.unsearched(res.Loaded)...), res.Diagnostics...)
 	diags = append(diags, loopChanges(res, source)...)
 	return res, nil, byPlace(diags), nil
 }
@@ -209,13 +209,13 @@ func (c *chartChecker) read(path string, source []byte, b *blanked) (*infer.Node
 // the bracket may stand in a quote.
 // shortcut: a sub an import brings with a parser of its own (perl's keyword API) may read an unpaired bracket too, and
 // no list of those modules is kept; make it a note after one if one turns up.
-func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
+func refusal(r *reports.Refusal, src []byte) reports.Diagnostic {
 	why, open := refusedAt(r, src)
 	found := "if a sub is missing, " + declaring("foo") + "; syntax that a module adds cannot be declared, and `perl -c` says whether perl accepts the file"
 	if len(r.Undeclared) > 0 {
 		found = supplying([]use{{name: r.Undeclared[0], feature: load.FeatureOf(r.Undeclared[0])}})
 	}
-	d := infer.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: infer.Error, Code: CodeSyntax,
+	d := reports.Diagnostic{StartByte: uint32(r.Byte), EndByte: uint32(r.Byte + 1), Severity: reports.Error, Code: CodeSyntax,
 		Message: "syntax error: " + why}
 	var from []load.Unread
 	for _, u := range r.Loaded.Unread {
@@ -225,7 +225,7 @@ func refusal(r *infer.NodeRefusal, src []byte) infer.Diagnostic {
 	}
 	if len(from) > 0 {
 		from = likeliest(from)
-		d.Severity, d.Suggestion, d.Unread = infer.Info, settles(from[0], found), from[0]
+		d.Severity, d.Suggestion, d.Unread = reports.Info, settles(from[0], found), from[0]
 		d.Message = fmt.Sprintf("psc cannot read the file past this point: %s, unless %s, allows it", why, load.Causes(from, src))
 	}
 	return d
@@ -284,7 +284,7 @@ func mayQuote(l *load.Result, u load.Unread, src []byte) bool {
 // refusedAt says which token of src the chart refused and what stands before it, from the tokens the loader read. An
 // open bracket is named where the code ends, or where it is no block's, which a statement inside does not end.
 // open is whether the code ends with one open.
-func refusedAt(r *infer.NodeRefusal, src []byte) (why string, open bool) {
+func refusedAt(r *reports.Refusal, src []byte) (why string, open bool) {
 	if len(r.Undeclared) > 0 {
 		return fmt.Sprintf("nothing declares `%s` before it is used here", r.Undeclared[0]), false
 	}
@@ -419,7 +419,7 @@ func settles(u load.Unread, found string) string {
 
 // unsearched is a note at the first import of a module that was not found, where the project's perl is known but not its
 // library directories: there it is no error, since perl may have the module in one of them.
-func (c *chartChecker) unsearched(l *load.Result) []infer.Diagnostic {
+func (c *chartChecker) unsearched(l *load.Result) []reports.Diagnostic {
 	if c.perlPath == "" || c.inc.Known {
 		return nil
 	}
@@ -436,16 +436,16 @@ func (c *chartChecker) unsearched(l *load.Result) []infer.Diagnostic {
 	if n := len(missing) - 1; n > 0 {
 		more = fmt.Sprintf(" (or %d more after it)", n)
 	}
-	return []infer.Diagnostic{{StartByte: uint32(first.Pos - 1), EndByte: uint32(first.Pos), Severity: infer.Info, Code: CodeUnreadImport,
+	return []reports.Diagnostic{{StartByte: uint32(first.Pos - 1), EndByte: uint32(first.Pos), Severity: reports.Info, Code: CodeUnreadImport,
 		Message:    fmt.Sprintf("%s%s is not found, and no Config.pm says which library directories %s has", first.Missing(), more, c.perlPath),
 		Suggestion: settles(first, "")}}
 }
 
 // importErrors are perl's compile errors at the file's imports.
-func importErrors(l *load.Result) []infer.Diagnostic {
-	var out []infer.Diagnostic
+func importErrors(l *load.Result) []reports.Diagnostic {
+	var out []reports.Diagnostic
 	for _, e := range l.Errors {
-		out = append(out, infer.Diagnostic{StartByte: uint32(e.Pos - 1), EndByte: uint32(e.Pos), Severity: infer.Error,
+		out = append(out, reports.Diagnostic{StartByte: uint32(e.Pos - 1), EndByte: uint32(e.Pos), Severity: reports.Error,
 			Code: CodeMissingModule, Message: e.Message})
 	}
 	return out
@@ -455,15 +455,15 @@ func importErrors(l *load.Result) []infer.Diagnostic {
 // nothing read declares, where an import not read in full may bring it: one for all the names the nearest such import, or
 // BEGIN block, before each may bring. A module not found where perl may look elsewhere is a note at its first import,
 // whether the file turns on it or not; any other import not read that nothing in the file turns on gets none.
-func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagnostic {
-	out := importErrors(res.Loaded)
+func loaderDiagnostics(undeclared []reports.Undeclared, loaded *load.Result, source []byte) []reports.Diagnostic {
+	out := importErrors(loaded)
 	failed := map[int]bool{}
 	noted := map[string]bool{}
-	for _, e := range res.Loaded.Errors {
+	for _, e := range loaded.Errors {
 		failed[e.Pos] = true
 		noted[e.Module] = true // the error says it
 	}
-	for _, u := range res.Loaded.Withheld {
+	for _, u := range loaded.Withheld {
 		failed[u.Pos] = true
 		if !noted[u.Module] {
 			noted[u.Module] = true
@@ -474,14 +474,14 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 			if strings.HasPrefix(u.Reason, elsewhere) {
 				why = elsewhere + why
 			}
-			out = append(out, infer.Diagnostic{StartByte: uint32(u.Pos - 1), EndByte: uint32(u.Pos), Severity: infer.Info,
+			out = append(out, reports.Diagnostic{StartByte: uint32(u.Pos - 1), EndByte: uint32(u.Pos), Severity: reports.Info,
 				Code: CodeUnreadImport, Message: u.Module + " is " + why, Kept: u.Module + " is not found", Suggestion: settles(u, ""), Unread: u})
 		}
 	}
 	var uses []use
 	explained := map[int]bool{} // where one of uses is
 	said := map[string]bool{}   // the names in uses, each with its package: the first note says what settles all
-	for _, u := range res.Undeclared {
+	for _, u := range undeclared {
 		if len(u.From) == 0 {
 			continue
 		}
@@ -494,12 +494,12 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 				others: slices.ContainsFunc(u.From, func(g load.Unread) bool { return g.Pos != from[0].Pos })})
 		}
 	}
-	for _, u := range res.Loaded.Unread {
+	for _, u := range loaded.Unread {
 		if !u.Supplied || explained[u.Pos] {
 			continue
 		}
 		from := u
-		for _, f := range res.Loaded.Unread {
+		for _, f := range loaded.Unread {
 			if f.Module == u.Module && !f.Supplied && f.Pos <= u.Pos {
 				from = f
 			}
@@ -540,7 +540,7 @@ func loaderDiagnostics(res *infer.NodeFileAnalysis, source []byte) []infer.Diagn
 			names += "`" + u.name + "`"
 		}
 		msg := fmt.Sprintf("psc cannot tell what %s; %s may come from ", listed(all), them)
-		out = append(out, infer.Diagnostic{StartByte: uint32(u.at), EndByte: uint32(u.at + len(u.name)), Severity: infer.Info,
+		out = append(out, reports.Diagnostic{StartByte: uint32(u.at), EndByte: uint32(u.at + len(u.name)), Severity: reports.Info,
 			Code: CodeUnreadImport, Message: msg + cause + others, Kept: msg + load.WithoutLine(cause) + others,
 			Suggestion: settles(u.from[0], supplying(all)), Unread: u.from[0], Names: names})
 	}

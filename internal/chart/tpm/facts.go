@@ -66,6 +66,9 @@ type Package struct {
 	// Tainted is where a sub gives what comes from outside the program, from `:tainted(...)`: the slots of the parameters
 	// that hold it afterwards, TaintedResult or TaintedList.
 	Tainted map[string][]int
+	// MayExit are the subs marked `:may_exit`: a call of one may end the program, or leave the caller's code for good, as
+	// its arguments say. It is no type, and what follows the call is reached.
+	MayExit map[string]bool
 	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
 	Strong map[string]bool
 }
@@ -337,7 +340,7 @@ var subAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
-	"elements": true, "guard": true, "writes": true, "tainted": true,
+	"elements": true, "guard": true, "writes": true, "tainted": true, "may_exit": true,
 }
 
 // guardKinds are what `:guard(...)` may say a true return proves of the sub's one argument: that it is a blessed
@@ -553,6 +556,16 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			*mark.in = map[string][]int{}
 		}
 		(*mark.in)[name] = slots
+	}
+	if _, ok := attrNamed(attrs, "may_exit"); ok {
+		if sig != nil && sig.Returns == types.None {
+			r.errorf("sub %s: :may_exit on a sub that gives None, which never comes back", name)
+			return
+		}
+		if p.MayExit == nil {
+			p.MayExit = map[string]bool{}
+		}
+		p.MayExit[name] = true
 	}
 	if _, ok := attrNamed(attrs, "strong"); ok {
 		if p.Strong == nil {

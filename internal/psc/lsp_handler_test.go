@@ -14,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"tamarou.com/pvm/internal/infer"
+	reports "tamarou.com/pvm/internal/source"
 )
 
 // newTestHandler creates a handler wired to a pair of in-memory buffers and
@@ -677,7 +677,7 @@ func TestEmptyRangeIsWidened(t *testing.T) {
 		{"control: one character", "f();", 2, 3, "0:2-0:3"},
 	} {
 		doc := &document{text: NewDocument([]byte(c.text))}
-		r := lspDiagnostics(doc, []infer.Diagnostic{{StartByte: c.start, EndByte: c.end}})[0].Range
+		r := lspDiagnostics(doc, []reports.Diagnostic{{StartByte: c.start, EndByte: c.end}})[0].Range
 		got := fmt.Sprintf("%d:%d-%d:%d", r.Start.Line, r.Start.Character, r.End.Line, r.End.Character)
 		assert.Equal(t, c.want, got, c.name)
 	}

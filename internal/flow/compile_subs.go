@@ -276,6 +276,111 @@ func (c *compiler) builtin(n node, r int) {
 		return // what is taken for a handle may be a sub's call
 	}
 	c.builtinArity(name, n, args)
+	c.containers(name, n, args)
+}
+
+// containers reports an argument of the builtin written that is no array or hash where its prototype wants one, and an
+// array or a hash that `length` or `defined` is given.
+func (c *compiler) containers(written string, n node, args []node) {
+	name := strings.TrimPrefix(written, "CORE::")
+	rests := c.mayOverride(written, n.Span().Start)
+	for i, slot := range protoSlots(c.core.Protos[name]) {
+		want := map[string]string{`\@`: "array", `\[%@]`: "hash or array"}[slot]
+		if want == "" || i >= len(args) {
+			continue
+		}
+		switch is, what := c.shape(args[i]); {
+		case is == '$':
+			c.refuse(args[i], source.CodeTypeMismatch, fmt.Sprintf(textForbidden, name), rests)
+		case what != "" && (is != '%' || want == "array") && is != '@':
+			c.refuse(args[i], source.CodeTypeMismatch, fmt.Sprintf(textSlot, i+1, name, want, what), rests)
+		}
+	}
+	if len(args) != 1 || name != "length" && name != "defined" {
+		return
+	}
+	arg := c.chosen(args[0])
+	is, _ := c.shape(arg)
+	if is != '@' && is != '%' {
+		return
+	}
+	of := map[byte]string{'@': "@array", '%': "%hash"}[is]
+	if name == "defined" {
+		c.refuse(args[0], source.CodeTypeMismatch, fmt.Sprintf(textDefined, of), rests)
+		return
+	}
+	if c.quiet.syntax || rests != nil && rests.Module == "" {
+		return
+	}
+	of = cmp.Or(c.variable(inner(arg)), of)
+	d := source.Diagnostic{StartByte: uint32(args[0].Span().Start), EndByte: uint32(args[0].Span().End), Severity: source.Warning,
+		Code: source.CodeTypeMismatch, Message: fmt.Sprintf(textLength, of, map[byte]string{'@': "", '%': "keys "}[is]+of)}
+	if rests != nil {
+		d.Unread = *rests
+	}
+	c.report(d)
+}
+
+// shape is whether arg is an array, a hash or one value, by its sigil, or '1' for a constant, and what perl calls it in an
+// error where it is a hash or a constant. It is 0 where that is not certain: a sub may be a constant that is a list.
+func (c *compiler) shape(arg node) (is byte, what string) {
+	u, k, text := core(inner(arg))
+	switch k {
+	case aVariable, aCast:
+		switch {
+		case strings.HasPrefix(text, "ary ::="), text == "term ::= term ARROW CAST_SNAIL":
+			return '@', ""
+		case strings.HasPrefix(text, "hsh ::="), text == "term ::= term ARROW CAST_PERCENT_SIGN":
+			if x := c.find(c.variable(u)); x != nil && !x.ours || strings.HasPrefix(c.text(arg), "my") {
+				return '%', "private hash"
+			}
+			return '%', "hash dereference"
+		case strings.HasPrefix(text, "scalar ::="):
+			return '$', ""
+		}
+	case aSubscript, aSlice, aMethod, anAnonRef, aRefgen:
+		return '$', ""
+	case aThing:
+		if what, _ := c.noScalar(u); what != "" {
+			return '1', what
+		}
+	}
+	return 0, ""
+}
+
+// chosen is what arg is where a number or a string that is written chooses it: perl drops the test as it compiles.
+func (c *compiler) chosen(arg node) node {
+	for {
+		u := inner(arg)
+		if u.Readings() != 1 || rule(u, 0) != aChoice {
+			return arg
+		}
+		test := c.text(inner(u.Child(0, 0)))
+		is, ok := literalNumber(test)
+		if s, quoted := constantString(test); quoted {
+			is, ok = text(s), true
+		}
+		if !ok {
+			return arg
+		}
+		arg = u.Child(0, 4-2*btoi(is.truth()))
+	}
+}
+
+// inner is arg without what stands around it and leaves it what it is: parentheses, `my` and `local`.
+func inner(arg node) node {
+	for {
+		u, k, _ := core(arg)
+		in, ok := parenthesized(u)
+		switch {
+		case ok && len(in) == 1:
+			arg = in[0]
+		case (k == aMy || k == aLocal) && u.Children(0) == 2:
+			arg = u.Child(0, 1)
+		default:
+			return u
+		}
+	}
 }
 
 // arguments is what the builtin call n is given.

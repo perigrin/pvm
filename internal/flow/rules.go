@@ -659,7 +659,7 @@ func makeContainer(r *run, id OpID, op *Op) Type {
 
 // What each test lets through, first where it holds. An object may say anything of its truth.
 var (
-	truth     = [2]Members{^(Undef | False | emptyLeaf), ^(True | Ref | strLeaf | cleanLeaf) | Blessed} // "0" is an Int
+	truth     = [2]Members{^(Undef | False | emptyLeaf), ^(True | Ref | strLeaf | numericLeaf) | Blessed} // "0" is an Int
 	isDefined = [2]Members{^Undef, Undef}
 	isRef     = [2]Members{Ref, ^Ref | Blessed} // `ref` gives a class, and "0" is false
 	// isNumber is what looks_like_number proves, and a pattern that only a number matches. A string stays one, and converts
@@ -692,7 +692,7 @@ func asNumber(m Members) (n Members, object bool) {
 	if m&(Undef|Boolean|Glob|Ref) != 0 {
 		n |= Int
 	}
-	if m&(dirty|cleanLeaf|DualVar) != 0 {
+	if m&(dirty|numericLeaf|DualVar) != 0 {
 		n |= Num | Inf | NaN
 	}
 	return whole(n), m&Blessed != 0
@@ -815,12 +815,12 @@ func stepped(m Members, name, fixity string) (out Members) {
 
 // asText is what the values m are as strings.
 func asText(m Members) Members {
-	out := m & (dirty | cleanLeaf | True)
+	out := m & (dirty | numericLeaf | True)
 	if m&(Undef|False) != 0 {
 		out |= emptyLeaf
 	}
 	if m&(Num|Inf|NaN) != 0 {
-		out |= Clean
+		out |= numeric
 	}
 	if m&(DualVar|Glob|Ref) != 0 {
 		out |= Str
@@ -847,7 +847,7 @@ func arithmetic(name string, x, a, b Members) Members {
 	switch name {
 	case "neg":
 		out = a
-		if x&(dirty|cleanLeaf|DualVar) != 0 { // -"abc" is "-abc"
+		if x&(dirty|numericLeaf|DualVar) != 0 { // -"abc" is "-abc"
 			out |= Str
 		}
 		return out
@@ -1169,10 +1169,10 @@ func rangeOf(op *Op, from, to Members) Type {
 	switch {
 	case op.Context != ListContext:
 		return one(Str | False)
-	case from&^Int == 0, (from|to)&(dirty|cleanLeaf|DualVar|Undef|False|Ref|Glob) == 0:
+	case from&^Int == 0, (from|to)&(dirty|numericLeaf|DualVar|Undef|False|Ref|Glob) == 0:
 		return anyOf(value{Members: Int})
-	case from&^Clean == 0:
-		return anyOf(value{Members: Clean})
+	case from&^numeric == 0:
+		return anyOf(value{Members: numeric})
 	}
 	return anyOf(value{Members: Str})
 }
@@ -1224,7 +1224,7 @@ func (r *run) declared(op *Op, args []Type) Type {
 	case m&DualVar != 0:
 		t = t.withAll(value{Members: Str})
 	case m&numLeaf != 0:
-		t = t.withAll(value{Members: Clean})
+		t = t.withAll(value{Members: numeric})
 	}
 	return t
 }

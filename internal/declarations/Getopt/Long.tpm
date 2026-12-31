@@ -61,5 +61,7 @@ sub Configure :export_ok :prototype(@) (List @args) ArrayRef;
 # its usual, exiting invocation would end that perl process before it
 # reports; testdata/oracle/Getopt-Long-noexit.pl holds the NOEXIT form
 # in its own isolated run.
-sub HelpMessage :export_ok :prototype(@) (List @args) Boolean;
-sub VersionMessage :export_ok :prototype(@) (List @args) Boolean;
+# :may_exit says the same of both: Getopt/Long.pm 2.58, line 1436, `exit($pa->{-exitval})
+# unless $pa->{-exitval} eq "NOEXIT"`, and pod2usage's last line for HelpMessage.
+sub HelpMessage :export_ok :may_exit :prototype(@) (List @args) Boolean;
+sub VersionMessage :export_ok :may_exit :prototype(@) (List @args) Boolean;

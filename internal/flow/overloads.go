@@ -156,7 +156,17 @@ func (r *run) looksFor(op *Op) (out []step) {
 
 // opened is the overload by which an object is looked into for elem.
 func opened(elem byte) string {
-	return map[byte]string{'$': "${}", '@': "@{}", '[': "@{}", '%': "%{}", '{': "%{}", '&': "&{}"}[elem]
+	switch elem {
+	case '$':
+		return "${}"
+	case '@', '[':
+		return "@{}"
+	case '%', '{':
+		return "%{}"
+	case '&':
+		return "&{}"
+	}
+	return ""
 }
 
 // loaded is what perl may call of steps for the objects among v, which is operand arg. some is whether one of them may
