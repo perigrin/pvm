@@ -232,6 +232,9 @@ func call(r *run, id OpID, op *Op) Type {
 	}
 	r.leakAll(list)
 	r.leak(value{to: to})
+	if op.Name == "~~" {
+		r.leak(r.arg(op, id, 0))
+	}
 	r.openUp()
 	r.blessed(1, 0, value{})
 	if op.Type.none() && !op.method {
@@ -752,6 +755,8 @@ func operator(r *run, id OpID, op *Op) (out Type) {
 		return one(negated(x))
 	case "xor", "^^", "isa":
 		return one(Boolean)
+	case "~~":
+		return one(Boolean | r.overloaded(x|y, 0))
 	case "==", "!=", "<", ">", "<=", ">=", "eq", "ne", "lt", "gt", "le", "ge":
 		return one(Boolean | r.overloaded(x|y, Int))
 	case "<=>":

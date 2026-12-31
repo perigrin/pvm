@@ -5789,3 +5789,435 @@ sub must ( $s, $deep ) {
 }
 must( 'a', 1 );
 ```
+
+## a `when` that holds leaves the `given`, and one that does not goes on
+
+runs: 1 | 2 | 3
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x;
+given ( $ARGV[0] ) {
+    when (1) { $x = [] }
+    #: $x  Undef
+    when (2) { $x = {} }
+    $x = 1;
+    #: $x  Int
+}
+#: $x  ArrayRef | HashRef | Int
+```
+
+## what follows a `default` is reached by `continue` only
+
+runs: 1 | 2
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = 1;
+given ( $ARGV[0] ) {
+    default {
+        if ( $_ == 1 ) { $x = []; continue }
+        $x = {};
+    }
+    #: $x  ArrayRef
+    $x = 's';
+}
+#: $x  Str | HashRef
+```
+
+## `$_` in a `given` is another name for what it is given
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+$_ = 'out';
+my $x = 1;
+given ($x) {
+    #: $_  Int
+    $_ = [];
+    #: $_  ArrayRef
+}
+#~ $x  Int | ArrayRef
+```
+
+## a `given` is given an array or a hash by reference
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my @a = ( 1, 2 );
+my %h = ( a => 1 );
+given (@a) {
+    #: $_  ArrayRef
+    push @$_, 's';
+}
+given (%h) {
+    #: $_  HashRef
+}
+given ( @a[ 0, 1 ] ) {
+    #: $_  ArrayRef
+}
+given ( ( 's', 1 ) ) {
+    #: $_  Int
+}
+#: $a[2]  Str | Undef
+#~ $a[2]  Str | Int | Undef
+```
+
+## a `when` in a loop goes to its next turn
+
+runs: | 1
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x;
+for ( 1, 2 ) {
+    when (1) { $x = [] }
+    #: $x  Undef | ArrayRef | Int
+    $x = 1;
+}
+#: $x  ArrayRef | Int
+my $y;
+for (@ARGV) {
+    default { $y = {} }
+    $y = 's';
+}
+#: $y  Undef | HashRef
+```
+
+## a `when` leaves the loops in the `given` with it
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = 1;
+given ( scalar @ARGV ) {
+    for my $n ( 1, 2 ) {
+        when (0) { $x = [] }
+        $x = {};
+    }
+    $x = 's';
+}
+#: $x  ArrayRef | Str
+```
+
+## `next` and `last` leave the loop around a `given`
+
+runs: 1 | 2 | 3
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = 1;
+for my $n (1) {
+    given ( $ARGV[0] ) {
+        when (1) { $x = []; next }
+        when (2) { $x = {}; last }
+        $x = 's';
+    }
+    #: $x  Str
+}
+#: $x  ArrayRef | HashRef | Str
+```
+
+## `break` leaves the `given`
+
+runs: | 1
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = 1;
+given ( scalar @ARGV ) {
+    if ($_) { $x = []; break }
+    #: $x  Int
+    $x = 's';
+}
+#: $x  ArrayRef | Str
+```
+
+## a `when` with a test of its own proves what the test does
+
+runs: | 1
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = @ARGV ? [] : undef;
+given ($x) {
+    when ( defined $_ ) {
+        #: $_  ArrayRef
+    }
+    #: $_  Undef
+}
+given ($x) {
+    when ( !defined ) {
+        #: $_  Undef
+    }
+    default {
+        #: $_  ArrayRef
+    }
+}
+```
+
+## a `when` with a value matches `$_` with it and proves nothing of the value
+
+runs: | 1
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = @ARGV ? [] : undef;
+given (undef) {
+    when ($x) {
+        #~ $x  Undef | ArrayRef
+    }
+    default {
+        #~ $x  Undef | ArrayRef
+    }
+}
+```
+
+## a `given` gives the value of the arm that runs
+
+runs: 1 | 2 | 3
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = do {
+    given ( $ARGV[0] ) {
+        when (1) { [] }
+        when (2) { {} }
+    }
+};
+#: $x  ArrayRef | HashRef | Undef
+sub f {
+    given ( $_[0] ) {
+        when (1) { return 1 }
+        when (2) { break }
+        default { 's' }
+    }
+}
+my $y = f( $ARGV[0] );
+#: $y  Int | Undef | Str
+```
+
+## a match with a sub calls it with the value, and gives what it gives
+
+runs: | 1
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $seen;
+my $x = 5 ~~ sub { $seen = $_[0]; [] };
+#~ $seen  Undef | Int
+#~ $x  ArrayRef | True | False
+given ('s') {
+    when ( sub { $seen = {}; @ARGV } ) {
+        #~ $seen  Undef | Int | HashRef
+    }
+}
+```
+
+## a match with a pattern sets the groups
+
+runs: b | c
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $re = qr/(b)/;
+given ( $ARGV[0] ) {
+    when (/(b)/) {
+        #: $1  Str
+    }
+    when ($re) { }
+    #~ $1  Str | Undef
+}
+```
+
+## the last call in a `when` is asked for what the `given` is
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+sub asked { return wantarray ? [] : 's' }
+sub f {
+    given ( $_[0] ) {
+        when (1) { asked() }
+        return 1;
+    }
+}
+my $x = f(1);
+#: $x  Str | Int
+my ($y) = f(1);
+#~ $y  ArrayRef | Int | Undef
+my $seen;
+sub notes { $seen = wantarray ? [] : defined wantarray ? {} : 1 }
+for ( 1, 2 ) {
+    when (1) { notes() }
+}
+#: $seen  Undef | HashRef
+```
+
+## a `when` of a `given` that something follows is asked for what the sub is
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my ( $last, $in, $loose, $made, $void );
+sub kind { return wantarray ? [] : defined wantarray ? {} : 1 }
+sub last_of {
+    given ( $_[0] ) {
+        when (1) { $last = kind(); kind() }
+        default  { kind() }
+    }
+    return 5;
+}
+my $x = last_of(1);
+#: $x  Int
+sub note_it { $in = wantarray ? [] : defined wantarray ? {} : 1 }
+sub f {
+    my $k = shift;
+    given ($k) {
+        when (1) { note_it() }
+        default  { note_it() }
+    }
+    return 5;
+}
+my $y = f(1);
+#: $y  Int
+#: $in  Undef | HashRef
+sub in_loop { $loose = wantarray ? [] : defined wantarray ? {} : 1 }
+sub g {
+    for my $k (@_) {
+        given ($k) {
+            when (1) { in_loop() }
+        }
+    }
+    return 5;
+}
+my ($z) = g(1);
+#: $z  Int
+sub early {
+    for (@_) {
+        when (1) { return [] }
+        when (2) { 's' }
+    }
+    return 5;
+}
+my $e = early(1);
+#: $e  ArrayRef | Int
+#: $loose  Undef | ArrayRef
+sub in_do { $made = wantarray ? [] : defined wantarray ? {} : 1 }
+given (1) {
+    my $r = do { when (1) { in_do() } };
+}
+#: $made  Undef | HashRef
+sub at_file { $void = wantarray ? [] : defined wantarray ? {} : 1 }
+given (1) {
+    when (1) { at_file() }
+}
+#: $void  Undef | Int
+```
+
+## a match with a string or a number proves that there is a value
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $v = @ARGV ? undef : 'a';
+if ( $v ~~ 'a' ) {
+    #: $v  Str
+}
+else {
+    #: $v  Undef | Str
+}
+if ( $v ~~ undef ) {
+    #~ $v  Undef | Str
+}
+my %o = ( mode => $v );
+given ( $o{mode} ) {
+    when ('') { }
+    when ('a') {
+        #: $_  Str
+    }
+}
+```
+
+## a `when` that nothing is around dies once its block has run
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my $x = 1;
+$_ = 'a';
+eval {
+    when ('a') { $x = [] }
+};
+#: $x  Int | ArrayRef
+my $y = 1;
+eval { $y = 's' when 'a'; 1 };
+#: $y  Int | Str
+my $z = 1;
+eval {
+    default { $z = {} }
+};
+#: $z  Int | HashRef
+```
+
+## a `given` in a `do` that nobody has the value of is asked for what the sub is
+
+```perl
+use v5.10;
+use strict;
+no warnings 'deprecated', 'experimental';
+my ( $loop, $if, $and, $plain, $eval, $file );
+sub of_loop { $loop = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_if { $if = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_and { $and = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_plain { $plain = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_eval { $eval = wantarray ? [] : defined wantarray ? {} : 1 }
+sub of_file { $file = wantarray ? [] : defined wantarray ? {} : 1 }
+sub f {
+    my $k = $_[0];
+    my @q = @_;
+    do { $k = shift @q; given ($k) { when (1) { of_loop() } } } while (@q);
+    do { given ($k) { when (1) { of_if() } } } if $k;
+    $k and do { given ($k) { when (1) { of_and() } } };
+    do { given ($k) { when (1) { of_plain() } } };
+    eval { given ($k) { when (1) { of_eval() } } };
+    return 5;
+}
+my $x = f(1);
+#: $x  Int
+do { given (1) { when (1) { of_file() } } };
+#: $loop  Undef | HashRef
+#: $if  Undef | HashRef
+#: $and  Undef | HashRef
+#: $plain  Undef | HashRef
+#: $eval  Undef | Int
+#: $file  Undef | Int
+```

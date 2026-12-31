@@ -317,6 +317,9 @@ type back struct {
 func (l *lowerer) giveBack(n node, once bool, lower func(Context) Operand) {
 	code := l.bodies[l.body].code
 	emit := func(x Operand, ctx Context) {
+		if l.lost {
+			return
+		}
 		if code == 0 {
 			l.emit(n, Op{Kind: opBuiltin, Name: "return", Args: []Operand{x}, loses: true})
 			return
@@ -419,6 +422,14 @@ func (l *lowerer) inContext(n node, args []node, ctx Context) Operand {
 	return l.expr(args[len(args)-1], ctx)
 }
 
+// sentBack is giveBack for code that leaves the sub, which gives its value wherever it stands.
+func (l *lowerer) sentBack(n node, once bool, lower func(Context) Operand) {
+	lost := l.lost
+	l.lost = false
+	l.giveBack(n, once, lower)
+	l.lost = lost
+}
+
 // returns lowers `return args`.
 func (l *lowerer) returns(n node, args []node) {
 	given := func(ctx Context) Operand {
@@ -435,7 +446,7 @@ func (l *lowerer) returns(n node, args []node) {
 		l.start(l.newBlock())
 		return
 	}
-	l.giveBack(n, len(args) == 0 || len(args) == 1 && l.single(args[0]), given)
+	l.sentBack(n, len(args) == 0 || len(args) == 1 && l.single(args[0]), given)
 	l.leaves(n)
 	l.leave()
 }
