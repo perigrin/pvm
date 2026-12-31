@@ -107,7 +107,7 @@ type Op struct {
 	copied []Operand
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
 	// and 0 for a place that is not known. It is in the array or hash in, where that has a name, and else in what the
-	// first operand leads to. key is its key, and index the place in a list that says, or noIndex.
+	// first operand leads to. An opMade that says how many an array or a hash has names it in in, too. key is its key, and index the place in a list that says, or noIndex.
 	elem  byte
 	in    varID
 	key   keyID

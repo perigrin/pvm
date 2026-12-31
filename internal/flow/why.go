@@ -369,7 +369,7 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		switch {
 		case x.kind == variable:
 			return x.v
-		case x.kind == resultOf && r.ops[x.op].Kind == opPlace:
+		case x.kind == resultOf && (r.ops[x.op].Kind == opPlace || r.ops[x.op].Kind == opMade): // or how many it has
 			return r.ops[x.op].in
 		}
 		return 0
@@ -435,7 +435,7 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 	keeps := func(v varID, id OpID) bool { // whether v has one before id that still holds of o
 		by := version(v, id)
 		return slices.ContainsFunc(kept[v], func(k OpID) bool {
-			if by != none && by != k {
+			if by != none && by != k && len(r.ops[k].writes) > 0 { // and not into what v holds or leads to
 				return false
 			}
 			w := OpID(none)
@@ -444,6 +444,23 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 			}
 			return w == none || w == version(o.v, k)
 		})
+	}
+	target := func(op *Op) (v varID) { // the variable that op writes, or the array, the hash or the reference that it writes to
+		if len(op.writes) > 0 {
+			return op.writes[0]
+		}
+		if op.Kind != opWrite && op.Kind != opFill && op.Kind != opMove {
+			return 0
+		}
+		x := op.Args[0]
+		for v = varOf(x); v == 0 && x.kind == resultOf && r.ops[x.op].Kind == opPlace && len(r.ops[x.op].Args) > 0; v = varOf(x) {
+			x = r.ops[x.op].Args[0]
+		}
+		return v
+	}
+	tellsOf := func(a Operand) (is bool) { // whether a is made of an answer, or of a variable that keeps one
+		each(a, func(x Operand) { is = is || len(kept[varOf(x)]) > 0 })
+		return is || asks(a)
 	}
 	last := OpID(none) // what wrote o before let: a test in a loop that comes to it again asks about another value
 	if o.kind == variable && let != none {
@@ -454,10 +471,10 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
 			r.walk()
 			op := &r.ops[id]
-			if len(op.writes) > 0 && !held[op.writes[0]] && (behind(b) || slices.ContainsFunc(op.Args, asks)) {
-				kept[op.writes[0]] = append(kept[op.writes[0]], id)
-			} else if of := op.copies(); of != 0 { // which `version` sees through
+			if of := op.copies(); of != 0 && len(kept[op.Args[1].v]) > 0 { // which `version` sees through
 				kept[of] = append(kept[of], kept[op.Args[1].v]...)
+			} else if to := target(op); to != 0 && !held[to] && (behind(b) || slices.ContainsFunc(op.Args, func(a Operand) bool { return varOf(a) != to && tellsOf(a) })) {
+				kept[to] = append(kept[to], id)
 			}
 			if id <= let { // but what keeps the runs away from that test keeps them from the read
 				if op.Kind != opTest || op.Args[0].kind != resultOf || !guard(op.Args[0].op) {

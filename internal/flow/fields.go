@@ -70,10 +70,10 @@ func (l *lowerer) byKeyword(n node) {
 // loader had to take it to read the file. Object::Pad has one with another `new`, objects of another kind and other attributes: of
 // such a class nothing is known but the subs that stand in it.
 func (l *lowerer) perlsOwn(n node) bool {
-	at := l.at + n.Span().End
+	at := l.at + n.Span().Start
 	return !slices.ContainsFunc(l.loaded.Unread, func(u load.Unread) bool {
-		return u.Supplied && u.Hints && u.Pos <= at && u.Module != "experimental" && slices.ContainsFunc(l.loaded.Hints, func(h load.Hint) bool {
-			return h.Module == u.Module && h.Pragma == "feature" && slices.Contains(h.Args, "class")
+		return u.Supplied && u.Hints && u.Module != "experimental" && slices.ContainsFunc(l.loaded.Hints, func(h load.Hint) bool {
+			return h.Pos <= at && h.Module == u.Module && h.Pragma == "feature" && slices.Contains(h.Args, "class")
 		})
 	})
 }

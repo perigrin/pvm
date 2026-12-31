@@ -264,9 +264,12 @@ or a closure that is called there, and where a sub of the file that is called be
 
 So it is with a call that is handed the variable and may tell of it, `if (has($u)) { $u->foo }` or `check($u); $u->foo` where `check` may
 `die` (`guarded`): what it found is not followed, and the read behind it is a note. A variable that keeps the answer guards too,
-`my $ok = has($u); if ($ok) { $u->foo }` or `$ok = 1 if defined $u`, until `$ok` or `$u` is written again. Nothing before a test
-of the variable itself guards a read that this test lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain
-there. What stands between the two does, and so does a call that is itself the test: `exit unless has($f)`.
+`my $ok = has($u); if ($ok) { $u->foo }` or `$ok = 1 if defined $u`, until `$ok` or `$u` is written again. So does an array, a hash
+or a reference that one is put into, `push @err, 'no u' unless defined $u; exit if @err`, whatever is asked of it. What an answer
+says is not followed, so that a true error is a note where it says that `$u` is undef,
+`my $err = defined $u ? 0 : 1; if ($err) { "bad $u" }`. Nothing before a test of the variable itself guards a read that this test
+lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain there. What stands between the two does, and so does
+a call that is itself the test: `exit unless has($f)`.
 
 A call that ends the program behind a test of the variable is one too, `$usage->() unless defined $v; $v + 1`.
 

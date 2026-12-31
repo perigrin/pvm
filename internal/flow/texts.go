@@ -151,6 +151,8 @@ func (t wording) message(f finding, bad Members) string {
 			other = "a string"
 		}
 		return "Can't use an undefined value or " + other + " as " + name + " reference: this is " + aType(f.got)
+	case bad&(Str|Boolean|DualVar) != 0 && bad&Ref != 0:
+		return "Can't use a string or another reference as " + name + " reference: this is " + aType(f.got)
 	case bad&(Str|Boolean|DualVar) != 0:
 		return "Can't use a string as " + name + " ref while \"strict refs\" in use: this is " + aType(f.got)
 	}
