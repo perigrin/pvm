@@ -233,7 +233,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.reimports = method("import", 0) || method("export_to_level", 0) || method("export", 0) || follows(l.index.after("import"), aClass)
 	l.unnamed = l.unnamed || follows(uses, usesIf)
 	nos := l.index.after("no")
-	l.exports = follows(uses, aModule)
+	l.exports = follows(uses, aModule) || slices.ContainsFunc(loaded.Unread, bringsSubs)
 	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || other
 	l.required = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t")
 	l.strangers = l.required || len(unread) > 0 || l.exports
@@ -345,6 +345,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
 	l.anyClass = l.globs || l.overloads && (overloadsLater.Match(src) || follows(nos, noOverload))
 	l.distrust(untrusted)
+	for _, d := range l.loaded.Decls {
+		if d.Package != "" {
+			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
+		}
+	}
 	l.settleSubs()
 	l.settleOverloads()
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
@@ -361,6 +366,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			}
 		}
 	}
+	for name := range l.packages {
+		if slices.ContainsFunc(loaded.Unread, func(u load.Unread) bool { return bringsSubs(u) && u.In(name) }) {
+			l.wideIn[name] = true
+		}
+	}
 	for name := range l.wideIn {
 		l.class(name).wide, l.wide = true, true
 	}
@@ -369,11 +379,6 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		c := l.Program.vars[v].class
 		c.here = c.here && (l.entered[c.name] || c.name == "main")
 		l.wide = l.wide || c.asked && !c.here && c.isa == 0
-	}
-	for _, d := range l.loaded.Decls {
-		if d.Package != "" {
-			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
-		}
 	}
 	for _, k := range l.keywords {
 		for _, f := range k.fields { // a `new` that dies may leave a DESTROY what is not set yet
@@ -387,6 +392,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.finish()
 	return l.Program, l.asked
 }
+
+// bringsSubs is whether u is a module that may bring subs which the loader cannot name, whatever kind of module it is. A BEGIN
+// block of the file that the loader does not follow is not one: it is lowered here.
+func bringsSubs(u load.Unread) bool { return !u.Hints && u.Module != "BEGIN" }
 
 // holdsForAll is whether a `use` that asks matches holds for all of src: it comes before any block and anything that looks into
 // a reference.
@@ -440,7 +449,7 @@ var (
 	runsText  = map[string]bool{"eval": true, "evalbytes": true, "CORE::eval": true, "CORE::evalbytes": true}
 	// anEval is an eval of a block, and imports what a text has that brings a sub or loads a file, which `require 5.006` does not.
 	anEval       = regexp.MustCompile(`^eval(?:\s|#.*\n)*\{`)
-	imports      = regexp.MustCompile(`\b(?:use|require\b\s*(?:$|[^\s\dv]|v\D|v?[\d._]+(?:\s+[^\s;}]|[^\s;}\d._]))|do\b\s*[^\s{]|import|export|eval)`)
+	imports      = regexp.MustCompile(`\b(?:use|(?:require|no)\b\s*(?:$|[^\s\dv]|v(?:\D|$)|v?[\d._]+(?:\s+[^\s;}]|[^\s;}\d._]))|do\b\s*[^\s{]|import|export|eval)`)
 	globAssigned = regexp.MustCompile(`^\*\s*(?:\{[^}]|[\w:$]+[\s)]*=[^=~])`)
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
@@ -1389,7 +1398,7 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.fixedSub(n)
 	case "bare_statement_utilize":
 		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
-		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (l.unread[module] || !l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
+		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (!l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
 			l.wideIn[l.pkg] = true
 		}
 		if !empty(k[len(k)-2]) {

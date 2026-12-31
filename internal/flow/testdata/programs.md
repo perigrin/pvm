@@ -6221,3 +6221,60 @@ do { given (1) { when (1) { of_file() } } };
 #: $eval  Undef | Int
 #: $file  Undef | Int
 ```
+
+## a module with a small first letter brings a method
+
+```perl
+use v5.44;
+package Foo { use brings; }
+my $got = Foo->meta;
+#: $got  Scalar
+my $after = 1;
+#: $after  Int
+```
+
+## a module that `use if` loads brings a method
+
+```perl
+use v5.44;
+package Foo { use if $^O ne 'none', 'brings'; }
+my $got = Foo->meta;
+#: $got  Scalar
+my $after = 1;
+#: $after  Int
+```
+
+## an import with the class after it brings a method
+
+```perl
+use v5.36;
+require brings;
+package Foo { import brings; }
+my $got = Foo->meta;
+#: $got  Scalar
+my $after = 1;
+#: $after  Int
+```
+
+## what a module brings is not AUTOLOAD's
+
+```perl
+use v5.44;
+use brings;
+sub AUTOLOAD { return 1 }
+my $got = meta();
+#: $got  Scalar
+```
+
+## a class whose parent a module gives it
+
+```perl
+use v5.44;
+use brings ();
+package Driver::DB { sub connect { my $made = shift->SUPER::connect or return; return $made } }
+brings->parent(qw(Driver DB));
+my $got = Driver::DB->connect;
+#~ $got  Undef | Str | DualVar | Glob | Ref
+my $after = 1;
+#: $after  Int
+```

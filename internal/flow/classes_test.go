@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"strings"
 	"testing"
 
 	"tamarou.com/pvm/internal/chart/load"
@@ -146,13 +147,42 @@ func TestModuleInPlaceOfExit(t *testing.T) {
 		"require in an eval":          "BEGIN { eval { require NoExit } }",
 		"require in a text":           "BEGIN { eval 'require NoExit; 1' }",
 		"require of a name in quotes": "BEGIN { eval q{require('NoExit.pm')} }",
+		"no of a module in a text":    "BEGIN { eval 'no NoExit; 1' }",
 		"require of $_ in a text":     "BEGIN { $_ = 'NoExit.pm'; eval 'require' }",
 		"do of its file in a text":    "BEGIN { eval q{do 'NoExit.pm'} }",
 	} {
 		holds(t, map[string]string{"exit comes back by " + how: begin + " my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef"})
 	}
-	for _, text := range []string{"my $n = do { 1 }", "require 5.006; 1", "require v5.6.1", "{ require 5.006 }", "my $required = 1; # required here"} {
+	holds(t, map[string]string{"a module whose name is a v": "BEGIN { eval 'require v' } my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int | HashRef"})
+	for _, text := range []string{"my $n = do { 1 }", "require 5.006; 1", "require v5.6.1", "no v7.1", "{ require 5.006 }", "my $required = 1; # required here"} {
 		holds(t, map[string]string{text + " loads nothing": "BEGIN { eval '" + text + "' } my $x = 1; if ($0) { $x = {}; exit(0) } my $y = $x;\n#: $y  Int"})
+	}
+}
+
+// TestModuleThatBringsMethods: one that is read, and whose import gives its caller a sub, whatever its name starts with and
+// however it is loaded. There is no fault to report.
+func TestModuleThatBringsMethods(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata"}}
+	for _, src := range []string{
+		"package Foo { use brings } my $x = Foo->meta; my $y = 1;",
+		"package Foo { use if 1, 'brings' } my $x = Foo->meta; my $y = 1;",
+		"package Foo { use if $^O, 'brings' } my $x = Foo->meta; my $y = 1;",
+		"package Foo { BEGIN { require brings; import brings } } my $x = Foo->meta; my $y = 1;",
+		"require brings; package Foo { import brings } my $x = Foo->meta; my $y = 1;",
+		"require brings; my $c = 'brings'; package Foo { $c->import } my $x = Foo->meta; my $y = 1;",
+		"package Foo { sub load { require brings; brings->import } BEGIN { load() } } my $x = Foo->meta; my $y = 1;",
+		"package Foo { sub load { require brings; import brings } BEGIN { load() } } my $x = Foo->meta; my $y = 1;",
+		"use brings (); package Foo { import brings 1 } my $x = Foo->meta; my $y = 1;",
+		"use brings; sub AUTOLOAD { 1 } my $x = meta(); my $y = 1;",
+		"use brings (); package Foo::DB { sub connect { my $d = shift->SUPER::connect or return; $d } } brings->parent(qw(Foo DB)); my $x = Foo::DB->connect; my $y = 1;",
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, inc, Question{Byte: len(src), Expr: "$x"}, Question{Byte: len(src), Expr: "$y"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x, y := a.Type(0), a.Type(1); x.String() != "Scalar" && !strings.Contains(x.String(), "Ref") || y.String() != "Int" || len(a.Diagnostics) > 0 {
+			t.Errorf("%s\n$x is %v, $y is %v, and it reports %v", src, x, y, a.Diagnostics)
+		}
 	}
 }
 

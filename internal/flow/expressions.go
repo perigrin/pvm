@@ -827,6 +827,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			return l.call(n, append(l.given(n, b), l.exprs(k[len(k)-1-len(k)/5])...), ctx, "")
 		}
 		args := append([]Operand{l.invocant(k[1])}, l.exprs(k[len(k)-1-len(k)/5])...)
+		if (ctx == VoidContext && l.subIn == "" || l.text(k[0]) == "import") && !l.quiet && (args[0].kind != literal || l.otherClass(args[0])) { // as `My::Module->import;` in lower
+			l.wideIn[l.pkg] = true
+		}
 		if on := down(k[1], false); (l.strangers || l.globs) && (!l.word(on) || !l.packages[strings.TrimSuffix(l.text(on), "::")]) {
 			return l.call(n, args, ctx, "") // it is a sub's where code that is not read has declared one
 		}
@@ -2587,6 +2590,9 @@ func (l *lowerer) call(n node, args []Operand, ctx Context, name string) Operand
 		pkg := l.newClass(l.pkg)
 		op.Name, op.method, op.pkg, op.within, op.declares = name, true, pkg, l.subIn, l.ofHandles(name[len("->"):], ctx)
 		l.comesBack(x.op)
+	}
+	if name == "->import" && !l.quiet && (args[0].kind != literal || l.otherClass(args[0])) { // it gives the package subs, also from a sub of it
+		l.wideIn[l.pkg] = true
 	}
 	if (code != 0 || method && l.otherClass(args[0])) && !l.quiet {
 		l.callsIn = append(l.callsIn, packageCall{x.op, l.pkg, l.subIn == ""})
