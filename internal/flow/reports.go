@@ -426,7 +426,11 @@ func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 		if w.kind == resultOf && r.ops[w.op].Kind == opNew && r.ops[w.op].Type.Members&(ArrayRef|HashRef|CodeRef) != 0 { // no code has it yet to bless it
 			got &^= Blessed
 		}
-		if w.kind == variable && r.vars[w.v].rounds && r.firstRound(w.v, r.ops[at].block, at, map[blockID]bool{}) {
+		v := w.v
+		if w.kind == resultOf && r.ops[w.op].elem == '[' {
+			v = r.ops[w.op].in // the array that it is an element of
+		}
+		if v > 0 && got&Undef != 0 && r.vars[v].rounds && r.firstRound(v, r.ops[at].block, at, map[blockID]bool{}) && r.eachRound(v, r.ops[at].block) {
 			got = Undef
 		}
 		f = w.judge(got)
@@ -450,6 +454,26 @@ func (r *run) firstRound(v varID, b blockID, at OpID, seen map[blockID]bool) boo
 		}
 	}
 	return len(r.blocks[b].preds) > 0
+}
+
+// eachRound is whether a sub that declares v without a value cannot come back, and so be run again, without running block b.
+func (r *run) eachRound(v varID, b blockID) bool {
+	seen := map[blockID]bool{b: true}
+	var skips func(at blockID) bool // whether a way that leaves b out leads there from the `my`
+	skips = func(at blockID) bool {
+		if seen[at] || !r.reached(at) {
+			return false
+		}
+		seen[at] = true
+		return slices.ContainsFunc(r.vars[v].defs, func(d OpID) bool { return r.ops[d].Kind == opDeclare && r.ops[d].block == at }) ||
+			slices.ContainsFunc(r.blocks[at].preds, func(e edge) bool { return skips(e.from) })
+	}
+	for i := range r.ops {
+		if op := &r.ops[i]; op.Kind == opReturn && bodyID(op.Index) == r.vars[v].body && skips(op.block) {
+			return false
+		}
+	}
+	return true
 }
 
 // judge is what does not fit where a value is any of got.

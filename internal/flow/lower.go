@@ -422,17 +422,28 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 }
 
 // keepsRounds has a variable that a `my` gives nothing keep what it had, in a sub that is made where a function of a module
-// gets it. One in C, such as `first`, may run it again and again without leaving it, so perl does not empty the variable.
+// gets it, or what may be one. One in C, such as `first`, may run it again and again without leaving it, so perl does not empty
+// the variable.
 // shortcut: one that comes there by a variable or its name is not seen; follow the operand's subs when a program needs it.
 func (l *lowerer) keepsRounds() {
 	given := map[varID]bool{}
-	for i := range l.ops {
-		if op := &l.ops[i]; op.Kind == opCall && !op.method && op.Index == 0 && len(l.Program.vars[op.code].codes) == 0 {
-			for _, a := range op.Args {
-				if a.kind == resultOf && l.ops[a.op].Kind == opNew && l.ops[a.op].Name == "sub" {
-					given[l.ops[a.op].site] = true
-				}
+	var gives func(of []Operand)
+	gives = func(of []Operand) {
+		for _, a := range of {
+			if a.kind != resultOf {
+				continue
 			}
+			switch op := &l.ops[a.op]; op.Kind {
+			case opNew:
+				given[op.site] = given[op.site] || op.Name == "sub"
+			case opChoice, opArm:
+				gives(op.Args)
+			}
+		}
+	}
+	for i := range l.ops {
+		if op := &l.ops[i]; op.Kind == opCall && !op.method && len(l.Program.vars[op.code].codes) == 0 {
+			gives(op.Args[op.Index:])
 		}
 	}
 	for _, v := range l.unset {

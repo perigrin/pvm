@@ -460,8 +460,11 @@ These are lowered, and have a wide type:
 
 - a function in C such as `first` runs its block again without leaving it, and a `my` in it that is given nothing then
   has what the last round left. That is held of each function of a module, as one in Perl may hand its block on to
-  `first`: `sub mine (&@) { my $c = shift; &first($c, @_) }`. That is seen where the sub is made in the call, not where
-  it comes by a variable: `my $f = sub { my $d; $x = $d if defined $d; $d = [] }; &first($f, 1..3)`;
+  `first`: `sub mine (&@) { my $c = shift; &first($c, @_) }`, and of what a reference or `can` gives, where that is no sub of
+  the file. That is seen where the sub is made in the call, not where it comes by a variable:
+  `my $f = sub { my $d; $x = $d if defined $d; $d = [] }; &first($f, 1..3)`, by an element, or as a list: `&first(@all)`. An
+  undef that the first round reads is an error where no round ends without coming by, else a note, so
+  `if (@ARGV) { $x = $d + 1 } else { $x = $d + 2 }` has two notes, and perl warns for sure;
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - what a `when` or a `~~` matches with, where that is no literal, may be a sub or have one in it: a sub of the file is given the
   value, and an array that holds a sub or a reference calls any. The match proves nothing of either side;
