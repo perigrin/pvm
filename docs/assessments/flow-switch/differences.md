@@ -726,7 +726,7 @@ something else in the program rules it out, and `flow` does not see that:
 | a call creates the array | `f(@$u) or die "@$u"`, where `$u` is a parameter: `Encode/t/piconv.t:37` | 1 |
 
 So a new note of this kind is right about as often as not. On 22 more lines `flow` has a note where `infer` has a report today.
-**A question for perigrin:** whether such a note is said without an option, as he ruled for `my $x; $x = 1 if $c; $x + 1`, or with
+**A question for perigrin:** whether such a note is said without an option, as they ruled for `my $x; $x = 1 if $c; $x + 1`, or with
 `--warn-possible-undef` only.
 
 ### 17.3 Notes on an argument that a sub reads on one path of several
@@ -762,30 +762,39 @@ With `--warn-possible-mismatch`, or as a note, `$_[0]{x}` was told of what the c
 
 ## 18. The tests of `psc` in a build with `flow`
 
-`go test -tags flow ./internal/psc` fails in 12 tests. No test and no recorded text was changed for it. Each row is one question:
-is the new answer right, and may the test say so? "perl" is what 5.42.0 and 5.44.0 both do.
+The switch is the day when psc runs on `flow` and no longer on `infer`. `go test -tags flow ./internal/psc` runs psc's own tests as
+they will be then, and 12 of them fail. No test and no recorded text was changed for it. Each row is one question: is the new answer
+right, and may the test say so? "perl" is what 5.42.0 and 5.44.0 both do.
 
-| | Test, program | Today | With `flow` | perl | Proposal |
+**Tests 1 and 2**, `TestCheckCommandOnLoweredTree` and `TestLSPDiagnosticsMatchGolden`: the same seven programs, checked on the command
+line and in the editor. Proposed for all seven: record the new text and level.
+
+| Program | Today | With `flow` | perl |
+|---|---|---|---|
+| `my @a = (1, 2); my $l = length(@a);` | error `call to length: argument 1 expects Undef\|Str, got Array` | warning `length() used on @a (did you mean "scalar(@a)"?)` | warns, in the same words |
+| `length(@ARGV)`, in a block given to a sub of a module | error `call to length: argument 1 expects Undef\|Str, got Array` | warning `length() used on @ARGV (did you mean "scalar(@ARGV)"?)` | warns, in the same words |
+| `length(1 ? @a : "x")` | error `call to length: argument 1 expects Undef\|Str, got Str\|Array` | warning `length() used on @a (did you mean "scalar(@a)"?)` | warns, in the same words |
+| `my $obj; $obj->method();` | nothing | error `Can't call method "method" on an undefined value` | dies, in the same words |
+| `my $x; my $y = $x + 1;` | nothing | error `left operand of "+": expected Num, got Undef` | warns: `Use of uninitialized value $x in addition (+)` |
+| `my $s = "abc"; my $n = $s * 2;` | nothing | warning `left operand of "*": expected Num, got Str` | warns: `Argument "abc" isn't numeric in multiplication (*)` |
+| `my $s = "abc"; my $b = $s == 1;` | nothing | warning `left operand of "==": expected Num, got Str` | warns: `Argument "abc" isn't numeric in numeric eq (==)` |
+
+**Tests 3 to 12:**
+
+| Test | Program | Today | With `flow` | perl | Proposed |
 |---|---|---|---|---|---|
-| 1 | `TestCheckCommandOnLoweredTree`: `length_array`, `my @a = (1, 2); my $l = length(@a);` | `call to length: argument 1 expects Undef\|Str, got Array`, an error | `length() used on @a (did you mean "scalar(@a)"?)`, a warning | warns, in the same words | take the new text and level |
-| | `imported_block`, `length(@ARGV)` in a block given to a sub of a module that is not found | the same error | the same warning | dies at the `use`; with the module it warns in these words | the same |
-| | `ternary_arg`, `length(1 ? @a : "x")` | `... got Str\|Array`, an error | the same warning | warns, in the same words | the same |
-| | `method_instance`, `my $obj; $obj->method();` | nothing | `Can't call method "method" on an undefined value`, an error | dies, in the same words | take the new report |
-| | `bare_arith`, `my $x; my $y = $x + 1;` | nothing | `left operand of "+": expected Num, got Undef`, an error | `Use of uninitialized value $x in addition (+)` | take the new report |
-| | `str_arith`, `my $s = "abc"; my $n = $s * 2;` | nothing | `left operand of "*": expected Num, got Str`, a warning | `Argument "abc" isn't numeric in multiplication (*)` | take the new report |
-| | `str_compare_num`, `my $s = "abc"; my $b = $s == 1;` | nothing | `left operand of "==": expected Num, got Str`, a warning | `Argument "abc" isn't numeric in numeric eq (==)` | take the new report |
-| 2 | `TestLSPDiagnosticsMatchGolden`: the same seven programs, in the editor | as in 1 | as in 1 | as in 1 | goes with 1: the recorded texts are the same files |
-| 3 | `TestReviewFixesAddNoFalsePositives`: `aggregate_control.pl`, `my @x = %h; print length(@x)` | an error at 8:14 | `length() used on @x ...`, a warning at 8:14 | warns there | the control looks for a warning |
-| | `aggregate.pl`: `if ($t eq 'HASH') { ... } elsif ($t eq 'ARRAY') { @d = @{ shift() } }`, called with `'HASH', {...}` too | nothing | a note: `Not an ARRAY reference: this is a HashRef, on one path of several` | says nothing: the two arguments go together | **to decide.** The note is false, of the kind in 17.3. Proposed: the test asks for no error and no warning, and the note stays |
-| 4 | `TestCheckOneRefusedOtherAnalysed`: `my $u = undef; my $x = $u + 1; my $y = $u + 2;` | two errors | one, at the first (13.8) | warns twice | the test asks for the first only: what it is about is that the file beside it is still checked |
-| 5 | `TestBlankedTextKeepsAnswers`: `two => $none + 2` and below it `print $none . 'a'` | two errors | one, at the first (13.8) | warns twice | give the second line an undef of its own, so that there are two again |
-| 6 | `TestKeptErrorGoesWithItsCause`: `print $x . 'a'` and below it `print $x + 1`; the first line is then broken | an error at each | one, in the line that is broken, so nothing is left to keep | warns twice | the same: the broken line reads another undef |
-| 7 | `TestCheckNoPerlMissIsGapNotRefusal` | looks for `info: call to length` | `info: length() used on @ARGV (did you mean "scalar(@ARGV)"?), unless My::Block, which is not found, changes that` | warns, with the module | take the new text |
-| 8 | `TestShebangInclude` | looks for `error: call to length`, to see that a module was found | `warning: length() used on @ARGV ...` | warns | take the new text |
-| 9 | `TestTouchedTextHasNoAnswer`: `die $foo; warn ${foo};` | the hover of `${foo}` says `Int` | says nothing (18.2) | never comes there | `warn` in the place of `die`: the test is about what an edit touched |
-| 10 | `TestCheckStrictReportsUnknown`: `print frobnicate();`, `--strict` | `... got Unknown` | nothing | dies: `Undefined subroutine &main::frobnicate called` | goes with the option at the switch |
-| 11 | `TestLSPHonoursOptions`: the same, in the editor | the same | nothing | the same | its part on `--strict` goes, that on `--warn-lossy-coercion` passes and stays |
-| 12 | `TestPSCCheckLibBaseline` | no error, 220 notes at most | the error `Test.pm:264` and 244 notes | see 18.1 | **to decide**, see 18.1 |
+| 3, `TestReviewFixesAddNoFalsePositives`, first part | `my %h = (a => 1); my @x = %h; print length(@x);` | error `call to length: argument 1 expects Undef\|Str, got Array` | warning `length() used on @x (did you mean "scalar(@x)"?)` | warns, in the same words | the test looks for the warning |
+| 3, second part, which asks for no report at all | `if ($k eq 'HASH') { @d = %{ shift() } } elsif ($k eq 'ARRAY') { @d = @{ shift() } }`, called as `decls('HASH', { a => 1 })` | nothing | note `Not an ARRAY reference: this is a HashRef, on one path of several` | nothing: `'HASH'` always comes with a hash, so the note is false | the note stays, and the test asks for no error and no warning |
+| 4, `TestCheckOneRefusedOtherAnalysed` | `my $u = undef; my $x = $u + 1; my $y = $u + 2;` | error `left operand of "+": expected Num, got Undef`, on both sums | the same error, on the first sum only: one fault, one report | warns at both | the test asks for the first. It is about something else: that a file is checked where the one beside it cannot be read |
+| 5, `TestBlankedTextKeepsAnswers` | `%all = (two => $none + 2);` and below it `print $none . 'a';`, with `my $none = undef;` | an error at each: `left operand of "+": expected Num, got Undef` and `left operand of ".": expected Str, got Undef` | the first only | warns at both | the second line reads another undef, so that there are two errors again. The test is about what stays while a line is being typed |
+| 6, `TestKeptErrorGoesWithItsCause` | `print $x . 'a';` and below it `print $x + 1;`, with `my $x = undef;`; the test then breaks the first line | an error at each, as in 5 | the first only, and that line is broken, so that no error is left to watch | warns at both | the line that is broken reads another undef |
+| 7, `TestCheckNoPerlMissIsGapNotRefusal` | `length(@ARGV)` in a block given to `block` of `My::Block`, a module that is not found | note `call to length: argument 1 expects Undef\|Str, got Array, ...` | note `length() used on @ARGV (did you mean "scalar(@ARGV)"?), unless My::Block, which is not found, changes that` | dies at the `use`; with the module it warns in these words | the test looks for the new text |
+| 8, `TestShebangInclude` | the same program, with the module in a directory that the `#!` line names | error `call to length: argument 1 expects Undef\|Str, got Array` | warning `length() used on @ARGV (did you mean "scalar(@ARGV)"?)` | warns, in the same words | the test looks for the new text, by which it sees that the module was found |
+| 9, `TestTouchedTextHasNoAnswer` | `die $foo; warn ${foo};` | the hover of `${foo}` says `Int` | the hover says nothing | never comes to the `warn` | `warn` in the place of `die`. The test is about what an edit touched |
+| 10, `TestCheckStrictReportsUnknown` | `print frobnicate();` with `--strict` | error `call to print: argument 1 expects Str, got Unknown` | nothing | dies: `Undefined subroutine &main::frobnicate called` | the test goes, as `--strict` is dropped at the switch |
+| 11, `TestLSPHonoursOptions` | the same line in the editor, with `--strict` | the same error | nothing | the same | its part on `--strict` goes. Its other parts pass and stay |
+| 12, `TestPSCCheckLibBaseline`, first part | `Test.pm:264` of perl's library, `$str =~ s<[^ ...]><sprintf('\\x%02X',ord($1))>eg;` | nothing | error `call to ord: argument 1 expects Str, got Undef` | the pattern has no group, so `$1` is undef and perl would warn. The branch is for EBCDIC: here no run comes to it | the error is true: it goes into `lib_true_positives.txt`, the list of errors in perl's library that are right |
+| 12, second part | all files of perl's library | 220 notes, and 220 is the limit | 244 notes: 5 are gone and 29 new, of which 11 are true and 18 false (18.1) | | the limit goes to 244 |
 
 ### 18.1 The notes over perl's own library
 
@@ -862,35 +871,65 @@ Both are true, on 5.42.0 and 5.44.0:
 
 ## 19. The marks, and what is left to decide
 
+Four words, as they are used below:
+
+- **the switch**: the day when psc runs on `flow`, the new analysis, and no longer on `infer`. Nothing here changes psc before that;
+- **a note**: what psc prints as `info:`. It says that something may go wrong on one path of the program, or that psc could not read
+  something. A note may be false. An error or a warning may not;
+- **a gap**: a place where `flow` does not follow the program, and so says nothing of it. In `*{caller(1) . '::' . $_[1]} = sub { ... }`
+  the name of the sub is worked out as the program runs, so the hover over it is empty;
+- **a number in brackets**, as (13.1), is a section of this file, where there is more. The questions can be answered without it.
+
+**The questions.** Each has its program and what a yes changes below. "Yes to all but 3" is an answer.
+
+1. May the 44 true reports go that `flow` does not make? Proposed: yes (19.1).
+2. May what else is lost and true go, three kinds of report that are not among the 44, and 87 places without a hover? Proposed: yes (19.1).
+3. Is `$u == 1` with an undef `$u` an error, and no longer a warning? Proposed: yes (19.3).
+4. May `IO::Select::has_error()` be declared as a call without arguments? Proposed: yes (19.3).
+5. May `glob` be declared to take an undef? Proposed: yes (19.3).
+6. May psc's own tests say what `flow` says, each as the tables of section 18 propose? Proposed: yes (19.3).
+7. May one false note stay in a test that asks for no report? Proposed: yes (19.3).
+8. May the error at `Test.pm:264` go into the list of true ones, and the limit of the notes over perl's library from 220 to 244?
+   Proposed: yes (19.3).
+9. May three narrow types of `infer` go: the test in a sub, the group of digits, the `eval` of a constant? Proposed: yes (19.2).
+10. Shall the specification be asked to give `sprintf('%d', $v)` a type that reads as a number? Proposed: yes (19.2).
+11. Are the new texts right? Proposed: yes (19.4).
+12. May one mark in `programs.md` move up by a line? Proposed: yes (19.4).
+
 ### 19.1 A mark for each report that is lost
 
-**False** means that the report of `infer` was wrong. **To accept** means that it was true and that perigrin has not said yet
-whether it may go: the reason is what we propose to accept it for. None is left to be fixed.
+The table has all that `infer` says and `flow` does not. **False** means that the report of `infer` was wrong. **To accept** means that
+it was true, and that perigrin has not said yet whether it may go. None is left to be fixed.
 
-| What is lost | Places in the 8,183 files | Mark |
+**Question 1, reports in the 8,183 files:** 44 true ones, 25 warnings, 9 errors and 10 notes. A yes changes nothing in `flow`: they stay away.
+
+| Program | What `infer` says | How many | Mark, and why it is lost |
+|---|---|---|---|
+| `my $x = "" + .0;` | warning `left operand of "+": expected Num, got Str` | 23, all in `code_too_large.t` | to accept: by the specification `$x + 0` and `"" . $x` ask for a conversion, and nothing is said of one. perl warns (13.1) |
+| `eval { reduce('foo', 1, 2) }` | error `call to reduce: argument 1 expects Code, got Str` | 6, all in `reduce.t` | to accept: the file runs `eval "$a + $b"`, a text that nobody has read and that may define another `reduce` (16) |
+| `Scalar::Util->import('unweaken'); my $n = 42; weaken($n);` | error `call to weaken: argument 1 expects Undef\|Ref, got Int` | 2, one file in two copies | to accept: an `import` that is not read may bring another `weaken` (13.3) |
+| `$a x undef`, `$a x "foo"`, `$a x "3rd"` | an error and two warnings: `right operand of "x": expected Int, got ...` | 3, `repeat.t` 34 to 36 | to accept: `$a` belongs to `sort` and has any value, so also an object with an `x` of its own. With `$v` for `$a` all three are said (16) |
+| `readline undef;`, `print undef;`, `dbmopen(%h, $file, undef);` | a note, `call to readline: argument 1 expects Glob, got Undef, unless ...`, and the like | 3 | to accept: the files tie handles, and then the call is one of the handle's class (16) |
+| `$total - $mult`, where a path leaves `$mult` undef | note `right operand of "-": expected Num, got Undef\|Int; line 580 gives the undef, on one path of several` | 7 | to accept: the rest of what the value may be is not known. Said with `--warn-possible-undef` (16) |
+| `our \$TODO = \$::TODO; print $TODO;` | error `Global symbol "$TODO" requires explicit package name` | 14 | false: perl runs it (5) |
+| `ok(tainted C, "x")`, where a `BEGIN` block makes the constant `C` | error `Bareword "C" not allowed while "strict subs" in use` | 1 | false: perl runs it (6) |
+| `use File::stat; my $st = stat;`, where that `stat` takes `$_` | error: no declaration takes no arguments | 1 | false: perl runs it (7) |
+| `POSIX::HUGE_VAL() > 1`, and NaN | `left operand of ">": expected Num, got Inf` | 6 | false (13.2) |
+| all others of section 16 | | 33 warnings, 14 errors, 4 notes, the 6 of the row above among them | false |
+| `use B` in `B/Terse.pm` | two notes that an import is not read | 1 | false: the one that is left names both (18.1) |
+
+**Question 2, the reports that are not among the 44, and the hover.** No file of the 8,183 shows the first two; the third was not
+counted. A yes changes nothing in `flow`.
+
+| Program | What `infer` says | Mark, and why it is lost |
 |---|---|---|
-| a bare class word after `new` (1, 2) | 2 lines in our own test data | false |
-| too few arguments, `f foo` (2.1) | none | to accept: the word may be the class of a method call, and then perl compiles it |
-| prose that parses (3) | none, a string of our tests | false |
-| `our \$x` (5), a constant of a `BEGIN` block (6) | 14 and 1 | false |
-| `stat` with the prototype `(_)` (7) | 1 | false |
-| `no utf8` where `@INC` has no `utf8.pm` (11) | none | to accept: it is so today for `Carp` and each module that has a file of its own |
-| a conversion that the program asks for, `"" + .0` (13.1) | 23, all in `code_too_large.t` | to accept: by the specification nothing is said of `$x + 0` and `"" . $x` |
-| infinity and NaN as numbers (13.2) | 6 | false |
-| `weaken` of a number after an `import` that is not read (13.3) | 2, one file in two copies | to accept: the `import` may bring another `weaken` |
-| a file handle that a sub gives, with an option (13.4) | not counted | false |
-| the second report of one fault (13.8) | not counted: the first stays | to accept: perl warns twice, and the first says all there is to know |
-| `reduce` with what is no code (16) | 6 in `reduce.t` | to accept: an `eval` of a text that is not read may define a `reduce` |
-| `$a x undef`, `$a x "foo"` (16) | 3 in `repeat.t` | to accept: `$a` belongs to `sort` and has any value |
-| an undef given to `dbmopen`, `readline`, `print` (16) | 3 notes | to accept: the file ties handles |
-| an undef on one path, where the rest is not known (16) | 7 notes | to accept: said with `--warn-possible-undef` |
-| all others of 16 | 33 warnings, 14 errors, 4 notes, the 6 of infinity and NaN among them | false |
-| one of two notes on the import of `B/Terse.pm` (18.1) | 1 | false: the other names both |
-| hover over code that no run comes to (10.1, 18.2) | 718 places | false: nothing there has a value |
-| hover over `next`, `return`, an arm that no run takes, the parentheses of a `foreach` (18.2) | 40 | to accept |
-| hover over the name of a glob that is worked out (18.2) | 47 | to accept: a gap |
-
-So of the errors, warnings and notes over the 8,183 files 44 true ones are to accept: 25 warnings, 9 errors and 10 notes.
+| `sub f($$) {1} print "a"; my $x = f foo;` | error `Not enough arguments for main::f` | to accept: `foo` may be the class of a method call, `foo->f`, and then perl compiles it (2.1) |
+| `BEGIN { @INC = '../lib' } no utf8;`, where there is no `../lib/utf8.pm` | error `Can't locate utf8.pm in @INC` | to accept: today it is so for `Carp` and each other module that has a file of its own (11) |
+| `my $u = undef; $u + 1; $u + 2;` | an error at each sum | to accept: `flow` has the first, and that says all there is to know. perl warns at both (13.8) |
+| hover over `next` in `$tag->{$n} \|\| next`, a `return` in such a place, an arm of `?:` that no run takes, the parentheses of `foreach (@_)` | a guess | to accept: 40 places. None of these has a value, but the parentheses, which are a gap (18.2) |
+| hover over a name that is worked out, `*{caller(1) . '::' . $_[1]}`, `FileCache.pm:137` | a guess | to accept: 47 places. A gap (18.2) |
+| hover over code that no run comes to, `return 1; $self->{SHELL} = '/bin/sh';` | a guess | false: 718 places. Nothing there has a value (18.2) |
+| `new Foo` with a sub `new` in the package (1, 2), prose in one of our tests that parses (3), `close $fh` of a handle that a sub gave, with an option (13.4) | | false |
 
 ### 19.2 Four things that `infer` knows and the specification does not say
 
@@ -906,37 +945,57 @@ So of the errors, warnings and notes over the 8,183 files 44 true ones are to ac
 What it costs to drop them: with `--warn-possible-mismatch` `flow` warns of `sprintf('%d', $v) + 1`, falsely, and of `$1 + 1` after `\d+`,
 which is right for the digits of other scripts only. After `[0-9]+` it says nothing. Without the option there is no difference in the reports.
 
-Proposed:
+**Question 9:** may `infer`'s answers to the first three go? A yes changes nothing in `flow`, and the hover says after the switch
+what the table has for it. Proposed: yes.
 
-- **the wrapped test: drop it.** The author can say in a declaration what a sub proves, and `flow` reads that;
-- **a group of digits: drop it.** The specification has `[0-9]` as a string that reads as a number, and `flow` does so;
-- **a constant string under `eval`: drop it.** There is nothing to lose;
-- **the formats of `sprintf`: propose them for the specification**, as a string that reads as a number and not as an `Int`, where the
-  format is a constant with one `%d`, `%i`, `%u`, `%e`, `%f` or `%g` and nothing else but blanks before it.
+- **The test in a sub**, `is_array($x)`: the author can say in a declaration what a sub proves, and `flow` reads that.
+- **A group of digits**, `(\d+)`: the specification has `[0-9]` as a string that reads as a number, and `flow` does so.
+- **A constant string under `eval`**: there is nothing to lose.
 
-### 19.3 The rows that had no verdict
+**Question 10:** shall we ask for the last in the specification? Proposed: yes. `sprintf` would give a string that reads as a number, and
+not an `Int`, where the format is a constant with one `%d`, `%i`, `%u`, `%e`, `%f` or `%g` and nothing else but blanks before it. A yes
+changes `flow` once the specification has it: `sprintf('%d', $v) + 1` has no false warning with `--warn-possible-mismatch`.
 
-| Row | Verdict |
-|---|---|
-| 13.9, a string that is no number, `42 + "x"` | decided: perigrin's ruling of 2026-12-29 leaves it a warning |
-| 13.9, a number compared with an undef, `$u == 1` | **to decide.** By the words of the same ruling it is an error. Proposed: an error at the switch, which changes 2 lines of `lib_baseline.txt` |
-| 13.14, `IO::Select::has_error()` and `glob(undef)`, two false errors that both have | **to decide.** Proposed: the two declarations shown there, in a change of their own, as `psc` says something else with them today too |
-| 17.2, a note on one path, right about as often as not | the orchestrator's call: it stays without an option |
-| 18, row 3, the false note on `aggregate.pl` | **to decide.** Proposed: the test asks for no error and no warning, and the note stays |
-| 18, row 12, `Test.pm:264` and the limit of 220 notes | **to decide.** Proposed: the error goes into the list of true ones, and the limit to 244 |
-| 18, all other rows | to decide with the switch, each as proposed there |
+### 19.3 What to decide on errors, declarations and tests
+
+| Question | Program | What psc says today, and `flow` too | perl | What a yes changes |
+|---|---|---|---|---|
+| **3.** An undef as a number in a comparison: an error? | `my $u = undef; my $x = $u == 1;` | a **warning**, `left operand of "==": expected Num, got Undef`. For `$u + 1` and `$u eq "a"` it is an error | warns: `Use of uninitialized value $u in numeric eq (==)` | the warning is an error, at the switch, for `==`, `!=`, `<`, `>`, `<=`, `>=` and `<=>`. The ruling of 2026-12-29 says so of new reports, and this one is from before it. Over the files: 12 lines in perl's own tests, none in its library. Two lines of `lib_baseline.txt` have this warning today, `IO/Zlib.pm:623` and `TAP/Parser/Iterator/Process.pm:249`: there the undef comes on one path only. `flow` says nothing of the first, and of the second only with `--warn-possible-undef` |
+| **4.** `has_error` without arguments | `use IO::Select; IO::Select::has_error();` | an error, and a false one: `no declared candidate takes 0 argument(s)` | runs it, and warns only that the method is deprecated | one line more in `IO/Select.tpm`: `multi sub has_error () List[FileHandle\|BlessedRef\|Int\|ArrayRef];`. The error goes, in a change of its own before the switch, as psc has it today |
+| **5.** `glob` of an undef | `my $u; my @f = glob($u);` | an error, and a false one: `call to glob: argument 1 expects Str, got Undef` | runs it without a word, under `use warnings` too | `Str\|Undef $pattern` in the place of `Str $pattern` for `glob` in `CORE.tpm`. The error goes, in the same change |
+
+| Question | What it is about | What a yes changes |
+|---|---|---|
+| **6.** psc's own tests | 12 tests ask for what `infer` says. The tables of section 18 have each program with the old answer, the new one and what perl does | the tests, as proposed there, in the pull request of the switch |
+| **7.** A false note in a test | `if ($k eq 'HASH') { @d = %{ shift() } } elsif ($k eq 'ARRAY') { @d = @{ shift() } }`, called as `decls('HASH', { a => 1 })`. `flow` has the note `Not an ARRAY reference: this is a HashRef, on one path of several`, as it does not see that `'HASH'` always comes with a hash | the test `TestReviewFixesAddNoFalsePositives` asks for no error and no warning in the place of no report. The note stays |
+| **8.** perl's library | `Test.pm:264`, `s<[^ ...]><sprintf('\\x%02X',ord($1))>eg`: the new error `call to ord: argument 1 expects Str, got Undef` is true, as the pattern has no group. And 244 notes where there are 220: 29 new, 11 true and 18 false | one line more in `lib_true_positives.txt`, and the limit in `TestPSCCheckLibBaseline` is 244 |
+
+Decided already, and here for the record: a string that is no number, `42 + "x"`, stays a warning (perigrin, 2026-12-29). A note on one path,
+`my $x; $x = 1 if $c; $x + 1`, which is right about as often as not, stays without an option (the orchestrator, 17.2).
 
 ### 19.4 Texts that are new
 
-| Text | Where |
-|---|---|
-| ``the overload of `""` in N gives ArrayRef, of which the address is taken`` | 17.4, with `--warn-lossy-coercion` |
-| ``the overload of `+` in M gives Str, and no number`` | 17.4, with `--warn-possible-mismatch` |
-| `Can't use an undefined value or a string as an ARRAY reference: this is an Undef\|Str` | where perl may say either; the same with `another reference` |
-| `Can't call method "m" on an undefined value or unblessed reference: this is an Undef\|ArrayRef` | the same |
+**Question 11:** are these right? A yes keeps them.
 
-The program "an overload that breaks its operator's contract is an error perl does not report" has a mark that asks for
-the report on the line below it, which is a comment. `flow` has the report on the line above, where the operation is, and so it counts as missing. Proposed: the mark moves.
+| Program | Text | perl |
+|---|---|---|
+| `package N { use overload '""' => sub { [] } } "$n"` | with `--warn-lossy-coercion`, a warning ``the overload of `""` in N gives ArrayRef, of which the address is taken`` | silent: the text is `ARRAY(0x...)` |
+| `package M { use overload '+' => sub { 'nope' } } $m + 1` | with `--warn-possible-mismatch`, a warning ``the overload of `+` in M gives Str, and no number`` | silent |
+| `@$x` under `use strict`, where `$x` is an undef or a string | `Can't use an undefined value or a string as an ARRAY reference: this is an Undef\|Str` | dies with one of the two |
+| `%$x` under `use strict`, where `$x` is a string or an array's reference | `Can't use a string or another reference as a HASH reference: this is a Str\|ArrayRef` | dies with `Can't use string ("a") as a HASH ref` or `Not a HASH reference` |
+| `$x->m`, where `$x` is an undef or an array's reference | `Can't call method "m" on an undefined value or unblessed reference: this is an Undef\|ArrayRef` | dies with one of the two |
+
+**Question 12:** may a mark move? In `internal/flow/testdata/programs.md` the program "an overload that breaks its operator's contract is
+an error perl does not report" ends so:
+
+```perl
+my $sum = bless({}, 'Money') + 1;
+#! $sum  Num | Inf | NaN | Blessed[Ref]
+#: $sum  Str
+```
+
+`#!` asks for a report on the line below it, and that is a comment. `flow` has its report on the line above, where the `+` is, and so
+the program counts as one that misses a report. A yes puts the line with `#!` above `my $sum = ...`, and nothing else changes.
 
 ### 19.5 The slowest files
 
