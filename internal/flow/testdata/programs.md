@@ -6244,6 +6244,18 @@ my $after = 1;
 #: $after  Int
 ```
 
+## a module brings a method to the package that its list names
+
+```perl
+use v5.44;
+package Foo { sub f { 1 } }
+package Other { use FillsNamed (package => 'Foo'); }
+my $got = Foo->meta;
+#: $got  Scalar
+my $after = 1;
+#: $after  Int
+```
+
 ## an import with the class after it brings a method
 
 ```perl

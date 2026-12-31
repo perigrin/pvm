@@ -155,6 +155,7 @@ func (s *session) loadFile(b *File) *Result {
 		err.Line = 1 + strings.Count(string(b.src[:min(err.Pos, len(b.src))]), "\n")
 	}
 	c.sc.into(s.res)
+	s.res.inc = INC{Include: s.path(), Known: s.whole, Version: s.inc.Version, Cwd: s.cwd}
 	for _, h := range c.sc.hints {
 		// a typed my after it may name any package, so one that perl refuses is accepted
 		if h.Pragma == stashPragma && slices.Contains(h.Args, lex.AnyStash) &&
