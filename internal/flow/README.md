@@ -268,7 +268,8 @@ So it is with a call that is handed the variable and may tell of it, `if (has($u
 or a reference that one is put into, `push @err, 'no u' unless defined $u; exit if @err`, whatever is asked of it. Only where both
 have a constant key of a hash it has to be the same: `$s->{ok} = defined $u` guards nothing behind `if ($s->{debug})`. That holds
 while nobody else can have written there: where a run may come to the test after the variable was handed to a call, copied, or lent to
-a reference or a loop, or where two subs write to it (`exposed`), an answer under one key guards behind any. What an
+a reference or a loop, or where two subs write to it (`exposed`), an answer under one key guards behind any. So it does, wherever the
+hand-over stands, in a sub with a variable that is there still at the next call: `our`, `state` or a `my` around the sub. What an
 answer says is not followed, so that a true error is a note where it says that `$u` is undef,
 `my $err = defined $u ? 0 : 1; if ($err) { "bad $u" }`. Nothing before a test of the variable itself guards a read that this test
 lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain there. What stands between the two does, and so does
@@ -290,6 +291,8 @@ Known false errors, each at a line that no run comes to, where nothing tells `fl
   `exit` in its place is seen;
 - in a loop over a list that is empty, `my @k = grep { $_ eq 'b' } keys %h; for (@k) { ... }`, and behind a value that is 0 or `''`
   each time: `my $debug = 0; if ($debug) { ... }`. Behind a constant, `if (0)` or `use constant`, nothing is said;
+- behind another key of an object or a reference that the sub was given, where an earlier call of the sub handed it on after the
+  test: `sub f { my $self = shift; my $u; $self->{ok} = defined $u; if ($self->{ready}) { "$u" } $self->sync }`;
 - behind an answer that is found in another sub, `sub chk { $ok = defined $u } chk(); if ($ok) { "$u" }`, or in the block of a
   `grep`, `if (grep { $h{$_} } qw(ok))` and `push @e, map { 'no u' } grep { !defined } $u; exit if @e`;
 - after an `exit` or a `die` that the file puts a sub of its own in the place of, where that sub ends the program: `$z + 1` after

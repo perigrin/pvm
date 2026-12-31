@@ -630,13 +630,17 @@ func (r *run) exposed(v varID, id OpID) bool {
 	if x.always || len(x.by) == 0 {
 		return x.always
 	}
+	body, of := r.blocks[at].body, &r.vars[v]
+	if r.blocks[r.ops[x.by[0]].block].body != body || body != 0 && (of.global || of.state || of.body != body) {
+		return true // nothing says when the other sub runs, and the variable is there still when this one runs again
+	}
 	if x.after == nil {
 		r.lay()
 		x.after, x.first = map[blockID]bool{}, map[blockID]OpID{}
 		var todo []blockID
 		for _, by := range x.by {
 			b := r.ops[by].block
-			if r.blocks[b].body != r.blocks[at].body { // nothing says when that sub runs
+			if r.blocks[b].body != body {
 				x.always = true
 				return true
 			}
