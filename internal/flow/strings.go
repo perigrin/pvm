@@ -592,6 +592,43 @@ func (l *lowerer) matched(n node, args []Operand, ctx Context, gives Type) Opera
 
 var codeInPattern = regexp.MustCompile(`\((?:\?\??|\*)\{`)
 
+// uncommented is the pattern body with a blank for each byte of a comment, in which perl finds neither a variable nor code:
+// `(?#...)`, and, with the flag x, from a `#` to the end of its line. Neither starts in a class, which ends for perl at the
+// first `]`, variable, or `\U` and its like.
+func (l *lowerer) uncommented(body string, x bool) string {
+	out, class := []byte(body), false
+	for i := 0; i < len(body); i++ {
+		end := 0
+		switch c := body[i]; {
+		case c == '\\':
+			i++
+			class = class && !strings.ContainsAny(body[i:min(i+1, len(body))], "lLuUEQF")
+		case c == '[':
+			class = true
+		case c == ']':
+			class = false
+		case c == '$' || c == '@':
+			if to := l.piece1(body, i, true); to > i {
+				class, i = false, to-1
+			}
+		case class:
+		case c == '(' && codeStart.MatchString(body[i:]):
+			i = closing(body, i+strings.IndexByte(body[i:], '{'))
+		case c == '#' && x:
+			end = strings.IndexByte(body[i:]+"\n", '\n')
+		case strings.HasPrefix(body[i:], "(?#"):
+			end = strings.IndexByte(body[i:]+")", ')')
+		}
+		for ; end > 0 && i < len(body); end-- {
+			out[i] = ' '
+			i++
+		}
+	}
+	return string(out)
+}
+
+var codeStart = regexp.MustCompile("^" + codeInPattern.String())
+
 // match lowers the pattern literal s with x for what it is matched to.
 func (l *lowerer) match(n node, s string, x Operand, ctx Context) matching {
 	q := quoted(s)
@@ -600,17 +637,16 @@ func (l *lowerer) match(n node, s string, x Operand, ctx Context) matching {
 	at := l.at + n.Span().Start
 	args := []Operand{x}
 	if q.how != "tr" && q.how != "y" {
-		for _, m := range codeInPattern.FindAllStringIndex(q.body, -1) { // it runs in this match, or in one with a qr// that is kept
+		body := l.uncommented(q.body, strings.Contains(q.flags, "x"))
+		whole := body
+		for _, m := range codeInPattern.FindAllStringIndex(whole, -1) { // it runs in this match, or in one with a qr// that is kept
 			l.coded = true
 			open := m[1] - 1
-			end := closing(q.body, open)
+			end := closing(whole, open)
+			body = body[:m[0]] + strings.Repeat(" ", end-m[0]) + body[end:]
 			l.inBody(false, false, func() {
-				l.piece(q.body[open+1:end], at+q.at+open+1, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) })
+				l.piece(whole[open+1:end], at+q.at+open+1, true, func(root node) Operand { return l.statements(root, 0, 0, ScalarContext, true) })
 			})
-		}
-		body := q.body
-		if codeInPattern.MatchString(body) {
-			body = ""
 		}
 		if q.open == '\'' { // nothing else in it is code
 			body = ""

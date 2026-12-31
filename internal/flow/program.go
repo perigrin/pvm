@@ -260,6 +260,7 @@ type cell struct {
 	body   bodyID // that declares it; none where no body does
 	global bool   // a package variable
 	state  bool   // its value outlives its sub
+	rounds bool   // that is so only where code that is not in the file runs the sub again, so that it is undef the first time
 	// any is whether code that is not followed may change what it reads as at any time, as a tie does.
 	any bool
 	// loosely is whether it is put back as it was at the end of a scope, so that any read may have what it ever has.

@@ -426,10 +426,65 @@ func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 		if w.kind == resultOf && r.ops[w.op].Kind == opNew && r.ops[w.op].Type.Members&(ArrayRef|HashRef|CodeRef) != 0 { // no code has it yet to bless it
 			got &^= Blessed
 		}
+		v := w.v
+		if w.kind == resultOf && r.ops[w.op].elem == '[' {
+			v = r.ops[w.op].in // the array that it is an element of
+		}
+		if v > 0 && got&Undef != 0 && r.vars[v].rounds && r.firstRound(v, r.ops[at].block, at, map[blockID]bool{}) && r.eachRound(v, at) {
+			got = Undef
+		}
 		f = w.judge(got)
 	}
 	f.at = at
 	return f, f.got != 0
+}
+
+// firstRound is whether on each way to operation at, in block b, v has only what its `my` gave it, so that it surely is undef
+// there the first time. seen is the blocks that are done.
+func (r *run) firstRound(v varID, b blockID, at OpID, seen map[blockID]bool) bool {
+	if q := r.version(v, b, at); q.about != entryFact {
+		return q.about == afterFact && r.ops[q.a].Kind == opDeclare
+	}
+	for _, e := range r.blocks[b].preds {
+		if r.reached(e.from) && !seen[e.from] {
+			seen[e.from] = true
+			if !r.firstRound(v, e.from, r.blocks[e.from].end, seen) {
+				return false
+			}
+		}
+	}
+	return len(r.blocks[b].preds) > 0
+}
+
+// eachRound is whether a sub that declares v without a value cannot come back, and so be run again, without running operation id.
+func (r *run) eachRound(v varID, id OpID) bool {
+	seen := map[blockID]bool{r.ops[id].block: true}
+	var skips func(at blockID) bool // whether a way that leaves its block out leads there from the `my`
+	skips = func(at blockID) bool {
+		if seen[at] || !r.reached(at) {
+			return false
+		}
+		seen[at] = true
+		return slices.ContainsFunc(r.vars[v].defs, func(d OpID) bool { return r.ops[d].Kind == opDeclare && r.ops[d].block == at }) ||
+			slices.ContainsFunc(r.blocks[at].preds, func(e edge) bool {
+				if e.test == none || r.ops[e.test].Kind != opFailed {
+					return skips(e.from)
+				}
+				before := false // whether something has stopped the eval that had not come by
+				r.deaths(&r.ops[e.test], func(d OpID) bool {
+					in := r.ops[d].block
+					before = r.diesItself(d, &r.ops[d]) && (in == r.ops[id].block && d < id || skips(in))
+					return !before
+				})
+				return before
+			})
+	}
+	for i := range r.ops {
+		if op := &r.ops[i]; op.Kind == opReturn && bodyID(op.Index) == r.vars[v].body && skips(op.block) {
+			return false
+		}
+	}
+	return true
 }
 
 // judge is what does not fit where a value is any of got.

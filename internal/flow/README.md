@@ -458,6 +458,14 @@ list, of a sub, in a `foreach` and of an element that is reached by a reference.
 
 These are lowered, and have a wide type:
 
+- a function in C such as `first` runs its block again without leaving it, and a `my` in it that is given nothing then
+  has what the last round left. That is held of each function of a module, as one in Perl may hand its block on to
+  `first`: `sub mine (&@) { my $c = shift; &first($c, @_) }`, and of what a reference or `can` gives, where that is no sub of
+  the file. That is seen where the sub is made in the call, not where it comes by a variable:
+  `my $f = sub { my $d; $x = $d if defined $d; $d = [] }; &first($f, 1..3)`, by an element, as a list: `&first(@all)`, or
+  by a sub of the file: `sub w (&@) { my $c = shift; &first($c, @_) }`, or `goto &first` in it. An
+  undef that the first round reads is an error where no round ends without coming by, else a note, so
+  `if (@ARGV) { $x = $d + 1 } else { $x = $d + 2 }` has two notes, and perl warns for sure;
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - what a `when` or a `~~` matches with, where that is no literal, may be a sub or have one in it: a sub of the file is given the
   value, and an array that holds a sub or a reference calls any. The match proves nothing of either side;
@@ -550,6 +558,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a number or a string as it is written may be an object, where a module that the file uses calls `overload::constant`
   for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen. With a module
   `package My::Ints; sub import { bigint->import }`, `use My::Ints; my $x = 3;` gives an `Int`, where perl has a `Math::BigInt`;
+- what a comment of a pattern has is read as code where not the pattern but a `use re '/x'` before it has the flag, as in
+  `use re '/x'; my $x = 1; "a" =~ /a # @{[ $x = {} ]}` with the end of the pattern on the next line;
 - code in a pattern that is put in as text is not seen to run where a module that the file uses says `re->import('eval')` for it, as
   in `use My::Patterns; my $x = 1; my $s = '(?{ $x = [] })'; "a" =~ /a$s/;`. A `use re 'eval'` in the file itself is seen;
 - `use integer` is seen only in the file, and not where a module turns it on for the file;
@@ -581,11 +591,18 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   worked out (`*{"CORE::GLOBAL::$_"} = sub { 1 } for qw(exit die);`). So what follows an `exit` that comes back is taken as
   not reached. The loader would have to read such a file, and to say of a module that it writes a glob whose name begins
   with `CORE::GLOBAL::`. A module that writes the name out is seen;
-- a package of the file has only the methods that the file gives it and those that a module, or a file that `BEGIN` loads, may
-  bring where it is loaded in that package. One that is loaded elsewhere and gives a sub to a package by its name is not seen
-  to, as in `package Foo { sub f { 1 } } use My::Filler; Foo->filled;`, unless it is called with that name:
-  `My::Filler->fill('Foo')`, or `My::Filler->$method('Foo')`. Nor is it where the call is of a reference to a sub, or on a
-  variable that has the module's name, as in `$class->$method('Foo')`, nor of a module by the name of `BEGIN`;
+- a package of the file has only the methods that the file gives it, those that a module, or a file that `BEGIN` loads,
+  may bring where it is loaded in that package, and those that a module which a `use` or a `BEGIN` loads names in full,
+  as `sub Foo::filled`, `*Foo::filled = sub` or `sub UNIVERSAL::filled`, also with the old separator. One that writes
+  `*{"Foo::filled"} = sub { 1 }` or `@Foo::ISA = 'Other'` is not seen to, so `Foo->filled` is a false error then.
+  One that a `require` loads as the program runs
+  is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. A module that is
+  loaded elsewhere and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f
+  { 1 } } use My::Filler; Foo->filled;`, unless it is called with the package's name written out:
+  `My::Filler->fill('Foo')`, or `My::Filler->$method('Foo')`, and not `patch($_) for 'Foo'` or `use My::Filler 'Foo'`.
+  Nor is a package seen to be filled where the call is of a reference to a sub, or on a variable that has the module's
+  name, as in `$class->$method('Foo')`, nor by a module by the name of `BEGIN`. Where the file has a sub of that name
+  too, it is taken for the one that is called, also where the module puts its own in its place;
 - nor is a module seen to put a sub in the place of a builtin that a constant asks for, which is common:
   `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
   loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), by a sub of another module that is given its name

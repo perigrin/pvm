@@ -330,8 +330,11 @@ func plainName(s string) string {
 			name = strings.TrimSpace(skipSpace(in))
 		}
 	}
-	return sigil + name
+	return sigil + oldColons.ReplaceAllString(name, "::$1")
 }
+
+// oldColons is perl's old separator in the name of a variable, and not the one of $'.
+var oldColons = regexp.MustCompile(`'([\pL_])`)
 
 // skipSpace is s without the blanks and comments it starts with.
 func skipSpace(s string) string {
@@ -2198,6 +2201,9 @@ func (l *lowerer) my(n node, how string, what node, ctx Context) Operand {
 		}
 		if !assigned && (how == "state" || l.labeled) { // or a goto comes by once more, with what it has
 			l.Program.vars[v].state = true
+		}
+		if !assigned && l.body != 0 {
+			l.unset = append(l.unset, v)
 		}
 		if !assigned || l.perhaps { // code that runs later sees the undef too, where nothing was assigned
 			made := l.ops[l.emit(p, Op{Kind: opDeclare, Type: one(Undef), writes: []varID{v}, sure: true})]

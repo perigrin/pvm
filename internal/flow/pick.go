@@ -110,7 +110,7 @@ func (l *lowerer) unknownPlace(n node, args []Operand, ctx Context) Operand {
 }
 
 var (
-	followed = regexp.MustCompile(`^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$`)
+	followed = regexp.MustCompile(`^[\pL_][\pL\pM\pN_]*(?:::[\pL\pM\pN_]+)*$`)
 	sortName = regexp.MustCompile(`(?:^|::)[ab]$`)
 	special  = regexp.MustCompile(`(?:^|::)(?:_|ENV|ARGV|ARGVOUT|INC|STDIN|STDOUT|STDERR|EXPORT\w*|VERSION|AUTOLOAD|SIG|DATA)$`)
 )

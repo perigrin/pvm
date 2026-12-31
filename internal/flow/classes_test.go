@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -184,8 +185,58 @@ func TestReportsBesideModules(t *testing.T) {
 	}
 }
 
+// TestModuleThatFillsOthers: a module that has a sub of another package in its own file gives it that one and no more.
+func TestModuleThatFillsOthers(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata"}}
+	for src, want := range map[string]int{
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->filled;":                                     0,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->globbed;":                                    0,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->other;":                                      1,
+		"use FillsOthers; package Bar { sub f { 1 } } Bar->filled;":                                     1,
+		"use FillsOthers; package Bar { sub f { 1 } } Bar->everywhere;":                                 0,
+		"use FillsOthers; package Bar { sub f { 1 } } Bar->other;":                                      1,
+		"use FillsOthers; package Bar { sub f { 1 } } bless({}, 'Bar')->everywhere;":                    0,
+		"eval 'use FillsOthers; 1'; package Foo { sub f { 1 } } Foo->filled;":                           0,
+		"package Foo { sub f { 1 } } Foo->filled;":                                                      1,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->old; Foo->older;":                            0,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->old; Foo->odl;":                              1,
+		"use Test::More; sub UNIVERSAL::u { 1 } package Foo { sub f { 1 } } Foo->u;":                    0,
+		"use Test::More; sub UNIVERSAL::u { 1 } package Foo { sub f { 1 } } Foo->v;":                    1,
+		"package A'b { use List::Util 'max' } A::b->max;":                                               0,
+		"package A'b { use List::Util 'max' } A::b->other;":                                             1,
+		"use strict; package A'b { use List::Util 'max'; no warnings; sub max { [] } } A::b->max->{a};": 1, // its own sub is the later
+		"package A'b { use brings } A::b->meta;":                                                        0,
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, inc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, a.Diagnostics, want)
+		}
+	}
+}
+
+// TestMisspeltBesideModule: a module that has a sub in UNIVERSAL, or in another package, does not hide that a class of the
+// file has no such method.
+func TestMisspeltBesideModule(t *testing.T) {
+	if _, err := os.Stat(perlLib); err != nil {
+		t.Skip("no ", perlLib)
+	}
+	for _, module := range []string{"version", "Module::Metadata", "Module::CoreList", "Module::Load::Conditional", "IPC::Cmd", "Test::More", "IO::File"} {
+		src := "use strict; use warnings; use " + module + ";\npackage Foo { sub new { bless {} } sub size { 1 } }\nFoo->size; Foo->szie;"
+		a, err := Analyze("x.pl", []byte(src), cache, load.INC{Default: []string{perlLib, perlLib + "/x86_64-linux-thread-multi"}, Version: "5.042000"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != 1 || !strings.Contains(a.Diagnostics[0].Message, `"szie"`) {
+			t.Errorf("%s: %v, want that it has no szie", module, a.Diagnostics)
+		}
+	}
+}
+
 // TestModuleThatBringsMethods: one that is read, and whose import gives its caller a sub, whatever its name starts with and
-// however it is loaded. There is no fault to report.
+// however it is loaded. There is no fault to report, but for a method that another class of the file has not.
 func TestModuleThatBringsMethods(t *testing.T) {
 	inc := load.INC{Include: []string{"testdata"}}
 	for _, src := range []string{
@@ -206,11 +257,15 @@ func TestModuleThatBringsMethods(t *testing.T) {
 		"use brings; sub AUTOLOAD { 1 } my $x = meta(); my $y = 1;",
 		"use brings (); package Foo::DB { sub connect { my $d = shift->SUPER::connect or return; $d } } brings->parent(qw(Foo DB)); my $x = Foo::DB->connect; my $y = 1;",
 	} {
-		a, err := Analyze("x.pl", []byte(src), cache, inc, Question{Byte: len(src), Expr: "$x"}, Question{Byte: len(src), Expr: "$y"})
+		a, err := Analyze("x.pl", []byte(src+" package Beside { sub b { 1 } } Beside->c;"), cache, inc, Question{Byte: len(src), Expr: "$x"}, Question{Byte: len(src), Expr: "$y"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if x, y := a.Type(0), a.Type(1); x.String() != "Scalar" && !strings.Contains(x.String(), "Ref") || y.String() != "Int" || len(a.Diagnostics) > 0 {
+		faults := 1
+		if strings.Contains(src, "eval '") { // which may give any class anything
+			faults = 0
+		}
+		if x, y := a.Type(0), a.Type(1); x.String() != "Scalar" && !strings.Contains(x.String(), "Ref") || y.String() != "Int" || len(a.Diagnostics) != faults {
 			t.Errorf("%s\n$x is %v, $y is %v, and it reports %v", src, x, y, a.Diagnostics)
 		}
 	}
