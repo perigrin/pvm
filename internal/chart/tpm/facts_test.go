@@ -945,6 +945,18 @@ func TestMayExit(t *testing.T) {
 	}
 }
 
+// TestFillsPackage: `:fills_package` marks a sub that may give subs to a package. It changes no signature.
+func TestFillsPackage(t *testing.T) {
+	sameSignatures(t, "sub f :fills_package (Scalar $x) Int;", "sub f (Scalar $x) Int;")
+	f, err := ReadFacts([]byte("package P;\nsub f :fills_package (Scalar $x) Int;\nsub g (Scalar $x) Int;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"f": true}; len(f.Errors) > 0 || !reflect.DeepEqual(f.Packages["P"].Fills, want) {
+		t.Errorf("errors %v, fills %v; want none and %v", f.Errors, f.Packages["P"].Fills, want)
+	}
+}
+
 // TestCOREExtraArgs: CORE.tpm marks `:extra_args` the builtins perl 5.42.0 compiles with more arguments than their
 // signature takes, which nothing else in their declaration says; internal/infer's TestBuiltinArityIsPerls holds the
 // marks to perl. The mark changes nothing else: the signature is the same with it as without.

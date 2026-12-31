@@ -100,6 +100,7 @@ type Op struct {
 	// declares is what the module of the called sub says of it, and plain whether it has one argument, of one value.
 	declares []types.Signature
 	mayExit  bool // whether that is a call that may end the program
+	fills    bool // or one that may give subs to a package that it is told
 	// wants is, for a builtin, what CORE.tpm says that each of its operands is.
 	wants []types.Type
 	plain bool

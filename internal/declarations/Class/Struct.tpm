@@ -8,4 +8,6 @@ package Class::Struct;
 # when the generated accessors eval cleanly (the ordinary case) that
 # statement modifier's value is the empty Str, and when they do not, it
 # is carp's Boolean.
-sub struct :export (List @args) Str|Boolean;
+# :fills_package: it gives the class that it is told, or its caller's, `new`
+# and an accessor for each element (Class/Struct.pm, `eval $out`).
+sub struct :export :fills_package (List @args) Str|Boolean;
