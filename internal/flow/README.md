@@ -592,7 +592,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   with `CORE::GLOBAL::`. A module that writes the name out is seen;
 - a package of the file has only the methods that the file gives it, those that a module, or a file that `BEGIN` loads,
   may bring where it is loaded in that package, and those that a module which a `use` or a `BEGIN` loads names in full,
-  as `sub Foo::filled`, `*Foo::filled = sub` or `sub UNIVERSAL::filled`. One that a `require` loads as the program runs
+  as `sub Foo::filled`, `*Foo::filled = sub` or `sub UNIVERSAL::filled`, also with the old separator. One that writes
+  `*{"Foo::filled"} = sub { 1 }` or `@Foo::ISA = 'Other'` is not seen to, so `Foo->filled` is a false error then.
+  One that a `require` loads as the program runs
   is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. A module that is
   loaded elsewhere and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f
   { 1 } } use My::Filler; Foo->filled;`, unless it is called with the package's name written out:

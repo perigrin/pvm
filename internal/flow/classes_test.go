@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -188,15 +189,23 @@ func TestReportsBesideModules(t *testing.T) {
 func TestModuleThatFillsOthers(t *testing.T) {
 	inc := load.INC{Include: []string{"testdata"}}
 	for src, want := range map[string]int{
-		"use fillsothers; package Foo { sub f { 1 } } Foo->filled;":                  0,
-		"use fillsothers; package Foo { sub f { 1 } } Foo->globbed;":                 0,
-		"use fillsothers; package Foo { sub f { 1 } } Foo->other;":                   1,
-		"use fillsothers; package Bar { sub f { 1 } } Bar->filled;":                  1,
-		"use fillsothers; package Bar { sub f { 1 } } Bar->everywhere;":              0,
-		"use fillsothers; package Bar { sub f { 1 } } Bar->other;":                   1,
-		"use fillsothers; package Bar { sub f { 1 } } bless({}, 'Bar')->everywhere;": 0,
-		"eval 'use fillsothers; 1'; package Foo { sub f { 1 } } Foo->filled;":        0,
-		"package Foo { sub f { 1 } } Foo->filled;":                                   1,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->filled;":                                     0,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->globbed;":                                    0,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->other;":                                      1,
+		"use FillsOthers; package Bar { sub f { 1 } } Bar->filled;":                                     1,
+		"use FillsOthers; package Bar { sub f { 1 } } Bar->everywhere;":                                 0,
+		"use FillsOthers; package Bar { sub f { 1 } } Bar->other;":                                      1,
+		"use FillsOthers; package Bar { sub f { 1 } } bless({}, 'Bar')->everywhere;":                    0,
+		"eval 'use FillsOthers; 1'; package Foo { sub f { 1 } } Foo->filled;":                           0,
+		"package Foo { sub f { 1 } } Foo->filled;":                                                      1,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->old; Foo->older;":                            0,
+		"use FillsOthers; package Foo { sub f { 1 } } Foo->old; Foo->odl;":                              1,
+		"use Test::More; sub UNIVERSAL::u { 1 } package Foo { sub f { 1 } } Foo->u;":                    0,
+		"use Test::More; sub UNIVERSAL::u { 1 } package Foo { sub f { 1 } } Foo->v;":                    1,
+		"package A'b { use List::Util 'max' } A::b->max;":                                               0,
+		"package A'b { use List::Util 'max' } A::b->other;":                                             1,
+		"use strict; package A'b { use List::Util 'max'; no warnings; sub max { [] } } A::b->max->{a};": 1, // its own sub is the later
+		"package A'b { use brings } A::b->meta;":                                                        0,
 	} {
 		a, err := Analyze("x.pl", []byte(src), cache, inc)
 		if err != nil {
@@ -204,6 +213,24 @@ func TestModuleThatFillsOthers(t *testing.T) {
 		}
 		if len(a.Diagnostics) != want {
 			t.Errorf("%s: %v, want %d", src, a.Diagnostics, want)
+		}
+	}
+}
+
+// TestMisspeltBesideModule: a module that has a sub in UNIVERSAL, or in another package, does not hide that a class of the
+// file has no such method.
+func TestMisspeltBesideModule(t *testing.T) {
+	if _, err := os.Stat(perlLib); err != nil {
+		t.Skip("no ", perlLib)
+	}
+	for _, module := range []string{"version", "Module::Metadata", "Module::CoreList", "Module::Load::Conditional", "IPC::Cmd", "Test::More", "IO::File"} {
+		src := "use strict; use warnings; use " + module + ";\npackage Foo { sub new { bless {} } sub size { 1 } }\nFoo->size; Foo->szie;"
+		a, err := Analyze("x.pl", []byte(src), cache, load.INC{Default: []string{perlLib, perlLib + "/x86_64-linux-thread-multi"}, Version: "5.042000"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != 1 || !strings.Contains(a.Diagnostics[0].Message, `"szie"`) {
+			t.Errorf("%s: %v, want that it has no szie", module, a.Diagnostics)
 		}
 	}
 }

@@ -357,9 +357,14 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	given := slices.Clone(loaded.Globs) // what a module gives a package of the file, or each
 	for _, d := range loaded.Defined {
-		given = append(given, d.Name)
+		name := d.Name
+		if short := bareName(name); strings.Contains(short, "'") { // the loader takes that for a sub of the module
+			name = short
+		}
+		given = append(given, name)
 	}
 	for _, name := range given {
+		name = colons(name)
 		if in := name[:max(0, strings.LastIndex(name, "::"))]; in == "UNIVERSAL" || l.packages[in] {
 			l.class(in)
 			l.Program.vars[l.codeIn(name)].imports = true
@@ -376,7 +381,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.keepsRounds()
 	for i := range l.ops { // what is called with the name of a class may give it subs, as a mock does
-		if op := &l.ops[i]; op.Kind == opCall && op.declares == nil && l.foreign(op) {
+		if op := &l.ops[i]; op.Kind == opCall && l.foreign(op) && (op.declares == nil || op.method && l.otherClass(op.Args[0])) { // `new` of a file handle says nothing of `Mock->new`
 			for _, a := range op.Args[btoi(op.method):] {
 				l.handsClass(a)
 			}
@@ -405,7 +410,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.wide = l.wide || l.anyClass
 	for _, v := range l.classes {
 		c := l.Program.vars[v].class
-		c.here = c.here && (l.entered[c.name] || c.name == "main")
+		c.here = c.here && (l.entered[c.name] || c.name == "main" || c.name == "UNIVERSAL") // perl has these without a word
 		l.wide = l.wide || c.asked && !c.here && c.isa == 0
 	}
 	for _, k := range l.keywords {
