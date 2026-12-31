@@ -652,6 +652,10 @@ The true ones, each with its reason:
 - `t/op/dbm.t:67`, `t/op/readline.t:280`, `t/op/tiehandle.t:274`: an undef given to `dbmopen`, `readline` and `print`. Where the
   word `tied` or `dbmopen` stands in the file, a handle may be tied, and what is done to it is a call of its class.
 
+One that an earlier state of `flow` had as an error, and `infer` never, is a note now: `$found = $found + 1` in `t/test.pl:1333`, of a
+`my $found;`. perl warns there. Further down in the loop stands `die "Could not find ..." unless $found;`, a call that ends the program
+behind a test of `$found`, and so it is taken for a guard: it comes after the line in each turn, and before that of the next one.
+
 **Seven notes on one path**, of an undef that the program shows. The rest of what the value may be is not known there, and by the
 rule of 13.5 nothing is said without `--warn-possible-undef`:
 
@@ -810,7 +814,8 @@ Asked of every place of 759 files of the library, all but the tables of `unicore
 Most of the 2,275 were the brackets of a condition, `if (defined $host)`, the name of a sub that a condition asks, as `blessed`, and
 what stands in the braces of `use constant { ... }`. They have their type again.
 
-945 are left. There is no answer in the place of these but that of `infer`, which was a guess:
+945 were left at 559e132d1, and 140 of those have it again: the name in `goto &f`, and the parts of a call without parentheses of a
+sub from a module that is not found, `release $ctx, $self->ok(1);`. For the other 805 there is no answer in the place of these but that of `infer`, which was a guess:
 
 | Places | Kind | Example |
 |---|---|---|
@@ -818,15 +823,12 @@ what stands in the braces of `use constant { ... }`. They have their type again.
 | | in a condition that is written so | `if (0) { ... $xml->serialize(2) }`, `CPAN/Shell.pm:1959` |
 | | behind a constant that is false | `warn "Flushed ..." if DEBUG;`, `CPAN/Locale.pm:151` |
 | | behind a variable that nothing gives a value that lets a run in | `$switch ? " $switch" : ""`, where `$switch` is only ever `""`, `CPAN/Distribution.pm:2007` |
-| 87 | the name in `goto &f`, which leaves the sub and gives nothing to it | `goto &Exporter::import;`, `List/Util.pm:39` |
-| 53 | a call without parentheses of a sub from a module that is not found. Perl reads it in one of two ways, by whether there is such a sub: `release($ctx, ...)` or `$ctx->release, ...` | `release $ctx, $self->ok(1);`, `Test/Builder.pm` |
 | 47 | the name of a glob that is worked out: a gap | `*{caller(1) . '::' . $_[1]}`, `FileCache.pm:137` |
 | 40 | `next` and `return` in the place of a value, the arm of `?:` that no run takes, and the parentheses of `foreach (@_)`, which are a gap | `$tag->{$n} \|\| next`, `Pod/Simple/HTML.pm:487` |
 
-`given` and what stands in it is not followed (README, "Not done yet"), so it has no hover, and no definition where it declares a
-variable. The library has none. In perl's own tree `simplehost.pl` of `Amiga-ARexx` loses 44 places by it, and `t/op/switch.t`
-2,061. 5.42.0 and 5.44.0 both run `given`, so this is a gap to
-close, and not an answer to accept.
+`given`, `when`, `default`, `break`, `continue` and `~~` are followed. Before that, `simplehost.pl` of `Amiga-ARexx` had lost 44 places
+and `t/op/switch.t` 2,061. The first has lost none now, and the second 53: the words `break` and `continue` themselves, as `next`.
+In `switch.t` three definitions are others, and are right now: after `given (my $x = ...) { ... }` a `$x` is the one from before it.
 
 ### 18.3 Two errors that the last changes brought
 

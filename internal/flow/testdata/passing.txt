@@ -1,5 +1,5 @@
-types 420 of 448
-widest 40 of 705
+types 438 of 466
+widest 40 of 765
 reports 33 of 37
 
 a write replaces what its own name held
@@ -422,6 +422,24 @@ a sub that coerces its parameter itself takes whatever is passed
 a call that may run the same match again undoes the test of a group
 the same match may run again by way of another sub
 a group that must take part is still a Str when the same match has run again
+a `when` that holds leaves the `given`, and one that does not goes on
+what follows a `default` is reached by `continue` only
+`$_` in a `given` is another name for what it is given
+a `given` is given an array or a hash by reference
+a `when` in a loop goes to its next turn
+a `when` leaves the loops in the `given` with it
+`next` and `last` leave the loop around a `given`
+`break` leaves the `given`
+a `when` with a test of its own proves what the test does
+a `when` with a value matches `$_` with it and proves nothing of the value
+a `given` gives the value of the arm that runs
+a match with a sub calls it with the value, and gives what it gives
+a match with a pattern sets the groups
+the last call in a `when` is asked for what the `given` is
+a `when` of a `given` that something follows is asked for what the sub is
+a match with a string or a number proves that there is a value
+a `when` that nothing is around dies once its block has run
+a `given` in a `do` that nobody has the value of is asked for what the sub is
 reports: undef on every path is certain
 reports: undef on one path is possible
 reports: an error found through a sub that calls itself is certain

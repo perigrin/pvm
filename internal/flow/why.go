@@ -5,6 +5,7 @@ package flow
 
 import (
 	"maps"
+	"math"
 	"slices"
 
 	"tamarou.com/pvm/internal/chart/tpm"
@@ -353,7 +354,8 @@ func (r *run) byCall(o Operand, of Members, at ...OpID) bool {
 
 // guarded is whether a call that is given a variable of o, or an `exists` where o is an element, stands before the operations
 // at, which read o, and may tell of it: a test asks what it gave, or it may end the program, and then not each run comes to them.
-// So may a call that ends the program and stands behind a test of the variable, and a test of what was made of it before.
+// So may a call that ends the program and stands behind a test of the variable, and a test of what a variable has kept of such
+// an answer, until that or what was asked of is written again. None does where a test of o itself lets the runs in that read it.
 func (r *run) guarded(o Operand, at []OpID) bool {
 	var each func(o Operand, does func(Operand))
 	each = func(o Operand, does func(Operand)) { // o, and all that it is made of
@@ -391,18 +393,80 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		}
 		return false
 	}
-	kept := map[varID]bool{} // those that have something made of a variable of o, as $ok has in `my $ok = defined $u;`
+	// let is the first of the tests of o itself that let in the runs which read it: nothing before that guards them.
+	let, itself := OpID(math.MaxInt32), r.cellOf(o)
+	letIn := func(id OpID) OpID {
+		b := r.ops[id].block
+		for ; itself != 0 && len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
+			for i := r.blocks[b].start; i < min(id, r.blocks[b].end); i++ {
+				if slices.ContainsFunc(r.ops[i].writes, func(v varID) bool { return held[v] }) {
+					return none
+				}
+			}
+			if t := r.blocks[b].preds[0].test; t != none && r.ops[t].Kind == opTest && r.cellOf(r.ops[t].Args[0]) == itself {
+				return t
+			}
+		}
+		return none
+	}
+	for _, id := range at {
+		let = min(let, letIn(id))
+	}
+	asks := func(a Operand) (is bool) { // whether a is made of what an operation finds out of a variable of o
+		each(a, func(x Operand) {
+			if x.kind == resultOf {
+				switch op := &r.ops[x.op]; op.Kind {
+				case opCall, opBuiltin, opOperator, opMade:
+					is = is || slices.ContainsFunc(op.Args, ofHeld)
+				}
+			}
+		})
+		return is
+	}
+	version := func(v varID, id OpID) OpID { // the operation that wrote what v has before id, where that is known
+		if q, ok := r.origin(v, r.ops[id].block, id); ok && q.about == afterFact {
+			return OpID(q.a)
+		}
+		return none
+	}
+	kept := map[varID][]OpID{}             // what wrote those that keep an answer, as $ok does in `my $ok = defined $u;`
+	keeps := func(v varID, id OpID) bool { // whether v has one before id that still holds of o
+		by := version(v, id)
+		return slices.ContainsFunc(kept[v], func(k OpID) bool {
+			if by != none && by != k {
+				return false
+			}
+			w := OpID(none)
+			if o.kind == variable {
+				w = version(o.v, at[0])
+			}
+			return w == none || w == version(o.v, k)
+		})
+	}
+	last := OpID(none) // what wrote o before let: a test in a loop that comes to it again asks about another value
+	if o.kind == variable && let != none {
+		last = version(o.v, let)
+	}
 	r.lay()
 	for _, b := range r.blocksOf[r.blocks[r.ops[at[0]].block].body] {
 		for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
 			r.walk()
 			op := &r.ops[id]
-			if len(op.writes) > 0 && !held[op.writes[0]] && slices.ContainsFunc(op.Args, ofHeld) {
-				kept[op.writes[0]] = true
+			if len(op.writes) > 0 && !held[op.writes[0]] && slices.ContainsFunc(op.Args, asks) {
+				kept[op.writes[0]] = append(kept[op.writes[0]], id)
+			} else if of := op.copies(); of != 0 { // which `version` sees through
+				kept[of] = append(kept[of], kept[op.Args[1].v]...)
+			}
+			if id <= let {
+				continue
+			} else if last != none && id > slices.Max(at) {
+				if some, _ := r.comesTo(id, b, []OpID{last}, true); some {
+					continue
+				}
 			}
 			tells := r.mayEnd(id) && (guard(id) || behind(b))
 			if op.Kind == opTest && !tells && r.reached(b) {
-				each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) || kept[varOf(x)] })
+				each(op.Args[0], func(x Operand) { tells = tells || x.kind == resultOf && guard(x.op) || keeps(varOf(x), id) })
 			}
 			if tells {
 				if some, all := r.comesTo(id, b, at, true); some && !all {

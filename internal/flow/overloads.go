@@ -311,6 +311,9 @@ func (r *run) loads(id OpID, op *Op) (out []perlsCall, plain, other bool, bare [
 			return nil, true, false, bare
 		}
 	case opCall:
+		if op.Name == "~~" { // the operator beside it says that
+			return nil, true, false, bare
+		}
 		if op.Index == 1 && !op.method || op.Index == 1 && len(op.Args) > 1 {
 			open("&{}", 0)
 		}

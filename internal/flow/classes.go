@@ -576,6 +576,24 @@ func (r *run) orElse(c varID, name string, calls, over bool, f found) found {
 	return f
 }
 
+// matchedBy is the code that `x ~~ y` calls: y, where that is a sub, or what may be a sub in it.
+func (r *run) matchedBy(op *Op, id OpID) (all []callee, gives Type, handle bool) {
+	y, x := r.arg(op, id, 0), r.arg(op, id, 1)
+	if y.none() || x.none() {
+		return nil, gives, false
+	}
+	const holds = ArrayRef | HashRef
+	inside := y.Members&ArrayRef != 0 && r.elements(y.to, '@', anyKey).Members&(holds|CodeRef) != 0
+	code := y.keep(CodeRef)
+	if inside || !code.none() && x.Members&holds != 0 { // it is given the elements of x
+		all = append(all, callee{code: value{Members: CodeRef}})
+	}
+	if !code.none() && x.Members&^holds != 0 {
+		all = append(all, callee{code: code})
+	}
+	return all, op.Type, false
+}
+
 // callees is the code that op, the opCall id, may call, and what perl gives itself where that is a method of its own.
 // handle is whether it may be one of a handle.
 func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
@@ -586,6 +604,8 @@ func (r *run) callees(id OpID, op *Op) (all []callee, gives Type, handle bool) {
 	switch {
 	case op.code != 0:
 		return []callee{{code: value{Members: CodeRef, to: r.vars[op.code].self}}}, gives, false
+	case op.Name == "~~":
+		return r.matchedBy(op, id)
 	case !op.method && op.Index == 1:
 		if code := r.arg(op, id, 0); !code.none() {
 			all = []callee{{code: code}}
