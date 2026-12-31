@@ -749,6 +749,9 @@ func (r *run) qualified(op *Op, in, name string, on value, add func(found, value
 		if over = true; up != "" {
 			c = r.classNamed(up)
 		}
+		if x := r.vars[c].class; r.strangers && c != 0 && x.isa == 0 && !x.told { // else the call would always die: another file gives the class its parent
+			add(found{other: true}, on)
+		}
 	default:
 		c = r.classNamed(in)
 	}

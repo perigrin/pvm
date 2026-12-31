@@ -266,8 +266,8 @@ func (l *lowerer) settleSubs() {
 			continue
 		}
 		short := name[strings.LastIndex(name, ":")+1:]
-		x.unknown = x.unknown || l.globs || len(x.codes) == 0 && (l.exports || !given) || l.said[short] > count[short]
-		if a, ok := l.globals[name[:len(name)-len(short)]+"AUTOLOAD"]; ok && len(x.codes) == 0 && !l.exports && !l.globs && l.said[short] == 0 && v != a {
+		x.unknown = x.unknown || l.globs || len(x.codes) == 0 && (l.brings || !given) || l.said[short] > count[short]
+		if a, ok := l.globals[name[:len(name)-len(short)]+"AUTOLOAD"]; ok && len(x.codes) == 0 && !x.imports && !l.brings && !l.globs && l.said[short] == 0 && v != a {
 			l.nicknames[v] = append(l.nicknames[v], a) // that is called until a glob gives it one
 			x.unknown = false
 		}

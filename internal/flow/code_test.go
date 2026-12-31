@@ -209,9 +209,9 @@ func (c *checkout) against(path string) (narrow []string, n counts, why string) 
 	}
 	out := filepath.Join(c.dir, "probes.txt")
 	_ = os.Remove(out)
-	last := ""
+	var last []string // what each test says that did nothing
 	for _, file := range runs {
-		last = c.run(file, out)
+		last = append(last, strings.TrimSpace(says.FindString(c.run(file, out))))
 	}
 	said, _ := os.ReadFile(out)
 	narrow, _ = leftOut(t, a, string(src), ask, string(said))
@@ -228,7 +228,10 @@ func (c *checkout) against(path string) (narrow []string, n counts, why string) 
 	if len(runs) == 0 {
 		return narrow, n, "it has no tests"
 	}
-	first := strings.TrimSpace(says.FindString(last))
+	if last = slices.Compact(last); name != "" && (len(last) > 1 || !tellsWhy.MatchString(last[0])) {
+		return narrow, n, "none of the tests that are run reaches a probe"
+	}
+	first := last[0]
 	return narrow, n, "no probe was reached: " + strings.ReplaceAll(first[:min(len(first), 120)], c.top, "")
 }
 
@@ -371,6 +374,9 @@ func (c *checkout) enter(root string) {
 
 // says finds why a test did nothing: that it is skipped, or else the first line that is not of what it passed.
 var says = regexp.MustCompile(`(?m)^1\.\.0.*|^(?:[^\do\n].*|o[^k].*)`)
+
+// tellsWhy is what all tests of a module say where that is why none of them comes to it.
+var tellsWhy = regexp.MustCompile(`^1\.\.0|^Can't locate `)
 
 var refused = regexp.MustCompile(`(?:Global symbol|syntax error|Can't redeclare|not allowed|Field \S+ is not accessible|is not imported).*? at \S+ line (\d+)`)
 

@@ -102,10 +102,12 @@ type lowerer struct {
 	destroys    bool             // whether the file may have a sub that perl calls as an object goes
 	entered     map[string]bool  // of these, those whose code is met, and not only their names in a string
 	wideIn      map[string]bool  // and those that code which is not read may put subs in
+	importsOf   [][2]string      // each package that imports from another of the file, with that
 	subIn       string           // the full name of the sub around, or ""
 	callsIn     []packageCall    // of functions by their names
 	globals     map[string]varID // the package variables and the subs, by sigil and full name
 	exports     bool             // a module may have put variables here
+	brings      bool             // or subs, which one whose name says it is a pragma may do too
 	globbed     map[string]bool  // the names of the globs that are used as values
 	globs       bool             // something is assigned to a glob, so a name may be another's
 	starred     bool             // `*x = \$y` makes x a glob that $y has, if it has one
@@ -234,9 +236,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.unnamed = l.unnamed || follows(uses, usesIf)
 	nos := l.index.after("no")
 	l.exports = follows(uses, aModule)
+	l.brings = l.exports || slices.ContainsFunc(loaded.Unread, bringsSubs)
 	l.open = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t") || len(unread) > 0 || other
 	l.required = !strings.HasSuffix(file, ".pl") && !strings.HasSuffix(file, ".t")
-	l.strangers = l.required || len(unread) > 0 || l.exports
+	l.strangers = l.required || len(unread) > 0 || l.brings
 	l.followsTies = l.followsTies && !l.strangers
 	l.gotos = has("goto")
 	l.evalled = follows(uses, evalsPatterns)
@@ -276,6 +279,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			}
 		}
 		slices.Sort(at)
+		l.early.brings = names.brought
 		l.early.see(root, src, at, false, false)
 		l.unnamed = l.unnamed || l.early.anyone || l.reimports || has("use_ok") || callsAny.Match(src) || named("import") || named("export") || named("export_to_level") || codeNamed.Match(src) ||
 			slices.ContainsFunc(l.index.after("can"), func(at int) bool {
@@ -345,6 +349,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
 	l.anyClass = l.globs || l.overloads && (overloadsLater.Match(src) || follows(nos, noOverload))
 	l.distrust(untrusted)
+	for _, d := range l.loaded.Decls {
+		if d.Package != "" {
+			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
+		}
+	}
 	l.settleSubs()
 	l.settleOverloads()
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
@@ -361,6 +370,23 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			}
 		}
 	}
+	for _, u := range loaded.Unread { // a package of the file that is not found as a module has its import here
+		if bringsSubs(u) && (!l.packages[u.Module] || slices.Contains(loaded.Loaded, u.Module)) {
+			for _, name := range []string{u.Package, u.Around} {
+				if l.packages[name] {
+					l.wideIn[name] = true
+				}
+			}
+		}
+	}
+	for more := true; more; { // the import of one of these may be from outside, as Moose::Exporter makes it
+		more = false
+		for _, x := range l.importsOf {
+			if l.wideIn[x[1]] && !l.wideIn[x[0]] && len(l.Program.vars[l.codeIn(x[1]+"::import")].codes) == 0 {
+				l.wideIn[x[0]], more = true, true
+			}
+		}
+	}
 	for name := range l.wideIn {
 		l.class(name).wide, l.wide = true, true
 	}
@@ -369,11 +395,6 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		c := l.Program.vars[v].class
 		c.here = c.here && (l.entered[c.name] || c.name == "main")
 		l.wide = l.wide || c.asked && !c.here && c.isa == 0
-	}
-	for _, d := range l.loaded.Decls {
-		if d.Package != "" {
-			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
-		}
 	}
 	for _, k := range l.keywords {
 		for _, f := range k.fields { // a `new` that dies may leave a DESTROY what is not set yet
@@ -387,6 +408,10 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.finish()
 	return l.Program, l.asked
 }
+
+// bringsSubs is whether u is a module that may bring subs which the loader cannot name, whatever kind of module it is. A BEGIN
+// block of the file that the loader does not follow is not one: it is lowered here.
+func bringsSubs(u load.Unread) bool { return !u.Hints && u.Module != "BEGIN" }
 
 // holdsForAll is whether a `use` that asks matches holds for all of src: it comes before any block and anything that looks into
 // a reference.
@@ -438,9 +463,11 @@ var (
 	// codeNamed is a reference to a sub by a name that may be worked out, and runsText what runs a text.
 	codeNamed = regexp.MustCompile(`\\\s*&\s*[{$]`)
 	runsText  = map[string]bool{"eval": true, "evalbytes": true, "CORE::eval": true, "CORE::evalbytes": true}
-	// anEval is an eval of a block, and imports what a text has that brings a sub or loads a file, which `require 5.006` does not.
+	// anEval is an eval of a block, imports what a text has that brings a sub or loads a file, which `require 5.006` does not, and
+	// pragmas what may, as the loader says.
 	anEval       = regexp.MustCompile(`^eval(?:\s|#.*\n)*\{`)
-	imports      = regexp.MustCompile(`\b(?:use|require\b\s*(?:$|[^\s\dv]|v\D|v?[\d._]+(?:\s+[^\s;}]|[^\s;}\d._]))|do\b\s*[^\s{]|import|export|eval)`)
+	pragmas      = regexp.MustCompile(`\b(?:use|no)\b`)
+	imports      = regexp.MustCompile(`\b(?:require\b\s*(?:$|[^\s\dv]|v(?:\D|$)|v?[\d._]+(?:\s+[^\s;}]|[^\s;}\d._]))|do\b\s*[^\s{]|import|export|eval)`)
 	globAssigned = regexp.MustCompile(`^\*\s*(?:\{[^}]|[\w:$]+[\s)]*=[^=~])`)
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
@@ -540,6 +567,8 @@ func globsIn(src []byte) (out []int) {
 type globs struct {
 	named  []string
 	anyone bool
+	// brings is the subs that the modules which a text loads bring or write into globs, and whether they may bring others.
+	brings func(text string) ([]string, bool)
 }
 
 // see adds the globs of src that start at the places at, each a `*` or an `eval`, which are in n. early is whether n
@@ -604,11 +633,15 @@ func (g *globs) has(name string) bool {
 	return g.anyone || slices.Contains(g.named, name[strings.LastIndex(name, ":")+1:])
 }
 
-// text adds the globs of a text that an eval runs, of which s is the operand. One that is not known, or that has a `use`,
-// may write any.
+// text adds the globs of a text that an eval runs, of which s is the operand. One that is not known, or that loads
+// something, may write any.
 func (g *globs) text(s string) {
 	code, ok := constantString(strings.TrimSuffix(strings.TrimPrefix(skipSpace(strings.TrimSpace(s)), "("), ")"))
 	g.anyone = g.anyone || !ok || imports.MatchString(code)
+	if !g.anyone && pragmas.MatchString(code) {
+		names, anyone := g.brings(code)
+		g.named, g.anyone = append(g.named, names...), anyone
+	}
 	for _, i := range globsIn([]byte(code)) {
 		g.add([]byte(code[i:]))
 	}
@@ -852,7 +885,7 @@ var (
 	codeIn    = regexp.MustCompile(`[@$]\{|\((?:\?\??|\*)\{`)
 	// requiresOnly is a text that loads one module. With a variable in it, it may have any code.
 	requiresOnly = regexp.MustCompile(`^\s*require\s+[\w:]+\s*(?:;\s*(?:1\s*;?\s*)?)?$`)
-	putsSubs     = regexp.MustCompile(`\*|ee|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
+	putsSubs     = regexp.MustCompile(`\*|ee|ISA\b|\b(?:sub|use|no|require|do|eval|package|import|BEGIN|method|class|field)\b`)
 	evals        = regexp.MustCompile(`\beval\b\s*[^\s{]|/\w*ee`)
 	globWrite    = regexp.MustCompile(`\*\s*[\w:]+\s*=[^=]`)
 	aName        = regexp.MustCompile(`^[&*$@%]?\w+(?:::\w+)*$`)
@@ -1389,8 +1422,10 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.fixedSub(n)
 	case "bare_statement_utilize":
 		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
-		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (l.unread[module] || !l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
+		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (!l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
 			l.wideIn[l.pkg] = true
+		} else if l.packages[module] {
+			l.importsOf = append(l.importsOf, [2]string{l.pkg, module})
 		}
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)

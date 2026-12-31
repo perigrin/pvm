@@ -60,7 +60,8 @@ type compiler struct {
 
 	named    map[node]naming // what each name means, and declares what a declaration declares
 	declares map[node]Symbol
-	never    map[node]bool // the calls that never come back
+	brought  func(text string) ([]string, bool) // as globs.brings
+	never    map[node]bool                      // the calls that never come back
 
 	diagnostics, strictly, names []source.Diagnostic
 }
