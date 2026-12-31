@@ -291,8 +291,11 @@ Known false errors, each at a line that no run comes to, where nothing tells `fl
   `exit` in its place is seen;
 - in a loop over a list that is empty, `my @k = grep { $_ eq 'b' } keys %h; for (@k) { ... }`, and behind a value that is 0 or `''`
   each time: `my $debug = 0; if ($debug) { ... }`. Behind a constant, `if (0)` or `use constant`, nothing is said;
-- behind another key of an object or a reference that the sub was given, where an earlier call of the sub handed it on after the
-  test: `sub f { my $self = shift; my $u; $self->{ok} = defined $u; if ($self->{ready}) { "$u" } $self->sync }`;
+- behind another key of an object or a reference that the sub was given or took itself, where an earlier call of the sub handed it
+  on after the test: `sub f { my $self = shift; my $u; $self->{ok} = defined $u; if ($self->{ready}) { "$u" } $self->sync }`, or
+  with `my $s = \%st;` for the first and `sync($s)` for the last;
+- in a file that runs itself again by `do`, behind an `our` variable that a sub hands on after the test:
+  `our ($ok, $ready, $n); my $u; $ok = defined $u; if ($ready) { "$u" } sync(); do "./x.pl" if $n++ < 3; sub sync { $ready = $ok }`;
 - behind an answer that is found in another sub, `sub chk { $ok = defined $u } chk(); if ($ok) { "$u" }`, or in the block of a
   `grep`, `if (grep { $h{$_} } qw(ok))` and `push @e, map { 'no u' } grep { !defined } $u; exit if @e`;
 - after an `exit` or a `die` that the file puts a sub of its own in the place of, where that sub ends the program: `$z + 1` after
