@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"tamarou.com/pvm/internal/chart/load"
 	"tamarou.com/pvm/internal/source"
@@ -466,6 +467,13 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my ($u, %e); $e{u}++ if !defined $u; if (keys %e) { exit } print $u . "1";`,
 		`my $u; my $e = []; push @$e, 1 if !defined $u; if (@$e) { exit } print $u . "1";`,
 		`my $u; my $s = { err => [] }; push @{ $s->{err} }, 1 if !defined $u; if (@{ $s->{err} }) { exit } print $u . "1";`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; my $k = 'ok'; if ($s->{$k}) { print $u . "1" }`,
+		`my $u; my $s = {}; my $k = 'ok'; $s->{$k} = defined $u; if ($s->{ok}) { print $u . "1" }`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; $s->{also} = $s->{ok}; if ($s->{also}) { print $u . "1" }`,
+		`my $u; my %h; $h{ok} = defined $u; my %g = %h; if ($g{ok}) { print $u . "1" }`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; my $c = $s; if ($c->{ok}) { print $u . "1" }`,
+		`my $u; my $s = bless {}; sub fine { $_[0]{ok} } $s->{ok} = defined $u; if ($s->fine) { print $u . "1" }`,
+		`my ($u, @l); $l[1] = defined $u; shift @l; if ($l[0]) { print $u . "1" }`,
 		`my $u; my $s = { of => {} }; $s->{of}{set} = defined $u; if ($s->{of}{set}) { print $u . "1" }`,
 		`my ($u, $err); $err++ unless defined $u; exit if $err; print $u . "1";`,
 		`my $u; for my $n (0, 1) { if (!$u) { print $u . "1" if $n } last unless has($u) } sub has { defined $_[0] }`,
@@ -487,6 +495,10 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $u; if ($0) { $u->foo }`,
 		`my $u; sub has { defined $_[0] } my $ok = has($u); $ok = 1; if ($ok) { $u->foo }`,
 		`my $u = 1; sub has { defined $_[0] } my $ok = has($u); $u = undef; if ($ok) { $u->foo }`,
+		`my $u; my $s = {}; $s->{ok} = defined $u; if ($s->{debug}) { 1 } else { $u->foo }`,
+		`my ($u, %h); $h{ok} = defined $u; $h{debug} = 1; if ($h{debug}) { $u->foo }`,
+		`my $u; my $s = { a => {} }; $s->{a}{ok} = defined $u; $s->{debug} = 1; if ($s->{debug}) { $u->foo }`,
+		`my ($u, $k) = (undef, 'x'); my $s = {}; $s->{ok} = defined $u; $s->{$k} = 1; $s->{debug} = 1; if ($s->{debug}) { $u->foo }`,
 		`my ($u, @l); push @l, 1; if (@l) { $u->foo }`,
 		`my ($u, %h); $h{a} = 1; if ($h{a}) { $u->foo }`,
 		`my $u; my $s = {}; $s->{a} = 1; if ($s->{a}) { $u->foo }`,
@@ -548,5 +560,31 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 				t.Errorf("%s: %v\n%s\t%s", perl, err, src, said.String())
 			}
 		}
+	}
+}
+
+// TestAnswersCopied has what keeps an answer copied to and fro, which must not take more work each time.
+func TestAnswersCopied(t *testing.T) {
+	for name, src := range map[string]string{
+		"a pair":       `my $was; my $ok = defined $u; ` + strings.Repeat("$was = $ok; print 1; $ok = $was;\n", 1000) + `print $u . "x" if $ok;`,
+		"a swap":       `my ($x, $y); my $ok = defined $u; ` + strings.Repeat("$x = $ok; $ok = $y; $y = $x; $ok = $x;\n", 1000) + `print $u . "x" if $ok;`,
+		"many answers": `my ($x, $y); my $ok; ` + strings.Repeat("$ok = 1 unless defined $u; $x = $ok; $y = $x;\n", 1000) + `print $u . "x" if $y;`,
+		"many keys":    `my $s = {}; ` + strings.Repeat("$s->{a} = defined $u; $s->{b} = $s->{a}; if ($s->{b}) { print 1 }\n", 200) + `print $u . "x" if $s->{b};`,
+		"deep choices": `my $ok = ` + strings.Repeat("(defined $u || ", 60) + "0" + strings.Repeat(")", 60) + `; print $u . "x" if $ok;`,
+		"deep operand": `my $ok = defined $u; print(` + strings.Repeat("(", 60) + `$u . "x"` + strings.Repeat(` . "a") . ($ok // "b")`, 60) + `) if $ok;`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			a, err := Options{}.Analyze("t.pl", []byte("my $u; "+src), cache, load.INC{})
+			if err != nil || a.GaveUp() {
+				t.Fatal(err, a.GaveUp())
+			}
+			if took := time.Since(start); took > 20*time.Second {
+				t.Errorf("took %v", took)
+			}
+			if len(a.Diagnostics) == 0 { // or nobody asked what guards it
+				t.Error("no report")
+			}
+		})
 	}
 }
