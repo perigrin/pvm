@@ -287,7 +287,10 @@ Known false errors, each at a line that no run comes to, where nothing tells `fl
 - after a call of a sub of the file that may call `POSIX::_exit`, as `sub leave { POSIX::_exit($_[0]) if $_[0] }` does. An
   `exit` in its place is seen;
 - in a loop over a list that is empty, `my @k = grep { $_ eq 'b' } keys %h; for (@k) { ... }`, and behind a value that is 0 or `''`
-  each time: `my $debug = 0; if ($debug) { ... }`. Behind a constant, `if (0)` or `use constant`, nothing is said.
+  each time: `my $debug = 0; if ($debug) { ... }`. Behind a constant, `if (0)` or `use constant`, nothing is said;
+- after an `exit` or a `die` that the file puts a sub of its own in the place of, where that sub ends the program: `$z + 1` after
+  `BEGIN { *CORE::GLOBAL::exit = sub { CORE::exit(0) } } sub ck { &{"x"} if 0; exit 0 } my $z; ck();`, or after the `die` in
+  `BEGIN { *CORE::GLOBAL::die = sub { CORE::die(@_) } } my $z; eval { die "x"; my $q = $z + 1; };`.
 
 Known false ones, all notes: half of the notes on an undef on one path, where another test of the program rules that path out
 (`docs/assessments/flow-switch/differences.md`, 17.2), and `sub g { my ($u) = @_; f(@$u) or die "@$u" }`, where the call has
@@ -414,6 +417,25 @@ psc cannot read five files of `cpan/Test-Simple/t`, which call subs without pare
 runs: `modules/Compare/Custom.t`, `modules/Compare/Delta.t`, `modules/Tools/Compare.t`, `modules/Tools/Subtest.t` and
 `regression/10-set_and_dne.t`.
 
+The last run of all of core, 3,966 files of perl's source as of July 2026, was made on commit a13b1b0e7:
+
+| | perl 5.42.0 | perl 5.44.0 |
+|---|---|---|
+| answers that are not Scalar | 42,891 | 43,122 |
+| answers in all | 261,354 | 265,254 |
+| questions | 436,178 | 439,662 |
+| of which perl refuses | 73,855 | 74,540 |
+| tests cut off after 30 seconds | 6 | 10 |
+| files whose every answer is Scalar | 799 | 801 |
+| files with no answer | 643 | 637 |
+
+Any value fits Scalar, so only the first line proves something. On both perls no value was outside its type but for that of
+`Test2::API::Breakage`, which "Not done yet" names. `testdata/silent-5.42.0.txt` and `testdata/silent-5.44.0.txt` name each file with
+no answer, and why: 277 have nothing to ask for, some 100 are modules that none of the up to 12 tests that are run loads,
+67 need `XS::APItest`, which is not installed, and 18 psc does not read. perl 5.42.0 itself crashes on `t/class/inherit.t`,
+`t/class/threads.t` and `t/perf/opcount.t`, and with the probes on `t/class/destruct.t` and `t/class/utf8.t`: 5.44.0 has the
+answers there.
+
 `TestLessCertainIsNotNarrower` needs no perl: it changes a program so that it may do one thing more, and no type may
 get narrower by that. It finds rules that are not monotone. Only where the change has a sub called that nothing called
 before, which is given anything then, may the types be narrower.
@@ -457,8 +479,10 @@ These are lowered, and have a wide type:
 - in a file with a `BEGIN` block, a sub may stand in the place of any builtin that gives way to one, and of any constant
   sub, if the file writes a glob by a name that is worked out (`*$n = ...`, `\*{"main::$n"}`); of the builtins too
   if it calls a method by such a name (`M->$m`), asks `can` for one, takes a sub by one (`\&{"M::$n"}`), or names an `import`
-  or an `export`; and if it evaluates a text that is not known, or that has a `use`. A glob with its name in the text
-  (`*main::time`, `*{"main::time"}`) opens that one name. A glob or a text in the main part of the file, outside each sub,
+  or an `export`; and if it evaluates a text that is not known, or that has a `use`, a `require` or a `do` of a file.
+  Of a text that does no more than `require` one module, the loader could say what that module writes, as it does for a
+  `require` that is no text: that would make most of 141 operations of perl's library narrower again. A glob
+  with its name in the text (`*main::time`, `*{"main::time"}`) opens that one name. A glob or a text in the main part of the file, outside each sub,
   block such as `BEGIN`, field, format and `use`, is not counted: it runs when perl has compiled the file, and has chosen
   each builtin in it. Which sub `BEGIN` calls, and how, is not asked: there are too many
   ways to come to code. A glob that is only read (`${*$fh}{x}`, `*$fh{IO}`) is none of these. After a glob by a worked-out
@@ -544,6 +568,10 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   worked out (`*{"CORE::GLOBAL::$_"} = sub { 1 } for qw(exit die);`). So what follows an `exit` that comes back is taken as
   not reached. The loader would have to read such a file, and to say of a module that it writes a glob whose name begins
   with `CORE::GLOBAL::`. A module that writes the name out is seen;
+- nor is a module seen to do so that a constant asks for, which is common:
+  `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
+  loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), or in a `BEGIN` block by the code of a
+  pattern (`(?{ require NoExit })`) or of a substitution with `ee`;
 - the same holds where code that runs as the file is compiled, in the file but in no `BEGIN` block, puts a sub in the
   place of a builtin by a name that is worked out: in the arguments of a `use`, as in `use constant Q => do { R->$m; 1 }`; in the
   `import` of a package of the same file, as in `use lib do { $INC{'Own.pm'} = 1; () }; use Own;`; or in a
