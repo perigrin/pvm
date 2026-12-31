@@ -236,7 +236,7 @@ func TestMisspeltBesideModule(t *testing.T) {
 }
 
 // TestModuleThatBringsMethods: one that is read, and whose import gives its caller a sub, whatever its name starts with and
-// however it is loaded. There is no fault to report.
+// however it is loaded. There is no fault to report, but for a method that another class of the file has not.
 func TestModuleThatBringsMethods(t *testing.T) {
 	inc := load.INC{Include: []string{"testdata"}}
 	for _, src := range []string{
@@ -257,11 +257,15 @@ func TestModuleThatBringsMethods(t *testing.T) {
 		"use brings; sub AUTOLOAD { 1 } my $x = meta(); my $y = 1;",
 		"use brings (); package Foo::DB { sub connect { my $d = shift->SUPER::connect or return; $d } } brings->parent(qw(Foo DB)); my $x = Foo::DB->connect; my $y = 1;",
 	} {
-		a, err := Analyze("x.pl", []byte(src), cache, inc, Question{Byte: len(src), Expr: "$x"}, Question{Byte: len(src), Expr: "$y"})
+		a, err := Analyze("x.pl", []byte(src+" package Beside { sub b { 1 } } Beside->c;"), cache, inc, Question{Byte: len(src), Expr: "$x"}, Question{Byte: len(src), Expr: "$y"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if x, y := a.Type(0), a.Type(1); x.String() != "Scalar" && !strings.Contains(x.String(), "Ref") || y.String() != "Int" || len(a.Diagnostics) > 0 {
+		faults := 1
+		if strings.Contains(src, "eval '") { // which may give any class anything
+			faults = 0
+		}
+		if x, y := a.Type(0), a.Type(1); x.String() != "Scalar" && !strings.Contains(x.String(), "Ref") || y.String() != "Int" || len(a.Diagnostics) != faults {
 			t.Errorf("%s\n$x is %v, $y is %v, and it reports %v", src, x, y, a.Diagnostics)
 		}
 	}
