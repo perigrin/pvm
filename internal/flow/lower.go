@@ -370,13 +370,13 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
 	l.unseen = l.unseen || l.strangers || l.globs || len(untrusted) > 0 // that text may have classes
 	for _, c := range l.callsIn {                                       // a module's function that is called for nothing but what it does, by the package itself, may give it subs
-		if op := &l.ops[c.op]; l.foreign(op) && (op.declares == nil && !op.method || op.Context == VoidContext && c.itself) {
+		if op := &l.ops[c.op]; l.foreign(op) && (op.declares == nil && !op.method || op.fills || op.Context == VoidContext && c.itself) {
 			l.wideIn[c.pkg] = true
 		}
 	}
 	l.keepsRounds()
 	for i := range l.ops { // what is called with the name of a class may give it subs, as a mock does
-		if op := &l.ops[i]; op.Kind == opCall && op.declares == nil && l.foreign(op) {
+		if op := &l.ops[i]; op.Kind == opCall && (op.declares == nil || op.fills) && l.foreign(op) {
 			for _, a := range op.Args[btoi(op.method):] {
 				l.handsClass(a)
 			}
@@ -1455,10 +1455,18 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.fixedSub(n)
 	case "bare_statement_utilize":
 		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
-		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (!l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
+		module := l.text(k[2])
+		if aModule.MatchString(" "+module) && !l.packages[module] && (!l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
 			l.wideIn[l.pkg] = true
 		} else if l.packages[module] {
 			l.importsOf = append(l.importsOf, [2]string{l.pkg, module})
+		}
+		if len(l.facts(module).Fills) > 0 { // and its import may do the same, as in `use Class::Struct Foo => [...]`
+			for _, t := range leaves(k[len(k)-2]) {
+				if name := strings.Trim(l.text(t), `'"`); l.packages[name] {
+					l.wideIn[name] = true
+				}
+			}
 		}
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)

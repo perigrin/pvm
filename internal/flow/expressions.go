@@ -946,7 +946,7 @@ func (l *lowerer) ampersand(n, of node, args []Operand, ctx Context) Operand {
 	op := &l.ops[y.op]
 	op.shaped, op.asCode = true, !jump // it passes the prototype by
 	if at := followedName.FindString(strings.TrimPrefix(l.text(of), "&")); code != 0 && at != "" && !jump && !l.quiet {
-		op.Name, op.declares, op.mayExit = at, l.declares(at, ctx), l.mayExit(at)
+		op.Name, op.declares, op.mayExit, op.fills = at, l.declares(at, ctx), l.mayExit(at), l.fillsPackage(at)
 	}
 	return y
 }
@@ -1579,6 +1579,11 @@ func (l *lowerer) guard(name string) string {
 // mayExit is whether a module that sub name may come from says that a call of it may end the program.
 func (l *lowerer) mayExit(name string) bool {
 	return slices.ContainsFunc(l.from(name), func(f *load.Facts) bool { return f.MayExit[name[strings.LastIndex(name, ":")+1:]] })
+}
+
+// fillsPackage is whether a module that sub name may come from says that a call of it may give subs to a package.
+func (l *lowerer) fillsPackage(name string) bool {
+	return slices.ContainsFunc(l.from(name), func(f *load.Facts) bool { return f.Fills[bareName(name)] })
 }
 
 // leavesArgs is whether each module that sub name may come from says that it writes none of its arguments.
@@ -2655,7 +2660,8 @@ func (l *lowerer) callBy(n node, name string, block []Operand, args []node, ctx 
 		op := &l.ops[x.op]
 		op.copied = copies
 		op.Name = name
-		op.declares, op.mayExit, op.plain = l.declares(name, ctx), l.mayExit(name), len(args) == 1 && len(block) == 0 && l.single(args[0])
+		op.mayExit, op.fills = l.mayExit(name), l.fillsPackage(name)
+		op.declares, op.plain = l.declares(name, ctx), len(args) == 1 && len(block) == 0 && l.single(args[0])
 	}
 	return x
 }
