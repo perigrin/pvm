@@ -488,6 +488,7 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my ($u, %h); $h{ok} = defined $u; my $r = \$h{ready}; $$r = $h{ok}; if ($h{ready}) { print $u . "1" }`,
 		`my ($u, %h); my $r = \$h{ready}; $$r = defined $u; if ($h{ready}) { print $u . "1" }`,
 		`my ($u, %h); $h{ok} = defined $u; for my $x ($h{ready}) { $x = $h{ok} } if ($h{ready}) { print $u . "1" }`,
+		`my ($u, %st); sub sync { my $h = shift; $h->{ready} = $h->{ok} } for (1, 2) { $st{ok} = defined $u; if ($st{ready}) { print $u . "1" } sync(\%st) }`,
 		`my $u; my $s = {}; sub set { $_[0]{ok} = $_[1] } set($s, defined $u); if ($s->{ok}) { print $u . "1" }`,
 		`my ($u, $err); $err++ unless defined $u; exit if $err; print $u . "1";`,
 		`my $u; for my $n (0, 1) { if (!$u) { print $u . "1" if $n } last unless has($u) } sub has { defined $_[0] }`,
@@ -514,6 +515,9 @@ func TestErrorsThatPerlReaches(t *testing.T) {
 		`my $u; my $s = { a => {} }; $s->{a}{ok} = defined $u; $s->{debug} = 1; if ($s->{debug}) { $u->foo }`,
 		`my ($u, $k) = (undef, 'x'); my $s = {}; $s->{ok} = defined $u; $s->{$k} = 1; $s->{debug} = 1; if ($s->{debug}) { $u->foo }`,
 		`my $u; my $s = {}; $s->{debug} = 1; $s->{c} = 1 if defined $u; if ($s->{debug}) { $u->foo }`,
+		`my $u; my $s = bless { debug => 1 }; sub g { 1 } $s->{ok} = defined $u; if ($s->{debug}) { $u->foo } $s->g`,
+		`my $u; my $s = { debug => 1 }; $s->{ok} = defined $u; if ($s->{debug}) { $u->foo } my $c = $s; my $r = \$s->{debug}`,
+		`my ($u, %h) = (undef, debug => 1); $h{ok} = defined $u; if ($h{debug}) { $u->foo } for my $x ($h{debug}) { $x = 2 }`,
 		`my $u; my ($s) = ({ debug => 1 }); $s->{ok} = defined $u; if ($s->{debug}) { $u->foo }`,
 		`my ($u, @l); push @l, 1; if (@l) { $u->foo }`,
 		`my ($u, %h); $h{a} = 1; if ($h{a}) { $u->foo }`,
@@ -600,6 +604,40 @@ func TestAnswersCopied(t *testing.T) {
 			}
 			if len(a.Diagnostics) == 0 { // or nobody asked what guards it
 				t.Error("no report")
+			}
+		})
+	}
+}
+
+// TestGuardsGrow has files with many reads that may be guarded. Of one twice as long each read has twice as much to look at, so
+// that the work is four times as much, and not eight.
+func TestGuardsGrow(t *testing.T) {
+	lines := func(n int, line func(i int) string) string {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(line(i))
+		}
+		return b.String()
+	}
+	for name, src := range map[string]func(n int) string{
+		"copies in reverse": func(n int) string {
+			return `my $u; ` + lines(n+1, func(i int) string { return fmt.Sprintf("my $a%d;\n", i) }) + "for (1 .. 9) {\n" +
+				lines(n, func(i int) string { return fmt.Sprintf("$a%d = $a%d; print $u . 'x' if $a%d;\n", i, i+1, i) }) + fmt.Sprintf("$a%d = defined $u }", n)
+		},
+		"elements that are there": func(n int) string {
+			return "my %h;\n" + lines(n, func(i int) string { return fmt.Sprintf("if (exists $h{k%d}) { my $z = $h{k%[1]d} + 1 }\n", i) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := func(n int) int {
+				a, err := Options{}.Analyze("t.pl", []byte(src(n)), cache, load.INC{})
+				if err != nil || a.GaveUp() {
+					t.Fatal(err, a.GaveUp())
+				}
+				return a.run.walked
+			}
+			if once, twice := work(100), work(200); once == 0 || twice > 5*once {
+				t.Errorf("%d pieces of work for 100 lines, and %d for 200", once, twice)
 			}
 		})
 	}

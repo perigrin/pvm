@@ -267,8 +267,8 @@ So it is with a call that is handed the variable and may tell of it, `if (has($u
 `my $ok = has($u); if ($ok) { $u->foo }` or `$ok = 1 if defined $u`, until `$ok` or `$u` is written again. So does an array, a hash
 or a reference that one is put into, `push @err, 'no u' unless defined $u; exit if @err`, whatever is asked of it. Only where both
 have a constant key of a hash it has to be the same: `$s->{ok} = defined $u` guards nothing behind `if ($s->{debug})`. That holds
-while nobody else can write there: where the variable is handed to a call, copied, or lent to a reference or a loop, or two subs write
-to it (`exposed`), an answer under one key guards behind any. What an
+while nobody else can have written there: where a run may come to the test after the variable was handed to a call, copied, or lent to
+a reference or a loop, or where two subs write to it (`exposed`), an answer under one key guards behind any. What an
 answer says is not followed, so that a true error is a note where it says that `$u` is undef,
 `my $err = defined $u ? 0 : 1; if ($err) { "bad $u" }`. Nothing before a test of the variable itself guards a read that this test
 lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain there. What stands between the two does, and so does
