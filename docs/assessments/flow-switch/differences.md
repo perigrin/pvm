@@ -3,7 +3,7 @@
 Each place where the two say something else of the same program, with what perl 5.42.0 does there. It is for perigrin, before
 psc runs on `flow`. It covers what perl refuses as it compiles, `use strict`, the names that nothing read declares (1 to 12),
 a value that does not fit what reads it (13), and calls of a method (15). 16 is what is lost, and 17 the verdict on each
-report that `infer` does not have.
+report that `infer` does not have. 19 has a mark for all that is lost, and what is left for perigrin to decide.
 
 ## What was compared
 
@@ -750,11 +750,15 @@ for `infer`, and `flow` gave up on 2, `generic.pl` of IO-Compress and `t/op/tain
 | `package N { use overload '""' => sub { [] } } "$n"` | with `--warn-lossy-coercion`, a warning ``the overload of `""` in N gives ArrayRef, of which the address is taken`` | silent: the text is `ARRAY(0x...)` |
 | `package M { use overload '+' => sub { 'nope' } } $m + 1` | with `--warn-possible-mismatch`, a warning ``the overload of `+` in M gives Str, and no number`` | silent |
 
+The second pair is told only where perl can call no other overload, which hangs on `fallback`, on `nomethod` and on what else the
+class has; `TestOverloadsAgainstPerl` holds that to what perl calls. A `class` that a module brings, as that of Object::Pad, is not
+perl's: nothing is said of its `new`, and its objects are any value.
+
 `P->new(%h)`, an odd number of values, and a class with an ADJUST block that may end the program are passed over.
 `TestConstructorsAgainstPerl` holds 300 calls to what perl says of them, on both.
 
 With `--warn-possible-mismatch`, or as a note, `$_[0]{x}` was told of what the calls give at another place of `@_`:
-`sub f { $_[0]{x} } f({}, 5)`. It is held to its own place now.
+`sub f { $_[0]{x} } f({}, 5)`. It is held to its own place now, but where the sub changes `@_`.
 
 ## 18. The tests of `psc` in a build with `flow`
 
@@ -855,3 +859,98 @@ Both are true, on 5.42.0 and 5.44.0:
 |---|---|---|
 | `demo.t:108`, `$count = ($first, $second, %lvalue_hash) = @array;` with five values | `Odd number of elements in hash assignment` | warns so, at that line |
 | `GameServer.pl:21`, `ServerSocket->new(2001)`, a package with nothing in it | `Can't locate object method "new" via package "ServerSocket"` | dies so |
+
+## 19. The marks, and what is left to decide
+
+### 19.1 A mark for each report that is lost
+
+**False** means that the report of `infer` was wrong. **To accept** means that it was true and that perigrin has not said yet
+whether it may go: the reason is what we propose to accept it for. None is left to be fixed.
+
+| What is lost | Places in the 8,183 files | Mark |
+|---|---|---|
+| a bare class word after `new` (1, 2) | 2 lines in our own test data | false |
+| too few arguments, `f foo` (2.1) | none | to accept: the word may be the class of a method call, and then perl compiles it |
+| prose that parses (3) | none, a string of our tests | false |
+| `our \$x` (5), a constant of a `BEGIN` block (6) | 14 and 1 | false |
+| `stat` with the prototype `(_)` (7) | 1 | false |
+| `no utf8` where `@INC` has no `utf8.pm` (11) | none | to accept: it is so today for `Carp` and each module that has a file of its own |
+| a conversion that the program asks for, `"" + .0` (13.1) | 23, all in `code_too_large.t` | to accept: by the specification nothing is said of `$x + 0` and `"" . $x` |
+| infinity and NaN as numbers (13.2) | 6 | false |
+| `weaken` of a number after an `import` that is not read (13.3) | 2, one file in two copies | to accept: the `import` may bring another `weaken` |
+| a file handle that a sub gives, with an option (13.4) | not counted | false |
+| the second report of one fault (13.8) | not counted: the first stays | to accept: perl warns twice, and the first says all there is to know |
+| `reduce` with what is no code (16) | 6 in `reduce.t` | to accept: an `eval` of a text that is not read may define a `reduce` |
+| `$a x undef`, `$a x "foo"` (16) | 3 in `repeat.t` | to accept: `$a` belongs to `sort` and has any value |
+| an undef given to `dbmopen`, `readline`, `print` (16) | 3 notes | to accept: the file ties handles |
+| an undef on one path, where the rest is not known (16) | 7 notes | to accept: said with `--warn-possible-undef` |
+| all others of 16 | 33 warnings, 14 errors, 4 notes, the 6 of infinity and NaN among them | false |
+| one of two notes on the import of `B/Terse.pm` (18.1) | 1 | false: the other names both |
+| hover over code that no run comes to (10.1, 18.2) | 718 places | false: nothing there has a value |
+| hover over `next`, `return`, an arm that no run takes, the parentheses of a `foreach` (18.2) | 40 | to accept |
+| hover over the name of a glob that is worked out (18.2) | 47 | to accept: a gap |
+
+So of the errors, warnings and notes over the 8,183 files 44 true ones are to accept: 25 warnings, 9 errors and 10 notes.
+
+### 19.2 Four things that `infer` knows and the specification does not say
+
+`infer` has a narrower type than the specification for three of the four; of the fourth, no program was found where it has.
+
+| Program | Hover of `infer` | `flow` | perl |
+|---|---|---|---|
+| `sub is_array { my ($r) = @_; return ref $r eq 'ARRAY' } if (is_array($x)) { $x }` | `ArrayRef` | what `$x` had before | `$x->{a}` there dies: `Not a HASH reference` |
+| `if ($s =~ /^(\d+)$/) { $1 }` | `Int` | `Str` | `$1 + 1` has no warning for `12`, and one for the Arabic digit three, which `\d` matches too |
+| `my $x = eval '1 + 2';` and `eval '[]'` | `Any` | `Scalar` | 3, and an array |
+| `sprintf('%d', $v)`, `sprintf('%5.2f', $v)` | `Int`, `Num` | `Str` | a string that reads as a number, for `Inf` and `NaN` too; `%x` gives `ffffffffffffffff`, which does not |
+
+What it costs to drop them: with `--warn-possible-mismatch` `flow` warns of `sprintf('%d', $v) + 1`, falsely, and of `$1 + 1` after `\d+`,
+which is right for the digits of other scripts only. After `[0-9]+` it says nothing. Without the option there is no difference in the reports.
+
+Proposed:
+
+- **the wrapped test: drop it.** The author can say in a declaration what a sub proves, and `flow` reads that;
+- **a group of digits: drop it.** The specification has `[0-9]` as a string that reads as a number, and `flow` does so;
+- **a constant string under `eval`: drop it.** There is nothing to lose;
+- **the formats of `sprintf`: propose them for the specification**, as a string that reads as a number and not as an `Int`, where the
+  format is a constant with one `%d`, `%i`, `%u`, `%e`, `%f` or `%g` and nothing else but blanks before it.
+
+### 19.3 The rows that had no verdict
+
+| Row | Verdict |
+|---|---|
+| 13.9, a string that is no number, `42 + "x"` | decided: perigrin's ruling of 2026-12-29 leaves it a warning |
+| 13.9, a number compared with an undef, `$u == 1` | **to decide.** By the words of the same ruling it is an error. Proposed: an error at the switch, which changes 2 lines of `lib_baseline.txt` |
+| 13.14, `IO::Select::has_error()` and `glob(undef)`, two false errors that both have | **to decide.** Proposed: the two declarations shown there, in a change of their own, as `psc` says something else with them today too |
+| 17.2, a note on one path, right about as often as not | the orchestrator's call: it stays without an option |
+| 18, row 3, the false note on `aggregate.pl` | **to decide.** Proposed: the test asks for no error and no warning, and the note stays |
+| 18, row 12, `Test.pm:264` and the limit of 220 notes | **to decide.** Proposed: the error goes into the list of true ones, and the limit to 244 |
+| 18, all other rows | to decide with the switch, each as proposed there |
+
+### 19.4 Texts that are new
+
+| Text | Where |
+|---|---|
+| ``the overload of `""` in N gives ArrayRef, of which the address is taken`` | 17.4, with `--warn-lossy-coercion` |
+| ``the overload of `+` in M gives Str, and no number`` | 17.4, with `--warn-possible-mismatch` |
+| `Can't use an undefined value or a string as an ARRAY reference: this is an Undef\|Str` | where perl may say either; the same with `another reference` |
+| `Can't call method "m" on an undefined value or unblessed reference: this is an Undef\|ArrayRef` | the same |
+
+The program "an overload that breaks its operator's contract is an error perl does not report" has a mark that asks for
+the report on the line below it, which is a comment. `flow` has the report on the line above, where the operation is, and so it counts as missing. Proposed: the mark moves.
+
+### 19.5 The slowest files
+
+User time of the analysis by itself, one processor, the fastest of five, at commit 559e132d1:
+
+| File | `flow`, ms | against `infer` |
+|---|---|---|
+| `Pod/Simple/BlackBox.pm` | 584 | 7.4 times |
+| `TestNorm.pl` | 552 | 0.4 |
+| `perl5db.pl` | 522 | 2.8 |
+| `ExtUtils/MM_Unix.pm` | 471 | 5.2 |
+| `B/Deparse.pm` | 393 | 1.4 |
+| `Math/BigInt.pm` | 369 | 0.9 |
+| `Math/BigFloat.pm` | 344 | 1.2 |
+| `CPAN/Distribution.pm` | 294 | 1.7 |
+| `Pod/Perldoc.pm` | 276 | 4.0 |
+| `ExtUtils/ParseXS.pm` | 247 | 3.8 |
