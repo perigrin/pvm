@@ -404,6 +404,25 @@ psc cannot read five files of `cpan/Test-Simple/t`, which call subs without pare
 runs: `modules/Compare/Custom.t`, `modules/Compare/Delta.t`, `modules/Tools/Compare.t`, `modules/Tools/Subtest.t` and
 `regression/10-set_and_dne.t`.
 
+The last run of all of core, 3,966 files of perl's source as of July 2026, was made on commit a13b1b0e7:
+
+| | perl 5.42.0 | perl 5.44.0 |
+|---|---|---|
+| answers that are not Scalar | 42,891 | 43,122 |
+| answers in all | 261,354 | 265,254 |
+| questions | 436,178 | 439,662 |
+| of which perl refuses | 73,855 | 74,540 |
+| tests cut off after 30 seconds | 6 | 10 |
+| files whose every answer is Scalar | 799 | 801 |
+| files with no answer | 643 | 637 |
+
+Any value fits Scalar, so only the first line proves something. On both perls no value was outside its type but for that of
+`Test2::API::Breakage`, which "Not done yet" names. `testdata/silent-5.42.0.txt` and `testdata/silent-5.44.0.txt` name each file with
+no answer, and why: 277 have nothing to ask for, some 100 are modules that none of the up to 12 tests that are run loads,
+67 need `XS::APItest`, which is not installed, and 18 psc does not read. perl 5.42.0 itself crashes on `t/class/inherit.t`,
+`t/class/threads.t` and `t/perf/opcount.t`, and with the probes on `t/class/destruct.t` and `t/class/utf8.t`: 5.44.0 has the
+answers there.
+
 `TestLessCertainIsNotNarrower` needs no perl: it changes a program so that it may do one thing more, and no type may
 get narrower by that. It finds rules that are not monotone. Only where the change has a sub called that nothing called
 before, which is given anything then, may the types be narrower.
