@@ -211,9 +211,14 @@ func TestEachPart(t *testing.T) {
 		}
 		groups = append(groups, used)
 	}
-	asks := regexp.MustCompile(`(?m)^\? .*$`)
+	asks, named := regexp.MustCompile(`(?m)^\? .*$`), regexp.MustCompile(`sub \S+\(.*:\$`)
+	byName, out := slices.ContainsFunc(strings.Split(perls, ":"), func(perl string) bool { return exec.Command(perl, "-e", "use v5.44").Run() == nil }), 0
 	for _, g := range groups {
 		for _, s := range g {
+			if named.MatchString(s) && !byName { // no perl here has parameters that are given by name
+				out++
+				continue
+			}
 			parts++
 			heard := "the parser refuses it"
 			missing := map[string]bool{"'end'": true}
@@ -250,7 +255,7 @@ func TestEachPart(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d parts", parts)
+	t.Logf("%d parts, and %d left out that need perl 5.44", parts, out)
 }
 
 // calls is each builtin as it succeeds, as it fails, and with the rarer operands. $o is an object, %h has a key, @a two
