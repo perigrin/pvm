@@ -365,20 +365,11 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 			}
 		}
 	}
-	varOf := func(x Operand) varID {
-		switch {
-		case x.kind == variable:
-			return x.v
-		case x.kind == resultOf && (r.ops[x.op].Kind == opPlace || r.ops[x.op].Kind == opMade): // or how many it has
-			return r.ops[x.op].in
-		}
-		return 0
-	}
 	held := map[varID]bool{}
-	each(o, func(x Operand) { held[varOf(x)] = true })
+	each(o, func(x Operand) { held[r.varOf(x)] = true })
 	delete(held, 0)
 	ofHeld := func(a Operand) (is bool) {
-		each(a, func(x Operand) { is = is || held[varOf(x)] })
+		each(a, func(x Operand) { is = is || held[r.varOf(x)] })
 		return is
 	}
 	guard := func(id OpID) bool {
@@ -387,7 +378,7 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 	}
 	behind := func(b blockID) bool { // whether a test of a variable of o lets a run into b
 		for ; len(r.blocks[b].preds) == 1; b = r.blocks[b].preds[0].from {
-			if t := r.blocks[b].preds[0].test; t != none && r.ops[t].Kind == opTest && held[varOf(r.ops[t].Args[0])] {
+			if t := r.blocks[b].preds[0].test; t != none && r.ops[t].Kind == opTest && held[r.varOf(r.ops[t].Args[0])] {
 				return true
 			}
 		}
@@ -431,40 +422,27 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		}
 		return none
 	}
-	// within is the variable that x is read by, the array, the hash or the reference, and the first key after it, where that is a
-	// constant one of a hash. An index is none: a shift gives an element another.
-	within := func(x Operand) (v varID, key keyID) {
-		for x.kind == resultOf && r.ops[x.op].Kind == opPlace {
-			p := &r.ops[x.op]
-			if key = anyKey; p.elem == '{' {
-				key = max(p.key, anyKey)
-			}
-			if p.in != 0 || len(p.Args) == 0 {
-				return p.in, key
-			}
-			x = p.Args[0]
-		}
-		if x.kind != variable {
-			key = anyKey
-		}
-		return varOf(x), key
-	}
 	type answer struct { // what a variable keeps: what wrote it, and under which key
 		by  OpID
 		key keyID
 	}
 	// kept is what those have that keep an answer, as $ok does in `my $ok = defined $u;` or `$ok = 1 if defined $u;`.
 	kept := map[varID]map[answer]bool{}
+	more := true // whether one was added
 	keep := func(v varID, k answer) {
+		if r.exposed(v) {
+			k.key = anyKey
+		}
 		if kept[v] == nil {
 			kept[v] = map[answer]bool{}
 		}
+		more = more || !kept[v][k]
 		kept[v][k] = true
 	}
 	// keeper is whether a is read out of a variable that keeps an answer, one that holds for that variable.
 	var keeper func(a Operand, holds func(varID, answer) bool) bool
 	keeper = func(a Operand, holds func(varID, answer) bool) bool {
-		v, key := within(a)
+		v, key := r.readBy(a)
 		for k := range kept[v] {
 			if r.walk(); (key == anyKey || k.key == anyKey || key == k.key) && holds(v, k) {
 				return true
@@ -474,7 +452,7 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 			return false
 		}
 		args := r.ops[a.op].Args
-		for r.ops[a.op].Kind == opPlace && r.ops[a.op].in == 0 && len(args) > 0 { // its first is what within went through
+		for r.ops[a.op].Kind == opPlace && r.ops[a.op].in == 0 && len(args) > 0 { // its first is what readBy went through
 			if slices.ContainsFunc(args[1:], func(x Operand) bool { return keeper(x, holds) }) {
 				return true
 			}
@@ -497,38 +475,61 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 			return w == none || w == version(o.v, k.by)
 		})
 	}
-	target := func(op *Op) (varID, keyID) { // the variable that op writes, or the array, the hash or the reference that it writes to
-		if len(op.writes) > 0 {
-			return op.writes[0], anyKey
-		}
-		if op.Kind != opWrite && op.Kind != opFill && op.Kind != opMove {
-			return 0, anyKey
-		}
-		return within(op.Args[0])
-	}
 	last := OpID(none) // what wrote o before let: a test in a loop that comes to it again asks about another value
 	if o.kind == variable && let != none {
 		last = version(o.v, let)
 	}
 	r.lay()
-	for _, b := range r.blocksOf[r.blocks[r.ops[at[0]].block].body] {
+	blocks := r.blocksOf[r.blocks[r.ops[at[0]].block].body]
+	for more { // a test may stand before what is written, in a loop or in `$ok ||= defined $u`
+		more = false
+		for _, b := range blocks {
+			for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
+				r.walk()
+				op := &r.ops[id]
+				if to, _ := r.target(op); op.Kind == opWrite && len(kept[to]) > 0 { // what is put there under the one name is there under the other
+					from := op.Args[1]
+					if from.kind == resultOf && r.ops[from.op].Kind == opNew && r.ops[from.op].Name == "\\" {
+						from = r.ops[from.op].Args[0]
+					}
+					if v, _ := r.readBy(from); v != 0 && v != to && !held[v] {
+						for k := range kept[to] {
+							if r.walk(); len(r.ops[k.by].writes) == 0 {
+								keep(v, answer{k.by, anyKey})
+							}
+						}
+					}
+				}
+				if op.Kind == opCall && len(op.lends) > 0 && slices.ContainsFunc(op.Args, func(a Operand) bool {
+					return asks(a) || keeper(a, func(v varID, _ answer) bool { return !slices.Contains(op.lends, v) })
+				}) { // which may put it there
+					for _, v := range op.lends {
+						if !held[v] {
+							keep(v, answer{id, anyKey})
+						}
+					}
+				}
+				if of := op.copies(); of != 0 && len(kept[op.Args[1].v]) > 0 { // which `version` sees through
+					for k := range kept[op.Args[1].v] {
+						r.walk()
+						keep(of, k)
+					}
+				} else if to, key := r.target(op); to != 0 && !held[to] && !kept[to][answer{id, key}] {
+					tells := behind(b)
+					for i, a := range op.Args { // the first is what it writes to
+						tells = tells || r.varOf(a) != to && asks(a) || keeper(a, func(v varID, _ answer) bool { return i > 0 || v != to })
+					}
+					if tells {
+						keep(to, answer{id, key})
+					}
+				}
+			}
+		}
+	}
+	for _, b := range blocks {
 		for id := r.blocks[b].start; id < r.blocks[b].end; id++ {
 			r.walk()
 			op := &r.ops[id]
-			if of := op.copies(); of != 0 && len(kept[op.Args[1].v]) > 0 { // which `version` sees through
-				for k := range kept[op.Args[1].v] {
-					r.walk()
-					keep(of, k)
-				}
-			} else if to, key := target(op); to != 0 && !held[to] {
-				tells := behind(b)
-				for i, a := range op.Args { // the first is what it writes to
-					tells = tells || varOf(a) != to && asks(a) || keeper(a, func(v varID, _ answer) bool { return i > 0 || v != to })
-				}
-				if tells {
-					keep(to, answer{id, key})
-				}
-			}
 			if id <= let { // but what keeps the runs away from that test keeps them from the read
 				if op.Kind != opTest || op.Args[0].kind != resultOf || !guard(op.Args[0].op) {
 					continue
@@ -551,6 +552,94 @@ func (r *run) guarded(o Operand, at []OpID) bool {
 		}
 	}
 	return false
+}
+
+// varOf is the variable that x is, or the array or hash that it is a place of or says how many of.
+func (r *run) varOf(x Operand) varID {
+	switch {
+	case x.kind == variable:
+		return x.v
+	case x.kind == resultOf && (r.ops[x.op].Kind == opPlace || r.ops[x.op].Kind == opMade):
+		return r.ops[x.op].in
+	}
+	return 0
+}
+
+// readBy is the variable that x is read by, the array, the hash or the reference, and the first key after it, where that is a
+// constant one of a hash. An index is none: a shift gives an element another.
+func (r *run) readBy(x Operand) (v varID, key keyID) {
+	for x.kind == resultOf && r.ops[x.op].Kind == opPlace {
+		p := &r.ops[x.op]
+		if key = anyKey; p.elem == '{' {
+			key = max(p.key, anyKey)
+		}
+		if p.in != 0 || len(p.Args) == 0 {
+			return p.in, key
+		}
+		x = p.Args[0]
+	}
+	if x.kind != variable {
+		key = anyKey
+	}
+	return r.varOf(x), key
+}
+
+// target is the variable that op writes, or the array, the hash or the reference that it writes to, and under which key. To
+// make a reference for `$s->{a} = 1` writes nothing yet.
+func (r *run) target(op *Op) (varID, keyID) {
+	switch {
+	case op.Kind == opMakeContainer:
+	case len(op.writes) > 0:
+		return op.writes[0], anyKey
+	case op.Kind == opWrite || op.Kind == opFill || op.Kind == opMove:
+		return r.readBy(op.Args[0])
+	}
+	return 0, anyKey
+}
+
+// exposed is whether what v has or leads to may be written by another name than v, so that nobody knows under which key: it is
+// handed to a call, copied, or lent to a reference or a loop, or it is written in two subs.
+func (r *run) exposed(v varID) bool {
+	if r.open != nil {
+		return r.open[v]
+	}
+	r.open = make([]bool, len(r.vars))
+	in := map[varID]bodyID{} // that writes it
+	used := make([]bool, len(r.ops))
+	for i := range r.ops {
+		for _, a := range r.ops[i].Args {
+			if a.kind == resultOf {
+				used[a.op] = true
+			}
+		}
+	}
+	for i := range r.ops {
+		op := &r.ops[i]
+		if to, _ := r.target(op); to != 0 {
+			b := r.blocks[op.block].body
+			if was, ok := in[to]; ok && was != b {
+				r.open[to] = true
+			}
+			in[to] = b
+		}
+		writes := op.Kind == opWrite || op.Kind == opFill || op.Kind == opMove
+		if writes || op.Kind == opNew || op.Kind == opList && used[i] { // else it is the `my ($s)` that is written to
+			for j, a := range op.Args {
+				r.open[a.v] = r.open[a.v] || a.kind == variable && (j > 0 || !writes)
+			}
+		}
+	}
+	for w := range r.vars {
+		x := &r.vars[w]
+		r.open[w] = r.open[w] || slices.ContainsFunc(x.lentBy, func(id OpID) bool { return r.ops[id].Kind != opTest })
+		for _, v := range x.standsFor.vars {
+			r.open[v] = true
+		}
+		for _, ref := range x.standsFor.refs {
+			r.open[r.ops[ref].in] = true
+		}
+	}
+	return r.open[v]
 }
 
 // isThere is whether operation at runs only where `exists` found the element that o is.

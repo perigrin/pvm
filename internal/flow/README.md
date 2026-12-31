@@ -266,7 +266,9 @@ So it is with a call that is handed the variable and may tell of it, `if (has($u
 `die` (`guarded`): what it found is not followed, and the read behind it is a note. A variable that keeps the answer guards too,
 `my $ok = has($u); if ($ok) { $u->foo }` or `$ok = 1 if defined $u`, until `$ok` or `$u` is written again. So does an array, a hash
 or a reference that one is put into, `push @err, 'no u' unless defined $u; exit if @err`, whatever is asked of it. Only where both
-have a constant key of a hash it has to be the same: `$s->{ok} = defined $u` guards nothing behind `if ($s->{debug})`. What an
+have a constant key of a hash it has to be the same: `$s->{ok} = defined $u` guards nothing behind `if ($s->{debug})`. That holds
+while nobody else can write there: where the variable is handed to a call, copied, or lent to a reference or a loop, or two subs write
+to it (`exposed`), an answer under one key guards behind any. What an
 answer says is not followed, so that a true error is a note where it says that `$u` is undef,
 `my $err = defined $u ? 0 : 1; if ($err) { "bad $u" }`. Nothing before a test of the variable itself guards a read that this test
 lets a run come to, `print "bad '$f'" unless defined $f`: the undef is certain there. What stands between the two does, and so does
@@ -288,6 +290,8 @@ Known false errors, each at a line that no run comes to, where nothing tells `fl
   `exit` in its place is seen;
 - in a loop over a list that is empty, `my @k = grep { $_ eq 'b' } keys %h; for (@k) { ... }`, and behind a value that is 0 or `''`
   each time: `my $debug = 0; if ($debug) { ... }`. Behind a constant, `if (0)` or `use constant`, nothing is said;
+- behind an answer that is found in another sub, `sub chk { $ok = defined $u } chk(); if ($ok) { "$u" }`, or in the block of a
+  `grep`, `if (grep { $h{$_} } qw(ok))` and `push @e, map { 'no u' } grep { !defined } $u; exit if @e`;
 - after an `exit` or a `die` that the file puts a sub of its own in the place of, where that sub ends the program: `$z + 1` after
   `BEGIN { *CORE::GLOBAL::exit = sub { CORE::exit(0) } } sub ck { &{"x"} if 0; exit 0 } my $z; ck();`, or after the `die` in
   `BEGIN { *CORE::GLOBAL::die = sub { CORE::die(@_) } } my $z; eval { die "x"; my $q = $z + 1; };`.
