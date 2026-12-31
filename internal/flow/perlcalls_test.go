@@ -3,7 +3,12 @@
 
 package flow
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"tamarou.com/pvm/internal/chart/load"
+)
 
 func TestCallsOfPerl(t *testing.T) {
 	holds(t, map[string]string{
@@ -35,4 +40,40 @@ func TestCallsOfPerl(t *testing.T) {
 		"a scalar that is a handle":                "package S { sub TIEHANDLE { bless [] } sub READLINE { return [] } }\nmy $h = *STDIN;\ntie $h, \"S\";\nmy $x = <$h>;\n#: $x  Scalar",
 		"the object of a tied scalar":              "my $x = 1;\npackage S { sub TIESCALAR { bless [] } sub FETCH { return [] } }\ntie my $t, \"S\";\n$x = tied $t;\n(tied $t)->[0] = {};\nmy $y = (tied $t)->[0];\n#: $x  Scalar\n#: $y  Scalar",
 	})
+}
+
+// TestKeptBetweenRounds: a function in C may run a sub again and again without leaving it, and then a `my` that is given
+// nothing has what the last round left. A sub of the file that takes a block leaves it each time, as sort does.
+func TestKeptBetweenRounds(t *testing.T) {
+	const body = "{ my $d; $x = $d if defined $d; $d = []; 0 }"
+	tests := map[string]string{
+		"first":               "use List::Util 'first'; my $x; first " + body + " 1..3;\n#: $x  Undef | ArrayRef",
+		"any, in a list":      "use List::Util 'any'; my $x; any { my ($d); $x = $d if defined $d; $d = []; 0 } 1..3;\n#: $x  Undef | ArrayRef",
+		"reduce":              "use List::Util 'reduce'; my $x; my $r = reduce " + body + " 1..3;\n#: $x  Undef | ArrayRef",
+		"pairmap":             "use List::Util 'pairmap'; my $x; my @r = pairmap " + body + " 1..6;\n#: $x  Undef | ArrayRef",
+		"an array":            "use List::Util 'first'; my $x; first { my @d; $x = $d[0] if @d; @d = ([]); 0 } 1..3;\n#: $x  Undef | ArrayRef",
+		"a hash":              "use List::Util 'first'; my $x; first { my %d; $x = $d{a} if %d; $d{a} = []; 0 } 1..3;\n#: $x  Undef | ArrayRef",
+		"by its full name":    "use List::Util; my $x; List::Util::first(sub " + body + ", 1..3);\n#: $x  Undef | ArrayRef",
+		"in a block of it":    "use List::Util 'first'; my $x; first { if ($_) " + strings.Replace(body, "; 0", "", 1) + " 0 } 1..3;\n#: $x  Undef | ArrayRef",
+		"a block of the file": "sub fr :prototype(&@) { my $c = shift; for (@_) { my $r = $c->(); return $r if $r } 0 } my $x; fr " + body + " 1..3;\n#: $x  Undef",
+		"sort":                "my $x; my @l = sort " + body + " 1..3;\n#: $x  Undef",
+		"one with a value":    "use List::Util 'first'; my $x; first { my $d = 1; $x = $d; $d = []; 0 } 1..3;\n#: $x  Undef | Int",
+	}
+	holds(t, tests)
+	const from = "use List::Util 'first'; my $x; first { my $d; "
+	for src, want := range map[string]string{
+		from + "$x = $d + 1; $d = 5; 0 } 1..3;":                         "error", // the first round reads nothing
+		from + "if ($_ > 1) { $x = $d + 1 } $d = 5; 0 } 1..3;":          "error", // as on this way it has nothing the first time
+		"use strict; " + from + "eval { $x = @$d }; $d = []; 0 } 1..3;": "error",
+		from + "for (1, 2) { $x = $d + 1; $d = 5 } 0 } 1..3;":           "info",
+		from + "$d = 5 if $_ > 1; $x = $d + 1; $d = 5; 0 } 1..3;":       "info",
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, load.INC{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != 1 || a.Diagnostics[0].Severity.String() != want {
+			t.Errorf("%s: %v, want one %s", src, a.Diagnostics, want)
+		}
+	}
 }

@@ -104,6 +104,7 @@ type lowerer struct {
 	wideIn      map[string]bool  // and those that code which is not read may put subs in
 	importsOf   [][2]string      // each package that imports from another of the file, with that
 	subIn       string           // the full name of the sub around, or ""
+	unset       []varID          // what a `my` in a sub declares and gives nothing
 	callsIn     []packageCall    // of functions by their names
 	globals     map[string]varID // the package variables and the subs, by sigil and full name
 	exports     bool             // a module may have put variables here
@@ -363,6 +364,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.wideIn[c.pkg] = true
 		}
 	}
+	l.keepsRounds()
 	for i := range l.ops { // what is called with the name of a class may give it subs, as a mock does
 		if op := &l.ops[i]; op.Kind == opCall && op.declares == nil && l.foreign(op) {
 			for _, a := range op.Args[btoi(op.method):] {
@@ -407,6 +409,27 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.open = l.open || l.globs || has("tie") && !l.followsTies || l.Program.tied
 	l.finish()
 	return l.Program, l.asked
+}
+
+// keepsRounds has a variable that a `my` gives nothing keep what it had, in a sub that is made where a function of a module
+// gets it. One in C, such as `first`, may run it again and again without leaving it, so perl does not empty the variable.
+// shortcut: one that comes there by a variable or its name is not seen; follow the operand's subs when a program needs it.
+func (l *lowerer) keepsRounds() {
+	given := map[varID]bool{}
+	for i := range l.ops {
+		if op := &l.ops[i]; op.Kind == opCall && !op.method && op.Index == 0 && len(l.Program.vars[op.code].codes) == 0 {
+			for _, a := range op.Args {
+				if a.kind == resultOf && l.ops[a.op].Kind == opNew && l.ops[a.op].Name == "sub" {
+					given[l.ops[a.op].site] = true
+				}
+			}
+		}
+	}
+	for _, v := range l.unset {
+		if x := &l.Program.vars[v]; x.body != none && given[l.bodies[x.body].code] {
+			x.state, x.rounds = true, true
+		}
+	}
 }
 
 // bringsSubs is whether u is a module that may bring subs which the loader cannot name, whatever kind of module it is. A BEGIN

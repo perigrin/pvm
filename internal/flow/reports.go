@@ -426,10 +426,30 @@ func (r *run) meets(w want, at OpID) (f finding, ok bool) {
 		if w.kind == resultOf && r.ops[w.op].Kind == opNew && r.ops[w.op].Type.Members&(ArrayRef|HashRef|CodeRef) != 0 { // no code has it yet to bless it
 			got &^= Blessed
 		}
+		if w.kind == variable && r.vars[w.v].rounds && r.firstRound(w.v, r.ops[at].block, at, map[blockID]bool{}) {
+			got = Undef
+		}
 		f = w.judge(got)
 	}
 	f.at = at
 	return f, f.got != 0
+}
+
+// firstRound is whether on each way to operation at, in block b, v has only what its `my` gave it, so that it surely is undef
+// there the first time. seen is the blocks that are done.
+func (r *run) firstRound(v varID, b blockID, at OpID, seen map[blockID]bool) bool {
+	if q := r.version(v, b, at); q.about != entryFact {
+		return q.about == afterFact && r.ops[q.a].Kind == opDeclare
+	}
+	for _, e := range r.blocks[b].preds {
+		if r.reached(e.from) && !seen[e.from] {
+			seen[e.from] = true
+			if !r.firstRound(v, e.from, r.blocks[e.from].end, seen) {
+				return false
+			}
+		}
+	}
+	return len(r.blocks[b].preds) > 0
 }
 
 // judge is what does not fit where a value is any of got.

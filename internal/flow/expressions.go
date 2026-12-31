@@ -2199,6 +2199,9 @@ func (l *lowerer) my(n node, how string, what node, ctx Context) Operand {
 		if !assigned && (how == "state" || l.labeled) { // or a goto comes by once more, with what it has
 			l.Program.vars[v].state = true
 		}
+		if !assigned && l.body != 0 {
+			l.unset = append(l.unset, v)
+		}
 		if !assigned || l.perhaps { // code that runs later sees the undef too, where nothing was assigned
 			made := l.ops[l.emit(p, Op{Kind: opDeclare, Type: one(Undef), writes: []varID{v}, sure: true})]
 			if l.perhaps && l.leftOut(l.cur, map[blockID]bool{}) {

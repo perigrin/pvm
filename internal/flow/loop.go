@@ -1009,7 +1009,11 @@ func (r *run) after(id OpID, v varID) Type {
 		return single(r.pathAfter(id, op, v))
 	}
 	if op.Kind == opDeclare && (x.state || x.before) { // one call finds what the last one wrote, or what a sub did before it
-		return r.ask(question{wholeFact, 0, v})
+		whole := r.ask(question{wholeFact, 0, v})
+		if x.rounds {
+			return single(whole.or(r.written(id)))
+		}
+		return whole
 	}
 	if i, ok := r.twiceIn(v, id); ok {
 		s := r.twice[v][i]
