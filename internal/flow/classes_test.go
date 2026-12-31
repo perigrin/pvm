@@ -275,21 +275,6 @@ func TestModuleOfUseLib(t *testing.T) {
 	}
 }
 
-// TestUndefOfPackageOfModule: `new` of a package that a module may fill too is not said to give an undef, as that of a
-// file handle may.
-func TestUndefOfPackageOfModule(t *testing.T) {
-	const src = "package NoExit { sub new { bless {} } sub size { 1 } } my $o = NoExit->new; $o->size; "
-	for more, want := range map[string]int{"": 0, "undef $o if rand > 0.5; $o->size;": 1} {
-		a, err := Options{WarnPossibleUndef: true}.Analyze("x.pl", []byte(src+more), cache, load.INC{Include: []string{"testdata"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(a.Diagnostics) != want {
-			t.Errorf("%s: %v, want %d", src+more, a.Diagnostics, want)
-		}
-	}
-}
-
 // TestModuleFromItsFolder: a module's own file is known as such where its path does not say the whole name.
 func TestModuleFromItsFolder(t *testing.T) {
 	dir, src := t.TempDir(), []byte("package My::Thing; sub f { 1 } My::Thing->other; 1;\n")

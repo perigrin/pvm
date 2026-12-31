@@ -948,9 +948,6 @@ func (r *run) made(f factID, p position) cause {
 	case opCall:
 		if p.fact == f && (len(op.declares) > 0 || !op.Type.none()) {
 			c.reason = declares
-			if op.method && r.isOwn(id, op) { // it is not known that the class is one of handles too, which the declaration is of
-				c.reason = unseen
-			}
 		}
 	case opBuiltin:
 		switch {
