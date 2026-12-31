@@ -217,6 +217,35 @@ func TestModuleThatFillsOthers(t *testing.T) {
 	}
 }
 
+// TestImportNotRead: where an import that is not read may bring `is`, `is $u[0]->m` may call it with an element, or be
+// `$u->is([0]->m)`. Where all is read, or another package imports, it is the method.
+func TestImportNotRead(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata"}}
+	const start = "package Foo { sub new { bless [] } sub m { 1 } } package main; my ($u, $x, $h, $r) = (1) x 4; my @u = my @x = (Foo->new); my %h = (a => Foo->new); $h = { a => Foo->new }; "
+	for src, want := range map[string]int{
+		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1;":             0,
+		"use Test::More import => ['!pass']; " + start + "is $u[0]->m, 1;":          0,
+		"use Test::More import => ['is']; " + start + "is $h{a}->m, 1;":             0,
+		"use Test::More import => ['is']; " + start + "is $h->{a}->m, 1;":           0,
+		"use Test::More import => ['is']; " + start + "is $x, 1;":                   0,
+		"use Test::More import => ['ok']; " + start + "$x = Foo->new; ok $x->m;":    0,
+		"my @l; BEGIN { @l = 'max' } use List::Util @l; " + start + "max $u[0]->m;": 0,
+		"use List::Util 'max'; " + start + "is $u[0]->m, 1;":                        1,
+		start + "is $u[0]->m, 1;": 1,
+		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1; Foo->k;":        1,
+		start + "is $u[0]->m, 1; use Test::More import => ['is'];":                     1,
+		"package Bar { use Test::More import => ['is'] } " + start + "is $u[0]->m, 1;": 1,
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, inc)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, a.Diagnostics, want)
+		}
+	}
+}
+
 // TestMisspeltBesideModule: a module that has a sub in UNIVERSAL, or in another package, does not hide that a class of the
 // file has no such method.
 func TestMisspeltBesideModule(t *testing.T) {

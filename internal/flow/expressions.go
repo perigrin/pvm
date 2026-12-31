@@ -837,6 +837,9 @@ func (l *lowerer) read(n node, r int, ctx Context) Operand {
 			// shortcut: any code gets it, until it is told which of the two it is
 			return l.call(n, append(l.given(n, b), l.exprs(k[len(k)-1-len(k)/5])...), ctx, "")
 		}
+		if len(k) == 3 && !l.shows && !l.word(down(k[1], false)) && slices.ContainsFunc(l.loaded.Unread, func(u load.Unread) bool { return !u.Hints && u.Pos <= l.at+k[0].Span().Start && u.In(l.pkg) }) {
+			return l.notDoneNode(n, false, ctx) // `is $u[0]->m, 1` calls `is` with an element where an import that is not read brings it, and is `$u->is([0]->m, 1)` else
+		}
 		args := append([]Operand{l.invocant(k[1])}, l.exprs(k[len(k)-1-len(k)/5])...)
 		if (ctx == VoidContext && l.subIn == "" || l.text(k[0]) == "import") && !l.quiet && (args[0].kind != literal || l.otherClass(args[0])) { // as `My::Module->import;` in lower
 			l.wideIn[l.pkg] = true

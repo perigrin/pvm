@@ -551,6 +551,10 @@ These are lowered, and have a wide type:
   Perl gives its true value there, which is an `Int` too;
 - a slice keeps the positions of its keys where all are constants, and one that is deleted keeps none;
 - a string with `\N`, `\c`, `\U` and the like, or with an escape for a character that is not ASCII, is any string;
+- where a package has an import that is not read, as `use Test::More import => ['!pass'];`, `is $u[0]->m, 1` may be a
+  call of `is` or of a method of `$u`. Its value is any, and so is each variable that it names from there on. In
+  Dancer's `t/02_request/14_uploads.t`, 15 answers are not Scalar by that, and 17 with `use Test::More;` alone, so the
+  two come back once the loader reads such names (ed3944a5);
 - a value that may lead to more than 30 places may lead anywhere (see "Facts"), and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
@@ -609,6 +613,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `XSLoader->can('load')->('Foo')` and `goto &XSLoader::load`. Where such a sub is called with a name that is worked out,
   as in `struct($name, { a => '$' })`, it may be that of any class, so a misspelt method is given for none of the file:
   `Bar->mthod` is not then, though perl dies of it;
+- the loader does not read a name after a `!` in an import list, which asks for all the others: with `use POSIX
+  '!floor';`, `ceil $u[0]->m` is taken for the method `ceil` of `$u`;
 - nor is a module seen to put a sub in the place of a builtin that a constant asks for, which is common:
   `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
   loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), by a sub of another module that is given its name
