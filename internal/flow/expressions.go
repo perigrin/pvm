@@ -330,8 +330,11 @@ func plainName(s string) string {
 			name = strings.TrimSpace(skipSpace(in))
 		}
 	}
-	return sigil + name
+	return sigil + oldColons.ReplaceAllString(name, "::$1")
 }
+
+// oldColons is perl's old separator in the name of a variable, and not the one of $'.
+var oldColons = regexp.MustCompile(`'([\pL_])`)
 
 // skipSpace is s without the blanks and comments it starts with.
 func skipSpace(s string) string {

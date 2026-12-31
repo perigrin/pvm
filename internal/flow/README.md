@@ -460,8 +460,11 @@ These are lowered, and have a wide type:
 
 - a function in C such as `first` runs its block again without leaving it, and a `my` in it that is given nothing then
   has what the last round left. That is held of each function of a module, as one in Perl may hand its block on to
-  `first`: `sub mine (&@) { my $c = shift; &first($c, @_) }`. That is seen where the sub is made in the call, not where
-  it comes by a variable: `my $f = sub { my $d; $x = $d if defined $d; $d = [] }; &first($f, 1..3)`;
+  `first`: `sub mine (&@) { my $c = shift; &first($c, @_) }`, and of what a reference or `can` gives, where that is no sub of
+  the file. That is seen where the sub is made in the call, not where it comes by a variable:
+  `my $f = sub { my $d; $x = $d if defined $d; $d = [] }; &first($f, 1..3)`, by an element, or as a list: `&first(@all)`. An
+  undef that the first round reads is an error where no round ends without coming by, else a note, so
+  `if (@ARGV) { $x = $d + 1 } else { $x = $d + 2 }` has two notes, and perl warns for sure;
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - what a `when` or a `~~` matches with, where that is no literal, may be a sub or have one in it: a sub of the file is given the
   value, and an array that holds a sub or a reference calls any. The match proves nothing of either side;
@@ -589,7 +592,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   with `CORE::GLOBAL::`. A module that writes the name out is seen;
 - a package of the file has only the methods that the file gives it, those that a module, or a file that `BEGIN` loads,
   may bring where it is loaded in that package, and those that a module which a `use` or a `BEGIN` loads names in full,
-  as `sub Foo::filled`, `*Foo::filled = sub` or `sub UNIVERSAL::filled`. One that a `require` loads as the program runs
+  as `sub Foo::filled`, `*Foo::filled = sub` or `sub UNIVERSAL::filled`, also with the old separator. One that writes
+  `*{"Foo::filled"} = sub { 1 }` or `@Foo::ISA = 'Other'` is not seen to, so `Foo->filled` is a false error then.
+  One that a `require` loads as the program runs
   is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. A module that is
   loaded elsewhere and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f
   { 1 } } use My::Filler; Foo->filled;`, unless it is called with the package's name written out:

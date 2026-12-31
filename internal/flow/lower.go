@@ -357,9 +357,14 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	given := slices.Clone(loaded.Globs) // what a module gives a package of the file, or each
 	for _, d := range loaded.Defined {
-		given = append(given, d.Name)
+		name := d.Name
+		if short := bareName(name); strings.Contains(short, "'") { // the loader takes that for a sub of the module
+			name = short
+		}
+		given = append(given, name)
 	}
 	for _, name := range given {
+		name = colons(name)
 		if in := name[:max(0, strings.LastIndex(name, "::"))]; in == "UNIVERSAL" || l.packages[in] {
 			l.class(in)
 			l.Program.vars[l.codeIn(name)].imports = true
@@ -376,7 +381,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.keepsRounds()
 	for i := range l.ops { // what is called with the name of a class may give it subs, as a mock does
-		if op := &l.ops[i]; op.Kind == opCall && op.declares == nil && l.foreign(op) {
+		if op := &l.ops[i]; op.Kind == opCall && l.foreign(op) && (op.declares == nil || op.method && l.otherClass(op.Args[0])) { // `new` of a file handle says nothing of `Mock->new`
 			for _, a := range op.Args[btoi(op.method):] {
 				l.handsClass(a)
 			}
@@ -405,7 +410,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.wide = l.wide || l.anyClass
 	for _, v := range l.classes {
 		c := l.Program.vars[v].class
-		c.here = c.here && (l.entered[c.name] || c.name == "main")
+		c.here = c.here && (l.entered[c.name] || c.name == "main" || c.name == "UNIVERSAL") // perl has these without a word
 		l.wide = l.wide || c.asked && !c.here && c.isa == 0
 	}
 	for _, k := range l.keywords {
@@ -422,17 +427,28 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 }
 
 // keepsRounds has a variable that a `my` gives nothing keep what it had, in a sub that is made where a function of a module
-// gets it. One in C, such as `first`, may run it again and again without leaving it, so perl does not empty the variable.
+// gets it, or what may be one. One in C, such as `first`, may run it again and again without leaving it, so perl does not empty
+// the variable.
 // shortcut: one that comes there by a variable or its name is not seen; follow the operand's subs when a program needs it.
 func (l *lowerer) keepsRounds() {
 	given := map[varID]bool{}
-	for i := range l.ops {
-		if op := &l.ops[i]; op.Kind == opCall && !op.method && op.Index == 0 && len(l.Program.vars[op.code].codes) == 0 {
-			for _, a := range op.Args {
-				if a.kind == resultOf && l.ops[a.op].Kind == opNew && l.ops[a.op].Name == "sub" {
-					given[l.ops[a.op].site] = true
-				}
+	var gives func(of []Operand)
+	gives = func(of []Operand) {
+		for _, a := range of {
+			if a.kind != resultOf {
+				continue
 			}
+			switch op := &l.ops[a.op]; op.Kind {
+			case opNew:
+				given[op.site] = given[op.site] || op.Name == "sub"
+			case opChoice, opArm:
+				gives(op.Args)
+			}
+		}
+	}
+	for i := range l.ops {
+		if op := &l.ops[i]; op.Kind == opCall && !op.method && len(l.Program.vars[op.code].codes) == 0 {
+			gives(op.Args[op.Index:])
 		}
 	}
 	for _, v := range l.unset {

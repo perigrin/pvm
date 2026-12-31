@@ -54,26 +54,45 @@ func TestKeptBetweenRounds(t *testing.T) {
 		"an array":            "use List::Util 'first'; my $x; first { my @d; $x = $d[0] if @d; @d = ([]); 0 } 1..3;\n#: $x  Undef | ArrayRef",
 		"a hash":              "use List::Util 'first'; my $x; first { my %d; $x = $d{a} if %d; $d{a} = []; 0 } 1..3;\n#: $x  Undef | ArrayRef",
 		"by its full name":    "use List::Util; my $x; List::Util::first(sub " + body + ", 1..3);\n#: $x  Undef | ArrayRef",
+		"by a reference":      "use List::Util; my $x; my $f = \\&List::Util::first; $f->(sub " + body + ", 1..3);\n#: $x  Undef | ArrayRef",
+		"by can":              "use List::Util; my $x; List::Util->can('first')->(sub " + body + ", 1..3);\n#: $x  Undef | ArrayRef",
+		"one of two":          "use List::Util 'first'; my $x; &first(@ARGV < 9 ? sub " + body + " : sub { 0 }, 1..3);\n#: $x  Undef | ArrayRef",
 		"in a block of it":    "use List::Util 'first'; my $x; first { if ($_) " + strings.Replace(body, "; 0", "", 1) + " 0 } 1..3;\n#: $x  Undef | ArrayRef",
 		"a block of the file": "sub fr :prototype(&@) { my $c = shift; for (@_) { my $r = $c->(); return $r if $r } 0 } my $x; fr " + body + " 1..3;\n#: $x  Undef",
 		"sort":                "my $x; my @l = sort " + body + " 1..3;\n#: $x  Undef",
 		"one with a value":    "use List::Util 'first'; my $x; first { my $d = 1; $x = $d; $d = []; 0 } 1..3;\n#: $x  Undef | Int",
 	}
 	holds(t, tests)
-	const from = "use List::Util 'first'; my $x; first { my $d; "
+	const from = "use List::Util 'first'; my ($x, @s); first { my $d; "
 	for src, want := range map[string]string{
-		from + "$x = $d + 1; $d = 5; 0 } 1..3;":                         "error", // the first round reads nothing
-		from + "if ($_ > 1) { $x = $d + 1 } $d = 5; 0 } 1..3;":          "error", // as on this way it has nothing the first time
-		"use strict; " + from + "eval { $x = @$d }; $d = []; 0 } 1..3;": "error",
-		from + "for (1, 2) { $x = $d + 1; $d = 5 } 0 } 1..3;":           "info",
-		from + "$d = 5 if $_ > 1; $x = $d + 1; $d = 5; 0 } 1..3;":       "info",
+		from + "$x = $d + 1; $d = 5; 0 } 1..3;":                                     "error", // the first round reads nothing
+		from + "{ $x = $d + 1 } $d = 5; return 0 if $_; 0 } 1..3;":                  "error",
+		from + "$_ || die; $x = $d + 1; $d = 5; 0 } 1..3;":                          "error", // and a round that dies has none after it
+		from + "my @d; $x = $d[0] + 1; @d = (1); 0 } 1..3;":                         "error",
+		from + "if ($_ > 1) { $x = $d + 1 } $d = 5; 0 } 1..3;":                      "info", // a round that comes by it may be the second
+		from + "if ($_ < 2) { $d = 1; return 0 } $x = $d + 1; 0 } 1..3;":            "info",
+		from + "eval { die if $_ < 2; $x = $d + 1 }; $d = 1; 0 } 1..3;":             "info",
+		from + "for (1, 2) { $x = $d + 1; $d = 5 } 0 } 1..3;":                       "info",
+		from + "$d = 5 if $_ > 1; $x = $d + 1; $d = 5; 0 } 1..3;":                   "info",
+		from + "if (defined $d) { $x = $d + 1 } $d = 1; 0 } 1..3;":                  "",
+		from + "if ($d) { $x = $d + 1 } $d = 1; 0 } 1..3;":                          "",
+		from + "$x = $d + 1 if defined $d; $d = 1; 0 } 1..3;":                       "",
+		from + "unless (defined $d) { $d = 1; return 0 } $x = $d + 1; 0 } 1..3;":    "",
+		from + "defined $d or die; $x = $d + 1; $d = 1; 0 } 1..3;":                  "",
+		from + "push @s, sub { $d = 1 }; defined $d or die; $x = $d + 1; 0 } 1..3;": "",
+		from + "$x = ref $d ? $$d : 0; $d = \\1; 0 } 1..3;":                         "",
+		from + "$x = defined $d ? $d + 1 : 0; $d = 1; 0 } 1..3;":                    "",
 	} {
 		a, err := Analyze("x.pl", []byte(src), cache, load.INC{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(a.Diagnostics) != 1 || a.Diagnostics[0].Severity.String() != want {
-			t.Errorf("%s: %v, want one %s", src, a.Diagnostics, want)
+		said := ""
+		for _, d := range a.Diagnostics {
+			said += d.Severity.String()
+		}
+		if said != want {
+			t.Errorf("%s: %v, want %q", src, a.Diagnostics, want)
 		}
 	}
 }
