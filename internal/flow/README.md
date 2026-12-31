@@ -562,7 +562,8 @@ These are lowered, and have a wide type:
 - where a package has an import that is not read, as `use Test::More import => ['!pass'];`, `is $u[0]->m, 1` may be a
   call of `is` or of a method of `$u`. Its value is any, and so is each variable that it names from there on. In
   Dancer's `t/02_request/14_uploads.t`, 15 answers are not Scalar by that, and 17 with `use Test::More;` alone, so the
-  two come back once the loader reads such names (ed3944a5).;
+  two come back once the loader reads such names (ed3944a5). A true error in it is not given either: `is $u[0], 1 + $q;`
+  says nothing of an undefined `$q`;
 - a package of the file with the name of a module that perl finds may have any method, unless the file is that module,
   as code that is not followed may load it. That is so too where the file loads nothing: in `dev/examples/GameClient.pl`
   of PerlOnJava, which has a `package Socket` of its own, the true error on line 21, `Can't locate object method "new"

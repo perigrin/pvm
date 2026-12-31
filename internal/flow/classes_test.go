@@ -275,18 +275,23 @@ func TestImportNotRead(t *testing.T) {
 	inc := load.INC{Include: []string{"testdata"}}
 	const start = "package Foo { sub new { bless [] } sub m { 1 } } package main; my ($u, $x, $h, $r) = (1) x 4; my @u = my @x = (Foo->new); my %h = (a => Foo->new); $h = { a => Foo->new }; "
 	for src, want := range map[string]int{
-		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1;":             0,
-		"use Test::More import => ['!pass']; " + start + "is $u[0]->m, 1;":          0,
-		"use Test::More import => ['is']; " + start + "is $h{a}->m, 1;":             0,
-		"use Test::More import => ['is']; " + start + "is $h->{a}->m, 1;":           0,
-		"use Test::More import => ['is']; " + start + "is $x, 1;":                   0,
-		"use Test::More import => ['ok']; " + start + "$x = Foo->new; ok $x->m;":    0,
-		"my @l; BEGIN { @l = 'max' } use List::Util @l; " + start + "max $u[0]->m;": 0,
-		"use List::Util 'max'; " + start + "is $u[0]->m, 1;":                        1,
+		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1;":                0,
+		"use Test::More import => ['!pass']; " + start + "is $u[0]->m, 1;":             0,
+		"use Test::More import => ['is']; " + start + "is $h{a}->m, 1;":                0,
+		"use Test::More import => ['is']; " + start + "is $h->{a}->m, 1;":              0,
+		"use Test::More import => ['is']; " + start + "$h{a} = [1]; is $h{a}->[0], 1;": 0,
+		"use Test::More import => ['is']; " + start + "is $x, 1;":                      0,
+		"use Test::More import => ['ok']; " + start + "$x = Foo->new; ok $x->m;":       0,
+		"my @l; BEGIN { @l = 'max' } use List::Util @l; " + start + "max $u[0]->m;":    0,
+		"use List::Util 'max'; " + start + "is $u[0]->m, 1;":                           1,
 		start + "is $u[0]->m, 1;": 1,
-		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1; Foo->k;":        1,
-		start + "is $u[0]->m, 1; use Test::More import => ['is'];":                     1,
-		"package Bar { use Test::More import => ['is'] } " + start + "is $u[0]->m, 1;": 1,
+		// what can only be a method's
+		"use Test::More import => ['is']; " + start + "my $q; $r = new $h c => sub { $q + 1 };": 1,
+		"use Test::More import => ['is']; " + start + "my $q; $r = new Foo [1 + $q];":           1,
+		"use Test::More; " + start + "my $q; $h = 'Foo'; $r = new $h [1 + $q];":                 1,
+		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1; Foo->k;":                 1,
+		start + "is $u[0]->m, 1; use Test::More import => ['is'];":                              1,
+		"package Bar { use Test::More import => ['is'] } " + start + "is $u[0]->m, 1;":          1,
 	} {
 		a, err := Analyze("x.pl", []byte(src), cache, inc)
 		if err != nil {
