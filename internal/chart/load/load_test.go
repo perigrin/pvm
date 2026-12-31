@@ -1034,3 +1034,24 @@ func TestMissing(t *testing.T) {
 		}
 	}
 }
+
+// TestHasModule: a module is there where a directory holds it, in either layout. One that is only declared is there where
+// nobody knows all of @INC.
+func TestHasModule(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Some/Mod.pm", "Other-Mod/Mod.pm"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("not perl ("), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string][2]bool{"Some::Mod": {true, true}, "Other::Mod": {true, true}, "Some": {false, false}, "Moose": {true, false}} {
+		for i, known := range []bool{false, true} {
+			if got := HasModule(name, INC{Include: []string{dir}, Known: known}); got != want[i] {
+				t.Errorf("%s, @INC known %v: %v, want %v", name, known, got, want[i])
+			}
+		}
+	}
+}

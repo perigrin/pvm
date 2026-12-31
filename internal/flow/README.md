@@ -562,13 +562,13 @@ These are lowered, and have a wide type:
 - where a package has an import that is not read, as `use Test::More import => ['!pass'];`, `is $u[0]->m, 1` may be a
   call of `is` or of a method of `$u`. Its value is any, and so is each variable that it names from there on. In
   Dancer's `t/02_request/14_uploads.t`, 15 answers are not Scalar by that, and 17 with `use Test::More;` alone, so the
-  two come back once the loader reads such names (ed3944a5);
+  two come back once the loader reads such names (ed3944a5).;
 - a package of the file with the name of a module that perl finds may have any method, unless the file is that module,
   as code that is not followed may load it. That is so too where the file loads nothing: in `dev/examples/GameClient.pl`
   of PerlOnJava, which has a `package Socket` of its own, the true error on line 21, `Can't locate object method "new"
-  via package "Socket"`, is not given, and the one on line 24 is. To know which files load nothing, the pragmas that
-  load no other module would have to be told apart, and that takes a list of them in Go. It costs this one report in
-  some 23,000 files;
+  via package "Socket"`, is not given, and the one on line 24 is. Nor would `$o->zz` be, after `my $o = Socket->new;`.
+  To know which files load nothing, the pragmas that load no other module would have to be told apart, and that takes a
+  list of them in Go. It costs this one report in some 23,000 files;
 - a value that may lead to more than 30 places may lead anywhere (see "Facts"), and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
@@ -615,7 +615,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `*{"Foo::filled"} = sub { 1 }` or `@Foo::ISA = 'Other'` is not seen to, so `Foo->filled` is a false error then.
   One that a `require` loads as the program runs
   is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. But where `Foo`
-  is itself a module that perl finds, and this isn't its file, it may have any method. A module that is loaded elsewhere
+  is itself a module that perl finds, and this isn't its file, it may have any method. One that only a `use lib` of the
+  file lets perl find is not seen. A module that is loaded elsewhere
   and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f { 1 } } use
   My::Filler; Foo->filled;`, unless it is called with the package's name written out: `My::Filler->fill('Foo')`, or
   `My::Filler->$method('Foo')`, and not `patch($_) for 'Foo'` or `use My::Filler 'Foo'`. Nor is a package seen to be
@@ -627,7 +628,7 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `my $f = \&struct; $f->(Foo => { a => '$' }); package Foo { sub k { 1 } } Foo->new;`, and so it is after
   `XSLoader->can('load')->('Foo')` and `goto &XSLoader::load`. Where such a sub is called with a name that is worked out,
   as in `struct($name, { a => '$' })`, it may be that of any class, so a misspelt method is given for none of the file:
-  `Bar->mthod` is not then, though perl dies of it;
+  `Bar->mthod` is not then, though perl dies of it.;
 - an overloaded operator may write its other operand, as that of IO::All does in `use IO::All; my $x < io('file');`,
   where `$x` is an `Undef` here. To follow it, each operand would have to be wide wherever the other one may be an
   object. Three files of IO-All have it: `t/pipe.t`, `t/seek.t` and `t/synopsis1.t`;

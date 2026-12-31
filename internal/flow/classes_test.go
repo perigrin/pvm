@@ -234,7 +234,12 @@ func TestPackageOfModule(t *testing.T) {
 		{"x.pl", "package NoExit { sub f { 1 } } package Mine { sub f { 1 } } do './rest.pl'; Mine->other;", 1},
 		{"x.pl", "use File::Spec; package Mine { sub f { 1 } } my ($x) = @File::Spec::ISA; Mine->other;", 1},
 		{"lib/NoExit.pm", "package NoExit; sub f { 1 } require Elsewhere; NoExit->other;", 1},
+		{"x.pl", "package Moose { sub f { 1 } } Moose->other;", 0}, // declared, and nobody knows where perl looks
+		{"known.pl", "package Moose { sub f { 1 } } Moose->other;", 1},
+		{"x.pl", "require Elsewhere; package Elsewhere::In { sub f { 1 } } Elsewhere::In->other;", 0},
+		{"known.pl", "package NoExit { sub f { 1 } } NoExit->other;", 0},
 	} {
+		inc.Known = x.file == "known.pl"
 		a, err := Analyze(x.file, []byte(x.src), cache, inc)
 		if err != nil {
 			t.Fatal(err)
