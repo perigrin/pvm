@@ -1,0 +1,3 @@
+# redo7.sh TAG PERL LANE: the files of cp/redo with flow7.test, into out/redo7.TAG
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; T=$1; n=redo7.$T; cp $S/cp/redo $S/tmp/l.$n; chmod 644 $S/tmp/l.$n; : > $S/tmp/rec.$n; chmod 666 $S/tmp/rec.$n; bash $S/hold.sh
+GOMAXPROCS=1 flock -o /tmp/claude-0/s/688227450205/scratchpad/$3.lock bash $S/box.sh TMPDIR=/tmp/t$T PERL5LIB=/tmp/lib$T/lib/perl5 PVM_FLOW_RECORD=/tmp/rec.$n PVM_FLOW_PERL=$2 PVM_FLOW_FILES=/tmp/l.$n GOMAXPROCS=1 timeout 1200 /tmp/flow7.test -test.v -test.timeout 40m -test.run 'TestCodeAgainstPerl$' > $S/out/$n 2>&1; echo exit=$? >> $S/out/$n

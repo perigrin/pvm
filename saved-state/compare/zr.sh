@@ -1,0 +1,1 @@
+cd /home/user/pvm/.claude/worktrees/flow-reports/internal/flow; G="$1" go test . -count=1 -run TestZR$ -v | grep "^ZR\|panic\|^FAIL\|\.go:" | cut -c4-240 | awk '{k=$0; sub(/ (true|false):/," ",k); if(!(k in s)) print; s[k]=1}'

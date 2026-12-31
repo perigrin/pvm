@@ -1,0 +1,4 @@
+# lcr.sh BIN...: reports of programs on stdin (separated by ---) as psc has them, by each binary, and perl's message
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; mkdir -p $S/p6; awk -v d=$S/p6/ 'BEGIN{n=100; RS="\n---\n"} {f=d n++ ".pl"; print > f; close(f); print f}' > $S/p6.list; cd ${ASKTREE:-/home/user/pvm/.claude/worktrees/flow-core}/internal/flow
+M="$S/tmp/noexit /opt/perl-5.42.0/lib/site_perl/5.42.0 $MOREL"; for b in "$@"; do MORE="$M" RFILES=$S/p6.list RLIB=/opt/perl-5.42.0/lib/5.42.0 RV=5.042000 $b -test.run 'TestRR$' > $S/p6.$(basename $b).out 2>&1; done
+while read f; do echo "== $(head -c 220 $f | tr '\n' ' ')"; for b in "$@"; do echo "  $(basename $b): $(grep -a "^$f" $S/p6.$(basename $b).out | sed 's,^[^ ]*pl:[0-9]*: ,,' | tr '\n' ';')"; done; echo "  perl: $(cd $S/tmp/noexit; timeout 10 /opt/perl-5.42.0/bin/perl -W -I. ${MOREL:+-I$MOREL} $f 2>&1 | grep -v '^ok\|^    \|^#' | head -${NL:-1} | cut -c1-110 | tr '\n' ';')"; done < $S/p6.list

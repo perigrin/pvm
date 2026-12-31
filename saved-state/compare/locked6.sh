@@ -1,0 +1,2 @@
+S=/tmp/claude-0/s/688227450205/scratchpad; cd /tmp/claude-0/s/688227450205/scratchpad/fu/snap4; export GOMAXPROCS=1 T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit PERL5_CORPUS=/opt/corpora/perl5 TDT_FIXTURES=$S/w/tdt-attr PATH=$S/a3b6/bin:$PATH
+go test -timeout 60m ./internal/flow > $S/fu/g7.txt 2>&1; go test -run TestNoConsumerImportsChartInternals ./internal/chart/cst >> $S/fu/g7.txt 2>&1; tail -20 $S/fu/g7.txt

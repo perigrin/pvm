@@ -1,0 +1,2 @@
+# mkask.sh [FILE=REPLACEMENT...]: builds ask.test, with overlaid files
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; cd ${ASKTREE:-/home/user/pvm/.claude/worktrees/flow-core}; W=$PWD/internal/flow; j="\"$W/zz_test.go\":\"$S/zz_test.go\""; for a in "$@"; do j="$j,\"$W/${a%%=*}\":\"${a#*=}\""; done; echo "{\"Replace\":{$j}}" > $S/ovask.json; go test -c -overlay $S/ovask.json -o $S/ask.test ./internal/flow

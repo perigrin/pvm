@@ -1,0 +1,2 @@
+S=/tmp/claude-0/s/688227450205/scratchpad; cd $S/fu/snap; export GOMAXPROCS=1 T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit PERL5_CORPUS=/opt/corpora/perl5 TDT_FIXTURES=$S/w/tdt-attr PATH=$S/a3b6/bin:$PATH
+PVM_FLOW_PERL=/opt/perl-5.42.0/bin/perl:$S/w/p544/bin/perl go test -timeout 60m -count=1 -v -run 'TestDeclared|TestWrote|TestProgramsAgainstPerl' ./internal/flow > $S/fu/g6.txt 2>&1; grep -v "^=== \|^    --- PASS" $S/fu/g6.txt | tail -30

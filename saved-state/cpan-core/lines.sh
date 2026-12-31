@@ -1,0 +1,1 @@
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; cd /home/user/pvm/.claude/worktrees/flow-core; git diff --stat; ls $S/cnto.sh && cat $S/cnto.sh; cat $S/cnt.a0.out $S/cnt.no.out 2>/dev/null | cut -c1-200; ps aux | grep "cnt\.\|cnto" | grep -v grep | head

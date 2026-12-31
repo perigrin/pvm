@@ -1,0 +1,5 @@
+S=/tmp/claude-0/s/688227450205/scratchpad/fu; W=/home/user/pvm/.claude/worktrees/flow-reports; cd $W/internal/flow
+export GOMAXPROCS=1 T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit PERL5_CORPUS=/opt/corpora/perl5 TDT_FIXTURES=$S/../w/tdt-attr
+PVM_FLOW_PERL=/opt/perl-5.42.0/bin/perl:$S/../w/p544/bin/perl $S/f7.test -test.timeout 100m -test.v -test.run 'TestDeclared|TestWrote|TestProgramsAgainstPerl' > $S/g7a.txt 2>&1; grep "^--- \|_test.go\|^FAIL\|^PASS" $S/g7a.txt | cut -c1-250 | tail -15
+for p in /opt/perl-5.42.0/bin/perl $S/../w/p544/bin/perl; do PVM_FLOW_PERL=$p PVM_FLOW_SEED=7700000 PVM_FLOW_PROGRAMS=3000 $S/f7.test -test.timeout 100m -test.v -test.run 'TestAgainstPerl$' > $S/g7b.txt 2>&1; grep "^--- \|_test.go\|^FAIL\|^PASS" $S/g7b.txt | cut -c1-250 | tail -8; done
+for p in /opt/perl-5.42.0/bin/perl $S/../w/p544/bin/perl; do PVM_FLOW_PERL=$p PVM_FLOW_FILES=$S/mts.lst $S/f7.test -test.timeout 100m -test.v -test.run 'TestCodeAgainstPerl$' > $S/g7c.txt 2>&1; grep "had \|answers over\|^--- " $S/g7c.txt | cut -c1-250 | tail -25; done

@@ -1,0 +1,1 @@
+cd /home/user/pvm/.claude/worktrees/flow-reports/internal/flow; S=/tmp/claude-0/s/688227450205/scratchpad/fu; PVM_FLOW_MISSED=1 PVM_FLOW_PERL=${P:-/opt/perl-5.42.0/bin/perl} GOMAXPROCS=2 timeout 280 go test . -run 'TestReportsAgainstPerl' -v -count=1 > $S/ra.txt 2>&1; grep -c "says nothing" $S/ra.txt; grep "perl alone\|^ok\|FAIL" $S/ra.txt

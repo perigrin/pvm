@@ -1,0 +1,3 @@
+# lm.sh LIB VERSION BIN: in-package and other-package error for each pragma
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; for m in $(cd $1; ls *.pm x86*/*.pm | xargs -n1 basename | grep '^[a-z]' | sed 's/.pm$//' | sort -u); do a=; [ $m = experimental ] && a=" 'class'"; [ $m = stable ] && a=" 'postderef'"; [ $m = re ] && a=" 'eval'"; [ $m = if ] && a=" 1, 'strict'"; [ $m = autouse ] && a=" 'Carp' => 'carp'"; [ $m = fields ] && a=" 'x'"
+i=$S/lm.i; o=$S/lm.o; echo "package A { use $m$a; sub f { 1 } } A->g;" > $i; echo "use $m$a; package A { sub f { 1 } } A->g;" > $o; r=; for f in $i $o; do RFILES=<(echo $f) RLIB=$1 RV=$2 $3 -test.run TestRR 2>&1 | grep -q "Can't locate object" && r="$r err" || r="$r -"; done; echo "$m:$r"; done

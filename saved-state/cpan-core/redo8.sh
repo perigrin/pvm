@@ -1,0 +1,2 @@
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; T=$1; P=$2; L=${3:-l.bad}; : > $S/tmp/rec.bad.$T; chmod 666 $S/tmp/rec.bad.$T
+flock -o $S/../$4.lock bash $S/box.sh TMPDIR=/tmp/t$T PERL5LIB=/tmp/lib$T/lib/perl5 PVM_FLOW_RECORD=/tmp/rec.bad.$T PVM_FLOW_PERL=$P PVM_FLOW_FILES=/tmp/$L GOMAXPROCS=1 timeout 1200 /tmp/${BIN:-flowc4.test} -test.v -test.timeout 40m -test.run 'TestCodeAgainstPerl$' 2>&1 | tee $S/out/bad.$T

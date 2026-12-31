@@ -1,0 +1,3 @@
+# lcd.sh: reports of programs on stdin (separated by ---), pu against ask.test, and perl's output
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; awk -v d=$S/p5 'BEGIN{n=0; RS="\n---\n"} {f=d "." n++; print > f; close(f); print f}' > $S/p5.list; cd /home/user/pvm/.claude/worktrees/flow-core/internal/flow
+while read f; do cp $f $S/ask.pl; echo "== $(head -c 200 $f | tr '\n' ' ')"; for b in askpu ask; do echo "  $b: $(MORE=/tmp/claude-0/s/688227450205/scratchpad/fcore/tmp/lib42/lib/perl5 $S/$b.test -test.run TestZZ 2>&1 | grep -a "DIAG\| = " | tr '\n' ';')"; done; echo "  perl: $(/opt/perl-5.42.0/bin/perl -I/tmp/claude-0/s/688227450205/scratchpad/fcore/tmp/lib42/lib/perl5 $f 2>&1 | head -2 | tr '\n' ' ')"; done < $S/p5.list

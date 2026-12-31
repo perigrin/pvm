@@ -1,0 +1,2 @@
+cd /home/user/pvm/.claude/worktrees/flow-reports/internal/flow; S=/tmp/claude-0/s/688227450205/scratchpad/fu; export GOMAXPROCS=1
+for p in /opt/perl-5.42.0/bin/perl /tmp/claude-0/s/688227450205/scratchpad/w/p544/bin/perl; do for s in 5 6 7; do echo "== $p $s"; PVM_FLOW_PERL=$p PVM_FLOW_SEED=$s PVM_FLOW_PROGRAMS=1500 $S/rnd3.test -test.v -test.run 'TestAgainstPerl$' -test.timeout 30m 2>&1 > $S/rnd.$s.$(basename $(dirname $(dirname $p))).txt; tail -3 $S/rnd.$s.$(basename $(dirname $(dirname $p))).txt; done; done; echo done

@@ -1,0 +1,2 @@
+S=/tmp/claude-0/s/688227450205/scratchpad/fu; sh $S/sync.sh; cd $S/dev/internal/flow; go test -c -o $S/zk.test . && GOMAXPROCS=2 ZKLIST=${1:-$S/multi.lst} timeout 550 $S/zk.test -test.run 'TestZC$' -test.v > $S/zc.txt 2>&1
+grep "^TREE\|LOST\|NEW\|ERR\|panic" $S/zc.txt | sed 's#/home/user/pvm/.claude/worktrees/flow-reports/##;s#/opt/corpora/##;s/::= [^#|]*//g;s/{[0-9 ]*}//g' | cut -c1-230; tail -3 $S/zc.txt | head -1

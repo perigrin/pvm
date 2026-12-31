@@ -1,0 +1,4 @@
+S=/tmp/claude-0/s/688227450205/scratchpad/fcore; R=/tmp/claude-0/s/688227450205/scratchpad; cd /home/user/pvm/.claude/worktrees/flow-core/internal/flow
+export T1_CORPUS=/opt/corpora/PerlOnJava/src/test/resources/unit PERL5_CORPUS=/opt/corpora/perl5 TDT_FIXTURES=$R/w/tdt-attr GOMAXPROCS=1
+[ "$(git rev-parse --short=9 HEAD)" = 700c17b1d ] && [ -z "$(git status --short)" ] || { echo exit=moved > $S/prog.$1.out; exit; }
+PVM_FLOW_PERL=$2 timeout 2400 $S/tmp/flow6.test -test.v -test.timeout 40m -test.skip 'TestCodeAgainstPerl|Random' > $S/prog.$1.out 2>&1; echo exit=$? >> $S/prog.$1.out

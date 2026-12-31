@@ -1,0 +1,1 @@
+cd /tmp/claude-0/s/688227450205/scratchpad/fu/tree/internal/flow; export GOMAXPROCS=1; ZWROOT="/opt/perl-5.42.0/lib/5.42.0" timeout 3000 /tmp/claude-0/s/688227450205/scratchpad/fu/why.test -test.run TestZW -test.v -test.timeout 55m > /tmp/claude-0/s/688227450205/scratchpad/fu/w5.txt 2>&1; grep TOTAL /tmp/claude-0/s/688227450205/scratchpad/fu/w5.txt
