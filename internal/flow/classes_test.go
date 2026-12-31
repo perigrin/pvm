@@ -245,6 +245,19 @@ func TestPackageOfModule(t *testing.T) {
 	}
 }
 
+// TestModulesISA: the @ISA of a class that is not the file's is what its module makes it, so it may have anything.
+func TestModulesISA(t *testing.T) {
+	const asks = "\nmy ($x) = @File::Spec::ISA;\nmy $y = $File::Spec::ISA[0];\nmy $z = @File::Spec::ISA;\n#: $x  "
+	holds(t, map[string]string{
+		"a module that is loaded":        "use File::Spec;" + asks + "Scalar\n#: $y  Scalar\n#: $z  Int",
+		"one that may be":                "require File::Spec;" + asks + "Scalar\n#: $y  Scalar\n#: $z  Int",
+		"other variables of it":          "use File::Spec;\nmy ($x, $y, $z) = ($File::Spec::VERSION, $File::Spec::Any[0], $File::Spec::Any{a});\n#: $x  Scalar\n#: $y  Scalar\n#: $z  Scalar",
+		"a package of the file too":      "use File::Temp;\npackage File::Temp { sub f { 1 } }\nmy ($x) = @File::Temp::ISA;\n#: $x  Scalar",
+		"a class of the file":            "package Foo { our @ISA = 'IO::File' }\nmy ($x) = @Foo::ISA;\nmy $y = $Foo::ISA[0];\n#: $x  Str\n#: $y  Str",
+		"a class of the file, with none": "package Foo { our @ISA }\nmy ($x) = @Foo::ISA;\n#: $x  Undef",
+	})
+}
+
 // TestImportNotRead: where an import that is not read may bring `is`, `is $u[0]->m` may call it with an element, or be
 // `$u->is([0]->m)`. Where all is read, or another package imports, it is the method.
 func TestImportNotRead(t *testing.T) {

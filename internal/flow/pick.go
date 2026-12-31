@@ -157,6 +157,8 @@ func (l *lowerer) global(text string, ours bool) varID {
 		if above {
 			in, _ := strings.CutSuffix(strings.TrimSuffix(name[1:], "ISA"), "::")
 			l.class(in).isa = v
+			// a module gives its own what it likes, and one that is loaded may be the file's package too
+			l.Program.vars[v].any = in != "" && !l.packages[in] || slices.Contains(l.loaded.Loaded, in)
 		}
 	}
 	return v
