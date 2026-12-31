@@ -1,0 +1,639 @@
+# The files of perl's source of which TestCodeAgainstPerl had no answer on perl 5.44.0, and why.
+# internal/flow/README.md says how they were run.
+cpan/CPAN-Meta-YAML/t/01_compile.t	it has nothing to ask for
+cpan/CPAN-Meta-YAML/t/32_world_tml.t	it has nothing to ask for
+cpan/CPAN-Meta-YAML/t/lib/SubtestCompat.pm	no probe was reached: not ok 1 - Comments in literal scalars # TODO Failing tests for things CPAN::Meta::YAML does wrong
+cpan/CPAN-Meta/lib/CPAN/Meta/History.pm	none of the tests that are run reaches a probe
+cpan/CPAN-Meta/lib/CPAN/Meta/Spec.pm	none of the tests that are run reaches a probe
+cpan/CPAN/lib/App/Cpan.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
+cpan/CPAN/lib/CPAN/Exception/blocked_urllist.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
+cpan/CPAN/lib/CPAN/HTTP/Client.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
+cpan/CPAN/lib/CPAN/Plugin/Specfile.pm	it skips itself: running MinimumVersion test only run when AUTHOR_TEST set
+cpan/CPAN/t/01loadme.t	it has nothing to ask for
+cpan/Compress-Raw-Bzip2/private/MakeUtil.pm	it skips itself: Test::Pod 1.00 required for testing POD
+cpan/Compress-Raw-Bzip2/t/compress/CompTestUtils.pm	it skips itself: Test::Pod 1.00 required for testing POD
+cpan/Compress-Raw-Zlib/private/MakeUtil.pm	none of the tests that are run reaches a probe
+cpan/Compress-Raw-Zlib/t/compress/CompTestUtils.pm	psc does not read it: the chart refuses it at byte 989: grammar
+cpan/Config-Perl-V/V.pm	there is no Test::NoWarnings
+cpan/DB_File/DB_File.pm	there is no DB_File
+cpan/DB_File/t/db-hash.t	there is no DB_File
+cpan/DB_File/t/db-recno.t	there is no DB_File
+cpan/DB_File/t/db-threads.t	there is no DB_File
+cpan/Digest-SHA/t/allfcns.t	it has nothing to ask for
+cpan/Encode/encoding.pm	it skips itself: encoding pragma not supported in Perl 5.25 or later
+cpan/Encode/t/Mod_EUCJP.pm	it skips itself: encoding pragma not supported in Perl 5.25 or later
+cpan/Encode/t/jperl.t	psc does not read it: the chart refuses it at byte 2639: lex-unmapped
+cpan/Encode/t/use-Encode-Alias.t	it has nothing to ask for
+cpan/ExtUtils-Constant/lib/ExtUtils/Constant/ProxySubs.pm	no probe was reached: # ext being created...
+cpan/ExtUtils-Install/t/lib/MakeMaker/Test/Setup/BFD.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_AIX.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_BeOS.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Cygwin.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_DOS.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Darwin.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_MacOS.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_NW5.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_OS2.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_OS390.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_QNX.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_UWIN.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_VOS.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MM_Win95.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/MakeMaker/version/regex.pm	this perl does not have the module
+cpan/ExtUtils-MakeMaker/lib/ExtUtils/Mksymlists.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/t/MM_Any.t	it has nothing to ask for
+cpan/ExtUtils-MakeMaker/t/MM_BeOS.t	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/t/MM_Cygwin.t	it skips itself: This is not cygwin
+cpan/ExtUtils-MakeMaker/t/MM_NW5.t	it skips itself: This is not NW5
+cpan/ExtUtils-MakeMaker/t/MM_OS2.t	it skips itself: This is not OS/2
+cpan/ExtUtils-MakeMaker/t/MM_VMS.t	it skips itself: This is not VMS
+cpan/ExtUtils-MakeMaker/t/MM_Win32.t	it skips itself: This is not Win32
+cpan/ExtUtils-MakeMaker/t/backwards.t	it has nothing to ask for
+cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/NoXS.pm	none of the tests that are run reaches a probe
+cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/Setup/BFD.pm	no probe was reached: Global symbol "$VERSION" requires explicit package name (did you forget to declare "my $VERSION"?) at t/lib/MakeMaker/Te
+cpan/ExtUtils-MakeMaker/t/lib/MakeMaker/Test/Setup/XS.pm	it skips itself: This is not BeOS
+cpan/ExtUtils-MakeMaker/t/os_unsupported.t	it has nothing to ask for
+cpan/ExtUtils-MakeMaker/t/test_boilerplate.t	it has nothing to ask for
+cpan/File-Path/t/Path_win32.t	it skips itself: not win32
+cpan/File-Temp/t/lock.t	it skips itself: Do not seem to have O_EXLOCK
+cpan/IO-Compress/lib/IO/Compress.pm	none of the tests that are run reaches a probe
+cpan/IO-Compress/private/MakeUtil.pm	none of the tests that are run reaches a probe
+cpan/IO-Compress/t/compress/CompTestUtils.pm	no probe was reached: Global symbol "$name" requires explicit package name (did you forget to declare "my $name"?) at t/compress/CompTestUtils
+cpan/IO-Socket-IP/t/00use.t	it has nothing to ask for
+cpan/IO-Socket-IP/t/04local-client-v6.t	no probe was reached: # Seeded srand from local date.
+cpan/IO-Socket-IP/t/05local-server-v6.t	no probe was reached: # Seeded srand from local date.
+cpan/IO-Socket-IP/t/06local-cross-v6.t	no probe was reached: # Seeded srand from local date.
+cpan/IO-Socket-IP/t/16v6only.t	no probe was reached: # Seeded srand from local date.
+cpan/IO-Socket-IP/t/99pod.t	it has nothing to ask for
+cpan/IPC-Cmd/t/02_Interactive.t	it skips itself: No interactive tests from harness
+cpan/IPC-SysV/t/podcov.t	it skips itself: testing pod coverage requires Pod::Coverage 0.10
+cpan/Math-BigInt-FastCalc/t/bootstrap.t	it has nothing to ask for
+cpan/Math-BigInt/t/Math/BigFloat/BareSubclass.pm	it has nothing to ask for
+cpan/Math-BigInt/t/Math/BigInt/Lib/Minimal.pm	none of the tests that are run reaches a probe
+cpan/Math-BigInt/t/Math/BigInt/Lib/TestUtil.pm	none of the tests that are run reaches a probe
+cpan/Math-BigInt/t/upgrade2.t	it has nothing to ask for
+cpan/Math-BigInt/t/use_mbfw.t	it has nothing to ask for
+cpan/Memoize/Memoize/NDBM_File.pm	it skips itself: Could not load GDBM_File
+cpan/Memoize/Memoize/SDBM_File.pm	it skips itself: Could not load Memoize::NDBM_File
+cpan/Memoize/t/tie_db.t	it skips itself: Could not load DB_File
+cpan/Memoize/t/tie_gdbm.t	it skips itself: Could not load GDBM_File
+cpan/Memoize/t/tie_ndbm.t	it skips itself: Could not load Memoize::NDBM_File
+cpan/Memoize/t/tie_odbm.t	it skips itself: Could not load ODBM_File
+cpan/Module-Load-Conditional/t/test_lib/a/X.pm	none of the tests that are run reaches a probe
+cpan/Module-Load-Conditional/t/test_lib/b/X.pm	none of the tests that are run reaches a probe
+cpan/Module-Load-Conditional/t/to_load/AutoLoad.pm	it has nothing to ask for
+cpan/Module-Load-Conditional/t/to_load/InPod.pm	none of the tests that are run reaches a probe
+cpan/Module-Load-Conditional/t/to_load/MustBe/Loaded.pm	none of the tests that are run reaches a probe
+cpan/Module-Load-Conditional/t/to_load/NotAutoLoad.pm	it has nothing to ask for
+cpan/Module-Load-Conditional/t/to_load/NotMain.pm	none of the tests that are run reaches a probe
+cpan/Module-Load-Conditional/t/to_load/NotX.pm	no probe was reached: not ok 19 -    Version found
+cpan/Module-Metadata/corpus/BOMTest/UTF16BE.pm	it has nothing to ask for
+cpan/Module-Metadata/corpus/BOMTest/UTF16LE.pm	it has nothing to ask for
+cpan/Module-Metadata/corpus/BOMTest/UTF8.pm	psc does not read it: the chart refuses it at byte 90: lex-unmapped
+cpan/Module-Metadata/t/lib/ENDPOD.pm	it has nothing to ask for
+cpan/Pod-Perldoc/lib/Pod/Perldoc/ToTk.pm	it skips itself: Pod tests not required for installation.
+cpan/Pod-Perldoc/t/01_about_verbose.t	it has nothing to ask for
+cpan/Pod-Simple/lib/Pod/Simple/Debug.pm	no probe was reached: # Pod::Simple version 3.48
+cpan/Pod-Simple/lib/Pod/Simple/TranscodeDumb.pm	no probe was reached: # Pod::Simple version 3.48
+cpan/Pod-Simple/t/lib/helpers.pm	it has nothing to ask for
+cpan/Pod-Simple/t/search50.t	it skips itself: slow
+cpan/Pod-Simple/t/testlib1/Blorm.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib1/Zonk/Pronk.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib1/Zonk/Veng.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib1/hinkhonk/Vliff.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib1/squaa.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib1/squaa/Vliff.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib2/Suzzle.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib2/hinkhonk/Vliff.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib2/squaa/Vliff.pm	it has nothing to ask for
+cpan/Pod-Simple/t/testlib3/squaa/Vliff.pm	it has nothing to ask for
+cpan/Scalar-List-Utils/lib/Scalar/List/Utils.pm	none of the tests that are run reaches a probe
+cpan/Sys-Syslog/t/cpan-rt-21516.t	it has nothing to ask for
+cpan/Sys-Syslog/t/cpan-rt-55151.t	it has nothing to ask for
+cpan/Sys-Syslog/t/facilities-routing.t	it skips itself: POE is not available
+cpan/Sys-Syslog/win32/Win32.pm	none of the tests that are run reaches a probe
+cpan/Term-ANSIColor/t/lib/Test/RRA.pm	none of the tests that are run reaches a probe
+cpan/Term-ANSIColor/t/lib/Test/RRA/Config.pm	none of the tests that are run reaches a probe
+cpan/Term-Cap/Cap.pm	it has no tests
+cpan/Term-Table/lib/Term/Table/Spacer.pm	no probe was reached: # Using Test2::Tools::Tiny
+cpan/Term-Table/t/Table/CellStack.t	it has nothing to ask for
+cpan/Term-Table/t/Term-Size-Any.t	it has nothing to ask for
+cpan/Test-Harness/lib/TAP/Formatter/Console/ParallelSession.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/lib/TAP/Formatter/Console/Session.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/lib/TAP/Parser/Iterator.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/compat/regression.t	it has nothing to ask for
+cpan/Test-Harness/t/lib/App/Prove/Plugin/Dummy.pm	it has nothing to ask for
+cpan/Test-Harness/t/lib/App/Prove/Plugin/Dummy2.pm	it has nothing to ask for
+cpan/Test-Harness/t/lib/MyCustom.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/MyFileSourceHandler.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/MyGrammar.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/MyIterator.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/MyPerlSourceHandler.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/MyResult.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/MyResultFactory.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/MySourceHandler.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/lib/NOP.pm	it has nothing to ask for
+cpan/Test-Harness/t/lib/NoFork.pm	it has nothing to ask for
+cpan/Test-Harness/t/lib/TAP/Parser/SubclassTest.pm	none of the tests that are run reaches a probe
+cpan/Test-Harness/t/nofork-mux.t	it has nothing to ask for
+cpan/Test-Harness/t/proveversion.t	no probe was reached
+cpan/Test-Harness/t/source_tests/source.t	it has nothing to ask for
+cpan/Test-Simple/lib/Test/Builder/Tester/Color.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test/Tester/Capture.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test/Tester/CaptureRunner.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test/use/ok.pm	it has nothing to ask for
+cpan/Test-Simple/lib/Test2.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/AsyncSubtest/Formatter.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Bundle.pm	no probe was reached: # Seeded srand from local date.
+cpan/Test-Simple/lib/Test2/Compare/DeepRef.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Compare/Negatable.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Env.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy/API.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy/Context.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy/EndToEnd.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy/Event.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy/Hubs.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy/IPC.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Anatomy/Utilities.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Concurrency.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Contributing.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Testing.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Testing/Introduction.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Testing/Migrating.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Testing/Planning.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Testing/Todo.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/FirstTool.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Formatter.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Nesting.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Plugin/TestExit.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Plugin/TestingDone.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Plugin/ToolCompletes.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Plugin/ToolStarts.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Subtest.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/TestBuilder.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Manual/Tooling/Testing.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Tools.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Tools/Event.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Util/Guard.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Util/Importer.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/lib/Test2/Util/Sig.pm	none of the tests that are run reaches a probe
+cpan/Test-Simple/t/Legacy/01-basic.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/Builder/no_diag.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/Regression/870-experimental-warnings.t	it skips itself: Not testing before 5.18 or after 5.37.10
+cpan/Test-Simple/t/Legacy/Simple/load.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/Tester/tbt_03die.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/Tester/tbt_04line_num.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/Tester/tbt_08subtest.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/explain_err_vars.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/strays.t	it skips itself: not completed
+cpan/Test-Simple/t/Legacy/subtest/implicit_done.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/subtest/threads.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/subtest/wstat.t	it has nothing to ask for
+cpan/Test-Simple/t/Legacy/thread_taint.t	it has nothing to ask for
+cpan/Test-Simple/t/Test2/behavior/disable_ipc_a.t	it has nothing to ask for
+cpan/Test-Simple/t/Test2/behavior/disable_ipc_c.t	it has nothing to ask for
+cpan/Test-Simple/t/Test2/behavior/disable_ipc_d.t	no probe was reached
+cpan/Test-Simple/t/Test2/behavior/err_var.t	it has nothing to ask for
+cpan/Test-Simple/t/Test2/behavior/no_load_api.t	it has nothing to ask for
+cpan/Test-Simple/t/Test2/modules/Hub/Interceptor/Terminator.t	it has nothing to ask for
+cpan/Test-Simple/t/Test2/modules/IPC.t	it has nothing to ask for
+cpan/Test-Simple/t/acceptance/Workflow-Acceptance.t	it skips itself: Author test, set the $AUTHOR_TESTING environment variable to run it
+cpan/Test-Simple/t/acceptance/Workflow-Acceptance2.t	it has nothing to ask for
+cpan/Test-Simple/t/acceptance/Workflow-Acceptance3.t	it has nothing to ask for
+cpan/Test-Simple/t/lib/Dev/Null.pm	it has nothing to ask for
+cpan/Test-Simple/t/lib/SkipAll.pm	it has nothing to ask for
+cpan/Test-Simple/t/load_manual.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Bundle.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Bundle/More.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Bundle/Simple.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Compare/Custom.t	psc does not read it: the chart refuses it at byte 869: scope
+cpan/Test-Simple/t/modules/Compare/Delta.t	psc does not read it: the chart refuses it at byte 825: scope
+cpan/Test-Simple/t/modules/Plugin.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Tools.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Tools/ClassicCompare2.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Tools/Compare.t	psc does not read it: the chart refuses it at byte 475: scope
+cpan/Test-Simple/t/modules/Tools/Exports.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Tools/Spec.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Tools/Subtest.t	psc does not read it: the chart refuses it at byte 1171: scope
+cpan/Test-Simple/t/modules/Util/Sub.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Util/Times.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Workflow.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Workflow/BlockBase.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Workflow/Build.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Workflow/Runner.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Workflow/Task.t	it has nothing to ask for
+cpan/Test-Simple/t/modules/Workflow/Task/Group.t	no probe was reached: # Seeded srand from local date.
+cpan/Test-Simple/t/regression/10-set_and_dne.t	psc does not read it: the chart refuses it at byte 51: scope
+cpan/Test-Simple/t/regression/132-bool.t	it skips itself: Author test, set the $AUTHOR_TESTING environment variable to run it
+cpan/Test-Simple/t/regression/247_check_ref_bool.t	no probe was reached: # Seeded srand from local date.
+cpan/Test-Simple/t/regression/27-1-Test2-Bundle-More.t	it has nothing to ask for
+cpan/Test-Simple/t/regression/27-2-Test2-Tools-Compare.t	it has nothing to ask for
+cpan/Test-Simple/t/regression/27-3-Test2-Tools-ClassicCompare.t	it has nothing to ask for
+cpan/Test-Simple/t/regression/285-wrap-nonexisting.t	perl does not take it with the probes
+cpan/Test-Simple/t/regression/757-reset_in_subtest.t	it has nothing to ask for
+cpan/Test-Simple/t/regression/builder_does_not_init.t	it has nothing to ask for
+cpan/Test-Simple/t/regression/no_name_in_subtest.t	it has nothing to ask for
+cpan/Text-Balanced/t/01_compile.t	it has nothing to ask for
+cpan/Time-Piece/t/lib/Time/Piece/Twin.pm	it has nothing to ask for
+cpan/Win32/Win32.pm	there is no Win32
+cpan/Win32/t/CodePage.t	there is no Win32
+cpan/Win32/t/CreateFile.t	there is no Win32
+cpan/Win32/t/ExpandEnvironmentStrings.t	there is no Win32
+cpan/Win32/t/GetCurrentThreadId.t	there is no Win32
+cpan/Win32/t/GetFileVersion.t	there is no Win32
+cpan/Win32/t/GetFolderPath.t	there is no Win32
+cpan/Win32/t/GetFullPathName.t	there is no Win32
+cpan/Win32/t/GetLongPathName.t	there is no Win32
+cpan/Win32/t/GetOSName.t	there is no Win32
+cpan/Win32/t/GetOSVersion.t	there is no Win32
+cpan/Win32/t/GetShortPathName.t	there is no Win32
+cpan/Win32/t/GuidGen.t	there is no Win32
+cpan/Win32/t/Names.t	there is no Win32
+cpan/Win32/t/Privileges.t	there is no Win32
+cpan/Win32/t/Unicode.t	there is no Win32
+cpan/Win32API-File/File.pm	there is no Win32API::File
+cpan/Win32API-File/inc/ExtUtils/Myconst2perl.pm	there is no Win32API::File
+cpan/autodie/lib/autodie/exception/system.pm	none of the tests that are run reaches a probe
+cpan/autodie/lib/autodie/skip.pm	no probe was reached: not ok 1 - fatal sub works in list context # TODO Fatal clobbers context, just like it always has.
+cpan/autodie/t/00-load.t	it has nothing to ask for
+cpan/autodie/t/autodie.t	perl does not take it with the probes
+cpan/autodie/t/autodie_skippy.pm	perl does not take it with the probes
+cpan/autodie/t/eval_error.t	perl does not take it with the probes
+cpan/autodie/t/exceptions-smartmatch.t	it skips itself: requires perl with smartmatch support
+cpan/autodie/t/exec.t	it has nothing to ask for
+cpan/autodie/t/import-into.t	it skips itself: Test needs Import::Into >= 1.002004
+cpan/autodie/t/lib/Hints_test.pm	it has nothing to ask for
+cpan/autodie/t/lib/autodie/test/au.pm	none of the tests that are run reaches a probe
+cpan/autodie/t/lib/autodie/test/badname.pm	it has nothing to ask for
+cpan/autodie/t/lib/autodie/test/missing.pm	it has nothing to ask for
+cpan/autodie/t/lib/lethal.pm	it has nothing to ask for
+cpan/autodie/t/lib/my/pragma.pm	none of the tests that are run reaches a probe
+cpan/autodie/t/lib/pujHa/ghach.pm	it has nothing to ask for
+cpan/autodie/t/no_carp.t	it has nothing to ask for
+cpan/autodie/t/repeat.t	perl does not take it with the probes
+cpan/autodie/t/rt-74246.t	perl does not take it with the probes
+cpan/autodie/t/user-context.t	perl does not take it with the probes
+cpan/bignum/lib/Math/BigFloat/Trace.pm	none of the tests that are run reaches a probe
+cpan/bignum/lib/Math/BigInt/Trace.pm	none of the tests that are run reaches a probe
+cpan/bignum/lib/Math/BigRat/Trace.pm	none of the tests that are run reaches a probe
+cpan/bignum/t/backend-gmp-bigfloat.t	it skips itself: Math::BigInt::GMP not installed
+cpan/bignum/t/backend-gmp-bigint.t	it skips itself: Math::BigInt::GMP not installed
+cpan/bignum/t/backend-gmp-bignum.t	it skips itself: Math::BigInt::GMP not installed
+cpan/bignum/t/backend-gmp-bigrat.t	it skips itself: Math::BigInt::GMP not installed
+cpan/bignum/t/backend-pari-bigfloat.t	it skips itself: Math::BigInt::Pari not installed
+cpan/bignum/t/backend-pari-bigint.t	it skips itself: Math::BigInt::Pari not installed
+cpan/bignum/t/backend-pari-bignum.t	it skips itself: Math::BigInt::Pari not installed
+cpan/bignum/t/backend-pari-bigrat.t	it skips itself: Math::BigInt::Pari not installed
+cpan/bignum/t/e_pi-bigfloat.t	it has nothing to ask for
+cpan/bignum/t/e_pi-bigint.t	it has nothing to ask for
+cpan/bignum/t/e_pi-bignum.t	it has nothing to ask for
+cpan/bignum/t/e_pi-bigrat.t	it has nothing to ask for
+cpan/bignum/t/in_effect.t	it has nothing to ask for
+cpan/bignum/t/scope-bigfloat.t	it has nothing to ask for
+cpan/bignum/t/scope-bigint.t	it has nothing to ask for
+cpan/bignum/t/scope-bignum.t	it has nothing to ask for
+cpan/bignum/t/scope-bigrat.t	it has nothing to ask for
+cpan/bignum/t/scope-nested-const.t	it has nothing to ask for
+cpan/bignum/t/scope-nested-hex-oct.t	it has nothing to ask for
+cpan/experimental/lib/stable.pm	none of the tests that are run reaches a probe
+cpan/libnet/lib/Net/FTP/A.pm	it skips itself: no smtp_hosts defined in config
+cpan/libnet/lib/Net/FTP/E.pm	it skips itself: no smtp_hosts defined in config
+cpan/libnet/lib/Net/FTP/I.pm	it skips itself: no smtp_hosts defined in config
+cpan/libnet/lib/Net/FTP/L.pm	it skips itself: no smtp_hosts defined in config
+cpan/libnet/lib/Net/FTP/dataconn.pm	it skips itself: no smtp_hosts defined in config
+cpan/parent/t/lib/Dummy/Outside.pm	it has nothing to ask for
+cpan/parent/t/lib/ReturnsFalse.pm	it has nothing to ask for
+cpan/parent/t/lib/localize_A.pm	it has nothing to ask for
+cpan/parent/t/lib/localize_B.pm	it has nothing to ask for
+cpan/perlfaq/lib/perlfaq.pm	it has no tests
+cpan/podlators/t/docs/changes.t	it has nothing to ask for
+cpan/podlators/t/docs/pod-spelling.t	it skips itself: Spelling tests only run for author
+cpan/podlators/t/docs/pod.t	it skips itself: POD syntax tests normally skipped
+cpan/podlators/t/docs/spdx-license.t	it skips itself: SPDX identifier tests normally skipped
+cpan/podlators/t/docs/synopsis.t	it skips itself: Synopsis syntax tests normally skipped
+cpan/podlators/t/lib/Test/RRA/ModuleVersion.pm	none of the tests that are run reaches a probe
+cpan/podlators/t/style/critic.t	it skips itself: Coding style tests only run for author
+cpan/podlators/t/style/kwalitee.t	it has nothing to ask for
+cpan/podlators/t/style/module-version.t	it skips itself: Module version tests normally skipped
+cpan/version/t/10_lyon.t	it has nothing to ask for
+cpan/version/t/11_taint.t	it skips itself: No Test::Taint available
+cpan/version/t/coretests.pm	psc does not read it: the chart refuses it at byte 299: scope
+dist/Attribute-Handlers/demo/Demo.pm	none of the tests that are run reaches a probe
+dist/Attribute-Handlers/demo/Descriptions.pm	none of the tests that are run reaches a probe
+dist/Attribute-Handlers/demo/MyClass.pm	none of the tests that are run reaches a probe
+dist/Attribute-Handlers/t/constants.t	it has nothing to ask for
+dist/Carp/t/broken_can.t	it has nothing to ask for
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/VMS.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/Windows.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/Windows/BCC.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/Windows/GCC.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/Windows/MSVC.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/aix.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/android.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/cygwin.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/darwin.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/dec_osf.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-CBuilder/lib/ExtUtils/CBuilder/Platform/os2.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-ParseXS/t/501-typemaps-compile.t	it has nothing to ask for
+dist/ExtUtils-ParseXS/t/XSTest.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-ParseXS/t/XSUsage.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-ParseXS/t/lib/ExtUtils/Typemaps/Test.pm	none of the tests that are run reaches a probe
+dist/ExtUtils-ParseXS/t/lib/IncludeTester.pm	it has nothing to ask for
+dist/ExtUtils-ParseXS/t/lib/PrimitiveCapture.pm	perl does not take it with the probes
+dist/ExtUtils-ParseXS/t/lib/TestMany.pm	none of the tests that are run reaches a probe
+dist/Filter-Simple/t/data.t	it has nothing to ask for
+dist/Filter-Simple/t/export.t	it has nothing to ask for
+dist/Filter-Simple/t/import.t	it has nothing to ask for
+dist/Filter-Simple/t/lib/Filter/Simple/ExportTest.pm	it has nothing to ask for
+dist/IO/lib/IO/Seekable.pm	perl does not take it with the probes
+dist/IO/t/io_leak.t	it skips itself: No XS::APItest::sv_count() available
+dist/Locale-Maketext/lib/Locale/Maketext/GutsLoader.pm	none of the tests that are run reaches a probe
+dist/Module-CoreList/t/deprecated.t	it has nothing to ask for
+dist/Module-CoreList/t/find_modules.t	it has nothing to ask for
+dist/Module-CoreList/t/pod.t	it has nothing to ask for
+dist/Module-CoreList/t/utils.t	it has nothing to ask for
+dist/PathTools/lib/File/Spec/AmigaOS.pm	it skips itself: this is not win32
+dist/PathTools/t/Functions.t	it has nothing to ask for
+dist/PathTools/t/win32.t	it skips itself: this is not win32
+dist/Safe/t/safenamedcap.t	it has nothing to ask for
+dist/SelfLoader/t/02SelfLoader-buggy.t	it has nothing to ask for
+dist/Storable/t/huge.t	psc does not read it: the chart refuses it at byte 1586: grammar
+dist/Storable/t/leaks.t	it skips itself: Test::LeakTrace required for this tests
+dist/Storable/t/robust.t	it has nothing to ask for
+dist/Test/t/multiline.t	it has nothing to ask for
+dist/Test/t/qr.t	it has nothing to ask for
+dist/Test/t/success.t	it has nothing to ask for
+dist/autouse/t/lib/MyTestModule.pm	it has nothing to ask for
+dist/autouse/t/lib/MyTestModule2.pm	it has nothing to ask for
+dist/autouse/t/lib/MyTestModuleNormal.pm	it has nothing to ask for
+dist/base/t/isa.t	it has nothing to ask for
+dist/base/t/lib/BaseIncMandatory.pm	psc does not read it: the chart refuses it at byte 146: scope
+dist/base/t/lib/BaseIncOptional.pm	psc does not read it: the chart refuses it at byte 144: scope
+dist/base/t/lib/Broken.pm	it has nothing to ask for
+dist/constant/t/utf8.t	it has nothing to ask for
+dist/encoding-warnings/t/2-fatal.t	it skips itself: encoding::warnings not supported on perl 5.26
+dist/encoding-warnings/t/3-normal.t	it skips itself: encoding::warnings not supported on perl 5.26
+dist/encoding-warnings/t/4-lexical.t	it skips itself: encoding::warnings not supported on perl 5.26
+dist/threads/t/no_threads.t	it skips itself: Perl compiled with 'useithreads'
+dist/threads/t/unique.t	it skips itself: 'unique' attribute no longer exists
+ext/Amiga-ARexx/ARexx.pm	it has no tests
+ext/Amiga-Exec/Exec.pm	it has no tests
+ext/B/t/B/success.pm	none of the tests that are run reaches a probe
+ext/B/t/optree_sort.t	it has nothing to ask for
+ext/ExtUtils-Miniperl/lib/ExtUtils/Miniperl.pm	it has no tests
+ext/FileCache/t/04twoarg.t	it has nothing to ask for
+ext/GDBM_File/GDBM_File.pm	it skips itself: GDBM_File was not built
+ext/Hash-Util-FieldHash/t/01_load.t	it has nothing to ask for
+ext/Hash-Util-FieldHash/t/02_function.t	psc does not read it: the chart refuses it at byte 486: scope
+ext/NDBM_File/NDBM_File.pm	it skips itself: NDBM_File was not built
+ext/ODBM_File/ODBM_File.pm	it skips itself: ODBM_File was not built
+ext/Opcode/t/ops.t	it has nothing to ask for
+ext/PerlIO-mmap/mmap.pm	it has no tests
+ext/PerlIO-scalar/scalar.pm	none of the tests that are run reaches a probe
+ext/SDBM_File/t/constants.t	it has nothing to ask for
+ext/Tie-Hash-NamedCapture/NamedCapture.pm	it has nothing to ask for
+ext/VMS-DCLsym/DCLsym.pm	there is no VMS::DCLsym
+ext/VMS-DCLsym/t/vms_dclsym.t	there is no VMS::DCLsym
+ext/VMS-Filespec/lib/VMS/Filespec.pm	this perl does not have the module
+ext/VMS-Filespec/t/filespec.t	there is no VMS::Filespec
+ext/VMS-Stdio/Stdio.pm	there is no VMS::Stdio
+ext/VMS-Stdio/t/vms_stdio.t	there is no VMS::Stdio
+ext/Win32CORE/Win32CORE.pm	it skips itself: Win32CORE extension not built
+ext/XS-APItest/APItest.pm	there is no XS::APItest
+ext/XS-APItest/t/BHK.pm	there is no XS::APItest
+ext/XS-APItest/t/Block.pm	it has nothing to ask for
+ext/XS-APItest/t/Markers.pm	it has nothing to ask for
+ext/XS-APItest/t/Null.pm	it has nothing to ask for
+ext/XS-APItest/t/addissub.t	it has nothing to ask for
+ext/XS-APItest/t/autoload.t	there is no XS::APItest
+ext/XS-APItest/t/blockhooks-csc.t	there is no XS::APItest
+ext/XS-APItest/t/blockhooks.t	there is no XS::APItest
+ext/XS-APItest/t/boolean-thr.t	there is no XS::APItest
+ext/XS-APItest/t/boolean.t	there is no XS::APItest
+ext/XS-APItest/t/bootstrap.t	there is no XS::APItest
+ext/XS-APItest/t/call.t	no probe was reached: not ok 1 - at /cpan/XS-APItest/t/call.t line 15
+ext/XS-APItest/t/call_checker.t	there is no XS::APItest
+ext/XS-APItest/t/caller.t	there is no XS::APItest
+ext/XS-APItest/t/callregexec.t	there is no XS::APItest
+ext/XS-APItest/t/cleanup.t	there is no XS::APItest
+ext/XS-APItest/t/clone-with-stack.t	there is no XS::APItest
+ext/XS-APItest/t/cop_warnings.t	it has nothing to ask for
+ext/XS-APItest/t/cophh.t	it has nothing to ask for
+ext/XS-APItest/t/coplabel.t	it has nothing to ask for
+ext/XS-APItest/t/copyhints.t	it has nothing to ask for
+ext/XS-APItest/t/customop.t	there is no XS::APItest
+ext/XS-APItest/t/cv_name.t	there is no XS::APItest
+ext/XS-APItest/t/cv_refcounted_anysv.t	it has nothing to ask for
+ext/XS-APItest/t/delimcpy.t	there is no XS::APItest
+ext/XS-APItest/t/eval-filter.t	there is no XS::APItest
+ext/XS-APItest/t/extend.t	there is no XS::APItest
+ext/XS-APItest/t/fetch_pad_names.t	there is no XS::APItest
+ext/XS-APItest/t/get.t	there is no XS::APItest
+ext/XS-APItest/t/gotosub.t	there is no XS::APItest
+ext/XS-APItest/t/grok.t	there is no XS::APItest
+ext/XS-APItest/t/gv_const_sv.t	it has nothing to ask for
+ext/XS-APItest/t/gv_fetchmethod_flags.t	there is no XS::APItest
+ext/XS-APItest/t/gv_init.t	there is no XS::APItest
+ext/XS-APItest/t/hash.t	there is no XS::APItest
+ext/XS-APItest/t/join_with_space.t	there is no XS::APItest
+ext/XS-APItest/t/keyword_multiline.t	psc does not read it: the chart refuses it at byte 115: grammar
+ext/XS-APItest/t/lexsub.t	it has nothing to ask for
+ext/XS-APItest/t/load-module.t	there is no XS::APItest
+ext/XS-APItest/t/locale.t	there is no XS::APItest
+ext/XS-APItest/t/lvalue.t	there is no XS::APItest
+ext/XS-APItest/t/magic.t	there is no XS::APItest
+ext/XS-APItest/t/magic_chain.t	it has nothing to ask for
+ext/XS-APItest/t/mortal_destructor.t	there is no XS::APItest
+ext/XS-APItest/t/mro.t	it has nothing to ask for
+ext/XS-APItest/t/multicall.t	psc does not read it: the chart refuses it at byte 269: scope
+ext/XS-APItest/t/my_exit.t	there is no XS::APItest
+ext/XS-APItest/t/my_strtod.t	there is no XS::APItest
+ext/XS-APItest/t/newAV.t	there is no XS::APItest
+ext/XS-APItest/t/newCONSTSUB.t	there is no XS::APItest
+ext/XS-APItest/t/newDEFSVOP.t	there is no XS::APItest
+ext/XS-APItest/t/newSVpvf.t	it has nothing to ask for
+ext/XS-APItest/t/op.t	it has nothing to ask for
+ext/XS-APItest/t/op_contextualize.t	it has nothing to ask for
+ext/XS-APItest/t/op_list.t	it has nothing to ask for
+ext/XS-APItest/t/pad_scalar.t	there is no XS::APItest
+ext/XS-APItest/t/peep.t	there is no XS::APItest
+ext/XS-APItest/t/pmflag.t	it has nothing to ask for
+ext/XS-APItest/t/printf.t	there is no XS::APItest
+ext/XS-APItest/t/ptr_table.t	there is no XS::APItest
+ext/XS-APItest/t/push.t	it has nothing to ask for
+ext/XS-APItest/t/regex_global_pos.t	there is no XS::APItest
+ext/XS-APItest/t/rmagical.t	there is no XS::APItest
+ext/XS-APItest/t/rpp_invoke_xs.t	there is no XS::APItest
+ext/XS-APItest/t/rv2cv_op_cv.t	it has nothing to ask for
+ext/XS-APItest/t/savehints.t	it has nothing to ask for
+ext/XS-APItest/t/savestack.t	there is no XS::APItest
+ext/XS-APItest/t/sort.t	there is no XS::APItest
+ext/XS-APItest/t/stuff_modify_bug.t	there is no XS::APItest
+ext/XS-APItest/t/stuff_svcur_bug.t	psc does not read it: the chart refuses it at byte 256: grammar
+ext/XS-APItest/t/subcall.t	there is no XS::APItest
+ext/XS-APItest/t/subsignature.t	perl does not take it with the probes
+ext/XS-APItest/t/sv.t	it has nothing to ask for
+ext/XS-APItest/t/sv_numcmp.t	there is no XS::APItest
+ext/XS-APItest/t/sv_numeq.t	there is no XS::APItest
+ext/XS-APItest/t/sv_numlget.t	there is no XS::APItest
+ext/XS-APItest/t/sv_numne.t	there is no XS::APItest
+ext/XS-APItest/t/sv_streq.t	there is no XS::APItest
+ext/XS-APItest/t/svcat.t	there is no XS::APItest
+ext/XS-APItest/t/svcatpvf.t	there is no XS::APItest
+ext/XS-APItest/t/sviscow.t	there is no XS::APItest
+ext/XS-APItest/t/svpeek.t	there is no XS::APItest
+ext/XS-APItest/t/svpv.t	there is no XS::APItest
+ext/XS-APItest/t/svsetsv.t	it has nothing to ask for
+ext/XS-APItest/t/sym-hook.t	there is no XS::APItest
+ext/XS-APItest/t/synthetic_scope.t	there is no XS::APItest
+ext/XS-APItest/t/underscore_length.t	there is no XS::APItest
+ext/XS-APItest/t/utf16_to_utf8.t	there is no XS::APItest
+ext/XS-APItest/t/utf8.t	there is no XS::APItest
+ext/XS-APItest/t/vstring.t	there is no XS::APItest
+ext/XS-APItest/t/win32.t	there is no XS::APItest
+ext/XS-APItest/t/xsppwrap.t	there is no XS::APItest
+ext/XS-Typemap/Typemap.pm	there is no XS::Typemap
+ext/XS-Typemap/t/Typemap.t	there is no XS::Typemap
+ext/re/t/qr.t	it has nothing to ask for
+lib/B/Op_private.pm	it has no tests
+lib/ExtUtils/XSSymSet.pm	this perl does not have the module
+lib/Net/netent.pm	it skips itself: no loopback net
+lib/Tie/Array/splice.t	it has nothing to ask for
+lib/Tie/Array/std.t	it has nothing to ask for
+lib/Tie/Array/stdpush.t	it has nothing to ask for
+lib/Tie/Handle/stdhandle_from_handle.t	it has nothing to ask for
+lib/Time/tm.pm	it has no tests
+lib/UNIVERSAL.pm	none of the tests that are run reaches a probe
+lib/builtin.pm	it has nothing to ask for
+lib/feature.t	it has nothing to ask for
+lib/less.t	it has nothing to ask for
+lib/overload/numbers.pm	it has no tests
+lib/perl5db/t/EnableModule.pm	this perl does not have the module
+lib/perl5db/t/MyModule.pm	this perl does not have the module
+lib/source/encoding.pm	no probe was reached: not ok 1 - Fails on empty encoding name
+lib/subs.t	it has nothing to ask for
+t/bigmem/stack.t	there is no XS::APItest
+t/bigmem/stack_over.t	there is no XS::APItest
+t/class/EndsWithADJUST.pm	it has nothing to ask for
+t/class/gh23511.t	it has nothing to ask for
+t/comp/final_line_num.t	psc does not read it: the chart refuses it at byte 364: grammar
+t/io/binmode.t	it has nothing to ask for
+t/io/data.t	it has nothing to ask for
+t/io/eintr_print.t	it skips itself: only for dev versions for now
+t/io/getcwd.t	it skips itself: no Internals::getcwd
+t/io/iofile.t	it has nothing to ask for
+t/lib/CannotParse.pm	psc does not read it: the chart refuses it at byte 32: grammar
+t/lib/Count.pm	it has nothing to ask for
+t/lib/Devel/nodb.pm	it has nothing to ask for
+t/lib/Devel/switchd.pm	no probe was reached: Undefined subroutine &Probe::p called at lib/Devel/switchd.pm line 7.
+t/lib/Devel/switchd_empty.pm	it has nothing to ask for
+t/lib/Devel/switchd_goto.pm	it has no tests
+t/lib/Dies.pm	it has nothing to ask for
+t/lib/Sans_mypragma.pm	it has nothing to ask for
+t/lib/caller/Apack.pm	it has nothing to ask for
+t/lib/caller/Bicycle.pm	it has nothing to ask for
+t/lib/caller/Bpack.pm	it has nothing to ask for
+t/lib/caller/Cycle.pm	it has nothing to ask for
+t/lib/caller/Foo.pm	it has nothing to ask for
+t/lib/caller/Tricycle.pm	it has nothing to ask for
+t/lib/class/A.pm	it has nothing to ask for
+t/lib/commonsense.t	it has nothing to ask for
+t/lib/cygwin.t	it skips itself: cygwin specific test
+t/lib/deprecate/Deprecated.pm	it has nothing to ask for
+t/lib/deprecate/Optionally.pm	it has nothing to ask for
+t/lib/mypragma.t	it has nothing to ask for
+t/lib/test_22121.pm	it has nothing to ask for
+t/lib/test_use.pm	it has nothing to ask for
+t/lib/test_use_14937.pm	it has nothing to ask for
+t/mro/basic_01_c3.t	it has nothing to ask for
+t/mro/basic_01_c3_utf8.t	it has nothing to ask for
+t/mro/basic_01_dfs.t	it has nothing to ask for
+t/mro/basic_01_dfs_utf8.t	it has nothing to ask for
+t/mro/basic_02_c3.t	it has nothing to ask for
+t/mro/basic_02_c3_utf8.t	it has nothing to ask for
+t/mro/basic_02_dfs.t	it has nothing to ask for
+t/mro/basic_02_dfs_utf8.t	it has nothing to ask for
+t/mro/basic_03_c3.t	it has nothing to ask for
+t/mro/basic_03_c3_utf8.t	it has nothing to ask for
+t/mro/basic_03_dfs.t	it has nothing to ask for
+t/mro/basic_03_dfs_utf8.t	it has nothing to ask for
+t/mro/basic_04_c3.t	it has nothing to ask for
+t/mro/basic_04_c3_utf8.t	it has nothing to ask for
+t/mro/basic_04_dfs.t	it has nothing to ask for
+t/mro/basic_04_dfs_utf8.t	it has nothing to ask for
+t/mro/basic_05_c3.t	it has nothing to ask for
+t/mro/basic_05_c3_utf8.t	it has nothing to ask for
+t/mro/basic_05_dfs.t	it has nothing to ask for
+t/mro/basic_05_dfs_utf8.t	it has nothing to ask for
+t/mro/complex_c3.t	it has nothing to ask for
+t/mro/complex_c3_utf8.t	it has nothing to ask for
+t/mro/complex_dfs.t	it has nothing to ask for
+t/mro/complex_dfs_utf8.t	it has nothing to ask for
+t/mro/dbic_c3.t	it has nothing to ask for
+t/mro/dbic_c3_utf8.t	it has nothing to ask for
+t/mro/dbic_dfs.t	it has nothing to ask for
+t/mro/dbic_dfs_utf8.t	it has nothing to ask for
+t/mro/inconsistent_c3.t	it has nothing to ask for
+t/mro/inconsistent_c3_utf8.t	it has nothing to ask for
+t/mro/isa_aliases_utf8.t	it has nothing to ask for
+t/mro/next_NEXT.t	it has nothing to ask for
+t/mro/next_NEXT_utf8.t	it has nothing to ask for
+t/mro/next_goto.t	it has nothing to ask for
+t/mro/next_goto_utf8.t	it has nothing to ask for
+t/mro/next_ineval.t	it has nothing to ask for
+t/mro/next_ineval_utf8.t	it has nothing to ask for
+t/mro/next_method.t	it has nothing to ask for
+t/mro/next_method_utf8.t	it has nothing to ask for
+t/mro/next_skip.t	it has nothing to ask for
+t/mro/next_skip_utf8.t	it has nothing to ask for
+t/mro/vulcan_c3.t	it has nothing to ask for
+t/mro/vulcan_c3_utf8.t	it has nothing to ask for
+t/mro/vulcan_dfs.t	it has nothing to ask for
+t/mro/vulcan_dfs_utf8.t	it has nothing to ask for
+t/op/fresh_perl_utf8.t	it has nothing to ask for
+t/op/index_thr.t	it has nothing to ask for
+t/op/refstack.t	it skips itself: not built with PERL_RC_STACK
+t/op/runlevel.t	it has nothing to ask for
+t/op/setpgrpstack.t	it has nothing to ask for
+t/op/substr_thr.t	it has nothing to ask for
+t/op/svleak.t	it skips itself: XS::APItest not available
+t/op/symbolcache.t	perl does not take it with the probes
+t/op/taint.t	it was given up
+t/op/tie.t	it has nothing to ask for
+t/porting/bench_selftest.t	it has nothing to ask for
+t/porting/corelist.t	it has nothing to ask for
+t/porting/globvar.t	there is no TestInit
+t/re/bigfuzzy_not_utf8.t	it has nothing to ask for
+t/re/keep_tabs.t	it has nothing to ask for
+t/re/no_utf8_pm.t	it has nothing to ask for
+t/re/pat_advanced_thr.t	it has nothing to ask for
+t/re/pat_psycho_thr.t	it has nothing to ask for
+t/re/pat_re_eval_thr.t	it has nothing to ask for
+t/re/pat_rt_report_thr.t	it has nothing to ask for
+t/re/pat_special_cc_thr.t	it has nothing to ask for
+t/re/pat_thr.t	it has nothing to ask for
+t/re/qrstack.t	it has nothing to ask for
+t/re/reg_email_thr.t	it has nothing to ask for
+t/re/regexp_unicode_prop_thr.t	it has nothing to ask for
+t/re/speed_thr.t	it has nothing to ask for
+t/re/user_prop_race_thr.t	perl does not take it with the probes
+t/run/dtrace.t	it skips itself: no dtrace
+t/run/flib/broken.pm	perl does not take it with the probes
+t/run/flib/t2.pm	it has nothing to ask for
+t/run/noswitch.t	it has nothing to ask for
+t/run/switch0.t	it has nothing to ask for
+t/run/switchp.t	it has nothing to ask for
+t/run/switchx.t	it has nothing to ask for
+t/test_pl/_num_to_alpha.t	it has nothing to ask for
+t/test_pl/plan_skip_all.t	it has nothing to ask for
+t/uni/goto.t	it has nothing to ask for
+t/uni/greek.t	it has nothing to ask for
+t/uni/latin2.t	it skips itself: encoding.pm is no longer supported by the perl core
+t/win32/fs.t	no probe was reached: Undefined subroutine &Win32::FsType called at /t/win32/fs.t line 11.
+t/win32/runenv.t	there is no Win32
+t/win32/signal.t	it skips itself: windows specific test
+t/win32/stat.t	no probe was reached: Undefined subroutine &Win32::FsType called at /t/win32/stat.t line 15.
+t/win32/symlink.t	there is no Win32API::File
+t/win32/system.t	it skips itself: windows specific test

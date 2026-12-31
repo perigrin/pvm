@@ -438,9 +438,9 @@ var (
 	// codeNamed is a reference to a sub by a name that may be worked out, and runsText what runs a text.
 	codeNamed = regexp.MustCompile(`\\\s*&\s*[{$]`)
 	runsText  = map[string]bool{"eval": true, "evalbytes": true, "CORE::eval": true, "CORE::evalbytes": true}
-	// anEval is an eval of a block, and imports what a text has that brings a sub.
+	// anEval is an eval of a block, and imports what a text has that brings a sub or loads a file, which `require 5.006` does not.
 	anEval       = regexp.MustCompile(`^eval(?:\s|#.*\n)*\{`)
-	imports      = regexp.MustCompile(`\b(?:use|import|export|eval)`)
+	imports      = regexp.MustCompile(`\b(?:use|require\b\s*(?:$|[^\s\dv]|v\D|v?[\d._]+(?:\s+[^\s;}]|[^\s;}\d._]))|do\b\s*[^\s{]|import|export|eval)`)
 	globAssigned = regexp.MustCompile(`^\*\s*(?:\{[^}]|[\w:$]+[\s)]*=[^=~])`)
 	// derefs is a scalar by a reference, which may be a handle's and so give a glob.
 	derefs = regexp.MustCompile(`\$\s*\$\w|\$\s*\{|->\$\*`)
