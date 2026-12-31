@@ -102,6 +102,7 @@ type lowerer struct {
 	destroys    bool             // whether the file may have a sub that perl calls as an object goes
 	entered     map[string]bool  // of these, those whose code is met, and not only their names in a string
 	wideIn      map[string]bool  // and those that code which is not read may put subs in
+	importsOf   [][2]string      // each package that imports from another of the file, with that
 	subIn       string           // the full name of the sub around, or ""
 	callsIn     []packageCall    // of functions by their names
 	globals     map[string]varID // the package variables and the subs, by sigil and full name
@@ -369,9 +370,21 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			}
 		}
 	}
-	for name := range l.packages {
-		if slices.ContainsFunc(loaded.Unread, func(u load.Unread) bool { return bringsSubs(u) && (u.Package == name || u.Around == name) }) {
-			l.wideIn[name] = true
+	for _, u := range loaded.Unread { // a package of the file that is not found as a module has its import here
+		if bringsSubs(u) && (!l.packages[u.Module] || slices.Contains(loaded.Loaded, u.Module)) {
+			for _, name := range []string{u.Package, u.Around} {
+				if l.packages[name] {
+					l.wideIn[name] = true
+				}
+			}
+		}
+	}
+	for more := true; more; { // the import of one of these may be from outside, as Moose::Exporter makes it
+		more = false
+		for _, x := range l.importsOf {
+			if l.wideIn[x[1]] && !l.wideIn[x[0]] && len(l.Program.vars[l.codeIn(x[1]+"::import")].codes) == 0 {
+				l.wideIn[x[0]], more = true, true
+			}
 		}
 	}
 	for name := range l.wideIn {
@@ -1411,6 +1424,8 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 		l.pragma(l.text(k[0]), l.text(k[2]), k[len(k)-2])
 		if module := l.text(k[2]); aModule.MatchString(" "+module) && !l.packages[module] && (!l.facts(module).Declared || len(l.facts(module).Signatures["import"]) > 0) {
 			l.wideIn[l.pkg] = true
+		} else if l.packages[module] {
+			l.importsOf = append(l.importsOf, [2]string{l.pkg, module})
 		}
 		if !empty(k[len(k)-2]) {
 			l.sub(n, true)

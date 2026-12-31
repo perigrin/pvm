@@ -178,6 +178,10 @@ func TestReportsBesideModules(t *testing.T) {
 			t.Errorf("beside %s it reports %v", loads, a.Diagnostics)
 		}
 	}
+	a, err := Analyze("x.pl", []byte("package E { use version; sub import { 1 } } package A { sub f { 1 } use E } A->g;"), cache, readFrom)
+	if err != nil || len(a.Diagnostics) != 1 {
+		t.Errorf("beside an import of the file's own it reports %v, %v", a.Diagnostics, err)
+	}
 }
 
 // TestModuleThatBringsMethods: one that is read, and whose import gives its caller a sub, whatever its name starts with and
@@ -197,6 +201,8 @@ func TestModuleThatBringsMethods(t *testing.T) {
 		"require brings; package Foo { sub f { 1 } } my $m = 'fill'; brings->$m('Foo'); package main; my $x = Foo->meta; my $y = 1;",
 		"require brings; my $m = 'import'; package Foo { brings->$m } my $x = Foo->meta; my $y = 1;",
 		"package BB { sub meta { [] } } package Foo { sub f { 1 } } eval '@Foo::ISA = qw(BB); 1'; my $x = Foo->meta; my $y = 1;",
+		"BEGIN { package E; require brings; brings->gives; $INC{'E.pm'} = 1 } package Foo { use E } my $x = Foo->meta; my $y = 1;",
+		"BEGIN { package E; require brings; brings->gives } package Foo { BEGIN { E->import } } my $x = Foo->meta; my $y = 1;",
 		"use brings; sub AUTOLOAD { 1 } my $x = meta(); my $y = 1;",
 		"use brings (); package Foo::DB { sub connect { my $d = shift->SUPER::connect or return; $d } } brings->parent(qw(Foo DB)); my $x = Foo::DB->connect; my $y = 1;",
 	} {

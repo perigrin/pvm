@@ -2601,6 +2601,8 @@ func (l *lowerer) call(n node, args []Operand, ctx Context, name string) Operand
 	}
 	if name == "->import" && !l.quiet && (args[0].kind != literal || l.otherClass(args[0])) { // it gives the package subs, also from a sub of it
 		l.wideIn[l.pkg] = true
+	} else if name == "->import" && !l.quiet {
+		l.importsOf = append(l.importsOf, [2]string{l.pkg, args[0].fixed.text})
 	}
 	if (code != 0 || method && l.otherClass(args[0])) && !l.quiet {
 		l.callsIn = append(l.callsIn, packageCall{x.op, l.pkg, l.subIn == ""})
