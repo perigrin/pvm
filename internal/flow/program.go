@@ -107,7 +107,7 @@ type Op struct {
 	copied []Operand
 	// Of an opPlace: elem is what it picks, '[' or '{' for an element, '$' for `$$x`, '@' or '%' for a whole array or hash,
 	// and 0 for a place that is not known. It is in the array or hash in, where that has a name, and else in what the
-	// first operand leads to. key is its key, and index the place in a list that says, or noIndex.
+	// first operand leads to. An opMade that says how many an array or a hash has names it in in, too. key is its key, and index the place in a list that says, or noIndex.
 	elem  byte
 	in    varID
 	key   keyID
@@ -358,8 +358,9 @@ type Program struct {
 	*graph
 
 	// What the file's text says of the whole of it.
-	overloads bool          // it has an overload
-	overlooks bool          // and one of a dereference
+	overloads bool // it has an overload
+	overlooks bool // and one of a dereference
+	fallback  map[string]fallback
 	anytime   bool          // it has code that perl may run between any two operations: a handler, a DESTROY, a tie
 	ties      bool          // it may tie the array or hash that a reference leads to
 	tiesOne   bool          // or a scalar by another name than its own

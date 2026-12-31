@@ -186,7 +186,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		unread[u.Module] = unread[u.Module] || !u.Hints // else its names are known
 		unnamed = unnamed || strings.HasSuffix(u.Reason, "export list is computed")
 	}
-	l := &lowerer{Program: &Program{halt: h, most: maxPlaces, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}},
+	l := &lowerer{Program: &Program{halt: h, most: maxPlaces, forks: map[node][]Operand{}, twice: map[varID][]span{}, paths: map[path]varID{}, keys: map[string]keyID{}, classes: map[string]varID{}, fallback: map[string]fallback{}},
 		src: src, file: src, index: index, vars: map[int]varID{}, anons: map[int]varID{}, questions: questions,
 		pkg: "main", packages: map[string]bool{"main": true}, entered: map[string]bool{}, wideIn: map[string]bool{}, keywords: map[string]*keyword{}, globals: map[string]varID{}, said: map[string]int{}, protos: map[varID]proto{}, named: map[varID]int{}, nicknames: map[varID][]varID{}, maybeSubs: map[varID]bool{}, heads: map[string]string{}, fixed: map[string]*constant{}, loaded: loaded, facts: facts, unnamed: unnamed,
 		asked: make([][]OpID, len(questions)), names: map[string]*name{}, jumped: map[int]bool{}, globbed: map[string]bool{}, subs: subs, unread: unread, wanted: map[string]bool{}}
@@ -2375,7 +2375,7 @@ func (l *lowerer) signature(n node) {
 			at, byName := i, strings.HasPrefix(l.text(p), ":")
 			switch {
 			case byName:
-				asks.named = append(asks.named, named{strings.TrimLeft(l.text(name), ":$"), how == ""})
+				asks.named = append(asks.named, named{strings.TrimLeft(l.text(name), ":$"), how == "", ""})
 			case how == "":
 				asks.least++
 			}

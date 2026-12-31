@@ -88,6 +88,8 @@ type run struct {
 	// back is set while why goes back over the finished types, and givers is who gives to each fact, for that.
 	back   *lookBack
 	givers map[factID][]factID
+	// open is, for each variable, whether it is exposed, once somebody asked.
+	open   []bool
 	traced map[trace]traced
 	// ending is the subs that may end the program or die, by their code, for mayEnd. blocksOf is the blocks of each body,
 	// and waysOn where a run may go from each block, see lay.
