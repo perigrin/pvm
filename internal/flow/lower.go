@@ -348,7 +348,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 		f()
 	}
 	l.globs = l.globs || l.starred && (len(l.globbed) > 0 || derefs.Match(src))
-	l.anyClass = l.globs || l.overloads && (overloadsLater.Match(src) || follows(nos, noOverload))
+	l.anyClass = l.anyClass || l.globs || l.overloads && (overloadsLater.Match(src) || follows(nos, noOverload))
 	l.distrust(untrusted)
 	for _, d := range l.loaded.Decls {
 		if d.Package != "" {
@@ -372,6 +372,11 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.settleSubs()
 	l.settleOverloads()
+	for i := range l.ops {
+		if op := &l.ops[i]; op.fills && l.foreign(op) && len(op.Args) > 0 && !l.fillsClass(op.Args[0]) {
+			l.anyClass = true
+		}
+	}
 	l.overlooks = l.overlooks || l.anyClass && l.overloads
 	l.unseen = l.unseen || l.strangers || l.globs || len(untrusted) > 0 // that text may have classes
 	for _, c := range l.callsIn {                                       // a module's function that is called for nothing but what it does, by the package itself, may give it subs
@@ -381,7 +386,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	l.keepsRounds()
 	for i := range l.ops { // what is called with the name of a class may give it subs, as a mock does
-		if op := &l.ops[i]; op.Kind == opCall && l.foreign(op) && (op.declares == nil || op.fills || op.method && l.otherClass(op.Args[0])) { // `new` of a file handle says nothing of `Mock->new`
+		if op := &l.ops[i]; op.Kind == opCall && l.foreign(op) && (op.declares == nil && !op.fills || op.method && l.otherClass(op.Args[0])) { // `new` of a file handle says nothing of `Mock->new`
 			for _, a := range op.Args[btoi(op.method):] {
 				l.handsClass(a)
 			}
@@ -1478,9 +1483,20 @@ func (l *lowerer) statement(n node, label string, ctx Context, value bool) Opera
 			l.importsOf = append(l.importsOf, [2]string{l.pkg, module})
 		}
 		if len(l.facts(module).Fills) > 0 { // and its import may do the same, as in `use Class::Struct Foo => [...]`
-			for _, t := range leaves(k[len(k)-2]) {
-				if name := strings.Trim(l.text(t), `'"`); l.packages[name] {
-					l.wideIn[name] = true
+			if list := k[len(k)-2]; !empty(list) {
+				words, ok := l.words(list)
+				for _, t := range leaves(list) {
+					if name := l.text(t); name != "(" {
+						if l.packages[name] || bare.MatchString(name) && fatComma.Match(l.src[t.Span().End:]) {
+							words = []string{name}
+						}
+						break
+					}
+				}
+				if len(words) > 0 {
+					l.fillsClass(Operand{kind: literal, fixed: text(words[0])})
+				} else if !ok {
+					l.anyClass = true
 				}
 			}
 		}
@@ -2592,6 +2608,17 @@ func (l *lowerer) handsClass(o Operand) {
 			l.handsClass(a)
 		}
 	}
+}
+
+// fillsClass notes that a module gives subs to the class that o names. It is false where that is not known.
+func (l *lowerer) fillsClass(o Operand) bool {
+	if o.kind == literal {
+		if l.packages[o.fixed.text] {
+			l.wideIn[o.fixed.text] = true
+		}
+		return true
+	}
+	return o.kind == resultOf && (l.ops[o.op].Kind == opChoice || l.ops[o.op].Kind == opArm) && !slices.ContainsFunc(l.ops[o.op].Args, func(a Operand) bool { return !l.fillsClass(a) })
 }
 
 // packageCall is a call op of a function in pkg; itself is whether that is outside of any sub.

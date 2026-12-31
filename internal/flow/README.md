@@ -602,7 +602,13 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `My::Filler->fill('Foo')`, or `My::Filler->$method('Foo')`, and not `patch($_) for 'Foo'` or `use My::Filler 'Foo'`.
   Nor is a package seen to be filled where the call is of a reference to a sub, or on a variable that has the module's
   name, as in `$class->$method('Foo')`, nor by a module by the name of `BEGIN`. Where the file has a sub of that name
-  too, it is taken for the one that is called, also where the module puts its own in its place;
+  too, it is taken for the one that is called, also where the module puts its own in its place.
+  A sub that is declared to fill a package, as `struct` of `Class::Struct` and `load` of `XSLoader` are, is not seen
+  where it is called by a reference, by what `can` gives or by a `goto`: `Foo->new` is a false error in
+  `my $f = \&struct; $f->(Foo => { a => '$' }); package Foo { sub k { 1 } } Foo->new;`, and so it is after
+  `XSLoader->can('load')->('Foo')` and `goto &XSLoader::load`. Where such a sub is called with a name that is worked out,
+  as in `struct($name, { a => '$' })`, it may be that of any class, so a misspelt method is given for none of the file:
+  `Bar->mthod` is not then, though perl dies of it;
 - nor is a module seen to put a sub in the place of a builtin that a constant asks for, which is common:
   `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
   loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), by a sub of another module that is given its name
