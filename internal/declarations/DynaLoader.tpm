@@ -57,8 +57,8 @@ multi sub dl_error :listop () Str;
 # loadable object", which is not evidence of what a real bootstrap
 # returns. Declared Any and exempt, with the four lower-level XS
 # primitives that only a real loaded library reference can exercise.
-sub bootstrap (List[Str] @args) Any;
-sub bootstrap_inherit (List[Str] @args) Any;
+sub bootstrap :fills_package (List[Str] @args) Any;
+sub bootstrap_inherit :fills_package (List[Str] @args) Any;
 
 # The four XS primitives below never run in the return-type oracle: each
 # needs a real shared object or library reference the oracle's call

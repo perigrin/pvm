@@ -69,6 +69,9 @@ type Package struct {
 	// MayExit are the subs marked `:may_exit`: a call of one may end the program, or leave the caller's code for good, as
 	// its arguments say. It is no type, and what follows the call is reached.
 	MayExit map[string]bool
+	// Fills are the subs marked `:fills_package`: a call of one may give subs to the package that an argument names, or to
+	// the caller's.
+	Fills map[string]bool
 	// Strong are the subs marked `:strong`: each parses as itself whatever sub of its name there is.
 	Strong map[string]bool
 }
@@ -340,7 +343,7 @@ var subAttrs = map[string]bool{
 	"infix": true, "prefix": true, "postfix": true,
 	"tighter": true, "looser": true, "equiv": true, "assoc": true,
 	"keyword": true, "statement": true, "sublike": true, "hint": true, "extra_args": true, "strong": true,
-	"elements": true, "guard": true, "writes": true, "tainted": true, "may_exit": true,
+	"elements": true, "guard": true, "writes": true, "tainted": true, "may_exit": true, "fills_package": true,
 }
 
 // guardKinds are what `:guard(...)` may say a true return proves of the sub's one argument: that it is a blessed
@@ -566,6 +569,12 @@ func (r *reader) sub(st Statement, t *forest.Tree) {
 			p.MayExit = map[string]bool{}
 		}
 		p.MayExit[name] = true
+	}
+	if _, ok := attrNamed(attrs, "fills_package"); ok {
+		if p.Fills == nil {
+			p.Fills = map[string]bool{}
+		}
+		p.Fills[name] = true
 	}
 	if _, ok := attrNamed(attrs, "strong"); ok {
 		if p.Strong == nil {

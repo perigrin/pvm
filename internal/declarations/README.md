@@ -41,6 +41,8 @@ sub carp  :export (List[Str|Boolean|DualVar|Ref] @message) Boolean;
   for good, as its arguments say. It is no type: the code after the call is
   reached. Put it only on a sub that you saw do so on perl, not on one that dies
   of a bad argument. A sub that returns `None` cannot have it.
+- `:fills_package` says that a call may give subs to the package that one of its
+  arguments names, or to its caller's, as `struct` does and `XSLoader::load`.
 - `:prototype(...)` gives the prototype perl reports.
 - The signature gives each parameter's type, and the type after it is the
   return type. `None` means the sub never returns.
