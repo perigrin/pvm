@@ -256,7 +256,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	exports := has("import") || has("Exporter") || has("subs")
 	for _, at := range l.index.after("sub") {
 		if m := subName.FindSubmatch(src[at:]); m != nil {
-			name := string(m[1])
+			name := colons(string(m[1]))
 			short := name[strings.LastIndex(name, ":")+1:]
 			subs[name], subs[short] = true, true
 			head := ""
@@ -291,13 +291,13 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	for _, at := range l.index.after("package") {
 		if m := subName.FindSubmatch(src[at:]); m != nil {
-			l.packages[string(m[1])] = true
+			l.packages[colons(string(m[1]))] = true
 		}
 	}
 	if slices.ContainsFunc(uses, func(at int) bool { return useClass.Match(src[at:]) }) {
 		for _, at := range l.index.after("class") {
 			if m := subName.FindSubmatch(src[at:]); m != nil {
-				l.packages[string(m[1])] = true
+				l.packages[colons(string(m[1]))] = true
 			}
 		}
 	}
@@ -308,7 +308,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	brought := map[string]bool{}           // the packages that a module brings, to which those inside them may belong
 	for _, at := range append(uses, l.index.after("require")...) {
 		if m := subName.FindSubmatch(src[at:]); m != nil {
-			brought[string(m[1])] = true
+			brought[colons(string(m[1]))] = true
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(l.packages)) {
@@ -351,7 +351,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	l.distrust(untrusted)
 	for _, d := range l.loaded.Decls {
 		if d.Package != "" {
-			l.Program.vars[l.codeIn(d.Package+"::"+d.Name)].imports = true
+			l.Program.vars[l.codeIn(colons(d.Package)+"::"+d.Name)].imports = true
 		}
 	}
 	l.settleSubs()
@@ -372,7 +372,7 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 	}
 	for _, u := range loaded.Unread { // a package of the file that is not found as a module has its import here
 		if bringsSubs(u) && (!l.packages[u.Module] || slices.Contains(loaded.Loaded, u.Module)) {
-			for _, name := range []string{u.Package, u.Around} {
+			for _, name := range []string{colons(u.Package), colons(u.Around)} {
 				if l.packages[name] {
 					l.wideIn[name] = true
 				}
@@ -476,7 +476,7 @@ var (
 	// subHead has what may be the prototype of a sub. A comment in it makes it another.
 	subHead = regexp.MustCompile(`^\s+[\w:\p{L}\p{N}]+\s*(?::\s*prototype\s*)?\(([^()]*)\)`)
 	blank   = regexp.MustCompile(`\s+`)
-	subName = regexp.MustCompile(`^\s+([\w:\p{L}\p{N}]+)`)
+	subName = regexp.MustCompile(`^\s+([\w:'\p{L}\p{N}]+)`)
 	// callsAny is the call of a method whose name is worked out, and may be that of an import.
 	callsAny = regexp.MustCompile(`->(?:\s|#.*\n)*\$[\w{$]`)
 	// aConstant is what `can` has where it cannot give an import.
@@ -2511,8 +2511,8 @@ func leaves(n node) []node {
 
 // enter is that the text goes on in package pkg.
 func (l *lowerer) enter(pkg string) {
-	l.pkg = pkg
-	l.entered[pkg] = true
+	l.pkg = colons(pkg)
+	l.entered[l.pkg] = true
 }
 
 // foreign is whether op calls code that is not in the file, or may.
@@ -2562,7 +2562,12 @@ func (l *lowerer) inherits(n node, args []Operand) {
 
 // over puts args in the @ISA of the package.
 func (l *lowerer) over(n node, args []Operand) {
-	isa := l.pick(n, '@', l.global("@"+l.pkg+"::ISA", true), Operand{}, nil, ListContext)
+	v := l.global("@"+l.pkg+"::ISA", true)
+	if v == 0 {
+		l.unseen = true
+		return
+	}
+	isa := l.pick(n, '@', v, Operand{}, nil, ListContext)
 	l.emit(n, Op{Kind: opMove, Name: "push", Args: append([]Operand{isa}, args...)})
 }
 
