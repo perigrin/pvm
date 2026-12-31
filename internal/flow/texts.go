@@ -95,6 +95,12 @@ const guarded = "Add guard: if (%s(%s)) { ... }"
 
 const unlessGiven = ", unless other code gives %s a value"
 
+// what an overload gives: its name, the class and the type
+const (
+	textGivesReference = "the overload of `%s` in %s gives %s, of which the address is taken"
+	textGivesNoNumber  = "the overload of `%s` in %s gives %s, and no number"
+)
+
 const testItsUndef = "test the value with `defined`, or give it a default with `//`"
 
 // perlsNames is what perl calls each kind of reference.
@@ -124,8 +130,11 @@ func (t wording) message(f finding, bad Members) string {
 	}
 	if t.method != "" {
 		on := "unblessed reference: this is " + aType(f.got)
-		if bad&Undef != 0 {
+		switch {
+		case bad == Undef:
 			on = "an undefined value"
+		case bad&Undef != 0:
+			on = "an undefined value or " + on
 		}
 		return fmt.Sprintf("Can't call method %q on %s", t.method, on)
 	}
@@ -134,8 +143,16 @@ func (t wording) message(f finding, bad Members) string {
 		name = "a subroutine"
 	}
 	switch {
-	case bad&Undef != 0:
+	case bad == Undef:
 		return "Can't use an undefined value as " + name + " reference"
+	case bad&Undef != 0: // it is not known which of the two perl says
+		other := "another reference"
+		if bad&(Str|Boolean|DualVar) != 0 {
+			other = "a string"
+		}
+		return "Can't use an undefined value or " + other + " as " + name + " reference: this is " + aType(f.got)
+	case bad&(Str|Boolean|DualVar) != 0 && bad&Ref != 0:
+		return "Can't use a string or another reference as " + name + " reference: this is " + aType(f.got)
 	case bad&(Str|Boolean|DualVar) != 0:
 		return "Can't use a string as " + name + " ref while \"strict refs\" in use: this is " + aType(f.got)
 	}

@@ -4,10 +4,12 @@
 package flow
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
+	"tamarou.com/pvm/internal/source"
 	"tamarou.com/pvm/internal/types"
 )
 
@@ -25,15 +27,34 @@ type overloaded struct {
 	method  string
 }
 
+// fallback is what a class says of the operations that it has no overload for.
+type fallback uint8
+
+const (
+	notSaid fallback = iota // nor is it known
+	saysUndef
+	saysFalse
+	saysTrue
+)
+
 // overloading notes what a `use overload` with args gives the package around it, as the methods that perl keeps for that.
 // It is false where the source does not say it.
 func (l *lowerer) overloading(args []Operand) bool {
 	flat := l.Program.flat(args)
 	var out []overloaded
+	back := l.fallback[l.pkg]
 	for i := 0; i < len(flat); i += 2 {
 		if key := flat[i]; key.kind != literal || i+1 == len(flat) {
 			return false
 		} else if key.fixed.text == "fallback" {
+			switch x := flat[i+1]; {
+			case x.kind != literal:
+				back = notSaid
+			case x.fixed.members()&Undef != 0:
+				back = saysUndef
+			default:
+				back = map[bool]fallback{true: saysTrue, false: saysFalse}[x.fixed.truth()]
+			}
 			continue
 		}
 		x := overloaded{}
@@ -51,7 +72,9 @@ func (l *lowerer) overloading(args []Operand) bool {
 			out = append(out, x)
 		}
 	}
-	l.loading = append(l.loading, out...)
+	if l.loading = append(l.loading, out...); !l.quiet {
+		l.fallback[l.pkg] = max(back, saysUndef)
+	}
 	return true
 }
 
@@ -547,4 +570,86 @@ func (r *run) through(v value, name string) places {
 		next = got
 	}
 	return to.and(nowhere)
+}
+
+// arithmetics are the operators whose result is a number, or an object that stands for one.
+var arithmetics = []string{"+", "-", "*", "/", "%", "**", "neg", "abs", "+=", "-=", "*=", "/=", "%=", "**="}
+
+// misgiven reports the overloads that give an operation what it does not promise, of which perl says nothing: a reference
+// for a text or a number, which is then its address, and something other than a number for a sum.
+func (a *Analysis) misgiven(o Options) {
+	r := a.run
+	if !r.overloads {
+		return
+	}
+	each := func(code string, of func(op *Op, l perlsCall, got Members) string) {
+		a.agreed(code, func(id OpID, op *Op, say func(start, end int, how source.Severity, text string)) {
+			if op.Kind != opOperator && op.Kind != opBuiltin && op.Kind != opPlace || op.negates() {
+				return
+			}
+			all, _, _, _ := r.loads(id, op)
+			for _, l := range all {
+				if op.Kind == opBuiltin { // that only its declaration says to convert it
+					if l.arg >= len(op.wants) {
+						continue
+					} else if w, ok := takes(op.wants[l.arg]); !ok || w.of&(types.Str|types.Num) == 0 || w.fits&Ref == Ref {
+						continue
+					}
+				}
+				got, other := r.places([]perlsCall{l})
+				classes, any := r.classesOf(l.on)
+				if other || got.none() || any || classes.len() != 1 || classes.at(0) <= numbers {
+					continue
+				}
+				if text := of(op, l, got.Members); text != "" {
+					x := op.Args[l.arg]
+					say(x.start, x.end, source.Warning, fmt.Sprintf(text, l.name, r.vars[classes.at(0)].class.name, typeName(got.Members)))
+				}
+			}
+		})
+	}
+	if o.WarnLossyCoercion {
+		each(source.CodeLossyCoercion, func(op *Op, l perlsCall, got Members) string {
+			if l.how != itsValue || got&^(Ref&^Blessed) != 0 || !r.onlyWay(op, l) {
+				return ""
+			}
+			return textGivesReference
+		})
+	}
+	if o.WarnPossibleMismatch {
+		each(source.CodeCoercionMismatch, func(op *Op, l perlsCall, got Members) string {
+			if l.how != itsResult || !slices.Contains(arithmetics, l.name) || got&(numeric|Boolean|Blessed|DualVar) != 0 {
+				return ""
+			}
+			return textGivesNoNumber
+		})
+	}
+}
+
+// onlyWay is whether l, which turns an object of one class into a value for op, is what perl calls there whenever op runs. It
+// may call another, or die, by what else the class has.
+func (r *run) onlyWay(op *Op, l perlsCall) bool {
+	of, _ := r.classesOf(l.on)
+	c := of.at(0)
+	has := func(name string) bool {
+		f := r.method(c, "("+name, false)
+		return f.subs != "" || f.other
+	}
+	text := op.Name == "text" || op.Kind == opPlace && (op.elem == '%' || op.elem == '{') ||
+		op.Kind == opBuiltin && l.arg < len(op.wants) && members(op.wants[l.arg])&strLeaf != 0
+	back := r.fallback[r.vars[c].class.name]
+	switch {
+	case l.name == `""` && (text || (op.Name == "." || op.Name == "x" && l.arg == 0) && (back == saysUndef || back == saysTrue)):
+		return true
+	case back != saysTrue || has("nomethod"):
+		return false
+	case l.name == `""`:
+		return slices.Contains([]string{"eq", "ne", "lt", "gt", "le", "ge", "cmp"}, op.Name) || !has("0+")
+	}
+	return l.name == "0+" && !has(`""`)
+}
+
+// negates is whether op only asks whether its operands hold.
+func (op *Op) negates() bool {
+	return op.Name == "!" || op.Name == "not" || op.Name == "xor" || op.Name == "^^" || op.Name == "~~" || op.Name == "isa"
 }

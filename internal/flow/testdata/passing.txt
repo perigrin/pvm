@@ -1,6 +1,6 @@
 types 443 of 471
 widest 44 of 774
-reports 33 of 37
+reports 35 of 37
 
 a write replaces what its own name held
 paths that meet are joined
@@ -466,6 +466,7 @@ reports: a hash read as an array
 reports: a name read as an array
 reports: undef read as an array
 reports: too few arguments
+reports: a constructor given a name it does not know
 reports: a reference as a hash key is no longer one
 reports: a reference printed as text
 reports: adding up rows and not their values
@@ -473,6 +474,7 @@ reports: a sub that was not called
 reports: undef compared as a number
 reports: text compared as a number
 reports: words do not add up
+reports: an object whose text is a reference
 reports: an argument that the sub cannot use is an error at the call
 reports: a method that one of two classes does not have
 reports: asking whether a sub is there proves nothing
