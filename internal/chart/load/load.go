@@ -23,6 +23,7 @@ import (
 	"tamarou.com/pvm/internal/chart/lex"
 	"tamarou.com/pvm/internal/chart/recognize"
 	"tamarou.com/pvm/internal/chart/tpm"
+	"tamarou.com/pvm/internal/declarations"
 	"tamarou.com/pvm/internal/lexer"
 	"tamarou.com/pvm/internal/types"
 )
@@ -188,6 +189,13 @@ func LoadINC(src []byte, inc INC) *Result {
 // found as a `require` finds it.
 func ModuleFacts(module string, inc INC) (f *Facts, reason string, ok bool) {
 	return (*ModuleCache)(nil).ModuleFacts(module, inc)
+}
+
+// HasModule is whether inc has the module that name says. Where it is not the whole of @INC, one that is declared counts too.
+func HasModule(name string, inc INC) bool {
+	_, declared := declarations.DeclarationFile(name)
+	_, reason := newSession(inc, nil).find(name)
+	return reason != notFound || declared && !inc.Known
 }
 
 // session is one Load: the modules read so far and those still being read.

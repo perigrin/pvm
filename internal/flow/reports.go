@@ -314,7 +314,7 @@ func converts(op *Op, i int) bool {
 }
 
 // looksNumeric is a string that perl reads as a number without a warning.
-var looksNumeric = regexp.MustCompile(`^[\s\v]*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf(?:inity)?|nan))|0 but true)[\s\v]*$`)
+var looksNumeric = regexp.MustCompile(`^[\s\v]*(?:[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf(?:inity)?|nan))|0 but true|-[\s\v])[\s\v]*$`)
 
 // judge reports each operand that does not fit what reads it.
 func (a *Analysis) judge(o Options) {
@@ -473,7 +473,7 @@ func (r *run) eachRound(v varID, id OpID) bool {
 				before := false // whether something has stopped the eval that had not come by
 				r.deaths(&r.ops[e.test], func(d OpID) bool {
 					in := r.ops[d].block
-					before = r.diesItself(d, &r.ops[d]) && (in == r.ops[id].block && d < id || skips(in))
+					before = (r.anytime || r.diesItself(d, &r.ops[d])) && (in == r.ops[id].block && d < id || skips(in))
 					return !before
 				})
 				return before

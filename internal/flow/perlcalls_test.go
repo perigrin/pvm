@@ -75,21 +75,23 @@ func TestKeptBetweenRounds(t *testing.T) {
 		from + "eval { foo(); $x = $d + 1 }; $d = 1; 0 } 1..3; sub foo { 1 }":                      "info",
 		from + "my $n = 1; eval { my $m = $n; $x = @$d }; $d = []; 0 } 1..3;":                      "error",
 		from + "my $e = $_ > 1 ? [] : undef; eval { my @l = @$e; $x = $d + 1 }; $d = 1; 0 } 1..3;": "infoinfo", // of $e too
-		from + "eval { my @l = @$d }; $d = []; 0 } 1..3;":                                          "error",    // that is what ends the eval
-		from + "eval { $x = @$d }; $d = []; 0 } 1..3;":                                             "error",
-		from + "eval { if ($_ > 1) { $x = $d + 1 } else { die } }; $d = 1; 0 } 1..3;":              "info",
-		from + "eval { eval { die }; $x = @$d }; $d = []; 0 } 1..3;":                               "error",
-		from + "eval { my @l = sort @$d }; $d = []; 0 } 1..3;":                                     "error",
-		from + "for (1, 2) { $x = $d + 1; $d = 5 } 0 } 1..3;":                                      "info",
-		from + "$d = 5 if $_ > 1; $x = $d + 1; $d = 5; 0 } 1..3;":                                  "info",
-		from + "if (defined $d) { $x = $d + 1 } $d = 1; 0 } 1..3;":                                 "",
-		from + "if ($d) { $x = $d + 1 } $d = 1; 0 } 1..3;":                                         "",
-		from + "$x = $d + 1 if defined $d; $d = 1; 0 } 1..3;":                                      "",
-		from + "unless (defined $d) { $d = 1; return 0 } $x = $d + 1; 0 } 1..3;":                   "",
-		from + "defined $d or die; $x = $d + 1; $d = 1; 0 } 1..3;":                                 "",
-		from + "push @s, sub { $d = 1 }; defined $d or die; $x = $d + 1; 0 } 1..3;":                "",
-		from + "$x = ref $d ? $$d : 0; $d = \\1; 0 } 1..3;":                                        "",
-		from + "$x = defined $d ? $d + 1 : 0; $d = 1; 0 } 1..3;":                                   "",
+		"use strict; use List::Util 'first'; package T { my $n; sub TIESCALAR { bless [] } sub FETCH { $n++ or die; 7 } } my $x; tie my $t, 'T'; first { my $d; " +
+			"eval { my $m = $t; $x = $d + 1 }; $d = 5; 0 } 1..3;": "info", // the FETCH may end the eval
+		from + "eval { my @l = @$d }; $d = []; 0 } 1..3;":                             "error", // that is what ends the eval
+		from + "eval { $x = @$d }; $d = []; 0 } 1..3;":                                "error",
+		from + "eval { if ($_ > 1) { $x = $d + 1 } else { die } }; $d = 1; 0 } 1..3;": "info",
+		from + "eval { eval { die }; $x = @$d }; $d = []; 0 } 1..3;":                  "error",
+		from + "eval { my @l = sort @$d }; $d = []; 0 } 1..3;":                        "error",
+		from + "for (1, 2) { $x = $d + 1; $d = 5 } 0 } 1..3;":                         "info",
+		from + "$d = 5 if $_ > 1; $x = $d + 1; $d = 5; 0 } 1..3;":                     "info",
+		from + "if (defined $d) { $x = $d + 1 } $d = 1; 0 } 1..3;":                    "",
+		from + "if ($d) { $x = $d + 1 } $d = 1; 0 } 1..3;":                            "",
+		from + "$x = $d + 1 if defined $d; $d = 1; 0 } 1..3;":                         "",
+		from + "unless (defined $d) { $d = 1; return 0 } $x = $d + 1; 0 } 1..3;":      "",
+		from + "defined $d or die; $x = $d + 1; $d = 1; 0 } 1..3;":                    "",
+		from + "push @s, sub { $d = 1 }; defined $d or die; $x = $d + 1; 0 } 1..3;":   "",
+		from + "$x = ref $d ? $$d : 0; $d = \\1; 0 } 1..3;":                           "",
+		from + "$x = defined $d ? $d + 1 : 0; $d = 1; 0 } 1..3;":                      "",
 	} {
 		a, err := Analyze("x.pl", []byte(src), cache, load.INC{})
 		if err != nil {

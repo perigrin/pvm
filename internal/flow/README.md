@@ -466,6 +466,14 @@ These are lowered, and have a wide type:
   by a sub of the file: `sub w (&@) { my $c = shift; &first($c, @_) }`, or `goto &first` in it. An
   undef that the first round reads is an error where no round ends without coming by, else a note, so
   `if (@ARGV) { $x = $d + 1 } else { $x = $d + 2 }` has two notes, and perl warns for sure;
+- a module that is not found, or that the loader does not read in full, as `version`, `JSON::PP` and `Math::BigInt`, may
+  call each sub of the file that has a name, and bless what it gives. So with `use version; package Foo { sub new { bless
+  {}, 'Foo' } } my $o = Foo->new; $o->szie;` the class of `$o` is not known and nothing is reported, but `Foo->szie` is.
+  Such a module may have `INIT { my $new = \&Foo::new; *Foo::new = sub { bless $new->(@_), 'Other' } }`, and `$o` is an
+  `Other` then. In one that is read in full an `INIT` is not seen to: where `new` gives the same object each time, as
+  `$one //= bless {}, 'Foo'`, and the module blesses it into another class, `$o->szie` is a false error. Where
+  psc has no perl whose @INC it knows, and only `-I`, `$o->szie` is silent beside `Test::More` and `Getopt::Long` too: of
+  those only what their import sets is not read, and any module that is noted as unread counts here;
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - what a `when` or a `~~` matches with, where that is no literal, may be a sub or have one in it: a sub of the file is given the
   value, and an array that holds a sub or a reference calls any. The match proves nothing of either side;
@@ -551,6 +559,17 @@ These are lowered, and have a wide type:
   Perl gives its true value there, which is an `Int` too;
 - a slice keeps the positions of its keys where all are constants, and one that is deleted keeps none;
 - a string with `\N`, `\c`, `\U` and the like, or with an escape for a character that is not ASCII, is any string;
+- where a package has an import that is not read, as `use Test::More import => ['!pass'];`, `is $u[0]->m, 1` may be a
+  call of `is` or of a method of `$u`. Its value is any, and so is each variable that it names from there on. In
+  Dancer's `t/02_request/14_uploads.t`, 15 answers are not Scalar by that, and 17 with `use Test::More;` alone, so the
+  two come back once the loader reads such names (ed3944a5). A true error in it is not given either: `is $u[0], 1 + $q;`
+  says nothing of an undefined `$q`;
+- a package of the file with the name of a module that perl finds may have any method, unless the file is that module,
+  as code that is not followed may load it. That is so too where the file loads nothing: in `dev/examples/GameClient.pl`
+  of PerlOnJava, which has a `package Socket` of its own, the true error on line 21, `Can't locate object method "new"
+  via package "Socket"`, is not given, and the one on line 24 is. Nor would `$o->zz` be, after `my $o = Socket->new;`.
+  To know which files load nothing, the pragmas that load no other module would have to be told apart, and that takes a
+  list of them in Go. It costs this one report in some 23,000 files;
 - a value that may lead to more than 30 places may lead anywhere (see "Facts"), and lists keep 8 positions.
 
 A type is meant to leave out nothing that a run may have. It is known to do so here:
@@ -596,19 +615,27 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   as `sub Foo::filled`, `*Foo::filled = sub` or `sub UNIVERSAL::filled`, also with the old separator. One that writes
   `*{"Foo::filled"} = sub { 1 }` or `@Foo::ISA = 'Other'` is not seen to, so `Foo->filled` is a false error then.
   One that a `require` loads as the program runs
-  is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. A module that is
-  loaded elsewhere and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f
-  { 1 } } use My::Filler; Foo->filled;`, unless it is called with the package's name written out:
-  `My::Filler->fill('Foo')`, or `My::Filler->$method('Foo')`, and not `patch($_) for 'Foo'` or `use My::Filler 'Foo'`.
-  Nor is a package seen to be filled where the call is of a reference to a sub, or on a variable that has the module's
-  name, as in `$class->$method('Foo')`, nor by a module by the name of `BEGIN`. Where the file has a sub of that name
-  too, it is taken for the one that is called, also where the module puts its own in its place.
+  is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. But where `Foo`
+  is itself a module that perl finds, and this isn't its file, it may have any method. One that only a `use lib` of the
+  file lets perl find is not seen. A module that is loaded elsewhere
+  and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f { 1 } } use
+  My::Filler; Foo->filled;`, unless it is called with the package's name written out: `My::Filler->fill('Foo')`, or
+  `My::Filler->$method('Foo')`, and not `patch($_) for 'Foo'` or `use My::Filler 'Foo'`. Nor is a package seen to be
+  filled where the call is of a reference to a sub, or on a variable that has the module's name, as in
+  `$class->$method('Foo')`, nor by a module by the name of `BEGIN`. Where the file has a sub of that name too, it is
+  taken for the one that is called, also where the module puts its own in its place.
   A sub that is declared to fill a package, as `struct` of `Class::Struct` and `load` of `XSLoader` are, is not seen
   where it is called by a reference, by what `can` gives or by a `goto`: `Foo->new` is a false error in
   `my $f = \&struct; $f->(Foo => { a => '$' }); package Foo { sub k { 1 } } Foo->new;`, and so it is after
   `XSLoader->can('load')->('Foo')` and `goto &XSLoader::load`. Where such a sub is called with a name that is worked out,
   as in `struct($name, { a => '$' })`, it may be that of any class, so a misspelt method is given for none of the file:
-  `Bar->mthod` is not then, though perl dies of it;
+  `Bar->mthod` is not then, though perl dies of it. A bare word with `::` in it, as in `struct(Foo::Bar => { a => '$' })`,
+  is such a name here;
+- an overloaded operator may write its other operand, as that of IO::All does in `use IO::All; my $x < io('file');`,
+  where `$x` is an `Undef` here. To follow it, each operand would have to be wide wherever the other one may be an
+  object. Three files of IO-All have it: `t/pipe.t`, `t/seek.t` and `t/synopsis1.t`;
+- the loader does not read a name after a `!` in an import list, which asks for all the others: with `use POSIX
+  '!floor';`, `ceil $u[0]->m` is taken for the method `ceil` of `$u`;
 - nor is a module seen to put a sub in the place of a builtin that a constant asks for, which is common:
   `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
   loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), by a sub of another module that is given its name

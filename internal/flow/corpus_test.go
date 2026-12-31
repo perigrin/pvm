@@ -95,7 +95,7 @@ func runFile(path string, inc load.INC) (took time.Duration, cut int, ok bool, e
 	}
 	root := s.Root()
 	start := time.Now()
-	p, _ := lower(path, root, src, nil, loaded, func(string) *load.Facts { return &load.Facts{} }, nil, &compiler{brought: broughtBy(cache, inc, nil)}, nil)
+	p, _ := lower(path, root, src, nil, loaded, func(string) *load.Facts { return &load.Facts{} }, nil, &compiler{brought: broughtBy(cache, inc, nil), isModule: isModule(inc)}, nil)
 	a := solve(p, nil)
 	took = time.Since(start)
 	for _, f := range a.facts[:len(p.ops)] {

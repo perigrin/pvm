@@ -901,10 +901,7 @@ func (c *compiler) noHandle(op string) bool {
 // may make one that is not known to make none, and the file does not say the word before, but as a variable or as what a
 // method is called on.
 func (c *compiler) unnamed(name string, at int) bool {
-	name = strings.TrimPrefix(colons(name), "::")
-	for strings.HasPrefix(name, "main::") {
-		name = strings.TrimPrefix(name, "main::")
-	}
+	name = plainPackage(name)
 	ascii := !strings.ContainsFunc(name, func(r rune) bool { return r >= 0x80 }) // \b below asks for it
 	if !ascii || strings.HasSuffix(name, "::") || startPackages[name] || startsWith[name] || mainHandles[name] ||
 		c.gap(bareName(name), -1, at) || at > c.firstUnknown() {

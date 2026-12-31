@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -218,6 +219,14 @@ func TestNumericStrings(t *testing.T) {
 		{`/h(.+)w/`, "Str"}, {`/h(-?\d+(?:\.\d+)?)w/a`, "Str (numeric)"}, {`/h( \d+ )w/ax`, "Str (numeric)"}, {`/h([0-9 ]*[0-9])w/x`, "Str"}, {`/h( \d+)w|h(\d+)w/a`, "Undef | Str"}, {`/(?^:h(\d+))w/a`, "Str"}, {`/h(\d+|0)w/a`, "Str"},
 	} {
 		tests[g.pattern] = "'h007w' =~ " + g.pattern + " or die;\n#: $1  " + g.want
+	}
+	for _, c := range []struct{ strings, want string }{ // perl reads a minus with nothing but space around it as a number, and wants that space after it
+		{`'- ' "-\n" "- \n" "-\t" "-\x0b" "-  " ' - ' " - \n" "\n- "`, "Str (numeric)"},
+		{`'-' '+' "+\n" '+ ' ' + ' " +\n" ' -' "\n-" '--' '-- ' '- -' '-+ ' '- 1' '+ 1' '- x' '-x ' ' ' "\n"`, "Str"},
+	} {
+		for _, text := range regexp.MustCompile(`'[^']*'|"[^"]*"`).FindAllString(c.strings, -1) {
+			tests["the string "+text] = "my $s = " + text + ";\n#: $s  " + c.want
+		}
 	}
 	for name, src := range map[string]string{
 		"what is no number":         "my $n = @ARGV;\n$x = [] if $n;\n$x = undef if $n > 1;\n$x = 5 if !$n;\nif (looks_like_number($x)) {\n#: $x  Str (numeric)\n1;\n} else {\n#: $x  Undef | Str | ArrayRef\n1;\n}",

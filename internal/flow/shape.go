@@ -337,6 +337,15 @@ func versionAtLeast(word string, minor int) bool {
 // colons is name with perl's old separator written as the other.
 func colons(name string) string { return strings.ReplaceAll(name, "'", "::") }
 
+// plainPackage is package name spelled one way: `::Foo` and `main::Foo` are `Foo`.
+func plainPackage(name string) string {
+	name = strings.TrimPrefix(colons(name), "::")
+	for strings.HasPrefix(name, "main::") {
+		name = strings.TrimPrefix(name, "main::")
+	}
+	return name
+}
+
 // qualify is the full name of name in package pkg, spelled one way: main's is `main::f`, and `main::A::f` is `A::f`.
 func qualify(name, pkg string) string {
 	if !strings.Contains(name, "::") {
