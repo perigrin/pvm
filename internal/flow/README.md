@@ -466,6 +466,14 @@ These are lowered, and have a wide type:
   by a sub of the file: `sub w (&@) { my $c = shift; &first($c, @_) }`, or `goto &first` in it. An
   undef that the first round reads is an error where no round ends without coming by, else a note, so
   `if (@ARGV) { $x = $d + 1 } else { $x = $d + 2 }` has two notes, and perl warns for sure;
+- a module that is not found, or that the loader does not read in full, as `version`, `JSON::PP` and `Math::BigInt`, may
+  call each sub of the file that has a name, and bless what it gives. So with `use version; package Foo { sub new { bless
+  {}, 'Foo' } } my $o = Foo->new; $o->szie;` the class of `$o` is not known and nothing is reported, but `Foo->szie` is.
+  Such a module may have `INIT { my $new = \&Foo::new; *Foo::new = sub { bless $new->(@_), 'Other' } }`, and `$o` is an
+  `Other` then. In one that is read in full an `INIT` is not seen to: where `new` gives the same object each time, as
+  `$one //= bless {}, 'Foo'`, and the module blesses it into another class, `$o->szie` is a false error. Where
+  psc has no perl whose @INC it knows, and only `-I`, `$o->szie` is silent beside `Test::More` and `Getopt::Long` too: of
+  those only what their import sets is not read, and any module that is noted as unread counts here;
 - `wantarray` in a sub that a sort, a module or an unknown call runs is any of its three values;
 - what a `when` or a `~~` matches with, where that is no literal, may be a sub or have one in it: a sub of the file is given the
   value, and an array that holds a sub or a reference calls any. The match proves nothing of either side;
@@ -620,6 +628,9 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   `XSLoader->can('load')->('Foo')` and `goto &XSLoader::load`. Where such a sub is called with a name that is worked out,
   as in `struct($name, { a => '$' })`, it may be that of any class, so a misspelt method is given for none of the file:
   `Bar->mthod` is not then, though perl dies of it;
+- an overloaded operator may write its other operand, as that of IO::All does in `use IO::All; my $x < io('file');`,
+  where `$x` is an `Undef` here. To follow it, each operand would have to be wide wherever the other one may be an
+  object. Three files of IO-All have it: `t/pipe.t`, `t/seek.t` and `t/synopsis1.t`;
 - the loader does not read a name after a `!` in an import list, which asks for all the others: with `use POSIX
   '!floor';`, `ceil $u[0]->m` is taken for the method `ceil` of `$u`;
 - nor is a module seen to put a sub in the place of a builtin that a constant asks for, which is common:
