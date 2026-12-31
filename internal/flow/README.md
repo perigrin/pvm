@@ -550,6 +550,8 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
 - a number or a string as it is written may be an object, where a module that the file uses calls `overload::constant`
   for it. `bigint` and its like, a `:constant` tag and a call in the file itself are seen. With a module
   `package My::Ints; sub import { bigint->import }`, `use My::Ints; my $x = 3;` gives an `Int`, where perl has a `Math::BigInt`;
+- what a comment of a pattern has is read as code where not the pattern but a `use re '/x'` before it has the flag, as in
+  `use re '/x'; my $x = 1; "a" =~ /a # @{[ $x = {} ]}` with the end of the pattern on the next line;
 - code in a pattern that is put in as text is not seen to run where a module that the file uses says `re->import('eval')` for it, as
   in `use My::Patterns; my $x = 1; my $s = '(?{ $x = [] })'; "a" =~ /a$s/;`. A `use re 'eval'` in the file itself is seen;
 - `use integer` is seen only in the file, and not where a module turns it on for the file;

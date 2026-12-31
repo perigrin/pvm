@@ -329,3 +329,30 @@ func TestAMatchRunAgain(t *testing.T) {
 		"maybe one of its own":   strings.Replace(begins("other()", either)+"\nsub other { 'b' =~ /(a)|b/ }", "if (defined", "'a' =~ /(a)|b/ if $ARGV[0];\nif (defined", 1),
 	})
 }
+
+// TestCommentsInPatterns: perl looks for neither a variable nor code in a comment of a pattern, and takes for one what it can
+// tell before it reads the pattern. All else that a pattern is given runs, also beside a block of code.
+func TestCommentsInPatterns(t *testing.T) {
+	const makes = "@{[ $x = {} ]}"
+	tests := map[string]string{
+		"a statement in a comment that would die": "my ($x, $s) = (1, 'a'); while ($s =~ / (b) # ${ ... }\n | a /gx) { $x = [] }\n#: $x  Int | ArrayRef",
+		"names in a comment that nobody declared": "my $x = 1; \"a\" =~ /a # $nope @nada $h{x}\n/x; \"a\" =~ /a(?# $nope @nada )/; $x = [];\n#: $x  ArrayRef",
+	}
+	for kind, patterns := range map[string][]string{
+		"Int": { // it does not run
+			"/a #X\n/x", "/a(?#X )/", "/a #X\n/xx", "qr{a #X\n}x", "m'a #X\n'x", "/a #(?{ $x = {} })\n/x", "/$y#X\n/x", "/(?-x:a #X\n)/x",
+			`/a\\#X` + "\n/x", `/\[#X` + "\na?/x", "/[a b]#X\n/x",
+			"/[]#X\n]/x", "/[[:alpha:]#X\n]/x", "/[$y#X\n]/x", `/[a\E#X` + "\n]/x", // what ends the class for it
+		},
+		"HashRef": {
+			"/[#X]/x", `/[\]#X]/x`, `/a\#X/x`, "/a #X\n/", "/(?x)a #X\n/", "/(?x:a #X\n)/", "/a # b\nX?/x", "/a(?# ( ) X/", "/[a(?#X)]/", "/aX(?{ 1 })/", "/a(?{ 1 # it's )\n })X/x",
+		},
+	} {
+		for _, p := range patterns {
+			tests[p] = "my ($x, $y) = (1, 'a'); my $m = 'a' =~ " + strings.ReplaceAll(p, "X", makes) + ";\n#: $x  " + kind
+		}
+	}
+	tests["the right side of s///x has none"] = "my ($x, $s) = (1, 'a'); $s =~ s{a #" + makes + "\n}{# @{[ $x = [] ]}}x;\n#: $x  Int | ArrayRef"
+	tests["split"] = "my $x = 1; my @l = split /, #" + makes + "\n/x, 'a,b';\n#: $x  Int"
+	holds(t, tests)
+}
