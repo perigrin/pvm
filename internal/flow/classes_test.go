@@ -217,6 +217,92 @@ func TestModuleThatFillsOthers(t *testing.T) {
 	}
 }
 
+// TestPackageOfModule: a package of the file that has the name of a module gets the module's subs where code that is not
+// followed loads it, but not in the module's own file. Other packages stay as they are.
+func TestPackageOfModule(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata"}}
+	for _, x := range []struct {
+		file, src string
+		want      int
+	}{
+		{"x.pl", "package NoExit { sub f { 1 } } use Test::More; use_ok('NoExit'); NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } my $m = 'NoExit.pm'; require $m; NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } eval { require Elsewhere }; NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } package Mine { sub f { 1 } } require Elsewhere; NoExit->other; Mine->other;", 1},
+		{"x.pl", "package NoExit { sub f { 1 } } do './rest.pl'; NoExit->other;", 0},
+		{"x.pl", "package NoExit { sub f { 1 } } package Mine { sub f { 1 } } use Test::More; use_ok('NoExit'); Mine->other;", 1},
+		{"x.pl", "package NoExit { sub f { 1 } } package Mine { sub f { 1 } } do './rest.pl'; Mine->other;", 1},
+		{"x.pl", "use File::Spec; package Mine { sub f { 1 } } my ($x) = @File::Spec::ISA; Mine->other;", 1},
+		{"lib/NoExit.pm", "package NoExit; sub f { 1 } require Elsewhere; NoExit->other;", 1},
+		{"x.pl", "package Moose { sub f { 1 } } Moose->other;", 0}, // declared, and nobody knows where perl looks
+		{"known.pl", "package Moose { sub f { 1 } } Moose->other;", 1},
+		{"x.pl", "package Base { sub f { 1 } } @NoExit::ISA = 'Base'; NoExit->other;", 0},
+		{"x.pl", "require Elsewhere; package Elsewhere::In { sub f { 1 } } Elsewhere::In->other;", 0},
+		{"known.pl", "package NoExit { sub f { 1 } } NoExit->other;", 0},
+	} {
+		inc.Known = x.file == "known.pl"
+		a, err := Analyze(x.file, []byte(x.src), cache, inc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != x.want {
+			t.Errorf("%s: %s: %v, want %d", x.file, x.src, a.Diagnostics, x.want)
+		}
+	}
+}
+
+// TestModulesISA: the @ISA of a class that is not the file's is what its module makes it, so it may have anything.
+func TestModulesISA(t *testing.T) {
+	const asks = "\nmy ($x) = @File::Spec::ISA;\nmy $y = $File::Spec::ISA[0];\nmy $z = @File::Spec::ISA;\n#: $x  "
+	holds(t, map[string]string{
+		"a module that is loaded":        "use File::Spec;" + asks + "Scalar\n#: $y  Scalar\n#: $z  Int",
+		"what it brings, unread":         "use Elsewhere;\nmy ($x) = @Other::ISA;\n#: $x  Scalar",
+		"what a file brings, unread":     "do './rest.pl';\nmy ($x) = @Other::ISA;\n#: $x  Scalar",
+		"what a pragma brings":           "use strict;\nmy ($x) = @Other::ISA;\n#: $x  Undef",
+		"one that is written, unknown":   "@Nope::Gone::ISA = 'IO::File';\neval { require Nope::Gone };\nmy ($x) = @Nope::Gone::ISA;\n#: $x  Scalar",
+		"another beside it":              "use File::Spec;\n@Kid::ISA = 'IO::File';\nmy ($x) = @Kid::ISA;\n#: $x  Str",
+		"one that may be":                "require File::Spec;" + asks + "Scalar\n#: $y  Scalar\n#: $z  Int",
+		"other variables of it":          "use File::Spec;\nmy ($x, $y, $z) = ($File::Spec::VERSION, $File::Spec::Any[0], $File::Spec::Any{a});\n#: $x  Scalar\n#: $y  Scalar\n#: $z  Scalar",
+		"a package of the file too":      "use File::Temp;\npackage File::Temp { sub f { 1 } }\nmy ($x) = @File::Temp::ISA;\n#: $x  Scalar",
+		"a class of the file":            "package Foo { our @ISA = 'IO::File' }\nmy ($x) = @Foo::ISA;\nmy $y = $Foo::ISA[0];\n#: $x  Str\n#: $y  Str",
+		"a class of the file, with none": "package Foo { our @ISA }\nmy ($x) = @Foo::ISA;\n#: $x  Undef",
+	})
+}
+
+// TestImportNotRead: where an import that is not read may bring `is`, `is $u[0]->m` may call it with an element, or be
+// `$u->is([0]->m)`. Where all is read, or another package imports, it is the method.
+func TestImportNotRead(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata"}}
+	const start = "package Foo { sub new { bless [] } sub m { 1 } } package main; my ($u, $x, $h, $r) = (1) x 4; my @u = my @x = (Foo->new); my %h = (a => Foo->new); $h = { a => Foo->new }; "
+	for src, want := range map[string]int{
+		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1;":                0,
+		"use Test::More import => ['!pass']; " + start + "is $u[0]->m, 1;":             0,
+		"use Test::More import => ['is']; " + start + "is $h{a}->m, 1;":                0,
+		"use Test::More import => ['is']; " + start + "is $h->{a}->m, 1;":              0,
+		"use Test::More import => ['is']; " + start + "$h{a} = [1]; is $h{a}->[0], 1;": 0,
+		"use Test::More import => ['is']; " + start + "is $x, 1;":                      0,
+		"use Test::More import => ['ok']; " + start + "$x = Foo->new; ok $x->m;":       0,
+		"my @l; BEGIN { @l = 'max' } use List::Util @l; " + start + "max $u[0]->m;":    0,
+		"use List::Util 'max'; " + start + "is $u[0]->m, 1;":                           1,
+		start + "is $u[0]->m, 1;": 1,
+		// what can only be a method's
+		"use Test::More import => ['is']; " + start + "my $q; $r = new $h c => sub { $q + 1 };": 1,
+		"use Test::More import => ['is']; " + start + "my $q; $r = new Foo [1 + $q];":           1,
+		"use Test::More; " + start + "my $q; $h = 'Foo'; $r = new $h [1 + $q];":                 1,
+		"use Test::More import => ['is']; " + start + "is $u[0]->m, 1; Foo->k;":                 1,
+		start + "is $u[0]->m, 1; use Test::More import => ['is'];":                              1,
+		"package Bar { use Test::More import => ['is'] } " + start + "is $u[0]->m, 1;":          1,
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, inc)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, a.Diagnostics, want)
+		}
+	}
+}
+
 // TestMisspeltBesideModule: a module that has a sub in UNIVERSAL, or in another package, does not hide that a class of the
 // file has no such method.
 func TestMisspeltBesideModule(t *testing.T) {
