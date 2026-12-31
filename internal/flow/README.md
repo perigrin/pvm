@@ -587,11 +587,16 @@ A type is meant to leave out nothing that a run may have. It is known to do so h
   worked out (`*{"CORE::GLOBAL::$_"} = sub { 1 } for qw(exit die);`). So what follows an `exit` that comes back is taken as
   not reached. The loader would have to read such a file, and to say of a module that it writes a glob whose name begins
   with `CORE::GLOBAL::`. A module that writes the name out is seen;
-- a package of the file has only the methods that the file gives it and those that a module, or a file that `BEGIN` loads, may
-  bring where it is loaded in that package. One that is loaded elsewhere and gives a sub to a package by its name is not seen
-  to, as in `package Foo { sub f { 1 } } use My::Filler; Foo->filled;`, unless it is called with that name:
-  `My::Filler->fill('Foo')`, or `My::Filler->$method('Foo')`. Nor is it where the call is of a reference to a sub, or on a
-  variable that has the module's name, as in `$class->$method('Foo')`, nor of a module by the name of `BEGIN`;
+- a package of the file has only the methods that the file gives it, those that a module, or a file that `BEGIN` loads,
+  may bring where it is loaded in that package, and those that a module which a `use` or a `BEGIN` loads names in full,
+  as `sub Foo::filled`, `*Foo::filled = sub` or `sub UNIVERSAL::filled`. One that a `require` loads as the program runs
+  is not seen to, as in `require My::Filler; Foo->filled;`, nor one that has the sub in a text it runs. A module that is
+  loaded elsewhere and works out the name, as `*{"${class}::filled"} = sub`, is not seen to, as in `package Foo { sub f
+  { 1 } } use My::Filler; Foo->filled;`, unless it is called with the package's name written out:
+  `My::Filler->fill('Foo')`, or `My::Filler->$method('Foo')`, and not `patch($_) for 'Foo'` or `use My::Filler 'Foo'`.
+  Nor is a package seen to be filled where the call is of a reference to a sub, or on a variable that has the module's
+  name, as in `$class->$method('Foo')`, nor by a module by the name of `BEGIN`. Where the file has a sub of that name
+  too, it is taken for the one that is called, also where the module puts its own in its place;
 - nor is a module seen to put a sub in the place of a builtin that a constant asks for, which is common:
   `use constant HAS => eval { require NoExit; 1 };`, or `eval "require NoExit; 1"` there. The same holds of a module that is
   loaded by a sub that `BEGIN` calls (`sub ld { require NoExit } BEGIN { ld() }`), by a sub of another module that is given its name

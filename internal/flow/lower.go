@@ -355,6 +355,16 @@ func lower(file string, root node, src []byte, questions []Question, loaded *loa
 			l.Program.vars[l.codeIn(colons(d.Package)+"::"+d.Name)].imports = true
 		}
 	}
+	given := slices.Clone(loaded.Globs) // what a module gives a package of the file, or each
+	for _, d := range loaded.Defined {
+		given = append(given, d.Name)
+	}
+	for _, name := range given {
+		if in := name[:max(0, strings.LastIndex(name, "::"))]; in == "UNIVERSAL" || l.packages[in] {
+			l.class(in)
+			l.Program.vars[l.codeIn(name)].imports = true
+		}
+	}
 	l.settleSubs()
 	l.settleOverloads()
 	l.overlooks = l.overlooks || l.anyClass && l.overloads

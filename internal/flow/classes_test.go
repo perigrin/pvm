@@ -184,6 +184,30 @@ func TestReportsBesideModules(t *testing.T) {
 	}
 }
 
+// TestModuleThatFillsOthers: a module that has a sub of another package in its own file gives it that one and no more.
+func TestModuleThatFillsOthers(t *testing.T) {
+	inc := load.INC{Include: []string{"testdata"}}
+	for src, want := range map[string]int{
+		"use fillsothers; package Foo { sub f { 1 } } Foo->filled;":                  0,
+		"use fillsothers; package Foo { sub f { 1 } } Foo->globbed;":                 0,
+		"use fillsothers; package Foo { sub f { 1 } } Foo->other;":                   1,
+		"use fillsothers; package Bar { sub f { 1 } } Bar->filled;":                  1,
+		"use fillsothers; package Bar { sub f { 1 } } Bar->everywhere;":              0,
+		"use fillsothers; package Bar { sub f { 1 } } Bar->other;":                   1,
+		"use fillsothers; package Bar { sub f { 1 } } bless({}, 'Bar')->everywhere;": 0,
+		"eval 'use fillsothers; 1'; package Foo { sub f { 1 } } Foo->filled;":        0,
+		"package Foo { sub f { 1 } } Foo->filled;":                                   1,
+	} {
+		a, err := Analyze("x.pl", []byte(src), cache, inc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Diagnostics) != want {
+			t.Errorf("%s: %v, want %d", src, a.Diagnostics, want)
+		}
+	}
+}
+
 // TestModuleThatBringsMethods: one that is read, and whose import gives its caller a sub, whatever its name starts with and
 // however it is loaded. There is no fault to report.
 func TestModuleThatBringsMethods(t *testing.T) {
