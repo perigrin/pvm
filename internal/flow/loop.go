@@ -1094,15 +1094,14 @@ func (r *run) renamed(v varID) bool {
 	return x.any || x.aliased || x.standsFor.some() || slices.ContainsFunc(x.defs, func(d OpID) bool { return r.ops[d].Kind == opTurn })
 }
 
-// mayDie is whether operation id may die, or a handler while it runs. What only copies does not, nor a write to a variable
-// by a name that is no other's.
+// mayDie is whether operation id may die, or a handler while it runs.
 func (r *run) mayDie(id OpID, op *Op) bool {
-	if op.looks || !r.reached(op.block) {
-		return false
-	}
-	if r.anytime || r.strangers || r.opened() {
-		return true
-	}
+	return !op.looks && r.reached(op.block) && (r.anytime || r.strangers || r.opened() || r.diesItself(id, op))
+}
+
+// diesItself is whether operation id, which is reached, may die with no handler running. What only copies does not, nor a
+// write to a variable by a name that is no other's.
+func (r *run) diesItself(id OpID, op *Op) bool {
 	leadsThere := func(o Operand, kind Members) bool {
 		for _, k := range kinds {
 			if kind&k.plain == k.plain && !r.overloads {
